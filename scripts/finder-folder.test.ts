@@ -29,7 +29,7 @@ mock.module("herdr", () => ({
   spaces: () => [space], panes: () => all, focused: () => focus,
   openOverlay: (spec: any) => { opened.push(spec); return `o${opened.length}`; },
 }));
-mock.module("gpui-kit", () => ({ div: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
+mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
 const box = { v: "", on() { return true; }, value() { return this.v; }, focus() {}, release() { return true; } };
 mock.module("gpui-base", () => ({
   h_flex: () => el, v_flex: () => el, Input: { new: () => el }, Scrollbar: { vertical: () => el }, v_virtual_list: () => el,
@@ -128,4 +128,22 @@ test("an old picker's props (folder only) still search that folder", async () =>
   p.init({}, cx);
   await settle();
   expect(searched).toEqual(["/tmp/proj"]);
+});
+
+test("opened without a folder (mod.open in any layout): the shown space's folder, by scripts' rule", async () => {
+  there.add("/Users/me/src/proj");
+  props = { overlay: "o5" };
+  const p: any = new Picker();
+  p.init({}, cx);
+  await settle();
+  expect(p.root).toBe("/Users/me/src/proj");
+  expect(searched).toEqual(["/Users/me/src/proj"]);
+  // A space with a folder chosen for it: that one.
+  searched.length = 0;
+  there.add("/Users/me/old/proj");
+  space.attached = true;
+  const q: any = new Picker();
+  q.init({}, cx);
+  await settle();
+  expect(searched).toEqual(["/Users/me/old/proj"]);
 });

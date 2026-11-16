@@ -24,7 +24,7 @@ mock.module("herdr", () => ({
   home: () => "/home/me", window: () => ({ platform: "macos" }),
   shared: () => null, keys: () => [], nextCommand: () => new Promise(() => {}),
 }));
-mock.module("gpui-kit", () => ({ div: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
+mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
 const lists: { n: number; sizes: any; key: (i: number) => string }[] = [];
 mock.module("gpui-base", () => ({
   h_flex: () => el, v_flex: () => el, Input: { new: () => el }, Scrollbar: { vertical: () => el },
@@ -130,4 +130,32 @@ test("the files mode draws only what's on screen too", async () => {
   p.render(cx);
   expect(lists.at(-1)!.n).toBe(80);
   expect(calls.drawn).toBeLessThanOrEqual(SCREEN);
+});
+
+test("the preview says why a file can't be shown: gone, or the app's reason", async () => {
+  const { Effect, Layer } = await import("effect");
+  const { Files, FileError } = await import("@fireflies/kit");
+  const { filesTest } = await import("@fireflies/kit/testing");
+  const p = await opened();
+  const gone = await Effect.runPromise(Effect.provide(p.readPreview("/src/a.rs", 3, 10), filesTest().layer));
+  expect(gone.note).toBe("this file isn't there any more");
+  const refused = Layer.succeed(Files, Files.of({ read: (path: string) => Effect.fail(FileError.make({ path, message: "too big to read" })), write: () => Effect.void }));
+  const big = await Effect.runPromise(Effect.provide(p.readPreview("/src/a.rs", 3, 10), refused));
+  expect(big.note).toBe("can't show this file: too big to read");
+  const text = await Effect.runPromise(Effect.provide(p.readPreview("/src/a.rs", 2, 10), filesTest(new Map([["/src/a.rs", "one\ntwo\nthree"]])).layer));
+  expect(text.note).toBe(null);
+  expect(text.lines).toEqual(["one", "two", "three"]);
+});
+
+test("closing the picker ends its runs: a search still waiting is dropped", async () => {
+  let slow!: (v: any) => void;
+  answers["g:late"] = new Promise((r) => { slow = r; });
+  const p = await opened();
+  await type("late"); await tick(500);
+  expect(p.fx.running()).toBeGreaterThan(0);
+  await p.close();
+  expect(p.fx.running()).toBe(0);
+  slow(page(5));
+  await settle();
+  expect(p.rows).toEqual([]);
 });

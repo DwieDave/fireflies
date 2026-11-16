@@ -50,7 +50,7 @@ mock.module("herdr", () => ({
   spaces: () => [{ active: true, attached: true, folder: "/src", machine: null }], panes: () => [], focused: () => null,
   openOverlay: (spec: any) => { overlays.opened.push(spec); return `o${overlays.opened.length}`; },
 }));
-mock.module("gpui-kit", () => ({ div: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
+mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
 // One text box: its value survives the box being made again (as set_value would).
 const box = { v: "", placeholder: "", handlers: {} as Record<string, Function>, on(e: string, f: Function) { this.handlers[e] = f; return true; }, value() { return this.v; }, focus() {}, release() { return true; } };
 mock.module("gpui-base", () => ({
