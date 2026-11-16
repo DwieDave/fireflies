@@ -14,6 +14,7 @@ import { spaces, panes, focused, run, shared, setShared } from "herdr";
 import type { PaneInfo } from "herdr";
 import { isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { folderCandidates } from "./folders.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 const MOD = "file-tree";
 const WIDTH = 280;
@@ -27,28 +28,28 @@ const isFilesProps = object({}, { path: isString });
 
 /** The files panel in the shown tab, if any (not a files pane of its own). */
 export function filesPane(): PaneInfo | null {
-  const tab = spaces().find((s) => s.active)?.tabs.find((c) => c.active)?.id;
+  const tab = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs.find((c) => c.active)?.id;
 
-  return panes().find((p) => p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && p.props.path)) ?? null;
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && p.props.path)));
 }
 
 /** A slot names a files pane, so it keeps its own filters. */
-export const filesSlot = (): string => `files-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const filesSlot = (): string => `files-${Date.now().toString(36)}${Str.slice(2, 6)(Math.random().toString(36))}`;
 
 /** Opens the files pane at the focused pane's folder; closes it when it's there. */
 export function toggleFiles(): void {
   const open = filesPane();
 
-  if (open) {
+  if (open != null) {
     closeFiles(open);
 
     return;
   }
 
-  const space = spaces().find((s) => s.active);
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const f = focused();
 
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const pane = f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.pane === f.pane)) : null;
   // Its live folder, else the mod pane's, the space's terminals', the space's (folders.ts).
   const folder = folderCandidates(space, pane, f, panes(), { attached: false })[0] ?? null;
   run("pane.split", { edge: "right", px: WIDTH, mod: MOD, props: { folder, on: space?.machine ?? null, slot: filesSlot() } });
@@ -61,7 +62,7 @@ function closeFiles(open: PaneInfo): void {
 
   run("pane.close", { pane: open.pane });
 
-  if (had && from && from !== open.pane && panes().some((p) => p.pane === from)) run("pane.focus", { pane: from });
+  if (had && from != null && from !== "" && from !== open.pane && Arr.some(panes(), (p) => p.pane === from)) run("pane.focus", { pane: from });
 }
 
 /** cmd-e (nocturne.files): the panel with the keyboard in it (opening it if
@@ -70,7 +71,7 @@ export function focusFiles(): void {
   const open = filesPane();
   const here = focused()?.pane ?? null;
 
-  if (open && here === open.pane) {
+  if (open != null && here === open.pane) {
     closeFiles(open);
 
     return;
@@ -78,7 +79,7 @@ export function focusFiles(): void {
 
   writeShared(setShared, FROM_KEY, here);
 
-  if (!open) {
+  if (open == null) {
     toggleFiles(); // the new pane is focused and takes the keyboard itself
 
     return;

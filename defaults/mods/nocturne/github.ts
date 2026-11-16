@@ -16,14 +16,14 @@ const FRESH = 10000;
 export function githubOpen(): string | null {
   const w = readShared(shared, WINDOW, null);
 
-  return w?.id && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** Opens the window over the tab, or closes it. */
 export function toggleGithub(): void {
   const open = githubOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     closeOverlay(open);
     writeShared(setShared, WINDOW, null);
 
@@ -43,7 +43,7 @@ function openWindow(form: FormAsk | null): void {
   const h = here();
   // A space attached to a folder shows that repo; otherwise the focused pane's.
   const folder = (h.space?.attached && h.space.folder) || h.folder;
-  const props = form ? { folder, on: h.on, ...form } : { folder, on: h.on };
+  const props = form != null ? { folder, on: h.on, ...form } : { folder, on: h.on };
   const id = openOverlay({ mod: "github", kind: "window", key: "github", frame: "none", scrim: true, width: 0.85, height: 0.85, resizable: { min: [520, 360] }, props });
 
   writeShared(setShared, WINDOW, { id, beat: Date.now() });
@@ -54,6 +54,6 @@ function openWindow(form: FormAsk | null): void {
  *  workflow; an open window gets the form in place. The git window leaves its
  *  branch in shared("github.create") first. */
 export function githubForm(what: GithubForm): void {
-  if (githubOpen()) run(what === "pr" ? "github.new-pr" : "github.run-workflow");
+  if ((githubOpen() ?? "") !== "") run(what === "pr" ? "github.new-pr" : "github.run-workflow");
   else openWindow({ tab: what === "pr" ? "prs" : "actions", create: what, at: Date.now() });
 }

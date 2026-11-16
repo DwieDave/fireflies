@@ -40,6 +40,7 @@ import type { FolderRow, Near, RankedRow, RowFrom } from "./folderlist.ts";
 import { FOOT, HEAD, ROW, fieldBox, pickRow, pickerFoot, pickerHead, sayNow } from "./newspace-draw.ts";
 import type { PickRow } from "./newspace-draw.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** shared() key: the folders spaces were made in or attached to here, newest first. */
 export const RECENT = "nocturne.recent-folders";
@@ -67,7 +68,7 @@ const SECTIONS: ReadonlyMap<RowFrom, string> = new Map([["here", "here"], ["spac
 /** The focused pane's folder now: where "here" starts. */
 export function hereFolder(): string | null {
   const f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const pane = f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.pane === f.pane)) : null;
 
   return pane?.cwd || f?.cwd || null;
 }
@@ -92,11 +93,11 @@ type PickerProps = { role: "newspace"; here: string | null; space?: string };
  */
 export function openSpacePicker({ at = null, space = null, wasOpen = false, replace = false }: SpacePickerOpening = {}): string | null {
   // The dock (dock.ts) keeps no folder: nothing attaches it, from any menu or palette.
-  if (space && isDock(spaces().find((s) => s.id === space))) return null;
+  if (space != null && space !== "" && isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.id === space)))) return null;
 
   const open = readShared(shared, OPEN_KEY, null);
 
-  if (open?.id) {
+  if (open?.id != null && open?.id !== "") {
     writeShared(setShared, OPEN_KEY, null);
     closeOverlay(open.id);
 
@@ -104,11 +105,11 @@ export function openSpacePicker({ at = null, space = null, wasOpen = false, repl
     if (!replace && (open.space ?? null) === (space ?? null)) return null;
   }
 
-  if (wasOpen && !space) return null;
+  if (wasOpen && (space == null || space === "")) return null;
 
-  const props: PickerProps = space ? { role: "newspace", here: hereFolder(), space } : { role: "newspace", here: hereFolder() };
+  const props: PickerProps = space != null && space !== "" ? { role: "newspace", here: hereFolder(), space } : { role: "newspace", here: hereFolder() };
 
-  const id = openOverlay(at
+  const id = openOverlay(at != null
     ? { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, at, height: HEAD + LIST_MAX + 4 * SEC + FOOT + 12, props }
     : keyedSpec({ mod: "nocturne", kind: "dialog", frame: "none", width: WIDTH, props }));
 
@@ -121,7 +122,7 @@ export function openSpacePicker({ at = null, space = null, wasOpen = false, repl
 export const pickerOpen = (): boolean => {
   const open = readShared(shared, OPEN_KEY, null);
 
-  return Boolean(open?.id) && !open?.space;
+  return Boolean(open?.id) && (open?.space == null || open?.space === "");
 };
 
 /** A folder's subfolders (path typing): their names, the checkouts among them, whether it could be listed. */
@@ -189,7 +190,7 @@ export default class NewSpace {
     const pr = isPickerProps(raw) ? raw : {};
 
     this.home = home();
-    this.space = pr.space ? (spaces().find((s) => s.id === pr.space) ?? null) : null;
+    this.space = pr.space != null && pr.space !== "" ? (Option.getOrNull(Arr.findFirst(spaces(), (s) => s.id === pr.space))) : null;
     this.on = this.space?.machine ?? null;
 
     const input = InputState.new({ placeholder: "a folder, or a path: ~/ /" });
@@ -225,7 +226,7 @@ export default class NewSpace {
   focusField(): void {
     if (this.done) return; // closed: its inputs are going
 
-    (this.naming ? this.nameInput : this.input)?.focus();
+    (this.naming != null ? this.nameInput : this.input)?.focus();
   }
 
   close(): void {
@@ -235,7 +236,7 @@ export default class NewSpace {
 
     if (readShared(shared, OPEN_KEY, null)?.id === overlay) writeShared(setShared, OPEN_KEY, null);
 
-    if (overlay) closeOverlay(overlay);
+    if (overlay != null && overlay !== "") closeOverlay(overlay);
   }
 
   /** The overlay is going (esc, a click beside it, a pick). */
@@ -249,12 +250,12 @@ export default class NewSpace {
   seed(here: string | null): void {
     const all = panes();
 
-    this.found.here = here && here !== this.home ? here : null;
-    this.found.spaces = spaces().filter((s) => (s.machine ?? null) === this.on && s.id !== this.space?.id)
+    this.found.here = here != null && here !== "" && here !== this.home ? here : null;
+    this.found.spaces = Arr.filter(spaces(), (s) => (s.machine ?? null) === this.on && s.id !== this.space?.id)
       .flatMap((s) => {
         const path = spaceFolder(s, all);
 
-        return path ? [{ path, branch: s.branch ?? null }] : [];
+        return path != null && path !== "" ? [{ path, branch: s.branch ?? null }] : [];
       });
   }
 
@@ -264,24 +265,24 @@ export default class NewSpace {
 
     const run1 = async (cmd: string, args: string[], cwd?: string): Promise<ExecResult> => {
       try {
-        return await exec(cmd, args, cwd ? { on, timeout: 4000, cwd } : { on, timeout: 4000 });
+        return await exec(cmd, args, cwd != null && cwd !== "" ? { on, timeout: 4000, cwd } : { on, timeout: 4000 });
       } catch {
         return { code: 1, stdout: "", stderr: "" };
       }
     };
 
-    if (this.found.here) {
+    if (this.found.here != null && this.found.here !== "") {
       const r = await run1("git", ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], this.found.here);
-      const [top, branch] = r.stdout.trim().split("\n");
+      const [top, branch] = Str.split(Str.trim(r.stdout), "\n");
 
-      if (r.code === 0 && top) {
+      if (r.code === 0 && top != null && top !== "") {
         this.found.here = top === this.home ? null : top;
-        this.found.hereBranch = branch && branch !== "HEAD" ? branch : null;
+        this.found.hereBranch = branch != null && branch !== "" && branch !== "HEAD" ? branch : null;
         this.found.git.add(top);
       }
     }
 
-    const folders = [this.found.here, ...this.found.spaces.map((s) => s.path)].flatMap((f) => (f ? [f] : []));
+    const folders = Arr.flatMap([this.found.here, ...Arr.map(this.found.spaces, (s) => s.path)], (f) => (f != null && f !== "" ? [f] : []));
     const trees: Near[] = [];
 
     for (const f of [...new Set(folders)].slice(0, 8)) {
@@ -294,17 +295,17 @@ export default class NewSpace {
       const paths = worktreePaths(r.stdout);
 
       // The first is the main checkout; the rest are linked worktrees.
-      paths.forEach((p, i) => trees.push({ path: p, worktree: i > 0 }));
+      Arr.forEach(paths, (p, i) => trees.push({ path: p, worktree: i > 0 }));
     }
 
-    const parents = nearParents([...folders, ...trees.flatMap((t) => (t.worktree ? [] : [t.path]))], this.home).slice(0, 6);
+    const parents = nearParents([...folders, ...Arr.flatMap(trees, (t) => (t.worktree === true ? [] : [t.path]))], this.home).slice(0, 6);
     let beside: Near[] = [];
 
-    if (parents.length) {
+    if (parents.length !== 0) {
       const all = await run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git"]);
       const files = await run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git", "-type", "f"]);
 
-      beside = checkoutsFrom(all.stdout, new Set(files.stdout.split("\n").flatMap((l) => (l.trim() ? [l.trim()] : []))));
+      beside = checkoutsFrom(all.stdout, new Set(Arr.flatMap(Str.split(files.stdout, "\n"), (l) => (Str.trim(l) !== "" ? [Str.trim(l)] : []))));
     }
 
     this.found.near = [...trees, ...beside];
@@ -318,9 +319,9 @@ export default class NewSpace {
   list(dir: string, cx: Context | null): Listing | "asking" {
     const known = this.lists.get(dir);
 
-    if (known) return known;
+    if (known != null) return known;
 
-    if (!cx) return "asking"; // drawing: changed() asks
+    if (cx == null) return "asking"; // drawing: changed() asks
 
     this.lists.set(dir, "asking");
     cx.spawn(async (later) => {
@@ -333,14 +334,14 @@ export default class NewSpace {
 
         ok = r.code === 0;
 
-        const [ds = "", gs = ""] = r.stdout.split("::");
+        const [ds = "", gs = ""] = Str.split(r.stdout, "::");
 
-        names = ds.split("\n").flatMap((l) => {
-          const n = l.trim().replace(/^\.\//, "");
+        names = Arr.flatMap(Str.split(ds, "\n"), (l) => {
+          const n = Str.replace(/^\.\//, "")(Str.trim(l));
 
-          return n ? [n] : [];
+          return n !== "" ? [n] : [];
         });
-        git = new Set(gs.split("\n").flatMap((l) => (l.trim() ? [l.trim().replace(/^\.\//, "").replace(/\/?\.git$/, "") || "."] : [])));
+        git = new Set(Arr.flatMap(Str.split(gs, "\n"), (l) => (Str.trim(l) !== "" ? [Str.replace(/\/?\.git$/, "")(Str.replace(/^\.\//, "")(Str.trim(l))) || "."] : [])));
       } catch {
         /* an empty list says it */
       }
@@ -366,7 +367,7 @@ export default class NewSpace {
       // Nothing under it: the typed path itself, looked for on enter.
       const typed = untilde(q, this.home);
 
-      if (!rows.length && typed !== this.home) rows.push({ path: typed, name: folderName(typed, this.home), from: "typed", tag: "", hits: [] });
+      if (rows.length === 0 && typed !== this.home) rows.push({ path: typed, name: folderName(typed, this.home), from: "typed", tag: "", hits: [] });
 
       return { path: true, dir, rows, empty: !got.ok || rows[0]?.from === "typed" };
     }
@@ -374,12 +375,12 @@ export default class NewSpace {
     const f = this.found;
 
     const list = sources({
-      here: f.here ? { path: f.here, branch: f.hereBranch ?? null } : null,
-      spaces: f.spaces, near: f.near, recent: this.space ? [] : readSharedList(shared, RECENT_KEY), home: this.home, git: f.git,
+      here: f.here != null && f.here !== "" ? { path: f.here, branch: f.hereBranch ?? null } : null,
+      spaces: f.spaces, near: f.near, recent: this.space != null ? [] : readSharedList(shared, RECENT_KEY), home: this.home, git: f.git,
     });
 
-    const now = this.space ? spaceFolder(this.space, panes()) : null;
-    const withNow: FolderRow[] = now && now !== this.home ? [{ path: now, name: folderName(now, this.home), from: "now", tag: "now" }, ...list.filter((r) => r.path !== now)] : list;
+    const now = this.space != null ? spaceFolder(this.space, panes()) : null;
+    const withNow: FolderRow[] = now != null && now !== "" && now !== this.home ? [{ path: now, name: folderName(now, this.home), from: "now", tag: "now" }, ...Arr.filter(list, (r) => r.path !== now)] : list;
 
     return { path: false, rows: rank(withNow, q, this.home) };
   }
@@ -388,11 +389,11 @@ export default class NewSpace {
   rows(cx: Context | null): FolderView & { readonly all: PickRow[] } {
     const f = this.folderRows(cx);
 
-    const loose: PickRow = this.space
+    const loose: PickRow = this.space != null
       ? { id: "loose", kind: "loose", name: "no folder", say: "detach: back to ~, no project" }
       : { id: "loose", kind: "loose", name: "no folder", say: "starts in ~, belongs to no project" };
 
-    return { ...f, all: [...f.rows.map((r): PickRow => ({ ...r, id: r.path, kind: "folder" })), { id: "browse", kind: "browse", name: "browse…", say: "the system's folder browser" }, loose] };
+    return { ...f, all: [...Arr.map(f.rows, (r): PickRow => ({ ...r, id: r.path, kind: "folder" })), { id: "browse", kind: "browse", name: "browse…", say: "the system's folder browser" }, loose] };
   }
 
   // ---- acting
@@ -434,7 +435,7 @@ export default class NewSpace {
 
   /** Tab: the cursor row's path in the field, listing inside it. Shift-tab: one folder up. */
   tab(back: boolean, cx: Context): void {
-    if (this.naming) return;
+    if (this.naming != null) return;
 
     if (back) {
       if (isPath(this.query)) this.setQuery(up(this.query), cx);
@@ -451,7 +452,7 @@ export default class NewSpace {
 
   /** Esc: from the name back to the list, else closed. */
   escape(cx: Context): void {
-    if (this.naming) {
+    if (this.naming != null) {
       this.naming = null;
       this.error = "";
       this.focusField();
@@ -466,7 +467,7 @@ export default class NewSpace {
   move(by: number, cx: Context): void {
     const n = this.rows(cx).all.length;
 
-    this.cursor = n ? (((this.cursor + by) % n) + n) % n : 0;
+    this.cursor = n !== 0 ? (((this.cursor + by) % n) + n) % n : 0;
     this.reveal = true; // the render brings its row into view (render: its child's index)
     cx.notify();
   }
@@ -475,7 +476,7 @@ export default class NewSpace {
   enter(secondary: boolean, cx: Context): void {
     if (this.done || this.busy) return;
 
-    if (this.naming) {
+    if (this.naming != null) {
       this.make(this.naming.folder, this.nameInput?.value() ?? "");
 
       return;
@@ -484,7 +485,7 @@ export default class NewSpace {
     const { all } = this.rows(cx);
     const row = all[this.cursor];
 
-    if (!row) return;
+    if (row == null) return;
 
     if (row.kind === "browse") {
       this.browse(secondary, cx);
@@ -494,7 +495,7 @@ export default class NewSpace {
 
     const folder = row.kind === "folder" ? row.path : null;
 
-    if (secondary && !this.space) this.askName(folder, cx);
+    if (secondary && this.space == null) this.askName(folder, cx);
     else if (row.kind === "folder" && row.from === "typed") this.checkThen(row.path, () => this.make(folder, ""), cx);
     else this.make(folder, "");
   }
@@ -502,7 +503,7 @@ export default class NewSpace {
   /** cmd-enter: the folder kept, a name asked for (its folder's in the field). */
   askName(folder: string | null, cx: Context): void {
     this.naming = { folder };
-    this.nameInput?.set_value(folder ? folderName(folder, this.home) : "");
+    this.nameInput?.set_value(folder != null && folder !== "" ? folderName(folder, this.home) : "");
 
     const n = this.nameInput?.value().length ?? 0;
 
@@ -547,7 +548,7 @@ export default class NewSpace {
   make(folder: string | null, name: string): void {
     if (this.done) return;
 
-    if (this.space) {
+    if (this.space != null) {
       if (isDock(this.space)) {
         this.close();
 
@@ -559,7 +560,7 @@ export default class NewSpace {
       run("space.new", newArgs(folder, name, this.home));
     }
 
-    if (folder && !this.on) setShared(RECENT, remember(readSharedList(shared, RECENT_KEY), folder));
+    if (folder != null && folder !== "" && (this.on == null || this.on === "")) setShared(RECENT, remember(readSharedList(shared, RECENT_KEY), folder));
 
     this.close();
   }
@@ -567,17 +568,17 @@ export default class NewSpace {
   browse(secondary: boolean, cx: Context): void {
     this.busy = true;
     cx.spawn(async (later) => {
-      const folder = await pickFolder({ prompt: this.space ? `Attach ${this.space.name} to` : "Start the new space in" });
+      const folder = await pickFolder({ prompt: this.space != null ? `Attach ${this.space.name} to` : "Start the new space in" });
 
       this.busy = false;
 
-      if (!folder || this.done) {
+      if (folder == null || folder === "" || this.done) {
         later.notify();
 
         return;
       }
 
-      if (secondary && !this.space) this.askName(folder, later);
+      if (secondary && this.space == null) this.askName(folder, later);
       else this.make(folder, "");
     });
   }
@@ -606,7 +607,7 @@ export default class NewSpace {
       return true;
     }
 
-    if (this.naming) return false;
+    if (this.naming != null) return false;
 
     if (k === "down" || (ctrl && (k === "n" || k === "j"))) {
       this.move(1, cx);
@@ -659,10 +660,10 @@ export default class NewSpace {
 
     if (path) items.push(div().id("ns-sec-in").px(12).pt(8).pb(3).flex_none().child(eyebrow(t, `in ${tail(tilde(dir, this.home), 40)}`)));
 
-    all.forEach((r, i) => {
+    Arr.forEach(all, (r, i) => {
       if (r.kind !== "folder" && lastFrom !== "end") {
-        if (asking) items.push(div().id("ns-asking").px(12).h(ROW).flex().items_center().text_size(11).text_color(t.dim).child("looking…"));
-        else if (path && view.empty) {
+        if (asking === true) items.push(div().id("ns-asking").px(12).h(ROW).flex().items_center().text_size(11).text_color(t.dim).child("looking…"));
+        else if (path === true && view.empty === true) {
           items.push(div().id("ns-none").px(12).h(ROW).flex().items_center().text_size(11).text_color(t.dim)
             .child(`nothing in ${tail(tilde(dir, this.home), 24)} starts with "${splitPath(this.query, this.home).prefix}"`));
         }
@@ -671,14 +672,14 @@ export default class NewSpace {
         lastFrom = "end";
       }
 
-      if (r.kind === "folder" && !path && !this.query.trim() && r.from !== lastFrom) {
+      if (r.kind === "folder" && !path && Str.trim(this.query) === "" && r.from !== lastFrom) {
         items.push(div().id(`ns-sec-${r.from}`).px(12).pt(8).pb(3).flex_none().child(eyebrow(t, SECTIONS.get(r.from) ?? r.from)));
         lastFrom = r.from;
       }
 
       if (i === this.cursor) cursorChild = items.length;
 
-      items.push(this.row(t, r, i, i === this.cursor && !this.naming));
+      items.push(this.row(t, r, i, i === this.cursor && this.naming == null));
     });
 
     return { items, cursorChild };
@@ -696,20 +697,20 @@ export default class NewSpace {
     // The list's children are its rows and its section heads and rule, and
     // scroll_to_item counts children: the cursor's row goes by its child
     // index, whole; on the first row the list's top (its head) shows too.
-    if (this.reveal && !this.naming && cursorChild >= 0) {
+    if (this.reveal && this.naming == null && cursorChild >= 0) {
       this.reveal = false;
       this.scroll?.scroll_to_item(this.cursor === 0 ? 0 : cursorChild);
     }
 
     const cursorRow = all[this.cursor];
-    const full = this.naming || !cursorRow || cursorRow.kind !== "folder" ? (this.naming ? "" : ghost(this.query, null, this.home)) : ghost(this.query, cursorRow, this.home);
+    const full = this.naming != null || cursorRow == null || cursorRow.kind !== "folder" ? (this.naming != null ? "" : ghost(this.query, null, this.home)) : ghost(this.query, cursorRow, this.home);
     const naming = this.naming;
     const scroll = this.scroll;
     const list = v_flex().id("ns-list").py(2).max_h(LIST_MAX + 4 * SEC).overflow_y_scroll();
 
-    const body = naming
+    const body = naming != null
       ? v_flex().id("ns-naming").py(4).child(this.row(t, { id: "in", kind: "folder", name: "in", path: naming.folder ?? this.home, from: "self", tag: "", hits: [] }, 0, false))
-      : (scroll ? list.track_scroll(scroll) : list).children(items);
+      : (scroll != null ? list.track_scroll(scroll) : list).children(items);
 
     const escape = (cx: Context) => {
       this.escape(cx);
@@ -733,8 +734,8 @@ export default class NewSpace {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(pickerHead(t, this.space ? `attach ${this.space.name} to` : "new space", naming ? fieldBox(t, this.nameInput, "name") : fieldBox(t, this.input, null), escape))
+      .child(pickerHead(t, this.space != null ? `attach ${this.space.name} to` : "new space", naming != null ? fieldBox(t, this.nameInput, "name") : fieldBox(t, this.input, null), escape))
       .child(body)
-      .child(pickerFoot(t, { say: this.say(all), error: Boolean(this.error), ghost: full.length > 16 ? `${full.slice(0, 14)}…/` : full, naming: Boolean(naming), attaching: Boolean(this.space) }));
+      .child(pickerFoot(t, { say: this.say(all), error: Boolean(this.error), ghost: full.length > 16 ? `${Str.slice(0, 14)(full)}…/` : full, naming: Boolean(naming), attaching: Boolean(this.space) }));
   }
 }

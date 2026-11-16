@@ -67,15 +67,15 @@ export default class Nocturne extends View {
     // The layout's terminal_menu and toast_mod open this mod with Fireflies' own
     // props, no role: a menu's { tab, target }, a notification's { title, ... }.
     // Its prompt_mod / confirm_mod / palette_mod say which with `dialog`.
-    const name = pr.role ?? pr.dialog ?? (pr.tab ? "menu" : pr.title !== undefined ? "toast" : undefined);
-    const R = name ? ROLES.get(name) : undefined;
+    const name = pr.role ?? pr.dialog ?? (pr.tab != null && pr.tab !== "" ? "menu" : pr.title !== undefined ? "toast" : undefined);
+    const R = name != null && name !== "" ? ROLES.get(name) : undefined;
 
-    this.role = R ? new R() : null;
+    this.role = R != null ? new R() : null;
     this.role?.init?.(pr, cx);
   }
 
   override render(cx: Context): Element {
-    if (!this.role) {
+    if (this.role == null) {
       const p = props();
 
       return div().child(`nocturne: no role "${isRoleProps(p) ? (p.role ?? "undefined") : "undefined"}"`);

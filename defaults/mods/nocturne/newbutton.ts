@@ -39,14 +39,14 @@ const tree = (): LayoutNode | null => {
 
 /** The layout block showing "+ new" (shown, not hidden), or null. */
 export function newButtonNode(n: LayoutNode | null = tree()): LayoutNode | null {
-  if (!n || n.hidden) return null;
+  if (n == null || n.hidden === true) return null;
 
   if (n.content?.mod === "nocturne" && n.content.props?.role === ROLE) return n;
 
   for (const c of n.children ?? []) {
     const f = newButtonNode(c);
 
-    if (f) return f;
+    if (f != null) return f;
   }
 
   return null;
@@ -56,7 +56,7 @@ export function newButtonNode(n: LayoutNode | null = tree()): LayoutNode | null 
 function fit(width: number): void {
   const node = newButtonNode();
 
-  if (!node?.id || !(width > 0)) return;
+  if (node?.id == null || node?.id === "" || !(width > 0)) return;
 
   const px = Math.round(width / (settings().zoom || 1)) + END;
 

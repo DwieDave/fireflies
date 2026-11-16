@@ -18,6 +18,7 @@ import { CURSOR_KEY } from "./nav.ts";
 import { mark, middleCloses, paneMenu, paneName } from "./header.ts";
 import type { MiddleHeld } from "./header.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option } from "effect";
 
 
 /** A chip's props from the app: its pane. */
@@ -35,9 +36,9 @@ export default class Parked {
     const t = theme();
     const pr = props();
     const pane = isChipProps(pr) ? pr.pane : undefined;
-    const p = panes().find((x) => x.pane === pane);
+    const p = Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === pane));
 
-    if (!p) return div();
+    if (p == null) return div();
 
     const c = readShared(shared, CURSOR_KEY, null);
     const on = c?.region === "parked" && c.pane === p.pane;

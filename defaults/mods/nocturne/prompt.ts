@@ -18,6 +18,7 @@ import type { OverlaySpec } from "herdr";
 import { isBoolean, isString, literal, nullable, object, oneOf, readSharedMap, sharedMapKey, writeSharedMap } from "./guard.ts";
 import type { Guarded } from "./guard.ts";
 import { isLabels } from "./guards.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** A copy of ../scripts/nix.ts SUDO_PROMPT (a mod can't import another's files). */
 export const SUDO_PROMPT = "password to activate (sudo): ";
@@ -37,7 +38,7 @@ const PROMPTS_KEY = sharedMapKey(PROMPTS, isPromptWindow);
 const promptsNow = (): Map<string, PromptWindow> => new Map(readSharedMap(shared, PROMPTS_KEY));
 
 /** A window's overlay id, if it has one open. */
-const idOf = (w: PromptWindow | undefined): string | null => (w && "id" in w ? w.id : null);
+const idOf = (w: PromptWindow | undefined): string | null => (w != null && "id" in w ? w.id : null);
 
 export const PROMPT_W = 440;
 export const PROMPT_H = 34 + 58;
@@ -45,10 +46,10 @@ export const PROMPT_H = 34 + 58;
 /** Whether a terminal's screen is waiting for the password: its last line is
  *  the prompt, or sudo's "Sorry, try again." just before it asks again. */
 export function asking(screen: string | null | undefined): boolean {
-  const lines = (screen ?? "").split("\n").map((l) => l.replace(/\s+$/, "")).filter(Boolean);
+  const lines = Arr.filter(Arr.map(Str.split((screen ?? ""), "\n"), (l) => Str.replace(/\s+$/, "")(l)), Boolean);
   const last = lines[lines.length - 1] ?? "";
 
-  return last.endsWith(SUDO_PROMPT.trim()) || /^Sorry, try again\.?$/.test(last);
+  return Str.endsWith(Str.trim(SUDO_PROMPT))(last) || /^Sorry, try again\.?$/.test(last);
 }
 
 /** The small window: a bar (scripts with { password }) over the terminal. */
@@ -75,9 +76,9 @@ let busy = false;
 
 /** Opens and closes the small windows for the live switch runs' prompts. */
 export async function watchPrompts(): Promise<void> {
-  const live = terminals().filter((t) => isRun(t)).filter((t) => t.labels?.["nocturne.script.plan"]);
+  const live = Arr.filter(Arr.filter(terminals(), (t) => isRun(t)), (t) => (t.labels?.["nocturne.script.plan"] ?? "") !== "");
 
-  if (busy || (!live.length && !promptsNow().size)) return;
+  if (busy || (live.length === 0 && promptsNow().size === 0)) return;
 
   busy = true;
 
@@ -91,7 +92,7 @@ export async function watchPrompts(): Promise<void> {
       const mine = now.get(t.address);
 
       if (asking(r.stdout)) {
-        if (mine || t.floating) continue;
+        if (mine != null || t.floating === true) continue;
 
         // Claimed before it opens, so another copy of the strip doesn't open one too.
         writeSharedMap(setShared, PROMPTS_KEY, now.set(t.address, { id: null }));
@@ -102,7 +103,7 @@ export async function watchPrompts(): Promise<void> {
       } else {
         const id = idOf(mine);
 
-        if (id) {
+        if (id != null && id !== "") {
           closeOverlay(id);
           now.delete(t.address);
           writeSharedMap(setShared, PROMPTS_KEY, now);
@@ -112,17 +113,17 @@ export async function watchPrompts(): Promise<void> {
 
     // A run that ended takes its window with it (an overlay with its terminal closes by itself).
     const left = promptsNow();
-    const gone = [...left.keys()].filter((a) => !live.some((t) => t.address === a));
+    const gone = Arr.filter([...left.keys()], (a) => !Arr.some(live, (t) => t.address === a));
 
     for (const a of gone) {
       const id = idOf(left.get(a));
 
-      if (id) closeOverlay(id);
+      if (id != null && id !== "") closeOverlay(id);
 
       left.delete(a);
     }
 
-    if (gone.length) writeSharedMap(setShared, PROMPTS_KEY, left);
+    if (gone.length !== 0) writeSharedMap(setShared, PROMPTS_KEY, left);
   } finally {
     busy = false;
   }

@@ -23,6 +23,7 @@ import { argsOf, commandOf, isStoredCommand, storedCommand } from "./guards.ts";
 import type { Command } from "./guards.ts";
 import { ART, dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option } from "effect";
 
 // The level's theme color: the same words the fireflies use for status.
 const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = new Map([["error", "blocked"], ["warning", "working"], ["success", "done"], ["info", "accent"]]);
@@ -47,7 +48,7 @@ export interface ToastProps {
 function toastOf(p: Guarded<typeof isToastProps>): ToastProps {
   const { action, ...rest } = p;
 
-  return { ...rest, action: action ? commandOf(action) : null };
+  return { ...rest, action: action != null ? commandOf(action) : null };
 }
 
 /** This toast's props, proven (else none). */
@@ -83,19 +84,19 @@ const TOASTS_KEY = sharedListKey(TOASTS, isListed);
 // A toast that went without saying so (the app quit) is forgotten after this.
 const STALE = 10 * 60_000;
 
-const listed = (): Listed[] => readSharedList(shared, TOASTS_KEY).flatMap((x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action ? commandOf(x.action) : null }] : []));
-const store = (list: readonly Listed[]) => setShared(TOASTS, list.map((x) => ({ overlay: x.overlay, action: x.action ? storedCommand(x.action) : null, at: x.at })));
+const listed = (): Listed[] => Arr.flatMap(readSharedList(shared, TOASTS_KEY), (x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
+const store = (list: readonly Listed[]) => setShared(TOASTS, Arr.map(list, (x) => ({ overlay: x.overlay, action: x.action != null ? storedCommand(x.action) : null, at: x.at })));
 
 /** What a click on a toast does: its request's overview, else its action; then it goes. */
 export function act(p: Pick<ToastProps, "action" | "overlay">): void {
   const ask = request(p);
 
-  if (ask) {
+  if (ask != null) {
     writeShared(setShared, OPEN, { terminal: ask.address, at: Date.now() });
     run("notifications.open");
-  } else if (p.action?.name) run(p.action.name, argsOf(p.action));
+  } else if (p.action?.name != null && p.action?.name !== "") run(p.action.name, argsOf(p.action));
 
-  if (p.overlay) closeOverlay(p.overlay);
+  if (p.overlay != null && p.overlay !== "") closeOverlay(p.overlay);
 }
 
 /** nocturne.toast (run the newest toast's action) and nocturne.toast-close /
@@ -103,9 +104,9 @@ export function act(p: Pick<ToastProps, "action" | "overlay">): void {
 export function toastKey(command: string): boolean {
   const last = listed().at(-1);
 
-  if (!last) return false;
+  if (last == null) return false;
 
-  store(listed().filter((x) => x.overlay !== last.overlay));
+  store(Arr.filter(listed(), (x) => x.overlay !== last.overlay));
 
   if (command === "toast") act(last);
   else closeOverlay(last.overlay);
@@ -121,23 +122,23 @@ function request(p: Pick<ToastProps, "action">): Item | null {
 
   const terminal = action.args?.get("terminal");
 
-  return readSharedList(shared, ITEMS).find((x) => x.address === terminal && x.type !== "other") ?? null;
+  return Option.getOrNull(Arr.findFirst(readSharedList(shared, ITEMS), (x) => x.address === terminal && x.type !== "other"));
 }
 
 export default class Toast {
   init(raw: Props | undefined): void {
     const overlay = isToastProps(raw) ? raw.overlay : undefined;
 
-    if (!overlay) return;
+    if (overlay == null || overlay === "") return;
 
-    store([...listed().filter((x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: Date.now() }]);
+    store([...Arr.filter(listed(), (x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: Date.now() }]);
   }
 
   /** The toast is going (timed out, clicked, dismissed): off the list. */
   closing(): void {
     const id = toastProps().overlay;
 
-    if (listed().some((x) => x.overlay === id)) store(listed().filter((x) => x.overlay !== id));
+    if (Arr.some(listed(), (x) => x.overlay === id)) store(Arr.filter(listed(), (x) => x.overlay !== id));
   }
 
   render(): Element {
@@ -147,7 +148,7 @@ export default class Toast {
     const color = t[COLOR.get(p.level ?? "") ?? "accent"];
     const urgent = p.level === "error" || p.level === "warning";
 
-    const mark = p.icon
+    const mark = p.icon != null && p.icon !== ""
       ? image(p.icon).size(16).flex_none()
       : svg(`${ART}/pip.svg`).size(8).flex_none().text_color(color)
         .when(urgent, (el) => el.loop("opacity", { from: 0.25, to: 1, period: p.level === "error" ? 700 : 1400, easing: "linear" }));

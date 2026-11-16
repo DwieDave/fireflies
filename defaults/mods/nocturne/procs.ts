@@ -21,6 +21,7 @@ import { isTerminal } from "./guards.ts";
 import type { Terminal } from "./guards.ts";
 import { ART, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** The deck's two tabs. */
 const isDeckTab = literal("procs", "ports");
@@ -55,10 +56,10 @@ export interface ProcsOpening {
 export function toggleProcs({ centered = false, at = null, wasOpen = false, tab = null }: ProcsOpening = {}): void {
   const open = procsOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     const d = readShared(shared, DECK_KEY, null);
 
-    if (tab && d && d.tab !== tab) {
+    if (tab != null && d != null && d.tab !== tab) {
       writeShared(setShared, DECK_KEY, { ...d, want: tab, beat: Date.now() });
 
       return;
@@ -75,7 +76,7 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
   const props = { tab: tab ?? "procs" };
   const kind = centered ? "dialog" : "popup";
 
-  const id = openOverlay(keyedSpec(at && !centered
+  const id = openOverlay(keyedSpec(at != null && !centered
     ? { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
@@ -87,21 +88,21 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
 export function procsOpen(): string | null {
   const d = readShared(shared, DECK_KEY, null);
 
-  return d?.id && Date.now() - (d.beat ?? 0) < 6000 ? d.id : null;
+  return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 6000 ? d.id : null;
 }
 
 /** Listening ports whose process runs in one of `terms` (live local terminals' records). */
 export function countPorts(text: string | null | undefined, terms: readonly Terminal[]): number {
-  const [ps = "", lsof = ""] = (text ?? "").split(SEP);
+  const [ps = "", lsof = ""] = Str.split((text ?? ""), SEP);
   const parent = new Map<number, number>();
 
-  for (const line of ps.split("\n")) {
+  for (const line of Str.split(ps, "\n")) {
     const m = /^\s*(\d+)\s+(\d+)/.exec(line);
 
-    if (m) parent.set(Number(m[1]), Number(m[2]));
+    if (m != null) parent.set(Number(m[1]), Number(m[2]));
   }
 
-  const roots = new Set(terms.flatMap((t) => (t.pid && !t.address.includes("/") && t.state !== "finished" ? [t.pid] : [])));
+  const roots = new Set(Arr.flatMap(terms, (t) => (t.pid != null && t.pid !== 0 && !Str.includes("/")(t.address) && t.state !== "finished" ? [t.pid] : [])));
 
   const ours = (pid: number) => {
     const seen = new Set<number>();
@@ -118,12 +119,12 @@ export function countPorts(text: string | null | undefined, terms: readonly Term
   const ports = new Set<number>();
   let pid: number | null = null;
 
-  for (const line of lsof.split("\n")) {
-    if (line[0] === "p") pid = Number(line.slice(1));
+  for (const line of Str.split(lsof, "\n")) {
+    if (line[0] === "p") pid = Number(Str.slice(1)(line));
     else if (line[0] === "n" && pid != null && ours(pid)) {
       const m = /:(\d+)$/.exec(line);
 
-      if (m) ports.add(Number(m[1]));
+      if (m != null) ports.add(Number(m[1]));
     }
   }
 
@@ -136,14 +137,14 @@ let reading = false;
 export async function readCount(now = Date.now()): Promise<void> {
   const c = readShared(shared, COUNT_KEY, null);
 
-  if (reading || (c && now - (c.at ?? 0) < 10000)) return;
+  if (reading === true || (c && now - (c.at ?? 0) < 10000)) return;
 
   reading = true;
 
   try {
     const r = await exec("sh", ["-c", PORTS_PROBE], { timeout: 10000 });
 
-    writeShared(setShared, COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, terminals().filter((t) => isTerminal(t))) });
+    writeShared(setShared, COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, Arr.filter(terminals(), (t) => isTerminal(t))) });
   } catch {
     /* no count: the mark alone */
   } finally {
@@ -159,11 +160,11 @@ export function procsControl(t: Theme, tool: ToolButton): Element {
 
   const open = Boolean(procsOpen());
   const n = readShared(shared, COUNT_KEY, null)?.n ?? 0;
-  const tip = n ? `Processes and ports · ${n} listening` : "Processes and ports";
+  const tip = n !== 0 ? `Processes and ports · ${n} listening` : "Processes and ports";
   const mark = svg(`${ART}/tree.svg`).size(9).text_color(open ? t.accent : t.muted);
   const press = (e: MouseButtonEvent | undefined, wasOpen: boolean) => toggleProcs({ at: dropAt(e), wasOpen });
 
-  return n
+  return n !== 0
     ? tool(t, "tab-procs", open, open ? null : tip, press, mark, div().text_size(11).text_color(t.ansi6).child(`:${n}`))
     : tool(t, "tab-procs", open, open ? null : tip, press, mark);
 }

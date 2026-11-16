@@ -19,6 +19,7 @@ import type { Here } from "./panels.ts";
 import { here } from "./panels.ts";
 import { locate } from "@fireflies/scratch";
 import type { Note } from "@fireflies/scratch";
+import { String as Str } from "effect";
 
 /** The folder whose repository the note is for: the focused pane's, else the space's, else home. */
 export function scratchFolder(h: Here = here()): string {
@@ -60,7 +61,7 @@ async function findNote(): Promise<{ readonly h: Here; readonly note: Note } | n
 
     const note = await locate({ exec, appHome: herdr.appHome(), readTextFile: herdr.readTextFile, writeTextFile: herdr.writeTextFile }, scratchFolder(h), h.on);
 
-    if (gitError) {
+    if (gitError !== null) {
       try {
         herdr.notify({ title: "scratchpad: git didn't answer", body: `this folder's own note (${gitError})`, level: "warning" });
       } catch {
@@ -81,7 +82,7 @@ async function findNote(): Promise<{ readonly h: Here; readonly note: Note } | n
 export async function openScratchpad(inTab = false): Promise<string | null> {
   const found = await findNote();
 
-  if (!found) return null;
+  if (found == null) return null;
 
   const { h, note } = found;
 
@@ -91,7 +92,7 @@ export async function openScratchpad(inTab = false): Promise<string | null> {
     const args: EditorOpen = { path: note.path };
 
     if (inTab) args.in = "tab";
-    else if (h.pane) args.pane = h.pane;
+    else if (h.pane != null && h.pane !== "") args.pane = h.pane;
 
     herdr.run("editor.open", args);
   } catch (cause) {
@@ -107,7 +108,7 @@ export async function openScratchpad(inTab = false): Promise<string | null> {
 const tilde = (path: string): string => {
   const home = herdr.home();
 
-  return home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+  return home !== "" && Str.startsWith(`${home}/`)(path) ? `~${Str.slice(home.length)(path)}` : path;
 };
 
 /** The note's path to the clipboard (nocturne.scratchpad-copy-path), to hand it to an agent; a
@@ -116,7 +117,7 @@ const tilde = (path: string): string => {
 export async function copyScratchpadPath(cx: { write_to_clipboard(text: string): void }): Promise<string | null> {
   const found = await findNote();
 
-  if (!found) return null;
+  if (found == null) return null;
 
   const { path } = found.note;
 

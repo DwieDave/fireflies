@@ -31,6 +31,7 @@ import { ART, dither, pip, tracked } from "./kit.ts";
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str } from "effect";
 
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
@@ -54,7 +55,7 @@ export const updateShown = (): boolean => {
 export function dismissUpdate(): boolean {
   const d = readShared(shared, UPDATE_SHOWN, null);
 
-  if (!d || readShared(shared, DISMISSED, null) === d) return false;
+  if (d == null || d === "" || readShared(shared, DISMISSED, null) === d) return false;
 
   writeShared(setShared, DISMISSED, d);
 
@@ -101,7 +102,7 @@ const fly = (size: number) => image(`${ART}/fireflies.svg`).size(size).flex_none
 /** A line with a status pip in front: what a firefly's glow means. */
 function bullet(t: Theme, status: Status | null, title: string, body: string): Element {
   return h_flex().gap(12).items_start()
-    .child(div().w(14).pt(5).flex_none().flex().justify_center().child(status ? pip(t, status, 7) : svg(`${ART}/pip.svg`).size(7).text_color(t.accent)))
+    .child(div().w(14).pt(5).flex_none().flex().justify_center().child(status != null ? pip(t, status, 7) : svg(`${ART}/pip.svg`).size(7).text_color(t.accent)))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().text_size(12).text_color(t.foreground).child(title))
       .child(div().text_size(11).line_height("17px").text_color(t.muted).child(body)));
@@ -116,7 +117,7 @@ export const WHATS_NEW_KEYS: readonly HelpLine[] = [["j k  ↑ ↓", "step throu
   ["⏎ esc q", "close (esc q: keys away first)"], ["?", "keys"]];
 
 const para = (t: Theme, text: string) => div().text_size(12).line_height("19px").text_color(t.muted).child(text);
-const eyebrow = (t: Theme, text: string) => div().text_size(10).text_color(t.muted).child(text.toUpperCase());
+const eyebrow = (t: Theme, text: string) => div().text_size(10).text_color(t.muted).child(Str.toUpperCase(text));
 
 /** A screen's overlay, from its props. */
 const isOverlayProps = object({ overlay: isString });
@@ -163,7 +164,7 @@ export class Welcome {
       const r = await hc(["machine", "ls", "--json"]).catch(() => null);
       const list = r?.code === 0 ? parseJson(r.stdout, isMachineList) : undefined;
 
-      this.machines = (list?.machines ?? []).filter((m) => !m.temporary);
+      this.machines = (list?.machines ?? []).filter((m) => m.temporary !== true);
       soon.notify();
     });
 
@@ -227,7 +228,7 @@ export class Welcome {
       .child(para(t, "A server or a Mac mini runs its own herdr-core, so its agents keep going while this laptop sleeps. Add one from your ssh config: it gets its own spaces in the sidebar."))
       .child(v_flex().border(1).border_color(edge(t))
         .child(this.machineRow(t, "this computer", "here", true))
-        .children(this.machines.map((m) => this.machineRow(t, m.name, m.state === "connected" ? "connected" : (m.state ?? "offline").replace(/_/g, " "), m.state === "connected")))
+        .children(Arr.map(this.machines, (m) => this.machineRow(t, m.name, m.state === "connected" ? "connected" : Str.replace(/_/g, " ")((m.state ?? "offline")), m.state === "connected")))
         .child(h_flex().id("w-add-machine").h(34).px(10).gap(10).items_center().cursor_pointer().text_size(12).text_color(t.accent)
           .hover((s) => s.bg(edge(t)))
           .on_mouse_down("left", stop)
@@ -237,7 +238,7 @@ export class Welcome {
   }
 
   pageThree(t: Theme): Element {
-    const key = (action: string) => keys().find((b) => b.section === "global" && b.action === action)?.keys;
+    const key = (action: string) => Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.section === "global" && b.action === action))?.keys;
 
     const row = (k: string | undefined, what: string) => h_flex().h(24).gap(12).items_center()
       .child(div().w(120).flex_none().text_size(11).text_color(t.accent).child(k ?? "—"))
@@ -274,7 +275,7 @@ export class Welcome {
     };
 
     const dots = h_flex().gap(6).items_center()
-      .children(Array.from({ length: PAGES }, (_, i) => i + 1).map((p) => (p === this.page
+      .children(Arr.map(Array.from({ length: PAGES }, (_, i) => i + 1), (p) => (p === this.page
         ? pip(t, "done", 8) : svg(`${ART}/pip.svg`).size(6).flex_none().text_color(edge(t)))));
 
     const last = this.page === PAGES;
@@ -286,10 +287,10 @@ export class Welcome {
         // The keys overview (keyhelp.ts): ? opens it, ? esc q close it; meanwhile it takes every key.
         const help = keysKey(e, this.keysShown);
 
-        if (help || this.keysShown) {
-          if (help) this.keysShown = help === "toggle" ? !this.keysShown : false;
+        if (help != null || this.keysShown) {
+          if (help != null) this.keysShown = help === "toggle" ? !this.keysShown : false;
 
-          if (help || !(m.control || m.alt || m.platform)) {
+          if (help != null || !(m.control || m.alt || m.platform)) {
             cx.stop_propagation();
             cx.notify();
           }
@@ -336,8 +337,8 @@ export class Welcome {
         .child(div().flex_1())
         .when(this.page > 1, (el) => el.child(button(t, "w-back", "back", t.muted, false, (cx) => go(this.page - 1, cx))))
         .child(last
-          ? button(t, "w-start", spaces().length ? "done" : "open a space", t.accent, true, () => this.start())
-          : button(t, "w-next", this.page === 2 && !this.machines.length ? "not now →" : "next →", t.accent, true, (cx) => go(this.page + 1, cx))));
+          ? button(t, "w-start", spaces().length !== 0 ? "done" : "open a space", t.accent, true, () => this.start())
+          : button(t, "w-next", this.page === 2 && this.machines.length === 0 ? "not now →" : "next →", t.accent, true, (cx) => go(this.page + 1, cx))));
   }
 }
 
@@ -361,7 +362,7 @@ const isReleaseNote = object({ version: isString }, {
 
 /** A release's notes as handed over, every field there. */
 function noteOf(n: Guarded<typeof isReleaseNote>): ReleaseNote {
-  const items = (n.items ?? []).map((i) => ({ headline: i.headline ?? "", detail: i.detail ?? "", fixed: i.fixed ?? false, media: [...(i.media ?? [])] }));
+  const items = Arr.map((n.items ?? []), (i) => ({ headline: i.headline ?? "", detail: i.detail ?? "", fixed: i.fixed ?? false, media: [...(i.media ?? [])] }));
 
   return { version: n.version, date: n.date ?? "", items, spotlight: n.spotlight ?? false };
 }
@@ -381,8 +382,8 @@ export class WhatsNew {
   init(_props: Props | undefined, cx: Context): void {
     const p = props();
 
-    this.notes = ((isNotesProps(p) ? p.notes : undefined) ?? []).map((n) => noteOf(n));
-    presentUpdateNotes(this.notes.flatMap((n) => (n.spotlight ? [n.version] : [])));
+    this.notes = Arr.map(((isNotesProps(p) ? p.notes : undefined) ?? []), (n) => noteOf(n));
+    presentUpdateNotes(Arr.flatMap(this.notes, (n) => (n.spotlight ? [n.version] : [])));
 
     const handle = cx.focus_handle();
 
@@ -408,8 +409,8 @@ export class WhatsNew {
     // The keys overview (keyhelp.ts): ? opens it, ? esc q close it; meanwhile it takes every key.
     const help = keysKey(e, this.keysShown);
 
-    if (help || this.keysShown) {
-      if (help) this.keysShown = help === "toggle" ? !this.keysShown : false;
+    if (help != null || this.keysShown) {
+      if (help != null) this.keysShown = help === "toggle" ? !this.keysShown : false;
 
       cx.stop_propagation();
       cx.notify();
@@ -430,21 +431,21 @@ export class WhatsNew {
   }
 
   release(t: Theme, note: ReleaseNote): Element[] {
-    const [y, m, d] = note.date.split("-");
+    const [y, m, d] = Str.split(note.date, "-");
     const month = MONTHS[Number(m) - 1];
-    const date = y && month && Number(d) ? `${month} ${Number(d)}` : note.date;
+    const date = y !== "" && month != null && month !== "" && Number(d) !== 0 ? `${month} ${Number(d)}` : note.date;
     const items = note.items;
     const width = this.width ?? 600;
 
     const card = (item: ReleaseNote["items"][number]) => h_flex().relative().items_stretch().border(1).border_color(edge(t))
       .child(div().relative().w(4).flex_none().child(dither(t.accent, 1)))
       .child(v_flex().flex_1().min_w(0)
-        .children(item.media.map((media) => image(media.path).w_full().h(Math.max(1, width - 6) * media.height / media.width).flex_none()))
+        .children(Arr.map(item.media, (media) => image(media.path).w_full().h(Math.max(1, width - 6) * media.height / media.width).flex_none()))
         .child(v_flex().p(12).gap(4)
           .when(Boolean(item.headline), (el) => el.child(div().text_size(13).text_color(t.foreground).child(item.headline)))
           .when(Boolean(item.detail), (el) => el.child(div().text_size(12).line_height("19px").text_color(t.muted).child(item.detail)))));
 
-    const fixes = items.filter((i) => i.fixed);
+    const fixes = Arr.filter(items, (i) => i.fixed);
 
     // Blocks, each a direct child of the scroll area so the keys can step to it.
     return [
@@ -452,20 +453,20 @@ export class WhatsNew {
         .child(pip(t, "done", 7))
         .child(div().text_size(13).text_color(t.foreground).child(note.version))
         .child(div().text_size(11).text_color(t.dim).child(date)),
-      ...items.filter((i) => !i.fixed).map(card),
+      ...Arr.map(Arr.filter(items, (i) => !i.fixed), card),
       ...(fixes.length > 0 ? [v_flex().gap(6).pt(4)
         .child(eyebrow(t, "also fixed"))
-        .children(fixes.map((i) => h_flex().gap(10).items_start()
+        .children(Arr.map(fixes, (i) => h_flex().gap(10).items_start()
           .child(div().w(8).pt(5).flex_none().child(svg(`${ART}/pip.svg`).size(6).text_color(t.muted)))
-          .child(div().flex_1().min_w(0).text_size(11).line_height("17px").text_color(t.muted).child([i.headline, i.detail].filter(Boolean).join(" ")))))] : []),
+          .child(div().flex_1().min_w(0).text_size(11).line_height("17px").text_color(t.muted).child(Arr.join(Arr.filter([i.headline, i.detail], Boolean), " ")))))] : []),
     ];
   }
 
   render(): Element {
     const t = theme();
-    const notes = this.notes.map((n) => updates().notes.find((x) => x.version === n.version) ?? n);
+    const notes = Arr.map(this.notes, (n) => Option.getOrElse(Arr.findFirst(updates().notes, (x) => x.version === n.version), () => n));
     // One flat list of blocks (a release's head, its cards, its fixes), gaps as padding.
-    const blocks = notes.flatMap((n, r) => this.release(t, n).map((b, i): readonly [Element, number] => [b, r > 0 && i === 0 ? 26 : i === 0 ? 0 : 12]));
+    const blocks = Arr.flatMap(notes, (n, r) => Arr.map(this.release(t, n), (b, i): readonly [Element, number] => [b, r > 0 && i === 0 ? 26 : i === 0 ? 0 : 12]));
     const scroll = this.scroll;
     const body = div().id("wn-body").size_full().overflow_y_scroll();
 
@@ -476,14 +477,14 @@ export class WhatsNew {
       .on_key_down((e, cx) => this.key(e, cx))
       .child(header(t, fly(18), "What's new", null, () => this.done()))
       .child(div().relative().flex_1().min_h(0)
-        .child((scroll ? body.track_scroll(scroll) : body).on_mouse_down("left", stop)
+        .child((scroll != null ? body.track_scroll(scroll) : body).on_mouse_down("left", stop)
           .on_size_change((s: Size, cx: Context) => {
             if (Math.abs((this.width ?? 0) - (s.width - 44)) > 1) {
               this.width = s.width - 44;
               cx.notify();
             }
           })
-          .children(blocks.map(([b, gap], i) => div().px(22).pt(i === 0 ? 18 : gap).when(i === blocks.length - 1, (el) => el.pb(18)).child(b))))
+          .children(Arr.map(blocks, ([b, gap], i) => div().px(22).pt(i === 0 ? 18 : gap).when(i === blocks.length - 1, (el) => el.pb(18)).child(b))))
         .when(this.keysShown, (el) => el.child(keysView(t, { id: "wn-keys-strip", title: "what's new", list: WHATS_NEW_KEYS, close: () => { this.keysShown = false; } }))))
       .child(h_flex().relative().h(46).flex_none().px(16).gap(8).items_center().on_mouse_down("left", stop)
         .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
@@ -537,12 +538,12 @@ export class Keys {
     // parked, toasts, menus, panes).
     cx.spawn(async (later) => {
       for (;;) {
-        const c = (await nextCommand()).replace(/^nocturne\./, "");
+        const c = Str.replace(/^nocturne\./, "")((await nextCommand()));
         const f = /^keys-filter\.(.*)$/.exec(c)?.[1];
         const o = /^keys-open\.(.+)$/.exec(c)?.[1];
 
         if (f !== undefined) {
-          this.filter = f.replace(/-/g, " ");
+          this.filter = Str.replace(/-/g, " ")(f);
           input.set_value(this.filter);
           this.at = 0;
         } else if (o !== undefined) this.toggle(o);
@@ -576,7 +577,7 @@ export class Keys {
     if (k === "enter") {
       const surface = this.rows[this.at]?.x.surface;
 
-      if (surface) {
+      if (surface != null && surface !== "") {
         this.toggle(surface);
         cx.stop_propagation();
         cx.notify();
@@ -596,7 +597,7 @@ export class Keys {
     // The list's children are the eyebrows, the rows and unfolded lines: reveal the row's own.
     const walked = this.rows[this.at];
 
-    if (walked) this.scroll?.scroll_to_item(walked.child);
+    if (walked != null) this.scroll?.scroll_to_item(walked.child);
 
     cx.stop_propagation();
     cx.notify();
@@ -607,7 +608,7 @@ export class Keys {
     const list = rows(keys(), { commands: commands(), filter: this.filter, open: this.open });
 
     // The rows the keyboard walks (bindings and blocks; `child`: the index in the list).
-    this.rows = list.flatMap((x, child) => (isKeyEntry(x) ? [{ x, child }] : []));
+    this.rows = Arr.flatMap(list, (x, child) => (isKeyEntry(x) ? [{ x, child }] : []));
     this.at = Math.min(this.at, Math.max(0, this.rows.length - 1));
 
     const under = this.rows[this.at]?.x;
@@ -628,7 +629,7 @@ export class Keys {
       return h_flex().id(`key-${j}`).relative().h(24).px(6).items_center().text_size(12)
         .hover((s) => s.bg(edge(t)))
         .when(Boolean(surface), (el) => el.cursor_pointer().on_click((_e, cx) => {
-          if (surface) this.toggle(surface);
+          if (surface != null && surface !== "") this.toggle(surface);
 
           cx.notify();
         }))
@@ -636,7 +637,7 @@ export class Keys {
         .child(keyCol(x.k.shown, t.accent))
         .child(div().relative().flex_1().min_w(0).truncate().text_color(t.foreground).child(x.label))
         .when(Boolean(surface), (el) => el.child(div().relative().flex_none().pl(8).text_size(11).text_color(on ? t.accent : t.dim)
-          .child(x.open ? "▾" : on ? "⏎ ▸" : "▸")));
+          .child(x.open === true ? "▾" : on ? "⏎ ▸" : "▸")));
     };
 
     const input = this.input;
@@ -651,9 +652,9 @@ export class Keys {
         .child(div().text_size(11).text_color(t.dim).child("esc"))
         .child(horizon(t)))
       .child(div().mx(14).mt(12).h(28).px(8).flex().items_center().flex_none().border(1).border_color(t.accent)
-        .when(Boolean(input), (el) => (input ? el.child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)) : el)))
-      .child((scroll ? listBox.track_scroll(scroll) : listBox).px(14).py(10)
-        .children(list.length ? list.map(row) : [div().pt(8).text_size(12).text_color(t.dim).child("no key does that")]))
+        .when(Boolean(input), (el) => (input != null ? el.child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)) : el)))
+      .child((scroll != null ? listBox.track_scroll(scroll) : listBox).px(14).py(10)
+        .children(list.length !== 0 ? Arr.map(list, row) : [div().pt(8).text_size(12).text_color(t.dim).child("no key does that")]))
       .child(h_flex().relative().h(26).flex_none().px(14).gap(14).items_center().text_size(10)
         .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
         .child(h_flex().gap(4).child(div().text_color(t.accent).child("↑↓")).child(div().text_color(t.dim).child("move")))
@@ -676,7 +677,7 @@ export class UpdateNote {
     const p = isUpdateProps(raw) ? raw : {};
     const dismissal = p.dismissal ?? null;
 
-    if (!p.label || readShared(shared, DISMISSED, null) === dismissal) return div();
+    if (p.label == null || p.label === "" || readShared(shared, DISMISSED, null) === dismissal) return div();
 
     if (readShared(shared, UPDATE_SHOWN, null) !== dismissal) writeShared(setShared, UPDATE_SHOWN, dismissal);
 
@@ -689,11 +690,11 @@ export class UpdateNote {
     return h_flex().size_full().justify_end().child(h_flex().id("nocturne-update").relative().h_full().gap(6).items_center()
       .on_mouse_down("left", stop)
       .bg(t.background).border(1).border_color(edge(t))
-      .child(div().relative().w(6).h_full().flex_none().child(dither(p.success ? t.done : t.accent, 1)))
-      .child(div().pl(6).flex_none().child(pip(t, p.success ? "done" : "working", 7)))
+      .child(div().relative().w(6).h_full().flex_none().child(dither(p.success === true ? t.done : t.accent, 1)))
+      .child(div().pl(6).flex_none().child(pip(t, p.success === true ? "done" : "working", 7)))
       .child(div().pl(2).pr(4).flex_none().text_size(12).text_color(t.foreground).child(p.label))
       .when(Boolean(p.restart), (el) => el.child(button(t, "upd-restart", "restart", t.accent, true, () => run("app.update", {}))))
-      .child(link("upd-notes", p.restart || p.success ? "what changed" : "updates", () => run("app.settings", { section: "updates" })))
+      .child(link("upd-notes", p.restart === true || p.success === true ? "what changed" : "updates", () => run("app.settings", { section: "updates" })))
       // The ×: the note's full height, 30 wide; closes on the press itself.
       .child(div().id("upd-x").w(30).h_full().flex().items_center().justify_center().cursor_pointer().text_color(t.dim)
         .hover((s) => s.text_color(t.foreground).bg(edge(t)))

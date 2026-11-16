@@ -10,6 +10,7 @@
 
 import type { PaneInfo, SpaceInfo } from "herdr";
 import { isString, object } from "./guard.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** A mod pane's props, as far as its folder goes: the files pane's folder, a file's path. */
 const isFolderProps = object({}, { folder: isString, path: isString });
@@ -17,13 +18,13 @@ const isFolderProps = object({}, { folder: isString, path: isString });
 /** The folder a mod pane shows: the files pane's folder, the editor's or
  *  preview's file's folder. Null for a terminal or a mod without one. */
 export function modFolder(pane: Pick<PaneInfo, "mod" | "props"> | null | undefined): string | null {
-  const pr = pane?.mod ? pane.props : null;
+  const pr = pane?.mod != null && pane?.mod !== "" ? pane.props : null;
 
   if (!isFolderProps(pr)) return null;
 
-  if (pr.folder) return pr.folder;
+  if (pr.folder != null && pr.folder !== "") return pr.folder;
 
-  if (pr.path?.startsWith("/")) return pr.path.replace(/\/[^/]*$/, "") || "/";
+  if (pr.path?.startsWith("/") === true) return Str.replace(/\/[^/]*$/, "")(pr.path) || "/";
 
   return null;
 }
@@ -40,10 +41,10 @@ export function folderCandidates(
   { attached = true }: { readonly attached?: boolean } = {},
 ): string[] {
   const tabs = space?.tabs ?? [];
-  const shown = tabs.find((c) => c.active)?.id;
-  const mine = new Set(tabs.map((c) => c.id));
-  const live = all.filter((p) => mine.has(p.tab) && p.cwd).sort((a, b) => Number(b.tab === shown) - Number(a.tab === shown)).map((p) => p.cwd);
-  const list = [attached && space?.attached ? space.folder : null, pane?.cwd, f?.cwd, modFolder(pane), ...live, space?.folder];
+  const shown = Option.getOrUndefined(Arr.findFirst(tabs, (c) => c.active))?.id;
+  const mine = new Set(Arr.map(tabs, (c) => c.id));
+  const live = Arr.map(Arr.filter(all, (p) => mine.has(p.tab) && p.cwd != null && p.cwd !== "").sort((a, b) => Number(b.tab === shown) - Number(a.tab === shown)), (p) => p.cwd);
+  const list = [attached === true && space?.attached === true ? space.folder : null, pane?.cwd, f?.cwd, modFolder(pane), ...live, space?.folder];
 
-  return [...new Set(list.flatMap((x) => (x ? [x] : [])))];
+  return [...new Set(Arr.flatMap(list, (x) => (x != null && x !== "" ? [x] : [])))];
 }

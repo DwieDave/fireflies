@@ -15,6 +15,7 @@ import type { ExecResult } from "herdr";
 import { arrayOf, isBoolean, isNumber, isString, object, parseJson, readSharedList, readSharedMap, sharedListKey, sharedMapKey, writeSharedMap } from "./guard.ts";
 import type { Guarded } from "./guard.ts";
 import { isList } from "./guards.ts";
+import { String as Str } from "effect";
 
 export const JOBS = "scripts.jobs";
 
@@ -67,10 +68,10 @@ async function runJob(job: Job): Promise<void> {
   for (const step of job.steps ?? []) {
     const r = await hc([...step.hc]).catch((cause: unknown): ExecResult => ({ code: -1, stdout: "", stderr: cause instanceof Error ? cause.message : String(cause) }));
 
-    if (!step.start) continue;
+    if (step.start !== true) continue;
 
     if (r.code !== 0) {
-      notify({ title: `couldn't start ${job.name ?? "the script"}`, body: (r.stderr || r.stdout || "hc run failed").trim().split("\n").pop() ?? "", level: "error" });
+      notify({ title: `couldn't start ${job.name ?? "the script"}`, body: Str.split(Str.trim((r.stderr || r.stdout || "hc run failed")), "\n").pop() ?? "", level: "error" });
 
       return;
     }
@@ -78,11 +79,11 @@ async function runJob(job: Job): Promise<void> {
     // Started; without an address in the answer, there's nothing to follow.
     const address = parseJson(r.stdout, isStarted)?.address ?? null;
 
-    if (!address) continue;
+    if (address == null || address === "") continue;
 
     // A short script can end before the strip ever sees it live: follow it from here.
     writeSharedMap(setShared, TRACK, new Map(readSharedMap(shared, TRACK)).set(address, Date.now()));
 
-    if (job.watch) run("terminal.peek", { terminal: address, float: true });
+    if (job.watch === true) run("terminal.peek", { terminal: address, float: true });
   }
 }

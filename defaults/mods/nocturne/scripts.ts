@@ -22,6 +22,7 @@ import type { Terminal } from "./guards.ts";
 import { ART, dither, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
 import { here } from "./panels.ts";
+import { Array as Arr, String as Str } from "effect";
 
 export const DECK = "scripts.deck";
 
@@ -45,14 +46,14 @@ export const DECK_H = 470;
 const isRun = (t: Terminal) => Boolean(t.labels?.["nocturne.script"]);
 
 /** The live runs' terminals. */
-const liveRuns = (): Terminal[] => terminals().filter((t) => isTerminal(t)).filter((t) => isRun(t));
+const liveRuns = (): Terminal[] => Arr.filter(Arr.filter(terminals(), (t) => isTerminal(t)), (t) => isRun(t));
 
 /** Every run's terminal record: live ones from terminals(), ended ones kept in shared(ENDED). */
 export function scriptTerminals(): Terminal[] {
   const all = liveRuns();
-  const live = new Set(all.map((t) => t.address));
+  const live = new Set(Arr.map(all, (t) => t.address));
 
-  return [...all, ...[...readSharedMap(shared, ENDED_KEY).values()].filter((t) => !live.has(t.address))];
+  return [...all, ...Arr.filter([...readSharedMap(shared, ENDED_KEY).values()], (t) => !live.has(t.address))];
 }
 
 /** Follows runs: terminals() lists only live terminals, so a run that ends
@@ -68,7 +69,7 @@ export async function trackRuns(): Promise<void> {
   let changed = false;
 
   for (const t of live) {
-    if (!tracked.get(t.address)) {
+    if ((tracked.get(t.address) ?? 0) === 0) {
       tracked.set(t.address, Date.now());
       changed = true;
     }
@@ -76,9 +77,9 @@ export async function trackRuns(): Promise<void> {
 
   if (changed) writeSharedMap(setShared, TRACK, tracked);
 
-  const gone = [...tracked.keys()].filter((a) => !live.some((t) => t.address === a));
+  const gone = Arr.filter([...tracked.keys()], (a) => !Arr.some(live, (t) => t.address === a));
 
-  if (!gone.length || checking) return;
+  if (gone.length === 0 || checking) return;
 
   checking = true;
 
@@ -99,7 +100,7 @@ export async function trackRuns(): Promise<void> {
 
       now.delete(a);
 
-      if (rec?.state === "finished" && rec.labels?.["nocturne.script"]) {
+      if (rec?.state === "finished" && rec.labels?.["nocturne.script"] != null && rec.labels?.["nocturne.script"] !== "") {
         ended.set(a, {
           address: a, labels: rec.labels, state: "finished", exit_code: rec.exit_code ?? null, reason: rec.reason ?? null,
           created_ms: rec.created_ms ?? null, finished_ms: rec.finished_ms ?? null, cwd: rec.cwd ?? null, argv: rec.argv ?? null,
@@ -109,7 +110,7 @@ export async function trackRuns(): Promise<void> {
 
     const newest = [...ended.values()].sort((x, y) => (x.finished_ms ?? 0) - (y.finished_ms ?? 0)).slice(-30);
 
-    writeSharedMap(setShared, ENDED_KEY, new Map(newest.map((t) => [t.address, t])));
+    writeSharedMap(setShared, ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
     writeSharedMap(setShared, TRACK, now);
   } finally {
     checking = false;
@@ -133,10 +134,9 @@ export interface ScriptRun {
 
 /** Every run: { address, name, admin, plan, on, live, code, reason, started }, the running ones first. */
 export function scriptRuns(): ScriptRun[] {
-  return scriptTerminals()
-    .map((t) => ({
+  return Arr.map(scriptTerminals(), (t) => ({
       address: t.address, name: t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"], admin: t.labels?.["nocturne.script.admin"] || null,
-      plan: t.labels?.["nocturne.script.plan"] || null, on: t.address.includes("/") ? t.address.slice(0, t.address.lastIndexOf("/")) : null, live: t.state !== "finished",
+      plan: t.labels?.["nocturne.script.plan"] || null, on: Str.includes("/")(t.address) ? Str.slice(0, t.address.lastIndexOf("/"))(t.address) : null, live: t.state !== "finished",
       code: t.exit_code ?? null, reason: t.reason ?? null, started: t.created_ms ?? 0, ended: t.finished_ms ?? 0,
     }))
     .sort((a, b) => Number(b.live) - Number(a.live) || a.started - b.started);
@@ -177,23 +177,23 @@ type DeckProps = { folder: string | null; on: string | null; focus: "pick" | "ru
 export function toggleDeck({ focus = "pick", centered = false, show = null, again = false, at = null, wasOpen = false }: DeckOpening = {}): void {
   const open = deckOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     writeShared(setShared, DECK_KEY, null);
     closeOverlay(open);
 
-    if (!show && !again) return;
-  } else if (wasOpen && !show && !again) return;
+    if ((show == null || show === "") && !again) return;
+  } else if (wasOpen && (show == null || show === "") && !again) return;
 
   const { folder, on } = scriptsFolder();
   const props: DeckProps = { folder, on, focus };
 
-  if (show) props.show = show;
+  if (show != null && show !== "") props.show = show;
 
   if (again) props.again = true;
 
   const kind = centered ? "dialog" : "popup";
 
-  const id = openOverlay(keyedSpec(at && !centered
+  const id = openOverlay(keyedSpec(at != null && !centered
     ? { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
@@ -205,7 +205,7 @@ export function toggleDeck({ focus = "pick", centered = false, show = null, agai
 export function deckOpen(): string | null {
   const d = readShared(shared, DECK_KEY, null);
 
-  return d?.id && Date.now() - (d.beat ?? 0) < 4000 ? d.id : null;
+  return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 4000 ? d.id : null;
 }
 
 const tone = (r: ScriptRun): Status => (r.live ? "working" : r.reason === "killed" ? "idle" : r.code === 0 ? "done" : "blocked");
@@ -214,7 +214,7 @@ const tone = (r: ScriptRun): Status => (r.live ? "working" : r.reason === "kille
 const failed = (r: ScriptRun) => !r.live && r.reason !== "killed" && r.code != null && r.code !== 0;
 
 /** The newest failed run, and its address for the toast's click (nocturne.scripts-failed). */
-const lastFailedRun = (): ScriptRun | null => scriptRuns().filter((r) => failed(r)).sort((a, b) => b.ended - a.ended)[0] ?? null;
+const lastFailedRun = (): ScriptRun | null => Arr.filter(scriptRuns(), (r) => failed(r)).sort((a, b) => b.ended - a.ended)[0] ?? null;
 
 export const lastFailed = (): string | null => lastFailedRun()?.address ?? null;
 
@@ -234,21 +234,21 @@ export function grantAppManagement(): void {
 
 /** A failed nix-darwin switch's output says Herdr Core lacks App Management. */
 async function needsAppManagement(r: ScriptRun): Promise<boolean> {
-  if (!(r.plan ?? "").startsWith("darwin-rebuild:")) return false;
+  if (!Str.startsWith("darwin-rebuild:")((r.plan ?? ""))) return false;
 
   const res = await hc(["read", r.address, "--lines", "300"]).catch(() => null);
 
-  return res?.code === 0 && res.stdout.includes(APP_MANAGEMENT.match);
+  return res?.code === 0 && Str.includes(APP_MANAGEMENT.match)(res.stdout);
 }
 
 /** One toast per failed run (killed ones aren't failures). */
 export function tellFailures(list: readonly ScriptRun[]): void {
   const told = readSharedMap(shared, TOLD);
-  const fresh = list.filter((r) => failed(r) && !told.get(r.address) && Date.now() - (r.ended || 0) < 60000);
+  const fresh = Arr.filter(list, (r) => failed(r) && (told.get(r.address) ?? 0) === 0 && Date.now() - (r.ended || 0) < 60000);
   // Forget runs that are gone, so the note stays small.
-  const keep = new Map([...told].filter(([a]) => list.some((r) => r.address === a)));
+  const keep = new Map(Arr.filter([...told], ([a]) => Arr.some(list, (r) => r.address === a)));
 
-  if (!fresh.length) {
+  if (fresh.length === 0) {
     if (keep.size !== told.size) writeSharedMap(setShared, TOLD, keep);
 
     return;
@@ -263,7 +263,7 @@ export function tellFailures(list: readonly ScriptRun[]): void {
     // An admin run cancelled at its password prompt (scripts/nix.ts CANCELLED).
     const cancelled = Boolean(r.admin) && r.code === 130;
 
-    if (!cancelled && r.plan) {
+    if (!cancelled && r.plan != null && r.plan !== "") {
       needsAppManagement(r).then((grant) => notify(grant
         ? { title: "Herdr Core needs App Management", body: `${name} · click to open the setting`, level: "error", action: { name: "nocturne.scripts-grant" } }
         : { title: `${name} failed · exit ${r.code ?? ""}`, body: "click to see its output", level: "error", action: { name: "nocturne.scripts-failed" } }));
@@ -281,11 +281,11 @@ export function tellFailures(list: readonly ScriptRun[]): void {
 /** The strip's control: ▶ and the jar. `tool` is the strip's icon button. */
 export function scriptsControl(t: Theme, tool: ToolButton): Element {
   const list = scriptRuns();
-  const live = list.filter((r) => r.live).length;
+  const live = Arr.filter(list, (r) => r.live).length;
   const open = Boolean(deckOpen());
   const icon = (n: string, c: Color) => svg(`${ART}/${n}.svg`).size(9).text_color(c);
 
-  const cells = list.slice(0, CELLS).map((r, i) => {
+  const cells = Arr.map(list.slice(0, CELLS), (r, i) => {
     const c = t[tone(r)];
     const cell = div().id(`sc-cell-${i}`).relative().w(4).h(10).flex_none().child(dither(c, 1));
 
@@ -293,16 +293,16 @@ export function scriptsControl(t: Theme, tool: ToolButton): Element {
   });
 
   const more = list.length - CELLS;
-  const tip = !list.length ? "Run a script" : [live ? `${live} running` : null, list.length - live ? `${list.length - live} ended` : null].flatMap((x) => (x ? [x] : [])).join(" · ");
+  const tip = list.length === 0 ? "Run a script" : Arr.join(Arr.flatMap([live !== 0 ? `${live} running` : null, (list.length - live) !== 0 ? `${list.length - live} ended` : null], (x) => (x != null && x !== "" ? [x] : [])), " · ");
 
   const kids = [
     icon("play", open ? t.accent : t.muted),
-    ...(cells.length ? [h_flex().gap(2).items_center().children(cells)] : []),
+    ...(cells.length !== 0 ? [h_flex().gap(2).items_center().children(cells)] : []),
     ...(more > 0 ? [div().text_size(10).text_color(t.dim).child(`+${more}`)] : []),
   ];
 
   const press = (e: MouseButtonEvent | undefined, wasOpen: boolean) => toggleDeck({ at: dropBelow(e, DECK_W), wasOpen });
 
   return h_flex().flex_none().items_center()
-    .child(tool(t, "tab-scripts-run", open, open ? null : list.length ? `Run a script · ${tip}` : "Run a script", press, ...kids));
+    .child(tool(t, "tab-scripts-run", open, open ? null : list.length !== 0 ? `Run a script · ${tip}` : "Run a script", press, ...kids));
 }

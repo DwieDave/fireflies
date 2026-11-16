@@ -51,9 +51,9 @@ export function flyMark(a: Winged, color: Color, size = 16): Element {
   const p = a.program;
   const key = LOGO.get(p?.key ?? "") ?? LOGO.get(a.app ?? "");
 
-  if (key) return svg(`${ART}/logo-${key}.svg`).size(size).text_color(color);
+  if (key != null && key !== "") return svg(`${ART}/logo-${key}.svg`).size(size).text_color(color);
 
-  if (p?.icon) return p.tint !== false ? svg(p.icon).size(size).text_color(color) : image(p.icon).size(size);
+  if (p?.icon != null && p?.icon !== "") return p.tint !== false ? svg(p.icon).size(size).text_color(color) : image(p.icon).size(size);
 
   return svg(`${ART}/logo-agent.svg`).size(size).text_color(color);
 }
@@ -65,7 +65,7 @@ function wings(color: Color, size: number, beat: Beat | null): Element {
   const clip = div().absolute().left(0).top(0).w(25 * s).h(8 * s).overflow_hidden()
     .child(svg(`${ART}/wings.svg`).absolute().bottom(0).left(0).w(25 * s).h(8 * s).text_color(color));
 
-  if (!beat) return clip;
+  if (beat == null) return clip;
 
   return clip.loop("top", { from: 0, to: beat.fold * s, period: beat.period, easing: "linear" })
     .loop("height", { from: 8 * s, to: (8 - beat.fold) * s, period: beat.period, easing: "linear" });

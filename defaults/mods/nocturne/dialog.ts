@@ -28,9 +28,10 @@ import { dither, tracked } from "./kit.ts";
 import { formKey, formHints, bindTab, tabActions } from "@fireflies/form-keys";
 import type { FormHint, Stop } from "@fireflies/form-keys";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str } from "effect";
 
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
-const cap = (s: string | undefined) => (s ?? "").replace(/^./, (c) => c.toUpperCase());
+const cap = (s: string | undefined) => (s ?? "").replace(/^./, (c) => Str.toUpperCase(c));
 
 /** The props Fireflies opens the dialogs with (the shipped dialogs' own): the command
  *  a dialog runs (the prompt adds { name } to its arguments). */
@@ -49,14 +50,14 @@ const dialogProps = (): DialogProps => {
 const commandNow = (): Command | null => {
   const c = dialogProps().command;
 
-  return c ? commandOf(c) : null;
+  return c != null ? commandOf(c) : null;
 };
 
 /** Closes this dialog's overlay. */
 const closeMe = (): void => {
   const id = dialogProps().overlay;
 
-  if (id) closeOverlay(id);
+  if (id != null && id !== "") closeOverlay(id);
 };
 
 /** The title row: the words, "esc" at the right, the horizon under it. */
@@ -87,11 +88,11 @@ const mac = () => appWindow().platform === "macos";
 /** The keys, named on the left of the button row (the dialog keeps its height). */
 function hintLine(t: Theme, hs: readonly FormHint[]): Element {
   return h_flex().flex_1().min_w(0).gap(8).items_center().text_size(10).overflow_hidden()
-    .children(hs.map(([k, w], i) => h_flex().id(`dh-${i}`).flex_none().gap(4).child(div().text_color(t.accent).child(k)).child(div().text_color(t.dim).child(w))));
+    .children(Arr.map(hs, ([k, w], i) => h_flex().id(`dh-${i}`).flex_none().gap(4).child(div().text_color(t.accent).child(k)).child(div().text_color(t.dim).child(w))));
 }
 
 /** The hints with q beside esc, where q cancels too (not while the field types). */
-const withQ = (hs: readonly FormHint[]): FormHint[] => hs.map(([k, w]) => [k === "esc" ? "esc q" : k, w]);
+const withQ = (hs: readonly FormHint[]): FormHint[] => Arr.map(hs, ([k, w]) => [k === "esc" ? "esc q" : k, w]);
 
 function frame(t: Theme, id: string): Element {
   return v_flex().id(id).w_full().min_h(0).bg(t.background).border(1).border_color(edge(t)).text_color(t.foreground);
@@ -120,7 +121,7 @@ export class Prompt {
 
     this.input = input;
 
-    if (value) input.set_selected_range({ start: 0, end: value.length });
+    if (value !== "") input.set_selected_range({ start: 0, end: value.length });
 
     input.on("submit", () => this.save());
     input.focus();
@@ -140,11 +141,11 @@ export class Prompt {
   /** The keys the dialog takes before the name field (form-keys.ts):
    *  moving between the field and the buttons, and pressing a button. */
   key(e: KeyEvent, cx: Context): void {
-    const at = PROMPT.findIndex((s) => s.id === this.at);
+    const at = Option.getOrElse(Arr.findFirstIndex(PROMPT, (s) => s.id === this.at), () => -1);
     const a = formKey(PROMPT, at, e.key, e.modifiers, e.key_char ?? null);
 
     // The field's own: letters, and a plain enter (its "submit" saves).
-    if (!a || a.act === "type" || (a.act === "submit" && this.at === "input" && !e.modifiers.platform && !e.modifiers.control)) return;
+    if (a == null || a.act === "type" || (a.act === "submit" && this.at === "input" && !e.modifiers.platform && !e.modifiers.control)) return;
 
     const go = (i: number) => {
       this.at = PROMPT[i]?.id ?? "input";
@@ -158,7 +159,7 @@ export class Prompt {
     else if (a.act === "submit" || (a.act === "press" && this.at === "save")) this.save();
     else if (a.act === "press") this.close();
     else if (this.at !== "input" && e.key === "q" && !e.modifiers.shift) this.close();
-    else if (this.at !== "input" && (e.key === "h" || e.key === "l")) go(PROMPT.findIndex((s) => s.id === (this.at === "save" ? "cancel" : "save")));
+    else if (this.at !== "input" && (e.key === "h" || e.key === "l")) go(Option.getOrElse(Arr.findFirstIndex(PROMPT, (s) => s.id === (this.at === "save" ? "cancel" : "save")), () => -1));
 
     cx.stop_propagation();
     cx.notify();
@@ -170,14 +171,14 @@ export class Prompt {
 
     this.close();
 
-    if (command) run(command.name, argsOf(command, new Map([["name", name]])));
+    if (command != null) run(command.name, argsOf(command, new Map([["name", name]])));
   }
 
   render(): Element {
     const t = theme();
     const p = dialogProps();
     const input = this.input;
-    const hints = formHints(PROMPT, PROMPT.findIndex((s) => s.id === this.at), { mac: mac(), submit: "save" });
+    const hints = formHints(PROMPT, Option.getOrElse(Arr.findFirstIndex(PROMPT, (s) => s.id === this.at), () => -1), { mac: mac(), submit: "save" });
 
     return tracked(frame(t, "nocturne-prompt"), this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
@@ -186,7 +187,7 @@ export class Prompt {
       .child(v_flex().px(14).pt(12).pb(12).gap(6)
         .child(div().h(26).px(6).flex().items_center().border(1).border_color(this.at === "input" ? t.accent : edge(t)).bg(t.background)
           .on_mouse_down("left", stop)
-          .when(Boolean(input), (el) => (input ? el.child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)) : el)))
+          .when(Boolean(input), (el) => (input != null ? el.child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)) : el)))
         .when(Boolean(p.hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(p.hint ?? "")))
         .child(h_flex().pt(6).gap(6).items_center()
           .child(hintLine(t, this.at === "input" ? hints : withQ(hints)))
@@ -213,9 +214,9 @@ export class Confirm {
   key(e: KeyEvent, cx: Context): void {
     const k = e.key;
     const m = e.modifiers;
-    const a = formKey(CONFIRM, CONFIRM.findIndex((s) => s.id === this.at), k, m, e.key_char ?? null);
+    const a = formKey(CONFIRM, Option.getOrElse(Arr.findFirstIndex(CONFIRM, (s) => s.id === this.at), () => -1), k, m, e.key_char ?? null);
 
-    if (!a) return;
+    if (a == null) return;
 
     const plain = !m.control && !m.shift;
 
@@ -240,7 +241,7 @@ export class Confirm {
 
     this.close();
 
-    if (command) run(command.name, argsOf(command));
+    if (command != null) run(command.name, argsOf(command));
   }
 
   render(): Element {
@@ -257,7 +258,7 @@ export class Confirm {
       .child(div().id("confirm-detail").max_h(240).px(14).pt(10).overflow_y_scrollbar()
         .text_size(11).line_height("17px").text_color(t.muted).child(p.detail ?? ""))
       .child(h_flex().px(14).pb(12).pt(6).gap(6).items_center()
-        .child(hintLine(t, withQ(formHints(CONFIRM, CONFIRM.findIndex((s) => s.id === this.at), { mac: mac(), submit: "confirm", cancel: "keep" }))))
+        .child(hintLine(t, withQ(formHints(CONFIRM, Option.getOrElse(Arr.findFirstIndex(CONFIRM, (s) => s.id === this.at), () => -1), { mac: mac(), submit: "confirm", cancel: "keep" }))))
         .child(button(t, "cf-keep", "keep", t.muted, false, () => this.close(), this.at === "keep"))
         .child(button(t, "cf-go", "confirm", t.blocked, true, () => this.yes(), this.at === "go")));
   }

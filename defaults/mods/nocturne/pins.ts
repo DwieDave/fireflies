@@ -37,6 +37,7 @@ import { isNull, isNumber, isString, nullable, object, oneOf, readSharedList, sh
 import type { Guarded } from "./guard.ts";
 import { canonical, isJsonMap, isRawJson, jsonOf, rawOf } from "./guards.ts";
 import type { Json, Labels, Terminal } from "./guards.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 export const PIN_LABEL = "herdr.pinned";
 export const AT_LABEL = "nocturne.pinned-at";
@@ -52,7 +53,7 @@ export function pinnedAt(labels: Labels | undefined): number | null {
   const at = labels?.[AT_LABEL];
   const n = Number(at);
 
-  return at && Number.isFinite(n) ? n : null;
+  return at != null && at !== "" && Number.isFinite(n) ? n : null;
 }
 
 /** Anything with a terminal's address (an agent, a terminal). */
@@ -88,8 +89,8 @@ export interface SortedAgents<A> {
  * `labelsOf(address)`: that terminal's labels.
  */
 export function sortAgents<A extends Addressed>(list: readonly A[], rank: (a: A) => number, labelsOf: LabelsOf): SortedAgents<A> {
-  const pinned = list.filter((a) => isPinned(labelsOf(a.address))).sort((a, b) => jarOrder(a, b, labelsOf));
-  const rest = list.filter((a) => !isPinned(labelsOf(a.address))).sort((a, b) => rank(a) - rank(b));
+  const pinned = Arr.filter(list, (a) => isPinned(labelsOf(a.address))).sort((a, b) => jarOrder(a, b, labelsOf));
+  const rest = Arr.filter(list, (a) => !isPinned(labelsOf(a.address))).sort((a, b) => rank(a) - rank(b));
 
   return { pinned, rest, all: [...pinned, ...rest] };
 }
@@ -108,14 +109,14 @@ export function stamps(terminals: readonly Terminal[], now: number): LabelWrite[
   let next = now;
 
   for (const t of terminals) {
-    if (t.state && t.state !== "live") continue;
+    if (t.state != null && t.state !== "" && t.state !== "live") continue;
 
     const pinned = isPinned(t.labels);
     const at = t.labels?.[AT_LABEL];
 
     if (pinned && pinnedAt(t.labels) == null) out.push([t.address, `${AT_LABEL}=${next++}`]);
     // A fresh time may land before its pin: give the pin GRACE ms to follow.
-    else if (!pinned && at && !(now - Number(at) < GRACE)) out.push([t.address, `${AT_LABEL}=`]);
+    else if (!pinned && at != null && at !== "" && !(now - Number(at) < GRACE)) out.push([t.address, `${AT_LABEL}=`]);
   }
 
   return out;
@@ -123,7 +124,7 @@ export function stamps(terminals: readonly Terminal[], now: number): LabelWrite[
 
 /** `order` with items i and j swapped (both in it). */
 function swapped<T>(order: readonly T[], i: number, j: number): T[] {
-  return order.map((x, k) => (k === i ? order[j] : k === j ? order[i] : x) ?? x);
+  return Arr.map(order, (x, k) => (k === i ? order[j] : k === j ? order[i] : x) ?? x);
 }
 
 /**
@@ -132,12 +133,12 @@ function swapped<T>(order: readonly T[], i: number, j: number): T[] {
  * so ties (two windows stamping in the same ms) can't stall a move.
  */
 export function moveInJar(pinned: readonly Addressed[], address: string, dir: number, now: number): LabelWrite[] {
-  const i = pinned.findIndex((a) => a.address === address);
+  const i = Option.getOrElse(Arr.findFirstIndex(pinned, (a) => a.address === address), () => -1);
   const j = i + dir;
 
   if (i < 0 || j < 0 || j >= pinned.length) return [];
 
-  return swapped(pinned.map((a) => a.address), i, j).map((addr, k) => [addr, `${AT_LABEL}=${now + k}`]);
+  return Arr.map(swapped(Arr.map(pinned, (a) => a.address), i, j), (addr, k) => [addr, `${AT_LABEL}=${now + k}`]);
 }
 
 // ---- every kind of pin: the jar's items
@@ -178,7 +179,7 @@ function recordOf(r: StoredRecord): PaneRecord {
 
 /** Pins as they're stored (shared(PANES_KEY)). */
 export function storedRecords(records: readonly PaneRecord[]): StoredRecord[] {
-  return records.map((r) => {
+  return Arr.map(records, (r) => {
     const { props, ...rest } = r;
 
     return props === undefined ? rest : { ...rest, props: rawOf(props) };
@@ -187,7 +188,7 @@ export function storedRecords(records: readonly PaneRecord[]): StoredRecord[] {
 
 /** The mod panes' pins as stored (shared(PANES_KEY), read with `read`), well formed only. */
 export function paneRecords(read: typeof shared): PaneRecord[] {
-  return readSharedList(read, PANES).flatMap((r) => (r.pane !== "" ? [recordOf(r)] : []));
+  return Arr.flatMap(readSharedList(read, PANES), (r) => (r.pane !== "" ? [recordOf(r)] : []));
 }
 
 /** Same props: equal as JSON with the keys sorted, at every depth. */
@@ -197,21 +198,21 @@ const sameProps = (a: Json, b: Json) => canonical(a) === canonical(b);
  *  RENAMED_MODS) names the mod as it is called now. */
 const RENAMED: ReadonlyMap<string, string> = new Map([["nocturne-agents", "agent-graph"], ["nocturne-files", "file-tree"], ["nocturne-picker", "finder"], ["nocturne-image", "preview"]]);
 
-export const modNow = (m: string): string => RENAMED.get(m) ?? (m.startsWith("nocturne-") ? m.slice("nocturne-".length) : m);
+export const modNow = (m: string): string => RENAMED.get(m) ?? (Str.startsWith("nocturne-")(m) ? Str.slice("nocturne-".length)(m) : m);
 
 /** The pane (of `panes`, PaneInfo) a pin record names: its own id, else the one
  *  pane of the same mod showing the same (non-empty) props. Null: not there now. */
 export function findPane(rec: PaneRecord, panes: readonly PaneInfo[]): PaneInfo | null {
-  const own = panes.find((p) => p.pane === rec.pane && !p.terminal);
+  const own = Option.getOrUndefined(Arr.findFirst(panes, (p) => p.pane === rec.pane && (p.terminal == null || p.terminal === "")));
 
-  if (own) return own;
+  if (own != null) return own;
 
   const props = rec.props;
 
-  if (!rec.mod || props === undefined || !isJsonMap(props) || !props.size) return null;
+  if (rec.mod == null || rec.mod === "" || props === undefined || !isJsonMap(props) || props.size === 0) return null;
 
   const mod = modNow(rec.mod);
-  const like = panes.filter((p) => !p.terminal && p.mod === mod && sameProps(propsOf(p), props));
+  const like = Arr.filter(panes, (p) => (p.terminal == null || p.terminal === "") && p.mod === mod && sameProps(propsOf(p), props));
 
   return like.length === 1 ? (like[0] ?? null) : null;
 }
@@ -220,10 +221,10 @@ export function findPane(rec: PaneRecord, panes: readonly PaneInfo[]): PaneInfo 
 export const recordTab = (r: PaneRecord): string | null => r.tab || null;
 
 /** A mod pane is pinned as a whole (its id, among the records; its tab pins aside). */
-export const panePinned = (records: readonly PaneRecord[], pane: string): boolean => records.some((r) => r.pane === pane && !recordTab(r));
+export const panePinned = (records: readonly PaneRecord[], pane: string): boolean => Arr.some(records, (r) => r.pane === pane && (recordTab(r) ?? "") === "");
 
 /** Tab `tab` of mod pane `pane` is pinned on its own. */
-export const tabPinned = (records: readonly PaneRecord[], pane: string, tab: string): boolean => records.some((r) => r.pane === pane && recordTab(r) === tab);
+export const tabPinned = (records: readonly PaneRecord[], pane: string, tab: string): boolean => Arr.some(records, (r) => r.pane === pane && recordTab(r) === tab);
 
 /** A mod pane as a pin record takes it: its id, its mod and its props. */
 export interface PinnedPane {
@@ -238,22 +239,22 @@ const propsOf = (p: PinnedPane): Json => (isRawJson(p.props) ? jsonOf(p.props) :
 /** The records with `p` (a PaneInfo of a mod pane) pinned (at `now`) or unpinned
  *  as a whole; its tab pins stay. */
 export function pinPaneRecord(records: readonly PaneRecord[], p: PinnedPane, on: boolean, now: number): PaneRecord[] {
-  const rest = records.filter((r) => r.pane !== p.pane || recordTab(r));
+  const rest = Arr.filter(records, (r) => r.pane !== p.pane || recordTab(r) !== null);
 
   return on ? [...rest, { pane: p.pane, mod: p.mod ?? null, props: propsOf(p), at: now }] : rest;
 }
 
 /** The records with tab `tab` of `p` (a web pane's PaneInfo) pinned (at `now`) or unpinned. */
 export function pinTabRecord(records: readonly PaneRecord[], p: PinnedPane, tab: string, on: boolean, now: number): PaneRecord[] {
-  const rest = records.filter((r) => r.pane !== p.pane || recordTab(r) !== tab);
+  const rest = Arr.filter(records, (r) => r.pane !== p.pane || recordTab(r) !== tab);
 
   return on ? [...rest, { pane: p.pane, mod: p.mod ?? null, props: propsOf(p), at: now, tab }] : rest;
 }
 
 /** The jar's key for a mod pane's pin ("pane:<id>"), or one of its tabs'
  *  ("pane:<id>#<tab>"); a terminal's is its address. */
-export const paneKey = (pane: string, tab: string | null = null): string => (tab ? `pane:${pane}#${tab}` : `pane:${pane}`);
-export const isPaneKey = (key: string): boolean => key.startsWith("pane:");
+export const paneKey = (pane: string, tab: string | null = null): string => (tab != null && tab !== "" ? `pane:${pane}#${tab}` : `pane:${pane}`);
+export const isPaneKey = (key: string): boolean => Str.startsWith("pane:")(key);
 
 /** A record's jar key. */
 export const recordKey = (r: PaneRecord): string => paneKey(r.pane, recordTab(r));
@@ -297,8 +298,8 @@ export interface JarSources {
  */
 export function jarItems(from: JarSources): JarItem[] {
   const out: JarItem[] = [];
-  const isAgent = new Set(from.agents.map((a) => a.address));
-  const labels = new Map(from.terminals.map((t) => [t.address, t.labels]));
+  const isAgent = new Set(Arr.map(from.agents, (a) => a.address));
+  const labels = new Map(Arr.map(from.terminals, (t) => [t.address, t.labels]));
 
   for (const a of from.agents) {
     if (isPinned(labels.get(a.address))) out.push({ kind: "agent", key: a.address, agent: a, at: pinnedAt(labels.get(a.address)) });
@@ -307,25 +308,25 @@ export function jarItems(from: JarSources): JarItem[] {
   for (const t of from.terminals) {
     if (isAgent.has(t.address) || (t.state && t.state !== "live") || !isPinned(t.labels)) continue;
 
-    out.push({ kind: "terminal", key: t.address, terminal: t, pane: from.panes.find((p) => p.terminal === t.address) ?? null, at: pinnedAt(t.labels) });
+    out.push({ kind: "terminal", key: t.address, terminal: t, pane: Option.getOrNull(Arr.findFirst(from.panes, (p) => p.terminal === t.address)), at: pinnedAt(t.labels) });
   }
 
   for (const r of from.records) {
     const p = findPane(r, from.panes);
     const tab = recordTab(r);
 
-    if (!p) continue;
+    if (p == null) continue;
 
     const key = paneKey(p.pane, tab);
     const at = recordAt(r);
 
-    out.push(tab ? { kind: "pane", key, record: r, pane: p, tab, at } : { kind: "pane", key, record: r, pane: p, at });
+    out.push(tab != null && tab !== "" ? { kind: "pane", key, record: r, pane: p, tab, at } : { kind: "pane", key, record: r, pane: p, at });
   }
 
   for (const r of from.tabs ?? []) {
     const found = findTab(r.tab, from.spaces ?? []);
 
-    if (found) out.push({ kind: "tab", key: tabKey(r.tab), record: r, tabInfo: found.tab, space: found.space, at: recordAt(r) });
+    if (found != null) out.push({ kind: "tab", key: tabKey(r.tab), record: r, tabInfo: found.tab, space: found.space, at: recordAt(r) });
   }
 
   return out.sort((a, b) => {
@@ -350,24 +351,24 @@ export type JarTime = readonly [string, number];
  * new order, so ties can't stall a move.
  */
 export function reorder(jar: readonly Pick<JarItem, "kind" | "key">[], key: string, dir: number, now: number): JarTime[] {
-  const it = jar.find((x) => x.key === key);
+  const it = Option.getOrUndefined(Arr.findFirst(jar, (x) => x.key === key));
 
-  if (!it) return [];
+  if (it == null) return [];
 
-  const group = jar.filter((x) => onShelf(x) === onShelf(it));
+  const group = Arr.filter(jar, (x) => onShelf(x) === onShelf(it));
   const i = group.indexOf(it);
   const j = i + dir;
 
   if (j < 0 || j >= group.length) return [];
 
-  return swapped(group.map((x) => x.key), i, j).map((k, n) => [k, now + n]);
+  return Arr.map(swapped(Arr.map(group, (x) => x.key), i, j), (k, n) => [k, now + n]);
 }
 
 /** The records with new times (`times`, [key, at] from reorder) for their panes (and tabs). */
 export function retime(records: readonly PaneRecord[], times: readonly JarTime[]): PaneRecord[] {
-  const at = new Map(times.filter(([k]) => isPaneKey(k)));
+  const at = new Map(Arr.filter(times, ([k]) => isPaneKey(k)));
 
-  return records.map((r) => {
+  return Arr.map(records, (r) => {
     const t = at.get(recordKey(r));
 
     return t === undefined ? r : { ...r, at: t };
@@ -375,7 +376,7 @@ export function retime(records: readonly PaneRecord[], times: readonly JarTime[]
 }
 
 /** The machine a pane id is on ("machine/…"), "" for this one. */
-const machineOf = (pane: string) => (pane.includes("/") ? (pane.split("/")[0] ?? "") : "");
+const machineOf = (pane: string) => (Str.includes("/")(pane) ? (Str.split(pane, "/")[0] ?? "") : "");
 
 /**
  * Keeping the records true to panes() (once per draw): a record found under a
@@ -387,7 +388,7 @@ const machineOf = (pane: string) => (pane.includes("/") ? (pane.split("/")[0] ??
  */
 export function tidy(records: readonly PaneRecord[], panes: readonly PaneInfo[], missing: Map<string, number>, now: number): PaneRecord[] | null {
   let changed = false;
-  const machines = new Set(panes.map((p) => machineOf(p.pane)));
+  const machines = new Set(Arr.map(panes, (p) => machineOf(p.pane)));
   const out: PaneRecord[] = [];
   // A pane's records (its own pin, its tabs') go together: once one is over time, all are.
   const gone = new Set<string>();
@@ -395,7 +396,7 @@ export function tidy(records: readonly PaneRecord[], panes: readonly PaneInfo[],
   for (const r of records) {
     const p = findPane(r, panes);
 
-    if (p) {
+    if (p != null) {
       missing.delete(r.pane);
 
       if (p.pane !== r.pane) {
@@ -406,7 +407,7 @@ export function tidy(records: readonly PaneRecord[], panes: readonly PaneInfo[],
       continue;
     }
 
-    if (!panes.length || !machines.has(machineOf(r.pane))) {
+    if (panes.length === 0 || !machines.has(machineOf(r.pane))) {
       out.push(r);
       continue;
     }
@@ -444,39 +445,39 @@ export const TABS = sharedListKey(TABS_KEY, isStoredTab);
 
 /** The whole tabs' pins as stored (shared(TABS_KEY), read with `read`), well formed only. */
 export function tabRecords(read: typeof shared): TabRecord[] {
-  return readSharedList(read, TABS).filter((r) => r.tab !== "");
+  return Arr.filter(readSharedList(read, TABS), (r) => r.tab !== "");
 }
 
 /** The jar's key for a whole tab's pin. */
 export const tabKey = (tab: string): string => `tab:${tab}`;
-export const isTabKey = (key: string): boolean => key.startsWith("tab:");
+export const isTabKey = (key: string): boolean => Str.startsWith("tab:")(key);
 
 /** A tab (its id) and the space it is in, among `spaces`; null: not there now. */
 export function findTab(tab: string, spaces: readonly SpaceInfo[]): { readonly tab: TabInfo; readonly space: SpaceInfo } | null {
   for (const space of spaces) {
-    const c = space.tabs.find((x) => x.id === tab);
+    const c = Option.getOrUndefined(Arr.findFirst(space.tabs, (x) => x.id === tab));
 
-    if (c) return { tab: c, space };
+    if (c != null) return { tab: c, space };
   }
 
   return null;
 }
 
 /** A whole tab is pinned. */
-export const tabPinnedWhole = (records: readonly TabRecord[], tab: string): boolean => records.some((r) => r.tab === tab);
+export const tabPinnedWhole = (records: readonly TabRecord[], tab: string): boolean => Arr.some(records, (r) => r.tab === tab);
 
 /** The records with tab `tab` (in `space`) pinned (at `now`) or unpinned. */
 export function pinWholeTab(records: readonly TabRecord[], tab: string, space: string | null, on: boolean, now: number): TabRecord[] {
-  const rest = records.filter((r) => r.tab !== tab);
+  const rest = Arr.filter(records, (r) => r.tab !== tab);
 
   return on ? [...rest, { tab, space, at: now }] : rest;
 }
 
 /** The tab records with new times (`times`, [key, at] from reorder) for their tabs. */
 export function retimeTabs(records: readonly TabRecord[], times: readonly JarTime[]): TabRecord[] {
-  const at = new Map(times.filter(([k]) => isTabKey(k)));
+  const at = new Map(Arr.filter(times, ([k]) => isTabKey(k)));
 
-  return records.map((r) => {
+  return Arr.map(records, (r) => {
     const t = at.get(tabKey(r.tab));
 
     return t === undefined ? r : { ...r, at: t };
@@ -494,13 +495,13 @@ export function retimeTabs(records: readonly TabRecord[], times: readonly JarTim
  */
 export function tidyTabs(records: readonly TabRecord[], spaces: readonly SpaceInfo[], missing: Map<string, number>, now: number): TabRecord[] | null {
   let changed = false;
-  const machines = new Set(spaces.flatMap((s) => s.tabs.map((c) => machineOf(c.id))));
+  const machines = new Set(Arr.flatMap(spaces, (s) => Arr.map(s.tabs, (c) => machineOf(c.id))));
   const out: TabRecord[] = [];
 
   for (const r of records) {
     const found = findTab(r.tab, spaces);
 
-    if (found) {
+    if (found != null) {
       missing.delete(r.tab);
 
       if ((r.space ?? null) !== found.space.id) {
@@ -511,7 +512,7 @@ export function tidyTabs(records: readonly TabRecord[], spaces: readonly SpaceIn
       continue;
     }
 
-    if (!spaces.length || !machines.has(machineOf(r.tab))) {
+    if (spaces.length === 0 || !machines.has(machineOf(r.tab))) {
       out.push(r);
       continue;
     }
@@ -535,5 +536,5 @@ export function tidyTabs(records: readonly TabRecord[], spaces: readonly SpaceIn
 /** The pane a tab goes by (the tab strip's lead): its first agent's pane, else
  *  its first pane. Null: none listed (yet). */
 export function tabLead(tab: string, panes: readonly PaneInfo[]): PaneInfo | null {
-  return panes.find((p) => p.tab === tab && p.program?.agent) ?? panes.find((p) => p.tab === tab) ?? null;
+  return Option.getOrElse(Arr.findFirst(panes, (p) => p.tab === tab && p.program?.agent === true), () => Option.getOrUndefined(Arr.findFirst(panes, (p) => p.tab === tab))) ?? null;
 }

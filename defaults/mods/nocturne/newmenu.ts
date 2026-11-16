@@ -46,6 +46,7 @@ import { openWorktrees } from "./git.ts";
 import { openSpacePicker } from "./newspace.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const isKnownAgent = object(
@@ -94,19 +95,19 @@ const NAMES: ReadonlyMap<string, string> = new Map([["ctrl", "Ctrl"], ["alt", "A
 /** The key bound to a command (in `section`, default global), in macOS glyphs. */
 export function shortcut(name: string, section = "global"): string {
   const all = keys();
-  const k = all.find((b) => b.section === section && b.action === name);
+  const k = Option.getOrUndefined(Arr.findFirst(all, (b) => b.section === section && b.action === name));
 
-  if (!k?.keys.trim()) return "";
+  if (k === undefined || Str.trim(k.keys) === "") return "";
 
   // Taken by the Nocturne layout for something else (cmd-n opens this menu).
-  if (section === "global" && all.some((b) => b.section === "layout:nocturne" && b.keys.trim() === k.keys.trim() && b.action !== name)) return "";
+  if (section === "global" && Arr.some(all, (b) => b.section === "layout:nocturne" && Str.trim(b.keys) === Str.trim(k.keys) && b.action !== name)) return "";
 
   const mac = appWindow().platform === "macos";
   const names = mac ? MAC_NAMES : NAMES;
   const alias: ReadonlyMap<string, string> = new Map([["secondary", mac ? "cmd" : "ctrl"], ["super", "cmd"], ["win", "cmd"]]);
 
-  return k.keys.trim().split(/\s+/).map((stroke) => {
-    const parts = stroke.split("-");
+  return Arr.join(Arr.map(Str.split(Str.trim(k.keys), /\s+/), (stroke) => {
+    const parts = Str.split(stroke, "-");
     let key = parts.pop() ?? "";
 
     if (key === "") {
@@ -114,11 +115,11 @@ export function shortcut(name: string, section = "global"): string {
       parts.pop();
     }
 
-    const held = new Set(parts.map((m) => alias.get(m.toLowerCase()) ?? m.toLowerCase()));
-    const label = key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1).toLowerCase();
+    const held = new Set(Arr.map(parts, (m) => alias.get(Str.toLowerCase(m)) ?? Str.toLowerCase(m)));
+    const label = key.length === 1 ? Str.toUpperCase(key) : Str.toUpperCase(key.charAt(0)) + Str.toLowerCase(Str.slice(1)(key));
 
-    return [...HELD.flatMap((m) => (held.has(m) ? [names.get(m) ?? m] : [])), label].join(mac ? "" : "+");
-  }).join(" ");
+    return Arr.join([...Arr.flatMap(HELD, (m) => (held.has(m) ? [names.get(m) ?? m] : [])), label], mac ? "" : "+");
+  }), " ");
 }
 
 // The open menu's overlay id, so cmd-n can close it again (null: none open).
@@ -180,13 +181,13 @@ const keyOf = (x: NewItem): string | null => (x.kind === "tile" || x.kind === "a
  *  (`show`) the first two that aren't, then the row that shows or hides those
  *  (only when there are any). */
 function agentRows(agents: readonly KnownAgent[], show = showMissing()): NewItem[] {
-  const installed = agents.filter((a) => a.installed);
-  const missing = agents.filter((a) => !a.installed).slice(0, 2);
+  const installed = Arr.filter(agents, (a) => a.installed);
+  const missing = Arr.filter(agents, (a) => !a.installed).slice(0, 2);
 
   return [
-    ...installed.map((a, i): NewItem => ({ kind: "agent", id: `agent-${a.key}`, a, key: i < 9 ? String(i + 1) : null })),
-    ...(show ? missing.map((a): NewItem => ({ kind: "agent", id: `agent-${a.key}`, a, off: true })) : []),
-    ...(missing.length ? [{ kind: "missing", id: "agents-missing", n: missing.length, shown: show } as const] : []),
+    ...Arr.map(installed, (a, i): NewItem => ({ kind: "agent", id: `agent-${a.key}`, a, key: i < 9 ? String(i + 1) : null })),
+    ...(show ? Arr.map(missing, (a): NewItem => ({ kind: "agent", id: `agent-${a.key}`, a, off: true })) : []),
+    ...(missing.length !== 0 ? [{ kind: "missing", id: "agents-missing", n: missing.length, shown: show } as const] : []),
   ];
 }
 
@@ -194,9 +195,9 @@ function agentRows(agents: readonly KnownAgent[], show = showMissing()): NewItem
  *  and the floating ones that also open in one (Git, GitHub, Scripts). Files is a files pane of its own
  *  here, beside the focused pane or in a tab, like Terminal (no corner mark,
  *  no close on a second pick); the docked panel is the strip's button's. */
-export const menuPanels = (): Panel[] => panels().flatMap((p): Panel[] => {
+export const menuPanels = (): Panel[] => Arr.flatMap(panels(), (p): Panel[] => {
   // Git, GitHub, Scripts: a normal pane or tab of their own here (inpane.ts), a new one each pick.
-  if (p.fixed === "float") return p.beside ? [{ id: p.id, name: p.name, icon: p.icon, key: p.key, words: p.words, pane: p.beside, tab: p.tab }] : [];
+  if (p.fixed === "float") return p.beside != null ? [{ id: p.id, name: p.name, icon: p.icon, key: p.key, words: p.words, pane: p.beside, tab: p.tab }] : [];
 
   if (p.id !== "files") return [p];
 
@@ -209,11 +210,11 @@ function items(agents: readonly KnownAgent[]): NewItem[] {
   const worktree = (action: "new" | "open") => () => openWorktrees({ space: space?.id ?? null, action });
 
   return [
-    ...menuPanels().map((p): NewItem => ({ kind: "tile", id: p.id, p, key: p.key, off: !space && p.id !== "terminal" })),
+    ...Arr.map(menuPanels(), (p): NewItem => ({ kind: "tile", id: p.id, p, key: p.key, off: space == null && p.id !== "terminal" })),
     ...agentRows(agents),
     { kind: "row", id: "space", icon: "plus", name: "New space", hint: shortcut("nocturne.space-new", "layout:nocturne") || shortcut("space.new"), go: () => openSpacePicker(), say: "pick its folder first" },
-    { kind: "row", id: "wt-new", icon: "git-branch", name: "New worktree…", go: worktree("new"), off: !space, say: "a new branch, as a space" },
-    { kind: "row", id: "wt-open", icon: "folder", name: "Open worktree…", go: worktree("open"), off: !space, say: "a worktree, as a space" },
+    { kind: "row", id: "wt-new", icon: "git-branch", name: "New worktree…", go: worktree("new"), off: space == null, say: "a new branch, as a space" },
+    { kind: "row", id: "wt-open", icon: "folder", name: "Open worktree…", go: worktree("open"), off: space == null, say: "a worktree, as a space" },
   ];
 }
 
@@ -233,7 +234,7 @@ export interface NewMenuOpening {
 export function openNewMenu({ centered = false, at = null, wasOpen = false }: NewMenuOpening = {}): void {
   const open = readShared(shared, OPEN_KEY, null);
 
-  if (open) {
+  if (open != null && open !== "") {
     writeShared(setShared, OPEN_KEY, null);
     closeOverlay(open);
 
@@ -252,7 +253,7 @@ export function openNewMenu({ centered = false, at = null, wasOpen = false }: Ne
 
   const id = centered
     ? openOverlay(keyedSpec({ mod: "nocturne", kind: "dialog", frame: "none", width: WIDTH, props }))
-    : openOverlay(at
+    : openOverlay(at != null
       ? { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, height: MOST, at, props }
       : { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, height: MOST, props });
 
@@ -280,7 +281,7 @@ export const lastKnownAgents = (machine: string): readonly KnownAgent[] => readS
 
 /** How tall the menu is for the agents it last found on the shown space's machine. */
 export function newMenuHeight(): number {
-  const machine = spaces().find((s) => s.active)?.machine ?? "";
+  const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? "";
 
   return menuHeight(readSharedMap(shared, KNOWN).get(machine) ?? []);
 }
@@ -306,7 +307,7 @@ export default class NewMenu {
   keep: string | null = null;
 
   init(_props: Props | undefined, cx: Context): void {
-    const machine = spaces().find((s) => s.active)?.machine ?? null;
+    const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? null;
 
     this.agents = readSharedMap(shared, KNOWN).get(machine ?? "") ?? [];
     this.cursor = 0;
@@ -336,7 +337,7 @@ export default class NewMenu {
 
     cx.spawn(async (later) => {
       try {
-        const found = (await knownAgents({ on: machine })).filter((a) => isKnownAgent(a));
+        const found = Arr.filter((await knownAgents({ on: machine })), (a) => isKnownAgent(a));
 
         this.agents = found;
         writeSharedMap(setShared, KNOWN, new Map(readSharedMap(shared, KNOWN)).set(machine ?? "", found));
@@ -351,7 +352,7 @@ export default class NewMenu {
   dismiss(): void {
     const id = overlayNow();
 
-    if (id) closeOverlay(id);
+    if (id != null && id !== "") closeOverlay(id);
   }
 
   /** The overlay is going (any way: a pick, esc, a click beside it, cmd-n). */
@@ -371,7 +372,7 @@ export default class NewMenu {
   /** Runs an item at `dest` (the switch's, unless shift asked for the other).
    *  The not-installed row shows or hides those agents and the menu stays. */
   pick(x: NewItem | undefined, dest: Dest = destNow(), cx: Context | null = null): void {
-    if (!x || x.off) return;
+    if (x == null || x.off === true) return;
 
     if (x.kind === "missing") {
       writeShared(setShared, MISSING_KEY, !showMissing());
@@ -395,19 +396,19 @@ export default class NewMenu {
 
   /** What picking `x` will do, for the footer. */
   say(x: NewItem | undefined, dest: Dest): string {
-    if (!x) return "";
+    if (x == null) return "";
 
-    if (x.off) return x.kind === "agent" ? `${x.a.name} isn't installed` : "open a space first";
+    if (x.off === true) return x.kind === "agent" ? `${x.a.name} isn't installed` : "open a space first";
 
     if (x.kind === "row") return x.say;
 
     if (x.kind === "missing") return `${x.shown ? "hides" : "shows"} ${x.n} not installed`;
 
-    const name = x.kind === "agent" ? x.a.name : x.p.name.toLowerCase();
+    const name = x.kind === "agent" ? x.a.name : Str.toLowerCase(x.p.name);
 
     if (dest === "tab") return `${name} in a new tab`;
 
-    if (x.kind === "tile" && x.p.open?.()) return `closes the ${name}`;
+    if (x.kind === "tile" && x.p.open?.() === true) return `closes the ${name}`;
 
     return `${name} in a new pane`;
   }
@@ -473,7 +474,7 @@ export default class NewMenu {
 
   hoverTo(x: NewItem, live: readonly NewItem[]): (hovered: boolean, cx: Context) => void {
     return (h, cx) => {
-      if (h && !x.off) {
+      if (h && x.off !== true) {
         const i = live.indexOf(x);
 
         if (i !== this.cursor) {
@@ -506,7 +507,7 @@ export default class NewMenu {
         .child(div().flex_1().min_w(0).truncate().text_color(open ? t.accent : t.dim).child(open ? "open" : ""))
         .child(div().flex_none().text_size(10).text_color(on ? t.accent : t.dim).child(x.key)))
       .child(v_flex().relative().flex_1().items_center().justify_center().gap(5)
-        .child(svg(x.p.icon.includes("/") ? x.p.icon : chrome(x.p.icon)).size(16).flex_none().text_color(x.off ? t.muted : on || open ? t.accent : t.dim))
+        .child(svg(Str.includes("/")(x.p.icon) ? x.p.icon : chrome(x.p.icon)).size(16).flex_none().text_color(x.off ? t.muted : on || open ? t.accent : t.dim))
         .child(div().max_w_full().truncate().text_size(11).text_color(color).child(on && open ? "close" : x.p.name)));
   }
 
@@ -514,22 +515,22 @@ export default class NewMenu {
   mark(t: Theme, a: KnownAgent, color: Color): Element {
     const key = LOGO.get(a.key) ?? LOGO.get(a.app ?? "");
 
-    if (key) return svg(`${ART}/logo-${key}.svg`).size(14).flex_none().text_color(color);
+    if (key != null && key !== "") return svg(`${ART}/logo-${key}.svg`).size(14).flex_none().text_color(color);
 
-    if (!a.icon) return svg(`${ART}/logo-agent.svg`).size(14).flex_none().text_color(color);
+    if (a.icon == null || a.icon === "") return svg(`${ART}/logo-agent.svg`).size(14).flex_none().text_color(color);
 
-    return a.tint ? svg(a.icon).size(14).flex_none().text_color(color) : image(a.icon).size(14).flex_none().opacity(a.installed ? 1 : 0.4);
+    return a.tint === true ? svg(a.icon).size(14).flex_none().text_color(color) : image(a.icon).size(14).flex_none().opacity(a.installed ? 1 : 0.4);
   }
 
   row(t: Theme, x: NewItem, on: boolean, live: readonly NewItem[], dest: Dest, mark: Element, name: string, hint?: string): Element {
     return h_flex().id(`nm-${x.id}`).relative().h(ROW).flex_none().px(PAD).gap(10).items_center().text_size(12)
-      .text_color(x.off ? t.muted : on ? t.foreground : t.muted)
+      .text_color(x.off === true ? t.muted : on ? t.foreground : t.muted)
       .on_hover(this.hoverTo(x, live))
       .on_click((e, cx) => this.pick(x, this.clickDest(e, dest), cx))
-      .when(on && !x.off, (el) => el.child(dither(edge(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+      .when(on && x.off !== true, (el) => el.child(dither(edge(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
       .child(div().relative().w(14).flex_none().flex().items_center().justify_center().child(mark))
       .child(div().relative().flex_1().min_w(0).truncate().child(name))
-      .child(div().relative().flex_none().text_size(11).text_color(on && !x.off ? t.accent : t.dim).child(hint ?? ""));
+      .child(div().relative().flex_none().text_size(11).text_color(on && x.off !== true ? t.accent : t.dim).child(hint ?? ""));
   }
 
   /** The dim last row of the agents: how many aren't installed, and show / hide. */
@@ -552,12 +553,12 @@ export default class NewMenu {
 
     if (m.control || m.platform || m.alt) return;
 
-    const k = e.key.toLowerCase();
+    const k = Str.toLowerCase(e.key);
     const n = live.length;
     const cur = live[this.cursor];
     // In the grid, ↑ ↓ move by a row of tiles; ↓ into the short last row
     // from past its end lands on its last tile, ↓ from the last row leaves the grid.
-    const tiles = live.filter((x) => x.kind === "tile").length;
+    const tiles = Arr.filter(live, (x) => x.kind === "tile").length;
     const inGrid = cur?.kind === "tile";
     const other = destNow() === "tab" ? "pane" : "tab";
     let done = true;
@@ -583,15 +584,15 @@ export default class NewMenu {
       return;
     } else {
       // A tile's letter or an agent's number: the key itself, or what it types.
-      const typed = [k, (e.key_char ?? "").toLowerCase()];
+      const typed = [k, Str.toLowerCase((e.key_char ?? ""))];
 
-      const x = live.find((y) => {
+      const x = Option.getOrUndefined(Arr.findFirst(live, (y) => {
         const key = keyOf(y);
 
-        return key && typed.includes(key);
-      });
+        return key != null && key !== "" && Arr.contains(typed, key);
+      }));
 
-      if (x) {
+      if (x != null) {
         cx.stop_propagation();
         this.pick(x, m.shift ? other : destNow());
 
@@ -619,11 +620,11 @@ export default class NewMenu {
     const t = theme();
     const dest = destNow();
     const all = items(this.agents);
-    const live = all.filter((x) => !x.off);
+    const live = Arr.filter(all, (x) => x.off !== true);
 
-    if (this.keep) {
+    if (this.keep != null && this.keep !== "") {
       const keep = this.keep;
-      const i = live.findIndex((x) => x.id === keep);
+      const i = Option.getOrElse(Arr.findFirstIndex(live, (x) => x.id === keep), () => -1);
 
       if (i >= 0) this.cursor = i;
 
@@ -633,27 +634,27 @@ export default class NewMenu {
     this.cursor = Math.min(this.cursor, Math.max(0, live.length - 1));
 
     const current = live[this.cursor];
-    const tiles = all.flatMap((x) => (x.kind === "tile" ? [x] : []));
+    const tiles = Arr.flatMap(all, (x) => (x.kind === "tile" ? [x] : []));
     const grid: Element[] = [];
 
     for (let i = 0; i < tiles.length; i += COLS) {
       const slice = tiles.slice(i, i + COLS);
 
       grid.push(h_flex().id(`nm-grid-${i}`).gap(GAP).w_full()
-        .children(slice.map((x) => this.tile(t, x, x === current, live, dest)))
+        .children(Arr.map(slice, (x) => this.tile(t, x, x === current, live, dest)))
         // A short last row keeps the columns: each pad is a tile's box (its
         // padding and border count toward a flex_1 item's width), left empty.
         .children(Array.from({ length: COLS - slice.length }, (_, j) => div().id(`nm-pad-${i}-${j}`).flex_1().min_w(0).h(TILE_H).px(5).border(1).border_color(t.background))));
     }
 
-    const ags = all.flatMap((x) => (x.kind === "agent" || x.kind === "missing" ? [x] : []));
-    const rows = all.flatMap((x) => (x.kind === "row" ? [x] : []));
+    const ags = Arr.flatMap(all, (x) => (x.kind === "agent" || x.kind === "missing" ? [x] : []));
+    const rows = Arr.flatMap(all, (x) => (x.kind === "row" ? [x] : []));
     const machine = here().space?.machine;
     const handle = this.handle;
 
     return v_flex().id("nocturne-new").w_full().h(menuHeight(this.agents)).bg(t.background).border(1).border_color(edge(t))
       .key_context(CONTEXT)
-      .when(Boolean(handle), (el) => (handle ? el.track_focus(handle) : el))
+      .when(Boolean(handle), (el) => (handle != null ? el.track_focus(handle) : el))
       .on_action(FLIP, (_e, cx) => this.flip(cx))
       .on_action(CLOSE, () => this.dismiss())
       .on_key_down((e, cx) => this.key(e, cx, live))
@@ -661,15 +662,15 @@ export default class NewMenu {
       .child(v_flex().id("nm-body").flex_1().min_h(0).overflow_y_scroll()
         .child(this.section(t, "panels"))
         .child(v_flex().px(PAD).gap(GAP).children(grid))
-        .child(this.section(t, "start an agent", machine ? `on ${machine}` : null))
-        .children(ags.map((x) => (x.kind === "missing" ? this.missingRow(t, x, x === current, live, dest)
-          : this.row(t, x, x === current, live, dest, this.mark(t, x.a, x.off ? t.muted : x === current ? t.foreground : t.dim),
-            x.a.name, x.off ? "not installed" : (x.key ?? "")))))
-        .when(!ags.length, (el) => el.child(div().h(ROW).px(PAD).flex().items_center().text_size(11).text_color(t.dim)
+        .child(this.section(t, "start an agent", machine != null && machine !== "" ? `on ${machine}` : null))
+        .children(Arr.map(ags, (x) => (x.kind === "missing" ? this.missingRow(t, x, x === current, live, dest)
+          : this.row(t, x, x === current, live, dest, this.mark(t, x.a, x.off === true ? t.muted : x === current ? t.foreground : t.dim),
+            x.a.name, x.off === true ? "not installed" : (x.key ?? "")))))
+        .when(ags.length === 0, (el) => el.child(div().h(ROW).px(PAD).flex().items_center().text_size(11).text_color(t.dim)
           .child(this.failed ? "couldn't ask for agents" : "looking for agents…")))
         .child(this.section(t, "space"))
-        .children(rows.map((x) => this.row(t, x, x === current, live, dest,
-          svg(chrome(x.icon)).size(14).flex_none().text_color(x.off ? t.muted : x === current ? t.accent : t.dim), x.name, x.hint)))
+        .children(Arr.map(rows, (x) => this.row(t, x, x === current, live, dest,
+          svg(chrome(x.icon)).size(14).flex_none().text_color(x.off === true ? t.muted : x === current ? t.accent : t.dim), x.name, x.hint)))
         .child(div().h(8).flex_none()))
       .child(this.foot(t, current, dest));
   }

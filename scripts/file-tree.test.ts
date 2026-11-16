@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { asJs, guard, importMod, keyhelpWith } from "./mod-source.ts";
+import * as Effect from "effect";
 
 // file-tree with stand-ins for the app's modules (as preview.test.ts):
 // they record the commands it runs and what it shares.
@@ -61,7 +62,9 @@ async function load(path: string, extra: Record<string, unknown> = {}): Promise<
     .replace(/^import .*;\n/gm, "")
     .replace(/^export default class (\w+)/m, (_m, n) => { names.push(`default: ${n}`); return `class ${n}`; })
     .replace(/^export (async function|function|const|class) (\w+)/gm, (_m, kind, n) => { names.push(n); return `${kind} ${n}`; });
-  const scope: Record<string, unknown> = { ...guard, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
+  // The Effect modules a mod file imports by these names (its imports are dropped above).
+  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal };
+  const scope: Record<string, unknown> = { ...guard, ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }
 

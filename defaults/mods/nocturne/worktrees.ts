@@ -16,6 +16,7 @@ import { spaceFolder } from "./kit.ts";
 import { openWorktrees } from "./git.ts";
 import type { WorktreesAsk } from "./git.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option } from "effect";
 
 /** A saved worktrees pane's props. */
 const isRoleProps = object({}, { role: isString });
@@ -30,16 +31,16 @@ export class WorktreesPanel {
   handOver(): void {
     if (this.done) return;
 
-    const mine = panes().filter((p) => p.mod === "nocturne" && isRoleProps(p.props) && p.props.role === "worktrees");
+    const mine = Arr.filter(panes(), (p) => p.mod === "nocturne" && isRoleProps(p.props) && p.props.role === "worktrees");
     const pane = mine.length === 1 ? mine[0] : undefined;
 
-    if (!pane) return;
+    if (pane == null) return;
 
     this.done = true;
 
-    const s = spaces().find((x) => x.tabs.some((t) => t.id === pane.tab));
-    const folder = s ? spaceFolder(s, panes()) : null;
-    const worktrees: WorktreesAsk = s ? { action: "open", space: s.id } : { action: "open" };
+    const s = Option.getOrUndefined(Arr.findFirst(spaces(), (x) => Arr.some(x.tabs, (t) => t.id === pane.tab)));
+    const folder = s != null ? spaceFolder(s, panes()) : null;
+    const worktrees: WorktreesAsk = s != null ? { action: "open", space: s.id } : { action: "open" };
 
     run("pane.split", { direction: "right", pane: pane.pane, mod: "git", props: { folder, on: s?.machine ?? null, worktrees } });
     run("pane.close", { pane: pane.pane });

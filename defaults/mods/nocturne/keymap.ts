@@ -12,6 +12,7 @@ import { isString, object, parseJson } from "./guard.ts";
 import { isRawJson } from "./guards.ts";
 import { SIDEBAR_HELP, STRIP_HELP, HEADER_HELP, PARKED_HELP, MENU_HELP } from "./nav.ts";
 import type { HelpLine } from "./nav.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** A binding as keys() lists it. */
 export type Binding = ReturnType<typeof keys>[number];
@@ -205,12 +206,12 @@ const WORDS: ReadonlyMap<string, Words> = new Map<string, Words>([
 // A group's rows in this order (keys() comes sorted by key): the blocks first in
 // keyboard focus, then the order WORDS lists them; directions left, right, up, down.
 const FIRST = ["nocturne.sidebar", "nocturne.focus", "nocturne.tabstrip", "nocturne.header", "nocturne.toast", "nocturne.toast-close", "nocturne.toast-dismiss"];
-const ORDER = [...FIRST, ...[...WORDS.keys()].filter((a) => !FIRST.includes(a))];
+const ORDER = [...FIRST, ...Arr.filter([...WORDS.keys()], (a) => !FIRST.includes(a))];
 const ARG: ReadonlyMap<string, number> = new Map([["left", 0], ["right", 1], ["up", 2], ["down", 3]]);
 
 function rank(action: string): readonly [number, number] {
-  const name = action.split(":")[0] ?? "";
-  const arg = action.split(":")[1] ?? "";
+  const name = Str.split(action, ":")[0] ?? "";
+  const arg = Str.split(action, ":")[1] ?? "";
   const i = ORDER.indexOf(action) >= 0 ? ORDER.indexOf(action) : ORDER.indexOf(name);
 
   return [i < 0 ? ORDER.length : i, ARG.get(arg) ?? (Number(arg) || 0)];
@@ -225,28 +226,28 @@ const byRank = (a: KeyEntry, b: KeyEntry) => {
 
 /** The group for an action (its section decides first: a terminal's, a mod's). */
 function groupOf(section: string, action: string): string {
-  if (section === "terminal" || action.startsWith("send:")) return "in a terminal";
+  if (section === "terminal" || Str.startsWith("send:")(action)) return "in a terminal";
 
   if (section === "mod:editor") return "in the editor";
 
   if (section === "mod:browser") return "in the web pane";
 
-  if (section.startsWith("mod:")) return `in ${section.slice(4)}`;
-  const name = action.split(":")[0] ?? "";
+  if (Str.startsWith("mod:")(section)) return `in ${Str.slice(4)(section)}`;
+  const name = Str.split(action, ":")[0] ?? "";
 
-  if (/^nocturne\.(sidebar|focus|tabstrip|header|toast)/.test(name) || name === "pane.go" || name.startsWith("overlay.")) return "keyboard focus";
+  if (/^nocturne\.(sidebar|focus|tabstrip|header|toast)/.test(name) || name === "pane.go" || Str.startsWith("overlay.")(name)) return "keyboard focus";
 
-  if (name.startsWith('space.') || /^nocturne\.(next|prev|space-new)$/.test(name)) return "spaces";
+  if (Str.startsWith('space.')(name) || /^nocturne\.(next|prev|space-new)$/.test(name)) return "spaces";
 
-  if (name.startsWith('tab.') || name === "nocturne.new") return "tabs";
+  if (Str.startsWith('tab.')(name) || name === "nocturne.new") return "tabs";
 
-  if (name.startsWith('pane.') || name === "nocturne.gridify") return "panes";
+  if (Str.startsWith('pane.')(name) || name === "nocturne.gridify") return "panes";
 
-  if (name.startsWith('agent.') || name.startsWith('nocturne.pin')) return "agents";
+  if (Str.startsWith('agent.')(name) || Str.startsWith('nocturne.pin')(name)) return "agents";
 
-  if (name.startsWith('terminal.')) return "in a terminal";
+  if (Str.startsWith('terminal.')(name)) return "in a terminal";
 
-  if (/^(nocturne|notifications)\./.test(name) || /^app\.(help|palette|settings)$/.test(name) || name.startsWith('layout.') || name.startsWith('mod.open')) return "windows and panels";
+  if (/^(nocturne|notifications)\./.test(name) || /^app\.(help|palette|settings)$/.test(name) || Str.startsWith('layout.')(name) || Str.startsWith('mod.open')(name)) return "windows and panels";
 
   if (/^(app|window)\./.test(name)) return "app";
 
@@ -255,7 +256,7 @@ function groupOf(section: string, action: string): string {
 
 /** The first plain sentence of a command's `about` (commands()): a user's own binding's label. */
 function fromAbout(about: string | undefined): string | null {
-  const s = (about ?? "").split(/(?<=[.:;])\s|\s\(/)[0]?.replace(/[.:;]$/, "").trim() ?? "";
+  const s = Str.split((about ?? ""), /(?<=[.:;])\s|\s\(/)[0]?.replace(/[.:;]$/, "").trim() ?? "";
 
   return s || null;
 }
@@ -267,47 +268,47 @@ const isCommandCall = object({}, { command: isString, args: isRawJson });
 export function keyLabel(action: string | null | undefined, commands: readonly CommandInfo[] = []): string {
   if (!isString(action)) return "";
 
-  if (action.startsWith("{")) {
+  if (Str.startsWith("{")(action)) {
     const o = parseJson(action, isCommandCall);
 
-    return o ? keyLabel(o.command, commands) + (o.args ? ` ${JSON.stringify(o.args)}` : "") : action;
+    return o != null ? keyLabel(o.command, commands) + (o.args ? ` ${JSON.stringify(o.args)}` : "") : action;
   }
 
   const own = WORDS.get(action);
 
-  if (own && isString(own)) return own;
+  if (own != null && own !== "" && isString(own)) return own;
 
-  if (action.startsWith("send:")) return "Types " + JSON.stringify(action.slice(5));
+  if (Str.startsWith("send:")(action)) return "Types " + JSON.stringify(Str.slice(5)(action));
 
-  const name = action.split(":")[0] ?? "";
-  const arg = action.split(":").slice(1).join(":");
+  const name = Str.split(action, ":")[0] ?? "";
+  const arg = Arr.join(Str.split(action, ":").slice(1), ":");
   const w = WORDS.get(name);
 
   if (w !== undefined && !isString(w)) return w(arg);
 
-  if (w) return arg ? `${w}: ${arg}` : w;
+  if (w != null && w !== "") return arg !== "" ? `${w}: ${arg}` : w;
 
-  const about = fromAbout(commands.find((c) => c.name === name)?.about);
+  const about = fromAbout(Option.getOrUndefined(Arr.findFirst(commands, (c) => c.name === name))?.about);
 
-  if (about) return arg ? `${about}: ${arg}` : about;
-  const words = name.replace(/[._-]/g, " ");
+  if (about != null && about !== "") return arg !== "" ? `${about}: ${arg}` : about;
+  const words = Str.replace(/[._-]/g, " ")(name);
 
-  return arg ? `${words} ${arg}` : words;
+  return arg !== "" ? `${words} ${arg}` : words;
 }
 
 /** Has the action a hand-written label (the shipped keys all do: a test says so)? */
 export function hasWords(action: string): boolean {
   const own = WORDS.get(action);
 
-  if (own && isString(own)) return true;
+  if (own != null && own !== "" && isString(own)) return true;
 
-  const w = WORDS.get(action.split(":")[0] ?? "");
+  const w = WORDS.get(Str.split(action, ":")[0] ?? "");
 
   return w !== undefined && !isString(w);
 }
 
 /** A key as the dialog shows it: keys.json's spelling, "shift-/" as "?". */
-export const pretty = (keys: string): string => keys.replace(/shift-\//g, "?");
+export const pretty = (keys: string): string => Str.replace(/shift-\//g, "?")(keys);
 
 /** A key as the dialog lists it: its keys as shown, and where it comes from. */
 export interface ShownKey {
@@ -363,16 +364,16 @@ export const SURFACES: readonly Surface[] = [
 function lineKeys(k: string, bindings: readonly Binding[]): string {
   if (!/^[a-z-]+\.[a-z-]+$/.test(k)) return k;
 
-  return pretty(bindings.find((b) => b.action === k)?.keys ?? "not bound");
+  return pretty(Option.getOrUndefined(Arr.findFirst(bindings, (b) => b.action === k))?.keys ?? "not bound");
 }
 
 /** The bindings that apply in `layout`: another layout's section is left out, and a
  *  global key the layout binds again shows the layout's (cmd-b folds Nocturne's sidebar). */
 export function shown(bindings: readonly Binding[], layout = "nocturne"): Binding[] {
   const own = `layout:${layout}`;
-  const rebound = new Set(bindings.flatMap((b) => (b.section === own ? [b.keys] : [])));
+  const rebound = new Set(Arr.flatMap(bindings, (b) => (b.section === own ? [b.keys] : [])));
 
-  return bindings.filter((b) => b.section === "global" ? !rebound.has(b.keys) : !b.section.startsWith("layout:") || b.section === own);
+  return Arr.filter(bindings, (b) => b.section === "global" ? !rebound.has(b.keys) : !Str.startsWith("layout:")(b.section) || b.section === own);
 }
 
 /** A key's row: the key, its words and group; a block's row opens into its keys (`surface`, `open`). */
@@ -406,60 +407,60 @@ export interface RowsOptions {
 /** The dialog's list for `bindings` (keys()), filtered by `filter` (every word must match
  *  the key, its words or its group). `open`: the surface ids whose lines show. */
 export function rows(bindings: readonly Binding[], { commands = [], filter = "", open = new Set(), layout = "nocturne" }: RowsOptions = {}): MapRow[] {
-  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+  const words = Arr.filter(Str.split(Str.toLowerCase(filter), /\s+/), Boolean);
+  const hit = (text: string) => Arr.every(words, (w) => Str.includes(w)(Str.toLowerCase(text)));
 
   const all: KeyEntry[] = [
-    ...shown(bindings, layout).map((k) => ({ k: { ...k, shown: pretty(k.keys) }, label: keyLabel(k.action, commands), group: groupOf(k.section, k.action) })),
-    ...CORE.map((c) => ({ k: { ...c, shown: pretty(c.keys) }, label: c.label, group: c.group })),
+    ...Arr.map(shown(bindings, layout), (k) => ({ k: { ...k, shown: pretty(k.keys) }, label: keyLabel(k.action, commands), group: groupOf(k.section, k.action) })),
+    ...Arr.map(CORE, (c) => ({ k: { ...c, shown: pretty(c.keys) }, label: c.label, group: c.group })),
   ];
 
-  const surfaces: Surface[] = SURFACES.map((s) => ({ ...s, lines: s.lines.map(([k, what]): HelpLine => [lineKeys(k, bindings), what]) }));
+  const surfaces: Surface[] = Arr.map(SURFACES, (s) => ({ ...s, lines: Arr.map(s.lines, ([k, what]): HelpLine => [lineKeys(k, bindings), what]) }));
 
   // A block's rows: its lines unfolded under it while open, or while the filter finds them.
   const unfold = (row: KeyEntry, s: Surface, self: boolean): MapRow[] | null => {
-    const lines = s.lines.filter(([k, what]) => self || hit(`${k} ${what} ${s.label}`));
+    const lines = Arr.filter(s.lines, ([k, what]) => self || hit(`${k} ${what} ${s.label}`));
 
-    if (!self && !lines.length) return null;
+    if (!self && lines.length === 0) return null;
 
     const unfolded = open.has(s.id) || (words.length > 0 && !self);
 
     return [{ ...row, surface: s.id, open: unfolded },
-      ...(unfolded ? (self ? s.lines : lines) : []).map(([k, what]): LineEntry => ({ line: true, of: s.id, k: { keys: k, shown: k }, label: what }))];
+      ...Arr.map((unfolded ? (self ? s.lines : lines) : []), ([k, what]): LineEntry => ({ line: true, of: s.id, k: { keys: k, shown: k }, label: what }))];
   };
 
   const list: MapRow[] = [];
 
-  for (const g of GROUPS.concat([...new Set(all.map((r) => r.group))].filter((g) => !GROUPS.includes(g)))) {
+  for (const g of GROUPS.concat(Arr.filter([...new Set(Arr.map(all, (r) => r.group))], (g) => !GROUPS.includes(g)))) {
     const text = (r: KeyEntry) => `${r.k.keys} ${r.k.shown} ${r.label} ${r.k.action ?? "undefined"} ${g}`;
     const out: MapRow[] = [];
     const used = new Set<string>();
 
-    for (const r of all.filter((r) => r.group === g).sort(byRank)) {
+    for (const r of Arr.filter(all, (r) => r.group === g).sort(byRank)) {
       // The command that gives a block the keyboard opens into that block's keys (its first binding only).
-      const s = g === "keyboard focus" && surfaces.find((x) => x.entry === r.k.action && !used.has(x.id));
+      const s = g !== "keyboard focus" ? undefined : Option.getOrUndefined(Arr.findFirst(surfaces, (x) => x.entry === r.k.action && !used.has(x.id)));
 
-      if (s) {
+      if (s != null) {
         used.add(s.id);
 
         const rows_ = unfold(r, s, hit(text(r)));
 
-        if (rows_) out.push(...rows_);
+        if (rows_ != null) out.push(...rows_);
       } else if (hit(text(r))) out.push(r);
     }
 
     // The blocks with no command of their own (the parked chips, menus, panes) end the group.
     if (g === "keyboard focus") {
-      for (const s of surfaces.filter((x) => !used.has(x.id))) {
-        const keys = s.entry ? lineKeys(s.entry, bindings) : (s.keys ?? "");
+      for (const s of Arr.filter(surfaces, (x) => !used.has(x.id))) {
+        const keys = s.entry != null && s.entry !== "" ? lineKeys(s.entry, bindings) : (s.keys ?? "");
         const r: KeyEntry = { k: { keys, shown: keys, action: s.entry ?? "", section: "nocturne" }, label: s.label, group: g };
         const rows_ = unfold(r, s, hit(`${r.k.keys} ${s.label} ${g}`));
 
-        if (rows_) out.push(...rows_);
+        if (rows_ != null) out.push(...rows_);
       }
     }
 
-    if (out.length) list.push({ head: g }, ...out);
+    if (out.length !== 0) list.push({ head: g }, ...out);
   }
 
   return list;

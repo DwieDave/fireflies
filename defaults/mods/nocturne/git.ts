@@ -10,6 +10,7 @@ import { openOverlay, closeOverlay, shared, setShared, spaces, panes } from "her
 import { isNumber, isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { here } from "./panels.ts";
 import { spaceFolder } from "./kit.ts";
+import { Array as Arr, Option } from "effect";
 
 /** The git window's note that it's open: its overlay, renewed every few seconds (the git mod writes it too). */
 const WINDOW = sharedKey("git.window", nullable(object({ id: isString }, { beat: isNumber, folder: nullable(isString) })));
@@ -19,7 +20,7 @@ const FRESH = 10000;
 export function gitOpen(): string | null {
   const w = readShared(shared, WINDOW, null);
 
-  return w?.id && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** What the git window does on its Worktrees tab (the git mod reads it from its props): make a
@@ -41,7 +42,7 @@ export interface GitOpening {
 export function toggleGit({ review = false, worktrees = null }: GitOpening = {}): void {
   const open = gitOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     closeOverlay(open);
     writeShared(setShared, WINDOW, null);
 
@@ -53,7 +54,7 @@ export function toggleGit({ review = false, worktrees = null }: GitOpening = {})
 
   if (review) props.review = true;
 
-  if (worktrees) props.worktrees = worktrees;
+  if (worktrees != null) props.worktrees = worktrees;
 
   openGitWindow(props);
 }
@@ -81,23 +82,23 @@ export interface WorktreesOpening {
 export function openWorktrees({ space = null, action = "open", branch, tab, argv }: WorktreesOpening = {}): void {
   const open = gitOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     closeOverlay(open);
     writeShared(setShared, WINDOW, null);
   }
 
   const h = here();
-  const s = space ? spaces().find((x) => x.id === space) : h.space;
-  const folder = s ? spaceFolder(s, panes()) : h.folder;
+  const s = space != null && space !== "" ? Option.getOrUndefined(Arr.findFirst(spaces(), (x) => x.id === space)) : h.space;
+  const folder = s != null ? spaceFolder(s, panes()) : h.folder;
   const worktrees: WorktreesAsk = { action };
 
-  if (s) worktrees.space = s.id;
+  if (s != null) worktrees.space = s.id;
 
-  if (branch) worktrees.branch = branch;
+  if (branch != null && branch !== "") worktrees.branch = branch;
 
-  if (tab) worktrees.tab = tab;
+  if (tab != null && tab !== "") worktrees.tab = tab;
 
-  if (argv) worktrees.argv = argv;
+  if (argv != null) worktrees.argv = argv;
 
-  openGitWindow({ folder, on: s ? (s.machine ?? null) : h.on, worktrees });
+  openGitWindow({ folder, on: s != null ? (s.machine ?? null) : h.on, worktrees });
 }

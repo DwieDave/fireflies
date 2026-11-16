@@ -17,6 +17,7 @@ import type { JarItem, PaneRecord, SortedAgents, TabRecord } from "./pins.ts";
 // The toolbar's ground and the dither fill: toolground.ts (the same file in
 // ../nocturne and ../notifications).
 import { dither } from "@fireflies/toolground";
+import { Array as Arr, Option, String as Str } from "effect";
 
 export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
 
@@ -53,7 +54,7 @@ export function dropBelow(e: Pick<MouseButtonEvent, "position" | "local_position
   const b = e?.bounds;
   const l = e?.local_position;
 
-  if (!e || !b || !l) return null;
+  if (e == null || b == null || l == null) return null;
 
   const zoom = settings().zoom || 1;
   const left = e.position.x - l.x;
@@ -68,10 +69,10 @@ export function dropBelow(e: Pick<MouseButtonEvent, "position" | "local_position
 export const NAME_LABEL = "nocturne.name";
 
 /** Every terminal herdr-core lists, as Nocturne reads them (the listing parsed). */
-export const terminalsNow = (): Terminal[] => terminals().filter((t) => isTerminal(t));
+export const terminalsNow = (): Terminal[] => Arr.filter(terminals(), (t) => isTerminal(t));
 
 /** A terminal (an address) as listed now, or undefined. */
-const terminalAt = (terminal: string | null | undefined): Terminal | undefined => (terminal ? terminalsNow().find((x) => x.address === terminal) : undefined);
+const terminalAt = (terminal: string | null | undefined): Terminal | undefined => (terminal != null && terminal !== "" ? Option.getOrUndefined(Arr.findFirst(terminalsNow(), (x) => x.address === terminal)) : undefined);
 
 /** The name a person gave this terminal (an address), or null. */
 export function givenName(terminal: string | null | undefined): string | null {
@@ -80,7 +81,7 @@ export function givenName(terminal: string | null | undefined): string | null {
 
 /** Names a terminal; "" takes the name away, so it goes by its program's again. */
 export function nameTerminal(terminal: string, name: string): Promise<ExecResult | void> {
-  return hc(["label", terminal, `${NAME_LABEL}=${name.trim()}`]).catch(() => {});
+  return hc(["label", terminal, `${NAME_LABEL}=${Str.trim(name)}`]).catch(() => {});
 }
 
 /** A terminal's labels (an address), {} if it's gone. */
@@ -92,7 +93,7 @@ export const pinned = (terminal: string | null | undefined): boolean => isPinned
 /** Pins a terminal (an agent's, or a plain shell's) to the top of the sky, or
  *  unpins it: Fireflies' terminal.pin, and the time it joined the jar (its order there). */
 export function pin(terminal: string | null | undefined, on = !pinned(terminal)): void {
-  if (!terminal) return;
+  if (terminal == null || terminal === "") return;
 
   run("terminal.pin", { terminal, pinned: on });
   hc(["label", terminal, `${AT_LABEL}=${on ? Date.now() : ""}`]).catch(() => {});
@@ -118,17 +119,17 @@ export const tabPinnedNow = (tab: string | null | undefined): boolean => Boolean
 
 /** Pins a whole tab of a space to the jar's shelf, or unpins it (pins.ts TABS_KEY). */
 export function pinTab(tab: string | null | undefined, on = !tabPinnedNow(tab)): void {
-  if (!tab) return;
+  if (tab == null || tab === "") return;
 
   const found = findTab(tab, spaces());
 
-  if (on && !found) return;
+  if (on && found == null) return;
 
   storeTabs(pinWholeTab(tabRecordsNow(), tab, found?.space.id ?? null, on, Date.now()));
 }
 
 /** The shown tab (the focused space's), or null. */
-export const shownTab = (): string | null => focused()?.tab ?? spaces().find((s) => s.active)?.tabs.find((c) => c.active)?.id ?? null;
+export const shownTab = (): string | null => focused()?.tab ?? Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs.find((c) => c.active)?.id ?? null;
 
 /** nocturne.pin-tab: pins the shown tab to the jar's shelf, or unpins it. */
 export function pinShownTab(): void {
@@ -143,17 +144,17 @@ export interface PinTarget {
 }
 
 /** A pane's key in the jar: its terminal's address, or "pane:<id>" for a mod pane. */
-export const pinKey = (p: PinTarget | null | undefined): string | null => p?.terminal ?? (p?.pane ? paneKey(p.pane) : null);
+export const pinKey = (p: PinTarget | null | undefined): string | null => p?.terminal ?? (p?.pane != null && p?.pane !== "" ? paneKey(p.pane) : null);
 
 /** A pane is in the jar. */
 export function panePinnedNow(p: PinTarget | null | undefined): boolean {
-  if (p?.terminal) return pinned(p.terminal);
+  if (p?.terminal != null && p?.terminal !== "") return pinned(p.terminal);
 
   return Boolean(p?.pane) && panePinned(paneRecordsNow(), p?.pane ?? "");
 }
 
 /** The PaneInfo of a pane id, if it's there. */
-const paneInfo = (pane: string | null | undefined): PaneInfo | undefined => (pane ? panes().find((x) => x.pane === pane) : undefined);
+const paneInfo = (pane: string | null | undefined): PaneInfo | undefined => (pane != null && pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === pane)) : undefined);
 
 /** Stores the mod panes' pins. */
 const storeRecords = (records: readonly PaneRecord[]) => setShared(PANES_KEY, storedRecords(records));
@@ -161,7 +162,7 @@ const storeRecords = (records: readonly PaneRecord[]) => setShared(PANES_KEY, st
 /** Pins any pane to the top of the sky, or unpins it: a terminal through its
  *  labels (pin), a mod pane in PANES_KEY. */
 export function pinPane(p: PinTarget | null | undefined, on = !panePinnedNow(p)): void {
-  if (p?.terminal) {
+  if (p?.terminal != null && p?.terminal !== "") {
     pin(p.terminal, on);
 
     return;
@@ -169,7 +170,7 @@ export function pinPane(p: PinTarget | null | undefined, on = !panePinnedNow(p))
 
   const info = paneInfo(p?.pane);
 
-  if (!info) return;
+  if (info == null) return;
 
   storeRecords(pinPaneRecord(paneRecordsNow(), info, on, Date.now()));
 }
@@ -197,17 +198,17 @@ export function pinWebTab(p: PaneInfo, tab: string, on = !webTabPinnedNow(p, tab
 /** Moves a pin (its jar key: a terminal's address or "pane:<id>") one step up
  *  (-1) or down (+1) in the jar, past pins of any kind. */
 export function movePin(key: string | null | undefined, dir: number): void {
-  if (!key) return;
+  if (key == null || key === "") return;
 
   const times = reorder(jar(), key, dir, Date.now());
 
-  if (!times.length) return;
+  if (times.length === 0) return;
 
   for (const [k, at] of times) if (!isPaneKey(k) && !isTabKey(k)) hc(["label", k, `${AT_LABEL}=${at}`]).catch(() => {});
 
-  if (times.some(([k]) => isPaneKey(k))) storeRecords(retime(paneRecordsNow(), times));
+  if (Arr.some(times, ([k]) => isPaneKey(k))) storeRecords(retime(paneRecordsNow(), times));
 
-  if (times.some(([k]) => isTabKey(k))) storeTabs(retimeTabs(tabRecordsNow(), times));
+  if (Arr.some(times, ([k]) => isTabKey(k))) storeTabs(retimeTabs(tabRecordsNow(), times));
 }
 
 /** The focused pane's terminal (keys and the palette pin it). */
@@ -217,20 +218,20 @@ export const focusedTerminal = (): string | null => focused()?.terminal ?? null;
 export function focusedPane(): PinTarget | null {
   const f = focused();
 
-  if (!f) return null;
+  if (f == null) return null;
 
   const p = paneInfo(f.pane);
 
-  if (p) return { pane: p.pane, terminal: p.terminal ?? null };
+  if (p != null) return { pane: p.pane, terminal: p.terminal ?? null };
 
-  return f.terminal ? { pane: null, terminal: f.terminal } : null;
+  return f.terminal != null && f.terminal !== "" ? { pane: null, terminal: f.terminal } : null;
 }
 
 /** nocturne.pin: pins the focused pane (any kind), or unpins it. */
 export function pinFocused(): void {
   const p = focusedPane();
 
-  if (p) pinPane(p);
+  if (p != null) pinPane(p);
 }
 
 /** nocturne.pin-up / pin-down: moves the focused pane's pin in the jar. */
@@ -261,7 +262,7 @@ export function goToPin(it: JarItem): void {
     return;
   }
 
-  if (it.kind === "pane" && it.tab) {
+  if (it.kind === "pane" && it.tab != null && it.tab !== "") {
     const props = it.pane.props;
     const want = { slot: (isWebProps(props) ? props.slot : undefined) ?? null, tab: it.tab };
 
@@ -284,7 +285,7 @@ export function goToPin(it: JarItem): void {
 /** Takes a jar item out of the jar (a web tab's pin: that tab's alone). */
 export function unpin(it: JarItem): void {
   if (it.kind === "tab") pinTab(it.tabInfo.id, false);
-  else if (it.kind === "pane" && it.tab) storeRecords(pinTabRecord(paneRecordsNow(), it.pane, it.tab, false, Date.now()));
+  else if (it.kind === "pane" && it.tab != null && it.tab !== "") storeRecords(pinTabRecord(paneRecordsNow(), it.pane, it.tab, false, Date.now()));
   else if (it.kind === "pane") pinPane({ pane: it.pane.pane, terminal: null }, false);
   else pin(it.key, false);
 }
@@ -293,7 +294,7 @@ export function unpin(it: JarItem): void {
  *  and a pane can't move to another machine's core) that isn't there already.
  *  Any kind: a terminal (an agent's too), an editor, a files pane, a web page. */
 export function dockable(p: PaneInfo | null | undefined): p is PaneInfo {
-  return Boolean(p) && !p?.pane.includes("/") && !isDock(spaces().find((s) => s.tabs.some((c) => c.id === p?.tab)));
+  return Boolean(p) && p?.pane.includes("/") !== true && !isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === p?.tab))));
 }
 
 /** Moves a pane into the dock (dock.ts: a tab of its own in the space tied to
@@ -323,9 +324,9 @@ function dockMod(mod: string, props: JsonMap, slot: string): void {
 export function dockWeb(url?: string): void {
   const slot = newSlot();
 
-  if (!toDock(url ? { kind: "web", slot, url } : { kind: "web", slot })) return;
+  if (!toDock(url != null && url !== "" ? { kind: "web", slot, url } : { kind: "web", slot })) return;
 
-  dockMod("browser", new Map(url ? [["slot", slot], ["url", url]] : [["slot", slot]]), slot);
+  dockMod("browser", new Map(url != null && url !== "" ? [["slot", slot], ["url", url]] : [["slot", slot]]), slot);
 }
 
 /** nocturne.dock-files: a new files pane at ~ in the dock, pinned to the shelf. */
@@ -344,9 +345,9 @@ export function dockShell(): void {
 
 /** After a draw (sky.ts): a shell asked for in the dock is pinned once it's there. */
 export function pinDockShell(): void {
-  const terminal = adoptShell(new Set(terminalsNow().flatMap((x) => (!x.state || x.state === "live" ? [x.address] : []))));
+  const terminal = adoptShell(new Set(Arr.flatMap(terminalsNow(), (x) => (x.state == null || x.state === "" || x.state === "live" ? [x.address] : []))));
 
-  if (terminal) pin(terminal, true);
+  if (terminal != null && terminal !== "") pin(terminal, true);
 }
 
 /** Program keys with a dithered logo in art/logo-*.svg (keys are programs' own: data). */
@@ -354,9 +355,9 @@ export const LOGO: ReadonlyMap<string, string> = new Map([["claude", "claude"], 
 
 /** Where a space is now: its first terminal's live folder, else where it was made. */
 export function place(s: SpaceInfo, all: readonly PaneInfo[]): string | null {
-  const tabs = new Set(s.tabs.map((c) => c.id));
+  const tabs = new Set(Arr.map(s.tabs, (c) => c.id));
 
-  return all.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || null;
+  return Option.getOrUndefined(Arr.findFirst(all, (p) => tabs.has(p.tab) && p.cwd != null && p.cwd !== ""))?.cwd || s.folder || null;
 }
 
 /** A space's folder: the one it's attached to (space.new folder, space.folder),
@@ -364,9 +365,9 @@ export function place(s: SpaceInfo, all: readonly PaneInfo[]): string | null {
  *  holds no repo: a space attached there goes by where it is now too. */
 export function spaceFolder(s: SpaceInfo | null | undefined, all: readonly PaneInfo[]): string | null {
   // The dock (dock.ts) is tied to no folder: no repo there, wherever its shells are.
-  if (!s || isDock(s)) return null;
+  if (s == null || isDock(s)) return null;
 
-  const mine = s.attached && s.folder && !(s.machine == null && s.folder.replace(/\/+$/, "") === home());
+  const mine = s.attached && s.folder && !(s.machine == null && Str.replace(/\/+$/, "")(s.folder) === home());
 
   return (mine && s.folder) || place(s, all);
 }
@@ -390,7 +391,7 @@ export const statusColor = (t: Theme, status: Status): Color => (status === "idl
 
 /** A small dithered diamond in the status color; working breathes, blocked blinks. */
 export function pip(t: Theme, status: Status | null | undefined, size = 6): Element {
-  if (!status || status === "idle") return div().size(size).flex_none();
+  if (status == null || status === "idle") return div().size(size).flex_none();
 
   const el = svg(`${ART}/pip.svg`).size(size).flex_none().text_color(t[status]);
 
@@ -403,7 +404,7 @@ export function pip(t: Theme, status: Status | null | undefined, size = 6): Elem
 
 /** Uppercase eyebrow label. */
 export function eyebrow(t: Theme, text: string): Element {
-  return div().text_size(11).text_color(t.muted).child(text.toUpperCase());
+  return div().text_size(11).text_color(t.muted).child(Str.toUpperCase(text));
 }
 
 /** A stable small number from a string, for per-agent drift. */
@@ -416,7 +417,7 @@ export function hash(s: string): number {
 }
 
 /** `el` tracking `handle` once there is one (a view makes it in init). */
-export const tracked = <E extends Element>(el: E, handle: FocusHandle | null): E => (handle ? el.track_focus(handle) : el);
+export const tracked = <E extends Element>(el: E, handle: FocusHandle | null): E => (handle != null ? el.track_focus(handle) : el);
 
 // ---- the keyboard cursor (nav.ts): one look across the chrome
 
@@ -457,7 +458,7 @@ export function keyedAt(): Rect | null {
 export function keyedSpec(spec: OverlaySpec): OverlaySpec {
   const box = keyedAt();
 
-  if (!box || (spec.kind !== "dialog" && (spec.kind !== "popup" || spec.at))) return spec;
+  if (box == null || (spec.kind !== "dialog" && (spec.kind !== "popup" || spec.at))) return spec;
 
   return { ...spec, ...overlayOf({ rect: box }) };
 }

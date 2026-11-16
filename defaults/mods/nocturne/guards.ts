@@ -5,9 +5,10 @@
 
 import type { Guarded } from "./guard.ts";
 import { arrayOf, isBoolean, isNull, isNumber, isString, nullable, object, oneOf } from "./guard.ts";
+import { Array as Arr } from "effect";
 
 /** A list of anything (its items still to be proven). */
-export const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+export const isList = (value: unknown): value is readonly unknown[] => Arr.isArray(value);
 
 // ---- JSON values whose keys are data: a mod pane's props, a command's arguments
 
@@ -22,11 +23,11 @@ export type RawJson = string | number | boolean | null | readonly RawJson[] | Ra
 
 /** A plain object (not an array, not null) whose every value is JSON. */
 export const isRawObject = (value: unknown): value is RawObject =>
-  typeof value === "object" && value !== null && !isList(value) && Object.keys(value).every((key) => isRawJson(Object.getOwnPropertyDescriptor(value, key)?.value));
+  typeof value === "object" && value !== null && !isList(value) && Arr.every(Object.keys(value), (key) => isRawJson(Object.getOwnPropertyDescriptor(value, key)?.value));
 
 /** A JSON value, at every depth. */
 export const isRawJson = (value: unknown): value is RawJson =>
-  value === null || isString(value) || isNumber(value) || isBoolean(value) || (isList(value) && value.every((item) => isRawJson(item))) || isRawObject(value);
+  value === null || isString(value) || isNumber(value) || isBoolean(value) || (isList(value) && Arr.every(value, (item) => isRawJson(item))) || isRawObject(value);
 
 /** A JSON value inside the mod: its objects are maps (their keys are data). */
 export type Json = string | number | boolean | null | readonly Json[] | JsonMap;
@@ -38,11 +39,11 @@ export type JsonMap = ReadonlyMap<string, Json>;
 export const isJsonMap = (value: Json): value is JsonMap => value instanceof Map;
 
 /** The value is a list. */
-const isJsonList = (value: Json): value is readonly Json[] => Array.isArray(value);
+const isJsonList = (value: Json): value is readonly Json[] => Arr.isArray(value);
 
 /** A JSON object as read: a map of its entries, at every depth. */
 export function mapOf(value: RawObject): JsonMap {
-  return new Map(Object.keys(value).flatMap((key) => {
+  return new Map(Arr.flatMap(Object.keys(value), (key) => {
     const v = value[key];
 
     return v === undefined ? [] : [[key, jsonOf(v)]];
@@ -51,25 +52,25 @@ export function mapOf(value: RawObject): JsonMap {
 
 /** A JSON value as read: its objects maps, at every depth. */
 export function jsonOf(value: RawJson): Json {
-  if (isRawList(value)) return value.map((v) => jsonOf(v));
+  if (isRawList(value)) return Arr.map(value, (v) => jsonOf(v));
 
   return isRawMap(value) ? mapOf(value) : value;
 }
 
 /** The value is a list (as it arrives). */
-const isRawList = (value: RawJson): value is readonly RawJson[] => Array.isArray(value);
+const isRawList = (value: RawJson): value is readonly RawJson[] => Arr.isArray(value);
 
 /** The value is an object (as it arrives). */
-const isRawMap = (value: RawJson): value is RawObject => typeof value === "object" && value !== null && !Array.isArray(value);
+const isRawMap = (value: RawJson): value is RawObject => typeof value === "object" && value !== null && !Arr.isArray(value);
 
 /** A JSON object to write, or to hand a command as its arguments. */
 export function objectOf(value: JsonMap): RawObject {
-  return Object.fromEntries([...value].map(([key, v]) => [key, rawOf(v)]));
+  return Object.fromEntries(Arr.map([...value], ([key, v]) => [key, rawOf(v)]));
 }
 
 /** A JSON value to write: its maps objects again. */
 export function rawOf(value: Json): RawJson {
-  if (isJsonList(value)) return value.map((v) => rawOf(v));
+  if (isJsonList(value)) return Arr.map(value, (v) => rawOf(v));
 
   return isJsonMap(value) ? objectOf(value) : value;
 }
@@ -77,9 +78,9 @@ export function rawOf(value: Json): RawJson {
 /** A JSON value as one string with every object's keys sorted: two values that are
  *  the same, whatever order their keys were written in, give the same text. */
 export function canonical(value: Json): string {
-  if (isJsonList(value)) return `[${value.map((v) => canonical(v)).join(",")}]`;
+  if (isJsonList(value)) return `[${Arr.join(Arr.map(value, (v) => canonical(v)), ",")}]`;
 
-  if (isJsonMap(value)) return `{${[...value.keys()].sort().map((k) => `${JSON.stringify(k)}:${canonical(value.get(k) ?? null)}`).join(",")}}`;
+  if (isJsonMap(value)) return `{${Arr.join(Arr.map([...value.keys()].sort(), (k) => `${JSON.stringify(k)}:${canonical(value.get(k) ?? null)}`), ",")}}`;
 
   return JSON.stringify(value);
 }
@@ -94,10 +95,10 @@ export interface Command {
 }
 
 /** A stored command as the mod reads it. */
-export const commandOf = (c: Guarded<typeof isStoredCommand>): Command => ({ name: c.name, args: c.args ? mapOf(c.args) : null });
+export const commandOf = (c: Guarded<typeof isStoredCommand>): Command => ({ name: c.name, args: c.args != null ? mapOf(c.args) : null });
 
 /** A command as stored. */
-export const storedCommand = (c: Command): Guarded<typeof isStoredCommand> => (c.args ? { name: c.name, args: objectOf(c.args) } : { name: c.name });
+export const storedCommand = (c: Command): Guarded<typeof isStoredCommand> => (c.args != null ? { name: c.name, args: objectOf(c.args) } : { name: c.name });
 
 /** A command's arguments for run(): an object (`more` added). */
 export const argsOf = (c: Command, more: JsonMap = new Map()): RawObject => objectOf(new Map([...(c.args ?? []), ...more]));

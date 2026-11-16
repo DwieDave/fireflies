@@ -31,6 +31,7 @@ import * as fs from "fs/promises";
 import { arrayOf, isBoolean, isString, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
 import type { Guarded } from "./guard.ts";
 import type { Panel } from "./panels.ts";
+import { Array as Arr, String as Str } from "effect";
 
 const isLauncher = object({ title: isString }, { icon: isString, words: isString, window: isBoolean, pane: isBoolean, key: isString });
 
@@ -57,11 +58,11 @@ export async function readLaunchers(): Promise<void> {
   const names = await fs.readdir(dir).catch(() => []);
   const found: Launcher[] = [];
 
-  for (const mod of names.filter(plainName).sort()) {
+  for (const mod of Arr.filter(names, plainName).sort()) {
     const text = await herdr.readTextFile(`${dir}/${mod}/mod.json`).catch(() => null);
-    const l = text ? parseJson(text, isModJson)?.launcher : undefined;
+    const l = text != null && text !== "" ? parseJson(text, isModJson)?.launcher : undefined;
 
-    if (!l || (!l.window && !l.pane)) continue;
+    if (l == null || (l.window !== true && l.pane !== true)) continue;
 
     found.push({ ...l, mod });
   }
@@ -70,11 +71,11 @@ export async function readLaunchers(): Promise<void> {
 }
 
 /** A new pane's or tab's slot (the mod finds its own pane by it). */
-const slot = (): string => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const slot = (): string => Date.now().toString(36) + Str.slice(2, 6)(Math.random().toString(36));
 
 /** A launcher's icon: the svg in its mod's folder, else the stock "layers"
  *  (as panels name icons). Also its mod's panes', tabs' and tiles' mark (header.ts modLook). */
-export const launcherIcon = (l: Pick<Launcher, "mod" | "icon">): string => (l.icon && plainName(l.icon) ? `mods/${l.mod}/${l.icon}` : "layers");
+export const launcherIcon = (l: Pick<Launcher, "mod" | "icon">): string => (l.icon != null && l.icon !== "" && plainName(l.icon) ? `mods/${l.mod}/${l.icon}` : "layers");
 
 /** "+ new"'s own keys, which no launcher gets: q closes it, 1-9 start the
  *  agents (newmenu.ts key). */
@@ -83,33 +84,33 @@ export const MENU_KEYS: readonly string[] = ["q", "1", "2", "3", "4", "5", "6", 
 /** A launcher's asked-for letter as "+ new" takes it: one letter or digit,
  *  lower case; anything else none. */
 export function launcherKey(key: string | undefined): string | null {
-  return key && /^[A-Za-z0-9]$/.test(key) ? key.toLowerCase() : null;
+  return key != null && key !== "" && /^[A-Za-z0-9]$/.test(key) ? Str.toLowerCase(key) : null;
 }
 
 /** The launchers as panels (panels.ts lists them after Nocturne's own).
  *  `taken`: the letters Nocturne's own tiles have; a launcher's key goes to the
  *  first by folder name that asks, when neither they nor the menu (MENU_KEYS) have it. */
 export function launcherPanels(taken: readonly string[] = []): Panel[] {
-  const used = new Set([...MENU_KEYS, ...taken.map((k) => k.toLowerCase())]);
+  const used = new Set([...MENU_KEYS, ...Arr.map(taken, (k) => Str.toLowerCase(k))]);
 
-  return launchers().map((l): Panel => {
+  return Arr.map(launchers(), (l): Panel => {
     const icon = launcherIcon(l);
     const asked = launcherKey(l.key);
-    const key = asked && !used.has(asked) ? asked : "";
+    const key = asked != null && asked !== "" && !used.has(asked) ? asked : "";
 
-    if (key) used.add(key);
+    if (key !== "") used.add(key);
 
     const inPane = () => run("pane.split", { direction: "auto", mod: l.mod, props: { slot: slot() } });
-    const inTab = () => run("tab.new", { name: l.title.toLowerCase(), mod: l.mod, props: { slot: slot() } });
-    const words = `${l.words ?? ""} ${l.mod}`.trim();
+    const inTab = () => run("tab.new", { name: Str.toLowerCase(l.title), mod: l.mod, props: { slot: slot() } });
+    const words = Str.trim(`${l.words ?? ""} ${l.mod}`);
 
     const asWindow = () => run("mod.open", { name: l.mod });
     const id = `mod:${l.mod}`;
 
     // Both: a window over the tab (the tile's and the palette's plain pick), a pane or tab beside (as Git's).
-    if (l.window && l.pane) return { id, name: l.title, icon, key, words, fixed: "float", pane: asWindow, beside: inPane, tab: inTab };
+    if (l.window === true && l.pane === true) return { id, name: l.title, icon, key, words, fixed: "float", pane: asWindow, beside: inPane, tab: inTab };
 
     // One of them: every pick opens it that way.
-    return l.window ? { id, name: l.title, icon, key, words, pane: asWindow, tab: asWindow } : { id, name: l.title, icon, key, words, pane: inPane, tab: inTab };
+    return l.window === true ? { id, name: l.title, icon, key, words, pane: asWindow, tab: asWindow } : { id, name: l.title, icon, key, words, pane: inPane, tab: inTab };
   });
 }

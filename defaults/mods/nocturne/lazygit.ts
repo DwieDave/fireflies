@@ -14,24 +14,25 @@ import { spaces, panes, run, exec, appHome } from "herdr";
 import type { PaneInfo } from "herdr";
 import { spaceFolder, terminalsNow } from "./kit.ts";
 import type { Terminal } from "./guards.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** How to start Nocturne's lazygit: the wrapper this mod ships, here; on
  *  another machine (`on`) whatever it has on its PATH. */
-export const lazygitArgv = (on: string | null): string[] => (on ? ["sh", "-c", 'exec "$(command -v nocturne-lazygit || echo lazygit)"'] : [`${appHome()}/mods/nocturne/bin/nocturne-lazygit`]);
+export const lazygitArgv = (on: string | null): string[] => (on != null && on !== "" ? ["sh", "-c", 'exec "$(command -v nocturne-lazygit || echo lazygit)"'] : [`${appHome()}/mods/nocturne/bin/nocturne-lazygit`]);
 
 /** The pane runs lazygit (Fireflies' program table knows it; the wrapper execs it). */
 export const isLazygit = (p: { readonly program?: { readonly key: string } | undefined } | null | undefined): boolean => p?.program?.key === "lazygit";
 
 /** The lazygit pane in the shown tab, if any. */
 export function lazygitPane(): PaneInfo | null {
-  const space = spaces().find((s) => s.active);
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const tab = space?.tabs.find((c) => c.active)?.id;
 
-  return panes().find((p) => p.tab === tab && isLazygit(p)) ?? null;
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.tab === tab && isLazygit(p)));
 }
 
 /** The lazygit floating over the tab now, if any. */
-export const lazygitFloat = (): Terminal | null => terminalsNow().find((x) => x.floating && isLazygit(x)) ?? null;
+export const lazygitFloat = (): Terminal | null => Option.getOrNull(Arr.findFirst(terminalsNow(), (x) => x.floating === true && isLazygit(x)));
 
 /** Lazygit is shown in this tab: docked as a pane or floating. With `view`,
  *  only when the float shows that view (0 lazygit, 1 diff). */
@@ -54,7 +55,7 @@ const views = (folder: string | null, on: string | null) => ({ mod: "diff", prop
 export function toggleLazygit(show = 0): void {
   const open = lazygitPane();
 
-  if (open && show === 0) {
+  if (open != null && show === 0) {
     run("pane.close", { pane: open.pane });
 
     return;
@@ -62,20 +63,20 @@ export function toggleLazygit(show = 0): void {
 
   const float = lazygitFloat();
 
-  if (float) {
+  if (float != null) {
     if ((float.floating_view ?? 0) === show) run("terminal.kill", { terminal: float.address });
     else run("float.view", { index: show });
 
     return;
   }
 
-  const space = spaces().find((s) => s.active);
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const folder = spaceFolder(space, panes()) || undefined;
   const view = views(folder ?? null, space?.machine ?? null);
-  const held = new Set(panes().map((p) => p.terminal));
-  const hidden = terminalsNow().find((x) => isLazygit(x) && !held.has(x.address) && (x.cwd ?? folder) === folder);
+  const held = new Set(Arr.map(panes(), (p) => p.terminal));
+  const hidden = Option.getOrUndefined(Arr.findFirst(terminalsNow(), (x) => isLazygit(x) && !held.has(x.address) && (x.cwd ?? folder) === folder));
 
-  if (hidden) {
+  if (hidden != null) {
     run("terminal.peek", { terminal: hidden.address, float: true, view, show });
 
     return;
@@ -83,7 +84,7 @@ export function toggleLazygit(show = 0): void {
 
   const argv = lazygitArgv(space?.machine ?? null);
 
-  run("terminal.open", folder ? { argv, folder, place: "float", view, show } : { argv, place: "float", view, show });
+  run("terminal.open", folder != null && folder !== "" ? { argv, folder, place: "float", view, show } : { argv, place: "float", view, show });
 }
 
 /** The diff view of the float (the tab strip's git button, when there are changes). */
@@ -105,16 +106,16 @@ export async function gitState(folder: string, on: string | null): Promise<GitSt
 
   const s: GitState = { branch: null, ahead: 0, behind: 0, changed: 0 };
 
-  for (const line of r.stdout.split("\n")) {
-    if (line.startsWith("# branch.head ")) s.branch = line.slice(14);
-    else if (line.startsWith("# branch.ab ")) {
+  for (const line of Str.split(r.stdout, "\n")) {
+    if (Str.startsWith("# branch.head ")(line)) s.branch = Str.slice(14)(line);
+    else if (Str.startsWith("# branch.ab ")(line)) {
       const m = /\+(\d+) -(\d+)/.exec(line);
 
-      if (m) {
+      if (m != null) {
         s.ahead = Number(m[1]);
         s.behind = Number(m[2]);
       }
-    } else if (line && !line.startsWith("#")) s.changed++;
+    } else if (line !== "" && !Str.startsWith("#")(line)) s.changed++;
   }
 
   return s;

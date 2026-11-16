@@ -7,6 +7,7 @@ import { spaces, panes, focused, openOverlay, closeOverlay, shared, setShared, r
 import { isString, literal, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import type { Guarded } from "./guard.ts";
 import { folderCandidates } from "./folders.ts";
+import { Array as Arr, Option } from "effect";
 
 /** The picker's two modes: files, or grep. */
 const isPickerMode = literal("files", "grep");
@@ -29,11 +30,11 @@ export interface PickerFolder {
  *  be a space's folder. `folder`: the first; `space`: the space's own, which
  *  the picker names when none is there. */
 export function pickerFolder(): PickerFolder {
-  const space = spaces().find((s) => s.active);
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const f = focused();
   const all = panes();
 
-  const pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
+  const pane = f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(all, (p) => p.pane === f.pane)) : null;
   const folders = folderCandidates(space, pane, f, all);
 
   return { folder: folders[0] ?? null, folders, space: space?.folder || null, on: space?.machine ?? null };
@@ -45,7 +46,7 @@ export function pickerFolder(): PickerFolder {
 export function togglePicker(mode: PickerMode): void {
   const open = readShared(shared, KEY, null);
 
-  if (open?.id) {
+  if (open?.id != null && open?.id !== "") {
     if (open.mode !== mode) {
       // The picker hears it on nextCommand() and keeps the note's mode current.
       run(`finder.${mode}`);

@@ -21,6 +21,7 @@ import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
 import { isBoolean, isNumber, isString, literal, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
 import type { Guarded } from "./guard.ts";
 import { here } from "./panels.ts";
+import { String as Str } from "effect";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
 const WINDOW = sharedKey("databases.window", nullable(object({ id: isString }, { beat: isNumber })));
@@ -46,7 +47,7 @@ export type ConnectArgs = Guarded<typeof isConnectArgs>;
 export function databasesOpen(): string | null {
   const w = readShared(shared, WINDOW, null);
 
-  return w?.id && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** The window's props: the shown space's folder and machine, and a connection to open. */
@@ -69,7 +70,7 @@ function place(): DbProps {
 export function toggleDatabases(): void {
   const open = databasesOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     closeOverlay(open);
     writeShared(setShared, WINDOW, null);
 
@@ -81,20 +82,20 @@ export function toggleDatabases(): void {
 
 /** The window, opened (an open one stays). */
 export function openDatabases(): void {
-  if (!databasesOpen()) openWindow(place());
+  if ((databasesOpen() ?? "") === "") openWindow(place());
 }
 
 /** A connection sent to the window: an open one takes it, else one opens on it. */
 export function connectDatabases(args: ConnectArgs): void {
   const { as: _as, ...connect } = args;
 
-  if (databasesOpen()) run(`databases.connect:${JSON.stringify(connect)}`);
+  if ((databasesOpen() ?? "") !== "") run(`databases.connect:${JSON.stringify(connect)}`);
   else openWindow({ ...place(), connect });
 }
 
 /** `nocturne.databases:{…}` with a kind: the connection (where `as` says, else the window); else null. */
 export function connectArgsOf(value: string): ConnectArgs | null {
-  const v = value.trim();
+  const v = Str.trim(value);
 
-  return v.startsWith("{") ? parseJson(v, isConnectArgs) ?? null : null;
+  return Str.startsWith("{")(v) ? parseJson(v, isConnectArgs) ?? null : null;
 }
