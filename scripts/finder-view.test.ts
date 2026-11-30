@@ -1,11 +1,18 @@
-// The picker (finder/main.ts) as the window drives it, with herdr and
-// gpui stand-ins: what a render costs with a full page of grep lines, that
-// typing waits for a pause before it searches, and that an answer to an older
-// query never replaces a newer one. Its own process: mock.module is process-wide.
-import { test, expect, mock, beforeEach } from "bun:test";
+// The picker (finder/main.ts) as the window drives it, on finder-host.ts'
+// stand-ins: what a render costs with a full page of grep lines, that typing
+// waits for a pause before it searches, that an answer to an older query never
+// replaces a newer one, what the preview says it can't show, and that closing
+// the picker ends its runs. Its own process: mock.module is process-wide.
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Deferred, Effect } from "effect";
+import { FileError } from "@fireflies/kit";
+import { filesTest } from "@fireflies/kit/testing";
+import { finderHerdr, finderServices, hostContext, newHost, refusingFiles, resetHost, settle } from "./finder-host.ts";
 
-const calls = { highlight: 0, grep: [] as string[], files: [] as string[], drawn: 0 };
-let answers: Record<string, Promise<any> | any> = {};
+const host = newHost();
+const theme = new Proxy({}, { get: () => "#808080" });
+mock.module("herdr", () => finderHerdr(host, theme));
+
 // Every element method chains; `when` runs its branch, so what it adds is built.
 const el: any = new Proxy(function () {}, {
   get: (_t, k) => (k === "then" ? undefined : k === "when" ? (c: any, f: Function) => (c ? f(el) : el) : () => el),
@@ -13,121 +20,139 @@ const el: any = new Proxy(function () {}, {
 });
 // A list draws the first screenful, as GPUI would.
 const SCREEN = 20;
-mock.module("herdr", () => ({
-  props: () => ({ mode: "grep", folder: "/src", overlay: "o1" }), theme: () => new Proxy({}, { get: () => "#808080" }),
-  settings: () => ({ zoom: 0.9 }), closeOverlay: () => {}, setShared: () => {}, run: () => {},
-  // `test -d`: the folder is there; git: not a repository.
-  exec: async (cmd: string) => ({ code: cmd === "test" ? 0 : 1, stdout: "", stderr: "" }),
-  findFiles: (_root: string, q: string) => { calls.files.push(q); return answers[`f:${q}`] ?? { files: [], total: 0 }; },
-  grep: (_root: string, q: string) => { calls.grep.push(q); return answers[`g:${q}`] ?? { matches: [], files: 0 }; },
-  readTextFile: async () => "a\nb\n", highlight: () => { calls.highlight++; return []; }, languageOf: () => null,
-  home: () => "/home/me", window: () => ({ platform: "macos" }),
-  shared: () => null, keys: () => [], nextCommand: () => new Promise(() => {}),
-}));
-mock.module("gpui-kit", () => ({ div: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
-const lists: { n: number; sizes: any; key: (i: number) => string }[] = [];
+const lists: { n: number; sizes: any }[] = [];
+let drawnRows = 0;
+const input = { v: "", handlers: {} as Record<string, Function>, on(e: string, f: Function) { this.handlers[e] = f; return true; }, value() { return this.v; }, focus() {}, release() { return true; } };
+mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, View: class {}, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
 mock.module("gpui-base", () => ({
   h_flex: () => el, v_flex: () => el, Input: { new: () => el }, Scrollbar: { vertical: () => el },
-  v_virtual_list: (_id: string, n: number, sizes: any, key: (i: number) => string, render: Function) => {
-    lists.push({ n, sizes, key });
-    const drawn = render({ start: 0, end: Math.min(n, SCREEN) }, cx);
-    calls.drawn += drawn.length;
+  v_virtual_list: (_id: string, n: number, sizes: any, _key: (i: number) => string, render: Function) => {
+    lists.push({ n, sizes });
+    drawnRows += render({ start: 0, end: Math.min(n, SCREEN) }).length;
     return el;
   },
   VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
-  ScrollHandle: { new: () => ({ scroll_to_item() {} }) },
   InputState: { new: () => input },
 }));
-globalThis.window = { paint_path: () => el } as any;
+(globalThis as any).window = { paint_path: () => el };
 
-const input = { v: "", handlers: {} as Record<string, Function>, on(e: string, f: Function) { this.handlers[e] = f; return true; }, value() { return this.v; }, focus() {}, release() { return true; } };
-const timers: { at: number; f: Function }[] = [];
-let now = 0;
-const work: Promise<unknown>[] = [];
-const cx: any = {
-  spawn: (f: Function) => { work.push(Promise.resolve(f(cx))); },
-  notify() {}, stop_propagation() {}, bind_keys: () => 2,
-  timer: { after: (ms: number, f: Function) => { timers.push({ at: now + ms, f }); } },
-};
-// Lets every answer that is in arrive (a slow one stays pending).
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function tick(ms: number) {
-  now += ms;
-  for (const t of timers.filter((t) => t.at <= now)) { timers.splice(timers.indexOf(t), 1); t.f(cx); }
-  await settle();
-}
-const type = async (text: string) => { input.v = text; input.handlers.change({}, cx); };
-
+const { cx, advance, reset } = hostContext();
 const { default: Picker } = await import("../defaults/mods/finder/main.ts");
+const { runtime, useServices } = await import("../defaults/mods/finder/fx.ts");
+useServices(finderServices(host, await import("../defaults/mods/finder/search.ts")));
 
+/** A test's body, run on the picker's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => runtime.managed().runPromise(e);
+
+const open: any[] = [];
 beforeEach(() => {
-  calls.highlight = 0; calls.grep = []; calls.files = []; calls.drawn = 0;
-  answers = {}; lists.length = 0; timers.length = 0; work.length = 0; input.v = ""; input.handlers = {};
+  resetHost(host);
+  reset();
+  host.props = { mode: "grep", folder: "/src", overlay: "o1" };
+  lists.length = 0; drawnRows = 0; input.v = ""; input.handlers = {};
 });
+// Every picker a test opened closes: its command loop and runs end with it.
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* settle;
+})));
 
 const page = (n: number) => ({
-  matches: Array.from({ length: n }, (_, i) => ({ path: `src/f${Math.floor(i / 7)}.rs`, line: i + 1, col: 0, text: `let needle_${i} = ${"x".repeat(200)};`, ranges: [[4, 10]] })),
-  files: Math.ceil(n / 7), truncated: true,
+  matches: Array.from({ length: n }, (_, i) => ({ path: `src/f${Math.floor(i / 7)}.rs`, line: i + 1, col: 0, text: `let needle_${i} = ${"x".repeat(200)};`, ranges: [[4, 10]] as [number, number][] })),
+  files: Math.ceil(n / 7), truncated: true, error: null, scanning: false,
 });
 
-async function opened() {
+/** A picker opened with the host's props, its folder found and first search done. */
+const opened = Effect.gen(function* () {
   const p: any = new Picker();
+  open.push(p);
   p.init({}, cx);
-  await settle();
+  yield* settle;
   return p;
-}
+});
 
-test("a full page of grep lines draws only what's on screen, and highlights each line once", async () => {
-  answers["g:needle"] = page(400);
-  const p = await opened();
-  await type("needle");
-  await tick(1000);
+/** Text typed into the box (its change handler, as each key fires it). */
+const type = (text: string) => Effect.sync(() => { input.v = text; input.handlers.change({}, cx); });
+
+const shown = (p: any) => p.rows.map((r: any) => r.path + (r.match?.line ?? ""));
+
+test("a full page of grep lines draws only what's on screen, and highlights each line once", () => run(Effect.gen(function* () {
+  host.answers.set("g:needle", page(400));
+  const p = yield* opened;
+  yield* type("needle");
+  yield* advance(1000);
   expect(p.rows.length).toBeGreaterThan(400);
-  calls.drawn = 0; calls.highlight = 0;
+  drawnRows = 0; host.calls.highlight = 0;
   p.render(cx);
   expect(lists.at(-1)!.n).toBe(p.rows.length);
-  expect(calls.drawn).toBeLessThanOrEqual(SCREEN);
-  expect(calls.highlight).toBeLessThanOrEqual(SCREEN);
+  expect(drawnRows).toBeLessThanOrEqual(SCREEN);
+  expect(host.calls.highlight).toBeLessThanOrEqual(SCREEN);
   // Moving the pick draws again without highlighting again.
-  calls.highlight = 0;
-  for (let i = 0; i < 5; i++) { p.pick(1, cx); p.render(cx); }
-  expect(calls.highlight).toBe(0);
+  host.calls.highlight = 0;
+  for (let i = 0; i < 5; i++) { p.pick(1); p.render(cx); }
+  expect(host.calls.highlight ?? 0).toBe(0);
   // Row heights: a file's head and its lines.
   const sizes = lists.at(-1)!.sizes;
   expect(Array.isArray(sizes) && sizes.length === p.rows.length).toBe(true);
-});
+})));
 
-test("typing searches once, after a pause, for what's in the box then", async () => {
-  await opened();
-  calls.grep = [];
-  for (const q of ["n", "ne", "nee", "need"]) { await type(q); await tick(20); }
-  expect(calls.grep).toEqual([]);
-  await tick(500);
-  expect(calls.grep).toEqual(["need"]);
-});
+test("typing searches once, after a pause, for what's in the box then", () => run(Effect.gen(function* () {
+  yield* opened;
+  host.searched.length = 0;
+  for (const q of ["n", "ne", "nee", "need"]) { yield* type(q); yield* advance(20); }
+  expect(host.searched).toEqual([]);
+  yield* advance(500);
+  expect(host.searched).toEqual(["grep:need"]);
+})));
 
-test("an older query's late answer doesn't replace the newer one's", async () => {
-  let slow!: (v: any) => void;
-  answers["g:old"] = new Promise((r) => { slow = r; });
-  answers["g:new"] = page(3);
-  const p = await opened();
-  await type("old"); await tick(500);
-  await type("new"); await tick(500);
-  const shown = p.rows.map((r: any) => r.path + (r.match?.line ?? ""));
-  slow(page(50));
-  await settle();
-  expect(p.rows.map((r: any) => r.path + (r.match?.line ?? ""))).toEqual(shown);
+test("an older query's late answer doesn't replace the newer one's", () => run(Effect.gen(function* () {
+  const slow = yield* Deferred.make<ReturnType<typeof page>>();
+  host.answers.set("g:old", Deferred.await(slow));
+  host.answers.set("g:new", page(3));
+  const p = yield* opened;
+  yield* type("old"); yield* advance(500);
+  yield* type("new"); yield* advance(500);
+  const before = shown(p);
   expect(p.total).toBe(3);
-});
+  yield* Deferred.succeed(slow, page(50));
+  yield* settle;
+  expect(shown(p)).toEqual(before);
+  expect(p.total).toBe(3);
+})));
 
-test("the files mode draws only what's on screen too", async () => {
-  answers["f:main"] = { files: Array.from({ length: 80 }, (_, i) => ({ path: `src/m${i}/main.rs`, git: null, ranges: [[7, 11]] })), total: 900 };
-  const p = await opened();
-  p.switchMode(cx);
-  await type("main"); await tick(500);
+test("the files mode draws only what's on screen too", () => run(Effect.gen(function* () {
+  host.answers.set("f:main", { files: Array.from({ length: 80 }, (_, i) => ({ path: `src/m${i}/main.rs`, git: null, ranges: [[7, 11]] as [number, number][] })), total: 900, scanning: false });
+  const p = yield* opened;
+  p.switchMode();
+  yield* type("main"); yield* advance(500);
   expect(p.rows.length).toBe(80);
-  calls.drawn = 0;
+  drawnRows = 0;
   p.render(cx);
   expect(lists.at(-1)!.n).toBe(80);
-  expect(calls.drawn).toBeLessThanOrEqual(SCREEN);
-});
+  expect(drawnRows).toBeLessThanOrEqual(SCREEN);
+})));
+
+test("the preview says why a file can't be shown: gone, or the app's reason", () => run(Effect.gen(function* () {
+  const p = yield* opened;
+  const gone: any = yield* Effect.provide(p.readPreview("/src/a.rs", 3, 10), filesTest().layer);
+  expect(gone.note).toBe("this file isn't there any more");
+  const big: any = yield* Effect.provide(p.readPreview("/src/a.rs", 3, 10), refusingFiles((path) => Effect.fail(FileError.make({ path, message: "too big to read" }))));
+  expect(big.note).toBe("can't show this file: too big to read");
+  const text: any = yield* Effect.provide(p.readPreview("/src/a.rs", 2, 10), filesTest(new Map([["/src/a.rs", "one\ntwo\nthree"]])).layer);
+  expect(text.note).toBe(null);
+  expect(text.lines).toEqual(["one", "two", "three"]);
+})));
+
+test("closing the picker ends its runs: a search still waiting is dropped", () => run(Effect.gen(function* () {
+  const slow = yield* Deferred.make<ReturnType<typeof page>>();
+  host.answers.set("g:late", Deferred.await(slow));
+  const p = yield* opened;
+  yield* type("late"); yield* advance(500);
+  expect(p.fx.running()).toBeGreaterThan(0);
+  p.close();
+  yield* settle;
+  expect(p.fx.running()).toBe(0);
+  yield* Deferred.succeed(slow, page(5));
+  yield* settle;
+  expect(p.rows).toEqual([]);
+})));

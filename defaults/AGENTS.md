@@ -1439,7 +1439,10 @@ the highlighted line shows where it will land.
   right names its key); the same key again closes it. ↑↓ or ctrl-p / ctrl-n
   pick, pgup / pgdn page, enter opens in the editor (grep: at the line),
   ctrl-r regex, ctrl-t fuzzy lines, esc closes. The hint bar lists every key.
-  A `query` prop starts the box with text. Tab is the base's focus key: a mod
+  A `query` prop starts the box with text. Opened without a folder
+  (`mod.open {"name": "finder"}`, in any layout) it searches the shown space's
+  folder by the same rule as the script runner. A file it can't preview says
+  why (gone, or the app's reason). Tab is the base's focus key: a mod
   that wants it binds it to an action in its own `key_context` (`cx.bind_keys`),
   as the picker does; an `on_key_down` alone never hears it. Bind once: a mod's
   bindings stay bound when keys.json is edited and reloaded.

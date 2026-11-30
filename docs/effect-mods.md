@@ -893,6 +893,34 @@ the kit's test layers). What a read of it showed, and what closed each:
 | A pane's slot from `Date.now()` and `Math.random()`; a history entry's age read the clock itself | opening.ts, menus.ts | the runtime's Clock and Random; one clock read per menu |
 | JSON written with `JSON.stringify` (a label, a request body, the tabs, an export) | kube.ts, hrana.ts, queries.ts, export.ts, grid.ts | through Schema (`encodeEffect` where it runs in an effect) |
 
+**Wave 1: finder, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/finder`): its 129 findings fixed, its
+guard.ts gone. `test` and git run through `Exec`, the preview's reads
+through `Files`, fff's `findFiles` / `grep` through the mod's own `Search`
+service (search.ts), the folder for a picker opened without one through the
+kit's `here`. Each copy attaches to the mod's runtime (fx.ts, `useServices`
+for tests) in `init`; its command loop, folder, searches, previews and the
+box's first focus are runs on it, ended by `close`. Its tests run on
+scripts/finder-host.ts (fff's answers as values or effects, a Deferred for a
+slow one; the key commands nocturne's opener sends reach the picker's loop
+through a queue; a clock the test moves). What a read of it showed, and what
+closed each:
+
+| weakness | where | now |
+|---|---|---|
+| Opened outside nocturne (`mod.open {name: "finder"}`) it said "No folder" | main.ts `init` | the shown space's folder by the kit's `here` (test: "opened without a folder…") |
+| Its searches were `cx.spawn` promises with a `seq` counter: an older answer was dropped but its work ran on, and nothing stopped them when the picker closed | `query` | keyed runs (`query`, latest wins): typing interrupts the wait and an older search; `close()` interrupts all (test: "closing the picker ends its runs") |
+| The scanning re-ask was a `cx.timer.after` that re-entered `query` from outside | `query` | the same run sleeps and asks again, so a key typed meanwhile takes it over |
+| Typing's pause was a `typed` counter over `cx.timer.after` | `typing` | a keyed run that sleeps first (the next key restarts it) |
+| The preview's read swallowed every failure as "can't show this file" (a missing file and a refusal alike), and a `want` field guarded against late loads | `loadPreview` | `Files.read`: none says "this file isn't there any more", a `FileError` says the app's reason; a keyed run (`preview`) instead of `want` (test) |
+| `git rev-parse` failure was `.catch(() => null)` | `findRoot` | `Effect.option`, the reason beside it (not a repository, or no git: the folder itself) |
+| `test -d` that couldn't run was a try/catch returning null | `findRoot` | `Effect.match` on `ExecError`: can't tell counts as there, said beside it |
+| Props and the opener's note read with guard.ts; `settings().zoom \|\| 1` let a negative zoom through | main.ts, parts.ts | `PickerPropsSchema`, `OPEN` as a kit `sharedKey`; a zoom that isn't positive is 1 |
+| The commands loop (`cx.spawn` + `for (;;)` + try/catch on `nextCommand`) never ended | `init` | a run on `Commands.next`, interrupted in `close()` |
+| The box's first focus was a `cx.timer.after` that outlived a picker closed within 200 ms | `init` | a run that sleeps, ended by `close()` |
+| `findFiles` / `grep` called from the view (no seam: each test file replaced the herdr module its own way, and waited with `setTimeout`) | main.ts, the tests | `Search`, its refusal a tagged `SearchFailed` handled by tag (the note); one stand-in (finder-host.ts) and no promise in the tests |
+| `Date.now()` twice per search | `searchNow` | `Clock` |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings
