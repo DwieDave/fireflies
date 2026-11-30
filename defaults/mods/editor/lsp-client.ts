@@ -2,12 +2,11 @@
 // language, listening to it (diagnostics, progress), sending changes, asking
 // it (requests, go to definition).
 
-import type { ExecResult } from "herdr";
 import type { EnvNote, ServerCandidate, ServerCaps } from "./logic.ts";
 import type { EnvCache, EnvVars, KeptEnv, ProjectEnv } from "@fireflies/envrc";
 import type EditorPane from "./main.ts";
 import { editorPaths, filesOf } from "@fireflies/editor-route";
-import { cacheName, keptEnv, keptEnvText, lookup, projectEnv, wrap } from "@fireflies/envrc";
+import { cacheName, keptEnv, keptEnvText, lookupIn, projectEnvIn, wrap } from "@fireflies/envrc";
 import type { Guard } from "./guard.ts";
 import { isString, object, oneOf } from "./guard.ts";
 import { isJsonObject, isList } from "./guards.ts";
@@ -16,12 +15,21 @@ import type { Problem, ProgressParams } from "./lsp-replies.ts";
 import { busy, diagnostics, firstLocation, isLocations, isLspDiagnostic, isProgressParams, isPublishedDiagnostics, lineNotes, progressWord } from "./lsp-replies.ts";
 import type { EditorState as EditorStateT } from "gpui-base";
 import type { Context } from "gpui-kit";
-import { appHome, exec, lspNextMessage, lspNotify, lspRelease, lspRequest, lspStart, panes, readTextFile, shared, theme, writeTextFile } from "herdr";
+import { appHome, panes, readTextFile, shared, theme, writeTextFile } from "herdr";
 import type { Doc, LspExtra } from "./pane-kit.ts";
-import { errorText, MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
-import { Array as Arr, String as Str } from "effect";
+import { MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
+import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
+import { Exec, redraw } from "@fireflies/kit";
+import type { ExitError } from "@fireflies/kit";
+import { Lsp } from "./lsp.ts";
+import type { LspCancelled, LspFailed } from "./lsp.ts";
+import { runtime } from "./fx.ts";
+import type { EditorServices } from "./fx.ts";
 
 export const CHANGE_DELAY = 40; // ms: edits typed together go to the server as one change (and before any question)
+
+/** Reports come by the hundred while a server indexes: one redraw per this long. */
+const PROGRESS_REDRAW = "50 millis";
 
 // How long a server runs on once its last editor closes (s): coming back to
 // the project within it is instant. Fireflies keeps at most a few unused servers
@@ -60,23 +68,47 @@ export function editorProblem(p: Problem): Parameters<EditorStateT["set_diagnost
 }
 
 /** A step of the way to the server's answers, for a look at where the time
- *  goes: `HERDR_APP_LOG=info,gpui_shell::script=debug` prints them. */
+ *  goes: a debug line on the runtime's logger. */
 export function logStep(ed: EditorPane, what: string, d: Doc | null = ed.cur): void {
-  console.debug(`lsp ${basename(d?.path ?? "")} +${Date.now() - (d?.openedAt ?? Date.now())}ms ${what}`);
+  runtime.now(Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.logDebug(`lsp ${basename(d?.path ?? "")} +${now - (d?.openedAt ?? now)}ms ${what}`)));
 }
+
+/** Tells server `id` something now (a document opened, changed, saved, closed). */
+export const lspNotify = (id: number, method: string, params: unknown): void => runtime.now(Lsp.use((l) => l.notify(id, method, params)));
+
+/** This pane lets go of server `id`. */
+export const lspRelease = (id: number): void => runtime.now(Lsp.use((l) => l.release(id)));
 
 /** Starts (or joins) tab `d`'s language server as it opens, so it is warm
  *  by the time anything is asked: the project's environment from disk when
  *  nothing it depends on changed (envrc.ts), the lookups side by side, then
  *  herdr's session for this server and workspace (one per project: every
  *  tab and editor of it shares it). `fresh`: the kept environment's server
- *  is gone (garbage-collected): load it anew. */
-export async function startServer(ed: EditorPane, cx: Context, fresh = false, d: Doc = ed.shown()): Promise<void> {
-  const redraw = (): void => {
-    if (d === ed.cur) ed.cardState(cx);
+ *  is gone (garbage-collected): load it anew. A run of the pane (keyed by the
+ *  tab: a newer start for it takes over). */
+export function startServer(ed: EditorPane, _cx: Context | null, fresh = false, d: Doc = ed.shown()): void {
+  ed.fx?.run(startServerFx(ed, fresh, d), { key: `server-${docKey(d)}` });
+}
 
-    cx.notify();
-  };
+/** The tab's own number, for the keys of its runs. */
+const keys = new WeakMap<Doc, number>();
+let nextKey = 0;
+
+export function docKey(d: Doc): number {
+  const known = keys.get(d);
+
+  if (known !== undefined) return known;
+
+  nextKey += 1;
+  keys.set(d, nextKey);
+
+  return nextKey;
+}
+
+const startServerFx = (ed: EditorPane, fresh: boolean, d: Doc): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
+  const settled = Effect.andThen(Effect.sync(() => {
+    if (d === ed.cur && ed.acx !== null) ed.cardState(ed.acx);
+  }), redraw);
 
   if (ed.on !== null && ed.on !== "") {
     d.server = { status: "none", why: "remote" };
@@ -88,7 +120,6 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
 
   if (candidates.length === 0) {
     d.server = { status: "none", why: d.opts.server === false ? "off" : "unknown" };
-    cx.notify();
 
     return;
   }
@@ -99,13 +130,13 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
   // The workspace's own environment first (envrc.ts): its .envrc, through direnv.
   logStep(ed, "start", d);
 
-  const env = await projectEnv(exec, dir, {
+  const env = yield* projectEnvIn(dir, {
     cache: envCache,
     fresh,
     loading: (at) => {
       d.server = { status: "env", envrc: at, names };
       logStep(ed, "environment: loading with direnv", d);
-      cx.notify();
+      ed.acx?.notify();
     },
   });
 
@@ -114,77 +145,72 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
   logStep(ed, `environment: ${env.kind}${env.kind === "ready" && env.cached ? " (kept on disk; refreshing behind)" : ""}`, d);
 
   const inEnv = env.kind === "ready" ? env.env : null;
-  const [paths, r] = await lookups(candidates, d.lang, dir, inEnv);
+  const [paths, r] = yield* lookups(candidates, d.lang, dir, inEnv);
 
   if (d.gone) return;
 
-  const at = paths.findIndex(Boolean);
+  const at = Option.getOrElse(Arr.findFirstIndex(paths, Option.isSome), () => -1);
   const pick = at >= 0 ? candidates[at] : undefined;
-  const path = paths[at] ?? null;
+  const path = Option.getOrNull(paths[at] ?? Option.none());
 
-  if (pick === undefined && env.kind === "ready" && env.cached && !fresh) return ed.startServer(cx, true, d);
+  if (pick === undefined && env.kind === "ready" && env.cached && !fresh) return yield* startServerFx(ed, true, d);
 
   // Not there: why, for the bar and the hover card (logic.ts serverNote).
   const envNote = envNoteOf(env);
 
   if (pick === undefined || path === null) {
     d.server = { status: "none", why: "missing", names, ...envNote };
-    redraw();
 
-    return;
+    return yield* settled;
   }
 
   logStep(ed, `lookup: ${path}`, d);
 
-  const root = pickRoot(d.lang, r?.stdout, dir);
+  const root = pickRoot(d.lang, Option.getOrNull(r), dir);
   const argv = wrap(pick.argv, path, inEnv);
   const name = basename(pick.argv[0] ?? "");
 
   d.server = { status: "starting", argv, root, name, ...envNote };
-  cx.notify();
-
-  let started: Awaited<ReturnType<typeof lspStart>>;
-
+  yield* redraw;
   logStep(ed, "lspStart", d);
 
   // The settings go out as the server's own (an object; another JSON value isn't sent).
   const settingsOut = isJsonObject(pick.settings) ? pick.settings : null;
+  const lsp = yield* Lsp;
+  const started = yield* Effect.result(lsp.start({ argv, root, settings: settingsOut, idle: SERVER_IDLE }));
 
-  try {
-    started = await lspStart({ argv, root, settings: settingsOut, idle: SERVER_IDLE });
-  } catch (cause) {
-    d.server = { status: "exited", name, note: errorText(cause), ...envNote };
-    redraw();
+  if (started._tag === "Failure") {
+    d.server = { status: "exited", name, note: started.failure.message, ...envNote };
 
-    return;
+    return yield* settled;
   }
 
-  const id = started.id;
+  const id = started.success.id;
 
   if (d.gone) {
     // Closed while it started: let go unless another tab holds it.
-    if (!Arr.some(ed.allDocs(), (x) => serverId(x.server) === id)) lspRelease(id);
+    if (!Arr.some(ed.allDocs(), (x) => serverId(x.server) === id)) yield* lsp.release(id);
 
     return;
   }
 
-  serverReady(ed, d, { argv, root, name, id, caps: isServerCaps(started.capabilities) ? started.capabilities : {} }, envNote, cx);
-  redraw();
-}
+  yield* serverReady(ed, d, { argv, root, name, id, caps: isServerCaps(started.success.capabilities) ? started.success.capabilities : {} }, envNote);
+  yield* settled;
+});
 
-/** Every candidate's path and the workspace root at once: each is a process. */
-async function lookups(candidates: readonly ServerCandidate[], lang: string, dir: string, inEnv: EnvVars | null): Promise<[(string | null)[], ExecResult | null]> {
+/** Every candidate's path and the rootScript's output at once: each is a process. A lookup that
+ *  couldn't run finds nothing; a root script that couldn't, the file's folder. */
+const lookups = (candidates: readonly ServerCandidate[], lang: string, dir: string, inEnv: EnvVars | null) => {
   const markers = ROOTS.get(lang)?.markers ?? [];
+  const found = Effect.all(Arr.map(candidates, (c) => {
+    const program = c.argv[0] ?? "";
 
-  return Promise.all([
-    Promise.all(Arr.map(candidates, (c) => {
-      const program = c.argv[0] ?? "";
+    return Str.startsWith("/")(program) ? Effect.succeed(Option.some(program)) : lookupIn(program, inEnv);
+  }), { concurrency: "unbounded" });
+  const root = Effect.map(Effect.option(Exec.use((e) => e.run("sh", ["-c", rootScript(markers), "root", dir]))), Option.map((x) => x.stdout));
 
-      return Str.startsWith("/")(program) ? Promise.resolve(program) : lookup(exec, program, inEnv);
-    })),
-    exec("sh", ["-c", rootScript(markers), "root", dir]).catch(() => null),
-  ]);
-}
+  return Effect.all([found, root], { concurrency: "unbounded" });
+};
 
 /** What the bar and the card say of the project's environment when there's no server (logic.ts serverNote). */
 function envNoteOf(env: ProjectEnv): EnvNote {
@@ -198,99 +224,96 @@ function envNoteOf(env: ProjectEnv): EnvNote {
 }
 
 /** A started server, ready for tab `d`: its work shared with the tabs on it, the document opened, listened to. */
-function serverReady(ed: EditorPane, d: Doc, s: { readonly argv: readonly string[]; readonly root: string; readonly name: string; readonly id: number; readonly caps: ServerCaps }, envNote: EnvNote, cx: Context): void {
+const serverReady = (ed: EditorPane, d: Doc, s: { readonly argv: readonly string[]; readonly root: string; readonly name: string; readonly id: number; readonly caps: ServerCaps }, envNote: EnvNote) => Effect.gen(function* () {
   const { argv, root, name, id, caps } = s;
 
   d.server = { status: "ready", argv, root, name, id, caps, ...envNote };
   logStep(ed, "initialized", d);
 
   // The server's work is the server's: tabs sharing it share what's under way.
-  const sibling = ed.allDocs().find((x) => x !== d && serverId(x.server) === id);
+  const sibling = Option.getOrUndefined(Arr.findFirst(ed.allDocs(), (x) => x !== d && serverId(x.server) === id));
 
   if (sibling !== undefined) {
     d.progress = sibling.progress;
     d.lastWork = sibling.lastWork;
   } else {
     d.progress.clear();
-    d.lastWork = Date.now();
+    d.lastWork = yield* Clock.currentTimeMillis;
   }
 
   d.version = 1;
   d.sent = d.editor.value();
-  lspNotify(id, "textDocument/didOpen", { textDocument: { uri: uri(d.path), languageId: languageId(d.lang, d.path), version: d.version, text: d.sent } });
-  listen(ed, id, cx);
-}
+  yield* Lsp.use((l) => l.notify(id, "textDocument/didOpen", { textDocument: { uri: uri(d.path), languageId: languageId(d.lang, d.path), version: d.version, text: d.sent } }));
+  listen(ed, id);
+});
 
 /** The server's messages, once per server however many tabs use it
  *  (herdr keeps one queue per copy): diagnostics go to the tab of their
- *  file, work and an exit to every tab on it. */
-export function listen(ed: EditorPane, id: number, cx: Context): void {
+ *  file, work and an exit to every tab on it. A run of the pane, ended when
+ *  no tab is on the server any more, the server's gone, or the pane closes. */
+export function listen(ed: EditorPane, id: number, _cx: Context | null = null): void {
   if (ed.listening.has(id)) return;
 
   ed.listening.add(id);
 
   const on = (): Doc[] => Arr.filter(ed.allDocs(), (d) => serverId(d.server) === id);
+  const stop = Effect.sync(() => { ed.listening.delete(id); });
 
-  cx.spawn(async (cx) => {
-    for (;;) {
-      let m: Awaited<ReturnType<typeof lspNextMessage>>;
+  const heard = (m: { readonly method: string; readonly params: unknown }): Effect.Effect<boolean, never, EditorServices> => Effect.gen(function* () {
+    if (!ed.listening.has(id) || on().length === 0) return false;
 
-      try {
-        m = await lspNextMessage(id);
-      } catch {
-        ed.listening.delete(id);
+    if (m.method === "textDocument/publishDiagnostics") {
+      const params = m.params;
 
-        return;
+      if (!isPublishedDiagnostics(params)) return true;
+
+      const d = Option.getOrUndefined(Arr.findFirst(on(), (x) => uri(x.path) === params.uri));
+
+      if (d !== undefined) {
+        // Each diagnostic as LSP has it; one in another shape is left out.
+        ed.setProblems(diagnostics(Arr.filter(params.diagnostics, (x) => isLspDiagnostic(x))), d);
+        yield* redraw;
       }
 
-      if (!ed.listening.has(id) || on().length === 0) {
-        ed.listening.delete(id);
-
-        return;
-      }
-
-      if (m.method === "textDocument/publishDiagnostics") {
-        const params = m.params;
-
-        if (!isPublishedDiagnostics(params)) continue;
-
-        const d = on().find((x) => uri(x.path) === params.uri);
-
-        if (d !== undefined) {
-          // Each diagnostic as LSP has it; one in another shape is left out.
-          ed.setProblems(diagnostics(Arr.filter(params.diagnostics, (x) => isLspDiagnostic(x))), d);
-          cx.notify();
-        }
-      } else if (m.method === "$/progress") {
-        if (isProgressParams(m.params)) onProgress(ed, m.params, cx, id);
-      } else if (m.method === "$/exit") {
-        const stderr = isExitParams(m.params) ? (m.params.stderr ?? []) : [];
-        const lastLine = stderr.at(-1);
-        const note = isString(lastLine) ? lastLine : "it stopped";
-
-        for (const d of on()) {
-          const s = d.server;
-
-          d.server = { status: "exited", name: s && "name" in s ? s.name : "server", note };
-          d.progress.clear();
-        }
-
-        ed.listening.delete(id);
-        ed.cardState(cx);
-        cx.notify();
-
-        return;
-      }
+      return true;
     }
+
+    if (m.method === "$/progress") {
+      if (isProgressParams(m.params)) onProgress(ed, m.params, null, id);
+
+      return true;
+    }
+
+    if (m.method !== "$/exit") return true;
+
+    const stderr = isExitParams(m.params) ? (m.params.stderr ?? []) : [];
+    const lastLine = stderr.at(-1);
+    const note = isString(lastLine) ? lastLine : "it stopped";
+
+    for (const d of on()) {
+      const s = d.server;
+
+      d.server = { status: "exited", name: s !== null && "name" in s ? s.name : "server", note };
+      d.progress.clear();
+    }
+
+    if (ed.acx !== null) ed.cardState(ed.acx);
+
+    return false;
   });
+
+  const loop: Effect.Effect<void, never, EditorServices> = Effect.flatMap(Effect.result(Lsp.use((l) => l.next(id))), (m) =>
+    m._tag === "Failure" ? Effect.void : Effect.flatMap(heard(m.success), (more) => (more ? loop : Effect.void)));
+
+  ed.fx?.run(Effect.ensuring(loop, stop), { key: `listen-${id}` });
 }
 
 /** The server's work under way, for the bar ("indexing 120/340") and a
  *  waiting card, which asks again once the work answers wait on is done.
  *  `id`: the server (default: the shown tab's). */
-export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, id: number | null = serverId(ed.cur?.server)): void {
+export function onProgress(ed: EditorPane, params: ProgressParams, _cx: Context | null, id: number | null = serverId(ed.cur?.server)): void {
   const docs = Arr.filter(ed.allDocs(), (d) => serverId(d.server) === id);
-  const d0 = docs.find((d) => d === ed.cur) ?? docs[0] ?? ed.cur;
+  const d0 = Option.getOrUndefined(Arr.findFirst(docs, (d) => d === ed.cur)) ?? docs[0] ?? ed.cur;
 
   if (d0 === null) return;
 
@@ -300,7 +323,7 @@ export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, 
   const wasBusy = busy(progress);
 
   if (!/\b(cargo check|check|clippy|flycheck)\b/i.test(v.title ?? progress.get(token)?.title ?? "")) {
-    const now = Date.now();
+    const now = runtime.now(Clock.currentTimeMillis);
 
     for (const d of docs.length ? docs : [d0]) d.lastWork = now;
   }
@@ -324,17 +347,14 @@ export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, 
   if (v.kind === "end" && !busy(progress)) {
     for (const d of docs.length ? docs : [d0]) d.hovers.clear();
 
-    if (wasBusy && d0 === ed.cur) ed.cardState(cx);
+    if (wasBusy && d0 === ed.cur && ed.acx !== null) ed.cardState(ed.acx);
   }
 
-  // Reports come by the hundred while it indexes: one redraw per frame or so.
+  // Reports come by the hundred while it indexes: one redraw per frame or so (when the run ends).
   if (ed.redrawSoon) return;
 
   ed.redrawSoon = true;
-  cx.timer.after(50, (cx) => {
-    ed.redrawSoon = false;
-    cx.notify();
-  });
+  ed.fx?.run(Effect.andThen(Effect.sleep(PROGRESS_REDRAW), Effect.sync(() => { ed.redrawSoon = false; })));
 }
 
 export function setProblems(ed: EditorPane, list: Problem[], d: Doc = ed.shown()): void {
@@ -351,7 +371,7 @@ export function setProblems(ed: EditorPane, list: Problem[], d: Doc = ed.shown()
  *  ranged change (the whole text for servers that want it, or when another
  *  editor has the file open too: their buffers differ), a moment after the
  *  typing, or at once (`now`; before every question). */
-export function didChange(ed: EditorPane, cx: Context, now: boolean, d: Doc = ed.shown()): void {
+export function didChange(ed: EditorPane, _cx: Context | null, now: boolean, d: Doc = ed.shown()): void {
   if (serverId(d.server) === null) return;
 
   if (now) return flush(ed, d);
@@ -359,7 +379,7 @@ export function didChange(ed: EditorPane, cx: Context, now: boolean, d: Doc = ed
   if (d.flushDue) return;
 
   d.flushDue = true;
-  cx.timer.after(CHANGE_DELAY, () => flush(ed, d));
+  ed.fx?.run(Effect.andThen(Effect.sleep(`${CHANGE_DELAY} millis`), Effect.sync(() => flush(ed, d))), { redraw: false });
 }
 
 export function flush(ed: EditorPane, d: Doc = ed.shown()): void {
@@ -384,33 +404,39 @@ export function flush(ed: EditorPane, d: Doc = ed.shown()): void {
 }
 
 /** A question about a place (the caret by default). `key`: a newer question
- *  with the same key cancels this one at the server (herdr's lspRequest). */
-export async function request<T>(ed: EditorPane, method: string, guard: Guard<T>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Promise<T | null> {
+ *  with the same key cancels this one at the server (herdr's lspRequest).
+ *  None without a server, or for an answer in another shape. */
+export const request = <T>(ed: EditorPane, method: string, guard: Guard<T>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> => Effect.suspend(() => {
   const id = serverId(ed.server);
 
-  if (id === null) return null;
+  if (id === null) return Effect.succeed(null);
 
   flush(ed);
 
   const at = line === null ? ed.editor.cursor() : { line, col: col ?? 0 };
-  const answer = await lspRequest(id, method, { textDocument: { uri: uri(ed.path) }, position: { line: at.line, character: at.col }, ...extra }, (key !== null && key !== "") ? { key } : undefined);
+  const params = { textDocument: { uri: uri(ed.path) }, position: { line: at.line, character: at.col }, ...extra };
 
-  // An answer in another shape counts as none.
-  return guard(answer) ? answer : null;
+  return Effect.map(Lsp.use((l) => l.request(id, method, params, key)), (answer) => (guard(answer) ? answer : null));
+});
+
+/** Go to the definition (cmd-k d, cmd+click): a run of the pane. */
+export function definition(ed: EditorPane, _cx: Context | null = null): void {
+  ed.fx?.run(definitionNow(ed), { key: "definition" });
 }
 
-export function definition(ed: EditorPane, cx: Context): Promise<void> {
-  return ed.later(cx, (cx) => definitionNow(ed, cx));
-}
+export const definitionNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
+  const loc = yield* request(ed, "textDocument/definition", isLocations, {}, null, null, "definition").pipe(
+    Effect.map(firstLocation),
+    Effect.catchTags({
+      // A newer question took its place: that one answers.
+      LspCancelled: () => Effect.succeed(null),
+      LspFailed: (e) => Effect.sync(() => {
+        ed.say(e.message, true);
 
-export async function definitionNow(ed: EditorPane, cx: Context): Promise<void> {
-  let loc = null;
-
-  try {
-    loc = firstLocation(await ed.request("textDocument/definition", isLocations, {}, null, null, "definition"));
-  } catch (cause) {
-    if (!/cancelled/.test(errorText(cause))) ed.say(errorText(cause), true);
-  }
+        return null;
+      }),
+    }),
+  );
 
   if (loc === null) {
     // Still loading the workspace: say so, rather than "not found".
@@ -418,16 +444,25 @@ export async function definitionNow(ed: EditorPane, cx: Context): Promise<void> 
 
     if (work !== null && work !== "") ed.say(`${serverName(ed.server) ?? "the server"} is busy: ${work}`);
     else if (serverId(ed.server) !== null) ed.say("no definition found");
-    else ed.say(ed.serverNote()?.short || "no language server");
-
-    cx.notify();
+    else ed.say(noteShort(ed));
 
     return;
   }
+
+  const cx = ed.acx;
+
+  if (cx === null) return;
 
   ed.closeCard(cx);
 
   // Another file: a tab of this editor (the one showing it, if open).
   if (loc.path === ed.path) ed.goto(loc.line, loc.col, cx);
   else ed.openFile(loc.path, cx, { line: loc.line + 1, col: loc.col + 1 });
-}
+});
+
+/** What the bar says when there's no server. */
+const noteShort = (ed: EditorPane): string => {
+  const short = ed.serverNote()?.short ?? "";
+
+  return short === "" ? "no language server" : short;
+};

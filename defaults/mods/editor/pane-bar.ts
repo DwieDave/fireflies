@@ -25,6 +25,7 @@ import { scratchBar } from "./scratch-bar.ts";
 import { dragOver, dropTab, leaveStrip, openTabMenu } from "./tab-menu.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr } from "effect";
+import { nowMs } from "./fx.ts";
 
 export const TABS = 26;
 
@@ -68,7 +69,7 @@ export function bar(ed: EditorPane, t: Theme): Element {
   const narrow = ed.size.width < 520;
   const vim = ed.vimOn();
   const recording = ed.vim.recording;
-  const msg = ed.message && Date.now() - ed.message.at < 4000 ? ed.message : null;
+  const msg = ed.message && nowMs() - ed.message.at < 4000 ? ed.message : null;
 
   // A scratchpad's own quiet line (scratch-bar.ts).
   if (ed.scratch) {

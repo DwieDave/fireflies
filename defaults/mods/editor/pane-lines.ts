@@ -10,7 +10,7 @@ import { Editor, h_flex, v_flex } from "gpui-base";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
-import { readTextFile, settings, setUnsaved } from "herdr";
+import { settings, setUnsaved } from "herdr";
 import type { Answer } from "./pane-kit.ts";
 import { codeAndSource, dither, FIND, focusOn, GUTTER_INSET, HINTS, serverId, severityColors } from "./pane-kit.ts";
 import { lookHints } from "./drawn-tabs.ts";
@@ -19,7 +19,8 @@ import { editorPress } from "./cmd-click.ts";
 import { answerClose } from "./pane-tabs.ts";
 import { previewView } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Files } from "@fireflies/kit";
 
 export const DRAWER = 132;
 
@@ -222,23 +223,24 @@ export function conflictLine(ed: EditorPane, t: Theme): Element {
 }
 
 /** Keeping my version: what's on disk now becomes what saving replaces. */
-export function keepMine(ed: EditorPane, cx: Context): void {
-  cx.spawn(async (cx) => {
-    try {
-      ed.saved = await readTextFile(ed.path, { on: ed.on });
-    } catch {
-      /* saved stays */
-    }
+export function keepMine(ed: EditorPane, _cx: Context | null): void {
+  const d = ed.shown();
 
-    // A scratchpad writes yours over theirs by itself.
-    if (ed.scratch) {
-      ed.timerCx = cx;
-      ed.autosave?.touch();
-      ed.say("yours is kept: written in a moment");
-    } else ed.say("yours is kept: cmd-s writes it over theirs");
-
-    cx.notify();
-  });
+  ed.fx?.run(Files.use((f) => f.read(d.path, { on: ed.on })).pipe(
+    Effect.map((text) => {
+      d.saved = Option.getOrNull(text);
+    }),
+    // Unreadable now: what was read stays what a save replaces, and the save says why when it can't.
+    Effect.catchTag("FileError", () => Effect.void),
+    Effect.andThen(Effect.sync(() => {
+      // A scratchpad writes yours over theirs by itself.
+      if (d.scratch) {
+        ed.timerCx = ed.acx;
+        d.autosave?.touch();
+        ed.say("yours is kept: written in a moment");
+      } else ed.say("yours is kept: cmd-s writes it over theirs");
+    })),
+  ));
 }
 
 export function bodyView(ed: EditorPane, t: Theme, code: string): Element {

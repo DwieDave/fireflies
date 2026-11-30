@@ -15,7 +15,7 @@ import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, 
 import { CARET } from "./vim.ts";
 import { EditorState } from "gpui-base";
 import type { Context } from "gpui-kit";
-import { appHome, languageOf, lspNotify, lspRelease, panes, run, setShared, settings, setUnsaved, shared, theme } from "herdr";
+import { appHome, languageOf, panes, run, setShared, settings, setUnsaved, shared, theme } from "herdr";
 // Read off the module when used: test stand-ins for herdr needn't know it.
 import * as herdr from "herdr";
 import type { Answer, Doc, Go } from "./pane-kit.ts";
@@ -23,10 +23,16 @@ import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
 import { autosaveTimer, autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Random, String as Str } from "effect";
+import { lspNotify, lspRelease } from "./lsp-client.ts";
+import { saveDoc, stopRuns } from "./file-io.ts";
+import { afterThis, nowMs, runtime } from "./fx.ts";
+
+/** A frame: a scroll the preview drove is drawn once it's laid out. */
+const FRAME = "16 millis";
 
 /** A new editor pane's slot (its shared records' key). */
-export const newSlot = (): string => `ed-${Date.now().toString(36)}-${Str.slice(2, 8)(Math.random().toString(36))}`;
+export const newSlot = (): string => runtime.now(Effect.map(Effect.all([Clock.currentTimeMillis, Random.nextIntBetween(0, 36 ** 6)]), ([at, salt]) => `ed-${at.toString(36)}-${Str.padStart(6, "0")(salt.toString(36))}`));
 
 /** A file's record: its own code editor (text, undo, caret, scroll,
  *  folds), what's on disk, unsaved changes, its server document, problems
@@ -60,7 +66,7 @@ export function newDoc(ed: EditorPane, path: string, { look = false, view = null
     firstPath: path,
     lang,
     opts,
-    openedAt: Date.now(),
+    openedAt: nowMs(),
     deleted: false,
     saved: null,
     state: "unloaded",
@@ -87,7 +93,6 @@ export function newDoc(ed: EditorPane, path: string, { look = false, view = null
     previewStale: false,
     flushDue: false,
     lastWork: 0,
-    watchGen: 0,
     watched: false,
     kind,
     look: startsDrawn(path, { look, view }),
@@ -136,7 +141,7 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   editor.on("change", (_e, cx) => ed.changed(cx, d));
   // A paste the editor found no text in (a screenshot): a Markdown file takes it as an image block.
   editor.on("paste_other", (_e, cx) => {
-    if (d.markdown && d === ed.cur) void pasteImageBlock(ed, cx);
+    if (d.markdown && d === ed.cur) ed.fx?.run(pasteImageBlock(ed));
   });
   editor.on("hover", (e, cx) => {
     if (d === ed.cur) ed.hovered(e, cx);
@@ -168,10 +173,10 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
     // more a frame later, when the scrolled text has been laid out).
     if (ed.card !== null) {
       cx.notify();
-      cx.timer.after(16, (cx) => cx.notify());
+      ed.fx?.run(Effect.sleep(FRAME), { key: "redraw-frame" });
     }
 
-    if (Date.now() - d.previewDrove < 150) return;
+    if (nowMs() - d.previewDrove < 150) return;
 
     d.driver = "editor";
 
@@ -223,8 +228,8 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
   keepTabs(ed);
 
   if (!first || d.look) {
-    if (d.look) cx.timer.after(0, () => ed.lookHandle?.focus());
-    else if (d.markdown && d.view === "preview") cx.timer.after(0, () => ed.previewHandle?.focus());
+    if (d.look) ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.lookHandle?.focus())), { key: "focus", redraw: false });
+    else if (d.markdown && d.view === "preview") ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.previewHandle?.focus())), { key: "focus", redraw: false });
     else if (d.markdown && d.view === "rendered" && d.state !== "loading") {
       d.rendered?.open(cx);
       focusText(ed);
@@ -258,7 +263,7 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
     path,
   );
 
-  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path, Date.now()) }));
+  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path, nowMs()) }));
 
   const d = ed.docs[at.index];
 
@@ -288,7 +293,7 @@ export function popOut(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, wher
   const me = ownPane(ed);
   const slot = newSlot();
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, slot, Date.now()));
+  writeShared(setShared, HANDOVER_KEY, handover(d, slot, nowMs()));
 
   const paneProps = (ed.on !== null && ed.on !== "") ? { path: d.path, slot, popped: true, on: ed.on } : { path: d.path, slot, popped: true };
 
@@ -308,8 +313,8 @@ export function popIn(ed: EditorPane, cx: Context, d: Doc | null = ed.cur): void
 
   if (target === null) return ed.say("no other editor in this tab");
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot, Date.now()));
-  writeShared(setShared, OPEN_KEY, { slot: target.slot, path: d.path, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
+  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot, nowMs()));
+  writeShared(setShared, OPEN_KEY, { slot: target.slot, path: d.path, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: nowMs() });
   run("pane.focus", { pane: target.pane });
   leave(ed, cx, d);
 }
@@ -442,20 +447,16 @@ export function answerClose(ed: EditorPane, choice: Answer, cx: Context): void {
   if (choice === "discard") return closeTab(ed, cx, a.doc, true);
 
   // Save, then close if it was written.
-  void ed.later(cx, async (cx) => {
-    await ed.saveNow(cx, a.doc);
-
-    if (!a.doc.dirty) closeTab(ed, cx, a.doc, true);
-
-    cx.notify();
-  });
+  ed.fx?.run(Effect.andThen(saveDoc(ed, a.doc), Effect.sync(() => {
+    if (!a.doc.dirty && ed.acx !== null) closeTab(ed, ed.acx, a.doc, true);
+  })));
 }
 
 /** A tab going: its server document closes, the server is let go when no
  *  other tab uses it, its folder watch ends. */
 export function releaseDoc(ed: EditorPane, d: Doc): void {
-  d.watchGen += 1;
   d.gone = true;
+  stopRuns(ed, d);
 
   const id = serverId(d.server);
 

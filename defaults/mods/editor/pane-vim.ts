@@ -13,16 +13,19 @@ import { beginInsert } from "./vim-ops.ts";
 import type { Doc as VimDoc, FeedResult, Played } from "./vim.ts";
 import { applyEdits, CARET, feed, play, token } from "./vim.ts";
 import type { Context, KeyEvent } from "gpui-kit";
-import { home, lspRequest, run, settings, setUnsaved, window as appWindow } from "herdr";
+import { home, run, settings, setUnsaved, window as appWindow } from "herdr";
 import { BAR, errorText, HINTS, isLspPos, serverId, whereArgs } from "./pane-kit.ts";
-import { appKey, cardKeyDown, later } from "./card.ts";
-import { format, loadDoc, save } from "./file-io.ts";
+import { appKey, cardKeyDown } from "./card.ts";
+import { format, loadDoc, save, saveDoc } from "./file-io.ts";
+import { request } from "./lsp-client.ts";
+import { Lsp } from "./lsp.ts";
+import type { EditorServices } from "./fx.ts";
 import { mdMenuKey, openMdMenu, runMdCommand } from "./md-pane.ts";
 import { moreKey } from "./scratch-bar.ts";
 import { askKey } from "./pane-lines.ts";
 import { closeTab, ownPane, popIn, popOut, select, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { imagePasteKey } from "./preview-pane.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Effect, String as Str } from "effect";
 
 /** cmd-. (ctrl-. off the Mac): the Markdown commands' list. */
 export function isMdMenuKey(e: KeyEvent): boolean {
@@ -247,14 +250,14 @@ export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
 function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | null, closeHere: (confirmed: boolean) => void, edited: () => string[]): boolean {
   switch (name) {
     case "save":
-      void save(ed, cx);
+      save(ed, cx);
 
       return true;
     case "save-quit":
-      void save(ed, cx).then(() => {
+      ed.fx?.run(Effect.andThen(saveDoc(ed), Effect.sync(() => {
         if (edited().length === 0) closeHere(false);
         else ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")}`, true);
-      });
+      })));
 
       return true;
     case "quit":
@@ -475,50 +478,42 @@ function otherVimCommand(ed: EditorPane, cx: Context, name: string, arg: string 
   }
 }
 
-export function references(ed: EditorPane, cx: Context): Promise<void> {
-  return later(ed, cx, (cx) => referencesNow(ed, cx));
+/** References (gr, cmd-k r): how many, and the first gone to. A run of the pane. */
+export function references(ed: EditorPane, _cx: Context | null = null): void {
+  ed.fx?.run(referencesNow(ed), { key: "references" });
 }
 
-export async function referencesNow(ed: EditorPane, cx: Context): Promise<void> {
-  let answer = null;
+export const referencesNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
+  const got = yield* Effect.result(request(ed, "textDocument/references", isLocations, { context: { includeDeclaration: false } }));
 
-  try {
-    answer = await ed.request("textDocument/references", isLocations, { context: { includeDeclaration: false } });
-  } catch (cause) {
-    return ed.say(errorText(cause), true);
-  }
+  if (got._tag === "Failure") return ed.say(got.failure.message, true);
 
+  const answer = got.success;
   const count = isList(answer) ? answer.length : 0;
 
-  if (count === 0) {
-    ed.say("no references");
-    cx.notify();
-
-    return;
-  }
+  if (count === 0) return ed.say("no references");
 
   ed.say(`${count} reference${count === 1 ? "" : "s"}: going to the first`);
 
   const loc = firstLocation(answer);
+  const cx = ed.acx;
 
-  if (loc === null) return;
+  if (loc === null || cx === null) return;
 
   if (loc.path === ed.path) ed.goto(loc.line, loc.col, cx);
   else ed.openFile(loc.path, cx, { line: loc.line + 1, col: loc.col + 1 });
+});
 
-  cx.notify();
+/** Formats the shown tab (space c f, :Format): settings.json's formatter, else the server's. A run of the pane. */
+export function formatNow(ed: EditorPane, _cx: Context | null = null): void {
+  ed.fx?.run(formatting(ed), { key: "format" });
 }
 
-export function formatNow(ed: EditorPane, cx: Context): Promise<void> {
-  return later(ed, cx, (cx) => formatting(ed, cx));
-}
-
-export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
+export const formatting = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
   const d = ed.shown();
 
   if (d.opts.format !== undefined) {
-    await format(ed, d.editor.value(), cx, d);
-    cx.notify();
+    yield* format(ed, d.editor.value(), d);
 
     return;
   }
@@ -527,15 +522,14 @@ export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
 
   if (id === null) return ed.say("no formatter: settings.json editor format");
 
-  try {
-    const edits = await lspRequest(id, "textDocument/formatting", { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } });
+  const params = { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } };
+  const got = yield* Effect.result(Lsp.use((l) => l.request(id, "textDocument/formatting", params, null)));
 
-    if (isTextEdits(edits) && edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+  if (got._tag === "Failure") return ed.say(got.failure.message, true);
 
-    ed.say("formatted");
-  } catch (cause) {
-    ed.say(errorText(cause), true);
-  }
+  const edits = got.success;
 
-  cx.notify();
-}
+  if (isTextEdits(edits) && edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+
+  ed.say("formatted");
+});

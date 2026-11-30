@@ -14,7 +14,10 @@ import { dither, FIND, focusOn } from "./pane-kit.ts";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
-import { String as Str } from "effect";
+import { Effect, String as Str } from "effect";
+
+/** A first layout is done by then (a caret put before it has nothing to scroll). */
+const LAID_OUT = "60 millis";
 
 // The find line's stops in tab order (form-keys.ts): the find field, Aa, ‹, ›
 // and, replacing, the "with" field, replace, all.
@@ -28,7 +31,7 @@ export function gotoPlace(ed: EditorPane, line: number, col: number, cx: Context
   // the caret: a moment later the file's editor would take it back from the block.
   caretTo(ed.editor, line, col);
   // Before the first layout there's nothing to scroll: try again once drawn.
-  cx.timer.after(60, () => caretTo(ed.editor, line, col));
+  ed.fx?.run(Effect.andThen(Effect.sleep(LAID_OUT), Effect.sync(() => caretTo(ed.editor, line, col))), { key: "goto-again", redraw: false });
 
   // The rendered view lights the block holding that line.
   const d = ed.cur;

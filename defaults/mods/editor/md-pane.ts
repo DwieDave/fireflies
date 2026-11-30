@@ -22,6 +22,7 @@ import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
 
 /** A Markdown command's entry in the list: [title, its letter after cmd-., what it writes]. */
 export type MdEntry = readonly [title: string, key: string, mark: string];
@@ -65,7 +66,7 @@ export function renderedHost(ed: EditorPane): RenderedHost {
     mdRun: (name, cx) => runMdCommand(ed, name, cx),
     image: (src) => imageOf(ed, src),
     loadImages: (srcs, cx) => loadImageSrcs(ed, srcs, cx),
-    pasteImage: (cx) => void pasteImageBlock(ed, cx),
+    pasteImage: () => ed.fx?.run(pasteImageBlock(ed)),
     mdMenu: (cx) => openMdMenu(ed, cx),
     vim: () => ed.vimOn(),
   };
@@ -92,7 +93,7 @@ export function blockKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 export function openMdMenu(ed: EditorPane, cx: Context, chip = false): void {
   if (!ed.markdown) return ed.say("the Markdown commands are for Markdown files");
 
-  ed.mdMenu = { at: Date.now(), chip };
+  ed.mdMenu = { at: nowMs(), chip };
   cx.notify();
 }
 
@@ -129,7 +130,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
   if (name === "image") return pickImage(ed, cx);
 
   if (name === "image-paste") {
-    void pasteImageBlock(ed, cx);
+    ed.fx?.run(pasteImageBlock(ed));
 
     return;
   }

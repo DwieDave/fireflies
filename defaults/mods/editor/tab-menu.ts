@@ -19,7 +19,8 @@ import { focusText } from "./md-pane.ts";
 import { closeTab, moveTab, otherEditor, popIn, popOut, select } from "./pane-tabs.ts";
 import { copyDocPath } from "./scratch-bar.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr } from "effect";
+import { Array as Arr, Effect } from "effect";
+import { afterThis } from "./fx.ts";
 
 /** Opens the menu of tab `index` (the shown one by default): a right-click
  *  on it (at the press `near`, pane px), space b m, the tab-menu command. */
@@ -32,7 +33,7 @@ export function openTabMenu(ed: EditorPane, cx: Context, index = ed.docs.indexOf
 
   ed.tabMenu = { index, at: 0, items, near };
   closeCard(ed, cx);
-  cx.timer.after(0, () => ed.menuHandle?.focus());
+  ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.menuHandle?.focus())), { key: "focus", redraw: false });
   cx.notify();
 }
 

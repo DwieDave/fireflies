@@ -18,14 +18,16 @@ import { command } from "./pane-commands.ts";
 import { createVim } from "./vim.ts";
 import { fileChanges, newestId } from "@fireflies/markdown/follow";
 import { focusText } from "./md-pane.ts";
-import { followChanges, loadDoc } from "./file-io.ts";
+import { followChanges, pollRemote } from "./file-io.ts";
 import { goLine, search, step } from "./find.ts";
 import { mountViewer } from "./drawn-tabs.ts";
 import { focusedHere, newDoc, publish, select } from "./pane-tabs.ts";
-import { nextCommand, setShared, settings, shared, theme } from "herdr";
+import { setShared, settings, shared, theme } from "herdr";
 import { syntaxColors } from "./logic.ts";
 import { vimSettled } from "./pane-vim.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Effect, String as Str } from "effect";
+import { Commands, redraw } from "@fireflies/kit";
+import { afterThis, nowMs, runtime } from "./fx.ts";
 
 // The app asks an editor already on a file to go somewhere (`editor.open` with a line):
 // { path, n, line?, col? } (src/window.rs).
@@ -33,10 +35,14 @@ const GOTO = "editor.goto";
 
 const GOTO_KEY = sharedKey(GOTO, nullable(object({ path: isString, n: isNumber }, { line: isNumber, col: isNumber })));
 
-const POLL = 4000; // a file on another machine can't be watched
+/** When a new editor takes the keyboard (ms after opening): at once, and twice more. */
+const TAKE_KEYBOARD = ["0 millis", "120 millis", "280 millis"] as const;
 
 /** The pane's own state from its props: the handles, vim and its leader, the view kept, the find line's inputs. */
 export function startFields(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void {
+  // Every run of the pane is on the editor's runtime; a failure no line of its own says goes on the bar.
+  ed.fx = runtime.attach(cx, (message) => ed.say(message, true));
+  ed.acx = cx;
   ed.on = pr.on ?? null;
   ed.slot = pr.slot ?? null;
   ed.seenChange = newestId(fileChanges(shared));
@@ -45,7 +51,7 @@ export function startFields(ed: EditorPane, pr: PaneProps, cx: AsyncContext): vo
   // A file sent to this pane's own slot just before it started (the files
   // pane put this editor in its preview pane's place): opened on the first frame.
   const req = readShared(shared, OPEN_KEY, null);
-  const early = req !== null && req.slot !== null && req.slot === ed.slot && Date.now() - (req.at ?? 0) < 10000;
+  const early = req !== null && req.slot !== null && req.slot === ed.slot && nowMs() - (req.at ?? 0) < 10000;
 
   ed.seenOpen = early ? req.n - 1 : req?.n ?? 0;
   ed.menuHandle = cx.focus_handle();
@@ -128,9 +134,9 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   const keptAny = (keptTabsNote?.paths?.length ?? 0) > 0;
   // The props' file opened to be looked at (a terminal's link: `look`) starts drawn.
   const req = readShared(shared, OPEN_KEY, null);
-  const asked = req && req.slot === null && req.path === pr.path && Date.now() - (req.at ?? 0) < 10000 ? req : null;
+  const asked = req && req.slot === null && req.path === pr.path && nowMs() - (req.at ?? 0) < 10000 ? req : null;
   // A tab popped out of another editor into this new one: what it had (tabs.ts handover).
-  const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path, Date.now());
+  const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path, nowMs());
 
   ed.docs = Arr.map(start.paths, (path) => newDoc(ed, path, path === pr.path && !keptAny ? { look: pr.look === true || asked?.look === true, view: asked?.view ?? null, hand: handed } : {}));
 
@@ -159,28 +165,33 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
 }
 
 /** What runs for the pane's life: another machine's files polled, the keyboard taken at the start, the commands. */
-export function runLoops(ed: EditorPane, cx: AsyncContext): void {
-  if (ed.on !== null && ed.on !== "") {
-    cx.timer.every(POLL, (cx) => {
-      for (const d of ed.docs) if (d.state !== "unloaded" && d.state !== "loading") loadDoc(ed, cx, null, true, d);
-    });
-  }
+export function runLoops(ed: EditorPane, _cx: AsyncContext): void {
+  if (ed.on !== null && ed.on !== "") for (const d of ed.docs) pollRemote(ed, d);
 
   // A newly opened editor takes the keyboard: when it's the focused pane (a copy loaded out of
-  // sight, a pinned pane's, leaves it where it is).
-  for (const ms of [0, 120, 400]) cx.timer.after(ms, () => {
+  // sight, a pinned pane's, leaves it where it is). Again a moment later, and later still: the
+  // pane may not be the focused one yet on the first frame.
+  const take = Effect.sync(() => {
     if (focusedHere(ed)) focusText(ed);
   });
 
-  cx.spawn(async (cx) => {
-    for (;;) {
-      const c = Str.replace(`${MOD}.`, "")((await nextCommand()));
+  ed.fx?.run(Effect.forEach(TAKE_KEYBOARD, (wait) => Effect.andThen(Effect.sleep(wait), take), { discard: true }), { redraw: false });
 
-      command(ed, c, cx);
-      cx.notify();
-    }
-  });
+  // editor.<command> (keys.json, `fireflies do`): the pane that has them takes them.
+  ed.fx?.run(Effect.forever(Commands.use((c) => c.next).pipe(
+    Effect.tap((c) => Effect.sync(() => {
+      if (ed.acx !== null) command(ed, Str.replace(`${MOD}.`, "")(c), ed.acx);
+    })),
+    Effect.andThen(redraw),
+  )));
 }
+
+/** Runs `f` after this render, on the pane's runtime (a render may not act). */
+const afterRender = (ed: EditorPane, key: string, f: (cx: Context) => void): void => {
+  ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => {
+    if (ed.acx !== null) f(ed.acx);
+  })), { key });
+};
 
 /** What the pane answers each frame from shared state (render): vim's switch flipped, the
  *  files pane's renames, the app's editor.open on a tab's file, a file sent here as a tab;
@@ -191,18 +202,15 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   const goto = readShared(shared, GOTO_KEY, null);
 
   // A newer rename, move or delete from the files pane: answered after this render.
-  if (newestId(fileChanges(shared)) > ed.seenChange) cx.timer.after(0, (cx) => followChanges(ed, cx));
+  if (newestId(fileChanges(shared)) > ed.seenChange) afterRender(ed, "follow-changes", (cx) => followChanges(ed, cx));
 
   // The app's editor.open on a file one of the tabs holds: that tab, at the line asked for.
   // Only the pane the app focused for it: another editor on the same file (a pinned copy out of
   // sight, a second pane on the scratchpad) leaves the keyboard where it is.
   if (goto !== null && goto.n !== ed.seenGoto && Arr.some(ed.allDocs(), (d) => d.path === goto.path)) {
     ed.seenGoto = goto.n;
-    cx.timer.after(0, (cx) => {
-      if (!focusedHere(ed)) return;
-
-      ed.openFile(goto.path, cx, { line: goto.line ?? null, col: goto.col ?? null });
-      cx.notify();
+    afterRender(ed, "goto", (cx) => {
+      if (focusedHere(ed)) ed.openFile(goto.path, cx, { line: goto.line ?? null, col: goto.col ?? null });
     });
   }
 
@@ -211,10 +219,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
 
   if (req !== null && req.slot === ed.slot && (ed.slot !== null && ed.slot !== "") && req.n !== ed.seenOpen) {
     ed.seenOpen = req.n;
-    cx.timer.after(0, (cx) => {
-      ed.openFile(req.path, cx, { line: req.line ?? null, col: req.col ?? null, view: req.view ?? null, look: req.look === true });
-      cx.notify();
-    });
+    afterRender(ed, "open", (cx) => ed.openFile(req.path, cx, { line: req.line ?? null, col: req.col ?? null, view: req.view ?? null, look: req.look === true }));
   }
 
   // The shown drawn tab's viewer, made once: a nested view, so its reading redraws only it.
@@ -227,7 +232,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   const typing = ed.editor.focused() || (ed.view === "rendered" && ed.cur?.rendered?.focused() === true);
 
   if ((slot !== null && slot !== "") && (typing || (ed.look && ed.lookHandle?.is_focused() === true)) && readShared(shared, LAST_KEY, null) !== slot) {
-    cx.timer.after(0, () => {
+    afterRender(ed, "last", () => {
       if (readShared(shared, LAST_KEY, null) !== slot) writeShared(setShared, LAST_KEY, slot);
     });
   }

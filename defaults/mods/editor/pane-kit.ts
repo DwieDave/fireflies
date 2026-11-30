@@ -145,7 +145,6 @@ export interface Doc {
   previewStale: boolean;
   flushDue: boolean;
   lastWork: number;
-  watchGen: number;
   watched: boolean;
   /** Drawn by the preview's viewer (tabs.ts tabKind): "look" files always, "either" ones until shown as text. */
   kind: TabKind;

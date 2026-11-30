@@ -31,6 +31,7 @@ import { edge } from "@fireflies/tones";
 import type { Pt } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { String as Str } from "effect";
+import { nowMs } from "./fx.ts";
 
 /** The more button's mark: three dots on the pixel grid. */
 const MORE = "mods/editor/art/more.svg";
@@ -86,7 +87,7 @@ export const MORE_ITEMS: readonly MoreItem[] = [
 
 /** Opens or closes the more menu (the keyboard stays in the text: the menu's letters reach it through vimKey). */
 export function toggleMore(ed: EditorPane, cx: Context): void {
-  ed.moreMenu = ed.moreMenu !== null ? null : { at: Date.now() };
+  ed.moreMenu = ed.moreMenu !== null ? null : { at: nowMs() };
   ed.mdMenu = null;
   focusText(ed);
   cx.notify();
@@ -97,7 +98,7 @@ export function toggleMore(ed: EditorPane, cx: Context): void {
 export function moreAt(ed: EditorPane, near: Pt | null, cx: Context): void {
   if (!ed.scratch || ed.look || ed.mode !== null || ed.vim.ex !== null || ed.card !== null) return;
 
-  ed.moreMenu = { at: Date.now(), near };
+  ed.moreMenu = { at: nowMs(), near };
   ed.mdMenu = null;
   ed.tabMenu = null;
   focusText(ed);

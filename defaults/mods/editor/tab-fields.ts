@@ -18,7 +18,7 @@ import type { Doc, DocState, FindCount, HoverAnswer } from "./pane-kit.ts";
 // Methods that run for a tab in the background (reading, watching, saving,
 // its server) take the tab.
 export const TAB_FIELDS: readonly (keyof Doc)[] = [
-  "path", "firstPath", "lang", "opts", "openedAt", "deleted", "saved", "state", "error", "dirty", "conflict", "problems", "server", "version", "sent", "progress", "hovers", "text", "find", "searchMark", "markdown", "preview", "images", "view", "driver", "previewDrove", "previewDue", "flushDue", "lastWork", "watchGen", "editor", "softWrap", "rendered", "scratch", "autosave", "saveState", "writing", "previewStale", "kind", "look", "watched"
+  "path", "firstPath", "lang", "opts", "openedAt", "deleted", "saved", "state", "error", "dirty", "conflict", "problems", "server", "version", "sent", "progress", "hovers", "text", "find", "searchMark", "markdown", "preview", "images", "view", "driver", "previewDrove", "previewDue", "flushDue", "lastWork", "editor", "softWrap", "rendered", "scratch", "autosave", "saveState", "writing", "previewStale", "kind", "look", "watched"
 ];
 
 /** The shown tab's fields as the pane's own (TAB_FIELDS). */
@@ -263,14 +263,6 @@ export abstract class TabFields extends View {
 
   set lastWork(v: number) {
     this.shown().lastWork = v;
-  }
-
-  get watchGen(): number {
-    return this.shown().watchGen;
-  }
-
-  set watchGen(v: number) {
-    this.shown().watchGen = v;
   }
 
   get editor(): EditorStateT {

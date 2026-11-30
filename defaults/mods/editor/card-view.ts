@@ -17,7 +17,11 @@ import { cardOverflows, cardShown, followLink, hoverLevel, waitWords } from "./c
 import { logStep } from "./lsp-client.ts";
 import { stripH } from "./pane-bar.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Effect, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
+
+/** How long the card stays once the pointer leaves it (it may be on its way back). */
+const LEAVE = "250 millis";
 
 export const CARD_W = 520;
 
@@ -165,7 +169,7 @@ export function cardView(ed: EditorPane, t: Theme, code: string): Element | null
 
   if (c.keyboard && !c.drawn) {
     c.drawn = true;
-    logStep(ed, `card drawn ${Date.now() - c.opened}ms after it was asked${c.pending ? `, waiting: ${waitWords(ed)}` : ""}`);
+    logStep(ed, `card drawn ${nowMs() - c.opened}ms after it was asked${c.pending ? `, waiting: ${waitWords(ed)}` : ""}`);
   }
 
   // The pane's size comes in window pixels (zoomed); the card is placed in layout units.
@@ -293,12 +297,9 @@ function cardBox(ed: EditorPane, t: Theme, c: Card, place: CardPlace, content: E
       ed.overCard = h;
 
       if (!h && !c.keyboard) {
-        cx.timer.after(250, (cx) => {
-          if (!ed.overCard && ed.card === c) {
-            ed.card = null;
-            cx.notify();
-          }
-        });
+        ed.fx?.run(Effect.andThen(Effect.sleep(LEAVE), Effect.sync(() => {
+          if (!ed.overCard && ed.card === c) ed.card = null;
+        })), { key: "card-leave" });
       }
     })
     .on_mouse_down("left", stop)

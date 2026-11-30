@@ -3,24 +3,29 @@
 // (images.ts); closing the pane.
 
 import type EditorPane from "./main.ts";
-import * as herdr from "herdr";
 import type { EditorView } from "@fireflies/editor-route";
 import { editorPaths, OPEN_KEY, PATHS_KEY } from "@fireflies/editor-route";
 import { readShared, readSharedMap, writeShared, writeSharedMap } from "./guard.ts";
-import { assetPlace, imageMarkdown, insertImage, isImagePath, maybeCopiedImage, readClipboardImage, relative, stamp } from "./images.ts";
+import { assetPlace, imageMarkdown, insertImage, isImagePath, maybeCopiedImage, pickFile, readClipboardImage, relative, stamp } from "./images.ts";
 import { unitFor, units as liveUnits } from "./live.ts";
 import { basename, dirname, uri } from "./logic.ts";
-import { cacheImage, isLocalSource, taskToggle } from "@fireflies/markdown";
+import { imageCopy, isLocalSource, taskToggle } from "@fireflies/markdown";
 import { caretTo, editBetween } from "./md-text.ts";
 import { follow, join } from "@fireflies/markdown/paths";
 import type { Picture } from "./rendered.ts";
 import { v_flex } from "gpui-base";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import type { Theme } from "herdr";
-import { appHome, exec, languageOf, lspNotify, lspRelease, run, setShared, setUnsaved, shared, window as appWindow } from "herdr";
+import { appHome, languageOf, run, setShared, setUnsaved, shared, window as appWindow } from "herdr";
 import type { Doc } from "./pane-kit.ts";
 import { dither, focusOn, MOD, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Match, Option, Random, String as Str } from "effect";
+import { causeMessage, Exec, execOk, FileError } from "@fireflies/kit";
+import { lspNotify, lspRelease } from "./lsp-client.ts";
+import { afterThis, nowMs, runtime } from "./fx.ts";
+
+/** Typing pauses this long before the preview's blocks are cut again. */
+const PREVIEW_PAUSE = "40 millis";
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 
@@ -46,7 +51,9 @@ export function refreshPreview(ed: EditorPane, cx: Context, now: boolean, d: Doc
   if (d.previewDue) return;
 
   d.previewDue = true;
-  cx.timer.after(40, (cx) => apply(cx));
+  ed.fx?.run(Effect.andThen(Effect.sleep(PREVIEW_PAUSE), Effect.sync(() => {
+    if (ed.acx !== null) apply(ed.acx);
+  })));
 }
 
 /** Split, preview only or text only: this tab's, and what the pane's new
@@ -73,7 +80,7 @@ export function setView(ed: EditorPane, view: EditorView, cx: Context): void {
     refreshPreview(ed, cx, true);
   }
 
-  if (view === "preview") cx.timer.after(0, () => ed.previewHandle?.focus());
+  if (view === "preview") ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.previewHandle?.focus())), { key: "focus", redraw: false });
   else ed.focusText();
 
   ed.say(view === "rendered" ? "rendered: type into it" : view === "split" ? "preview beside the text" : view === "preview" ? "preview only (e: back to the text)" : "text only");
@@ -91,8 +98,8 @@ export function loadPreviewImages(ed: EditorPane, cx: Context, d: Doc = ed.shown
   }
 }
 
-/** One picture's copy where it can be drawn (once: cacheImage names it by content). */
-export function copyImage(ed: EditorPane, src: string, cx: Context, d: Doc): void {
+/** One picture's copy where it can be drawn (once: imageCopy names it by content). */
+export function copyImage(ed: EditorPane, src: string, _cx: Context | null, d: Doc): void {
   if (!isLocalSource(src)) return;
 
   const abs = join(dirname(d.path), decodeURI(Str.split(src, /[?#]/)[0] ?? ""));
@@ -106,10 +113,12 @@ export function copyImage(ed: EditorPane, src: string, cx: Context, d: Doc): voi
   }
 
   d.images.set(abs, undefined);
-  cx.spawn(async (cx) => {
-    d.images.set(abs, await cacheImage(abs, MOD));
-    cx.notify();
-  });
+  ed.fx?.run(imageCopy(abs, MOD).pipe(
+    Effect.map((name) => (Str.isEmpty(name) ? null : name)),
+    // Not there, not a picture, or no sh to copy it: the picture shows as its link.
+    Effect.orElseSucceed(() => null),
+    Effect.tap((name) => Effect.sync(() => d.images.set(abs, name))),
+  ));
 }
 
 /** cmd-v (and vim's p / P in normal mode) when the clipboard may hold a picture: a copied
@@ -136,10 +145,10 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
 
   if (vimP && (text !== null && text !== "") && !maybeCopiedImage(text)) return false;
 
-  cx.spawn(async (cx) => {
-    const done = await pasteImageBlock(ed, cx, { quiet: true });
+  ed.fx?.run(Effect.flatMap(pasteImageBlock(ed, { quiet: true }), (done) => Effect.sync(() => {
+    const cx = ed.acx;
 
-    if (done) return;
+    if (done || cx === null) return;
 
     if (cmdV && text !== null) typeText(ed, text, cx);
     else if (vimP) {
@@ -153,9 +162,7 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
 
       ed.cur?.rendered?.pull(cx);
     }
-
-    cx.notify();
-  });
+  })));
 
   return true;
 }
@@ -182,7 +189,7 @@ export function typeText(ed: EditorPane, text: string, cx: Context): void {
 
 /** The clipboard's picture into the shown Markdown tab: saved beside it (images.ts
  *  assetPlace) and an image block at the caret. -> whether there was one. */
-export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = false }: { readonly quiet?: boolean } = {}): Promise<boolean> {
+export const pasteImageBlock = (ed: EditorPane, { quiet = false }: { readonly quiet?: boolean } = {}): Effect.Effect<boolean, never, Exec> => Effect.gen(function* () {
   const d = ed.cur;
 
   if (d?.markdown !== true || d.path === "" || (ed.on !== null && ed.on !== "")) {
@@ -191,39 +198,45 @@ export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = fal
     return false;
   }
 
-  const tmp = `${appHome()}/cache/${MOD}/clip-${stamp()}-${Str.slice(2, 6)(Math.random().toString(36))}.png`;
+  const now = yield* Clock.currentTimeMillis;
+  const salt = yield* Random.nextIntBetween(0, 36 ** 4);
+  const tmp = `${appHome()}/cache/${MOD}/clip-${stamp(now)}-${salt.toString(36)}.png`;
+  const exec = yield* Exec;
 
-  await herdr.exec("mkdir", ["-p", dirname(tmp)]).catch(() => null);
+  // The cache's folder: one that can't be made fails the clipboard's write below, which says so.
+  yield* Effect.ignore(exec.run("mkdir", ["-p", dirname(tmp)]));
 
-  const got = await readClipboardImage(herdr.exec, appWindow().platform, tmp);
+  const got = yield* readClipboardImage(appWindow().platform, tmp);
 
   if (got === null) {
     if (!quiet) ed.say("the clipboard holds no picture");
 
-    cx.notify();
-
     return false;
   }
 
-  const ext = got.kind === "file" ? Str.toLowerCase((Str.split(got.path, ".").pop() || "png")) : "png";
-  const place = assetPlace(d.path, { scratch: d.scratch, ext });
+  const named = got.kind === "file" ? Str.split(got.path, ".").pop() ?? "" : "";
+  const ext = got.kind === "file" && named !== "" ? Str.toLowerCase(named) : "png";
+  const place = assetPlace(d.path, { scratch: d.scratch, ext, now });
   // Into its place: the clipboard's PNG moved, a copied file copied (the original stays where it was).
-  const r = await herdr.exec("sh", ["-c", 'mkdir -p "$1" && if [ "$4" = file ]; then cp "$2" "$3"; else mv "$2" "$3"; fi', "paste-image", place.dir, got.path, place.path, got.kind]).catch(() => null);
+  const moved = yield* Effect.option(exec.run("sh", ["-c", 'mkdir -p "$1" && if [ "$4" = file ]; then cp "$2" "$3"; else mv "$2" "$3"; fi', "paste-image", place.dir, got.path, place.path, got.kind]));
+  const r = Option.getOrNull(moved);
 
   if (r?.code !== 0) {
-    ed.say(`couldn't save the picture: ${Str.trim((r?.stderr ?? "")) || "no answer"}`, true);
-    cx.notify();
+    const said = Str.trim(r?.stderr ?? "");
+
+    ed.say(`couldn't save the picture: ${said === "" ? "no answer" : said}`, true);
 
     return true;
   }
 
   const alt = got.kind === "file" ? Str.replace(/\.[^.]+$/, "")(basename(got.path)) : "";
 
-  insertImageBlock(ed, imageMarkdown(place.rel, alt), cx);
+  if (ed.acx !== null) insertImageBlock(ed, imageMarkdown(place.rel, alt), ed.acx);
+
   ed.say(`pasted: ${place.rel}`);
 
   return true;
-}
+});
 
 /** The system's file picker: an image block for the chosen picture (a relative path to it). */
 export function pickImage(ed: EditorPane, cx: Context): void {
@@ -231,21 +244,13 @@ export function pickImage(ed: EditorPane, cx: Context): void {
 
   if ((d?.path === undefined || d?.path === "") || (ed.on !== null && ed.on !== "")) return ed.say("pick a picture in a file on this machine", true);
 
-  cx.spawn(async (cx) => {
-    const file = await herdr.pickFile({ prompt: "Insert" }).catch(() => null);
+  ed.fx?.run(Effect.flatMap(pickFile("Insert"), (file) => Effect.sync(() => {
+    if (file === null || file === "" || ed.acx === null) return;
 
-    if ((file === null || file === "")) return;
+    if (!isImagePath(file)) return ed.say(`not a picture: ${basename(file)}`, true);
 
-    if (!isImagePath(file)) {
-      ed.say(`not a picture: ${basename(file)}`, true);
-      cx.notify();
-
-      return;
-    }
-
-    insertImageBlock(ed, imageMarkdown(relative(dirname(d.path), file), Str.replace(/\.[^.]+$/, "")(basename(file))), cx);
-    cx.notify();
-  });
+    insertImageBlock(ed, imageMarkdown(relative(dirname(d.path), file), Str.replace(/\.[^.]+$/, "")(basename(file))), ed.acx);
+  })), { key: "pick-image" });
 }
 
 /** An image line at the caret (its own block: the caret's blank line, else after its block), one undoable edit. */
@@ -311,7 +316,7 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
     const line = (part?.kind === "footnotes" ? part.notes.find((n) => n.anchor === anchor)?.from : undefined) ?? part?.from;
 
     if (line !== undefined && ed.view !== "preview") {
-      ed.previewDrove = Date.now();
+      ed.previewDrove = nowMs();
       ed.driver = "preview";
       ed.editor.set_cursor(line, 0);
       ed.editor.scroll_to_line(line);
@@ -327,10 +332,14 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
   else if (to.kind === "file" && PREVIEWED.test(to.path)) ed.openLooked(to.path, cx);
   else if (to.kind === "file" && languageOf(to.path)) ed.openFile(to.path, cx);
   else if ((ed.on === null || ed.on === "")) {
-    const platform = appWindow().platform;
-    const opener = platform === "windows" ? null : platform === "macos" ? "open" : "xdg-open";
+    const opener = Match.value(appWindow().platform).pipe(
+      Match.when("windows", () => null),
+      Match.when("macos", () => "open"),
+      Match.orElse(() => "xdg-open"),
+    );
 
-    if (opener !== null) exec(opener, [to.kind === "file" ? to.path : to.url]).catch(() => null);
+    // The system's app for it; one that can't open it says so on the bar.
+    if (opener !== null) ed.fx?.run(execOk(opener, [to.kind === "file" ? to.path : to.url]), { redraw: false });
   }
 
   cx.notify();
@@ -356,7 +365,7 @@ export function previewKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
   const doc = ed.preview;
   const page = Math.max(80, doc.viewH / 2);
 
-  if (ed.leaderAt !== 0 && Date.now() - ed.leaderAt < 1500) {
+  if (ed.leaderAt !== 0 && nowMs() - ed.leaderAt < 1500) {
     const seq = ed.leaderKeys + k;
 
     if (seq === "m") {
@@ -390,12 +399,12 @@ export function previewKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
   else if (k === "u" || k === "pageup") doc.scroll(-page);
   else if (k === "G" || (k === "g" && m.shift) || k === "end") doc.scroll(1e9);
   else if (k === "g" || k === "home") {
-    if (k === "home" || Date.now() - ed.gAt < 500) {
+    if (k === "home" || nowMs() - ed.gAt < 500) {
       ed.gAt = 0;
       doc.scrollY = 0;
-    } else ed.gAt = Date.now();
+    } else ed.gAt = nowMs();
   } else if (k === "space" && ed.vimOn()) {
-    ed.leaderAt = Date.now();
+    ed.leaderAt = nowMs();
     ed.leaderKeys = "";
   } else if (k === "space") doc.scroll(page);
   else if (k === "e" || k === "i" || k === "escape") return setView(ed, "split", cx);
@@ -429,7 +438,7 @@ export function previewView(ed: EditorPane, t: Theme): Element {
         image: (src) => imageOf(ed, src),
         // A drawn picture: a drawn tab here (through the open record, answered with a context in render).
         onImage: (abs) => {
-          if ((ed.slot !== null && ed.slot !== "") && (abs !== null && abs !== "")) writeShared(setShared, OPEN_KEY, { slot: ed.slot, path: abs, look: true, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
+          if ((ed.slot !== null && ed.slot !== "") && (abs !== null && abs !== "")) writeShared(setShared, OPEN_KEY, { slot: ed.slot, path: abs, look: true, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: nowMs() });
         },
         dither: (color) => dither(color, 1),
         focused,
@@ -443,16 +452,17 @@ export function previewView(ed: EditorPane, t: Theme): Element {
 
           if (ed.view !== "split") return;
 
-          ed.previewDrove = Date.now();
+          ed.previewDrove = nowMs();
           ed.editor.scroll_to_line(doc.lineAtY(doc.scrollY + 4));
         },
       }),
     );
 }
 
-export async function closePane(ed: EditorPane): Promise<void> {
-  // A scratchpad writes what waits before it goes.
-  await Promise.all(Arr.map(ed.allDocs(), (d) => d.autosave?.flush().catch(() => null)));
+export function closePane(ed: EditorPane): Promise<void> {
+  // A scratchpad writes what waits before it goes (a write that fails leaves the note as it was).
+  // TODO(effect-kit): @fireflies/scratch's Autosave on Effect: then this flush is a run, closed with the rest.
+  const flushes = Promise.all(Arr.map(ed.allDocs(), (d) => d.autosave?.flush()));
 
   const ids = new Set<number>();
 
@@ -482,4 +492,13 @@ export async function closePane(ed: EditorPane): Promise<void> {
 
     if (paths.has(slot)) writeSharedMap(setShared, PATHS_KEY, new Map(Arr.filter([...paths], ([k]) => k !== slot)));
   }
+
+  const fx = ed.fx;
+  const ended = (cause: unknown) => FileError.make({ path: ed.path, message: causeMessage(cause) });
+
+  // The scratchpad's waiting write, and every run of the pane ended; neither failing keeps it open.
+  return runtime.managed().runPromise(Effect.all([
+    Effect.ignore(Effect.tryPromise({ try: () => flushes, catch: ended })),
+    fx === null ? Effect.void : Effect.ignore(Effect.tryPromise({ try: () => fx.close(), catch: ended })),
+  ], { concurrency: "unbounded", discard: true }));
 }
