@@ -1,6 +1,7 @@
 // The bar's drawing: its buttons, the address (host bright, path dim), the
 // error line with retry, the keys button, a blank page's words, the web view.
 
+import { String as Str } from "effect";
 import { div, svg } from "gpui-kit";
 import type { Context, Element } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
@@ -23,7 +24,7 @@ export function parts(href: string | null): readonly [string, string] {
   const m = /^[a-z]+:\/\/([^/?#]+)(.*)$/i.exec(href ?? "");
   const host = m?.[1], rest = m?.[2];
 
-  return host !== undefined && rest !== undefined ? [host.replace(/^www\./, ""), rest === "/" ? "" : rest] : [href ?? "", ""];
+  return host !== undefined && rest !== undefined ? [Str.replace(/^www\./, "")(host), rest === "/" ? "" : rest] : [href ?? "", ""];
 }
 
 /** A bar button; `focus`: the press goes on to the pane too, which Fireflies then focuses. */
@@ -46,7 +47,7 @@ export function barIcon(view: Browser, t: Theme, id: string, name: string, enabl
 }
 
 export function addressField(view: Browser, t: Theme): Element {
-  if (view.editing && view.input) {
+  if (view.editing && view.input !== null) {
     return div().id("address-edit").flex_1().min_w(0).h(22).px(6).flex().items_center().border(1).border_color(t.accent)
       .on_mouse_down("left", (e, cx) => view.stop(e, cx))
       .child(Input.new(view.input).w_full().text_size(11).text_color(t.foreground));
@@ -186,7 +187,7 @@ export function webView(view: Browser, t: Theme, tab: Tab, start: string): Eleme
 
   // A Chromium page under a dialog is dimmed by its opacity, so what's drawn
   // under it shows through: the placeholder only while there's no page yet.
-  if (chromium && !tab.page.loading && tab.page.href) return el.child(div().flex_1());
+  if (chromium && !tab.page.loading && (tab.page.href !== null && tab.page.href !== "")) return el.child(div().flex_1());
 
   return el.child(blankPage(view, t, tab.page.loading ? "Loading…" : "", tab.page.href));
 }

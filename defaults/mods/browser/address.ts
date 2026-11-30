@@ -2,6 +2,7 @@
 // failed load, the page taking the keyboard, the system's browser, editing
 // the address, the open command.
 
+import { String as Str } from "effect";
 import type { Context } from "gpui-kit";
 import { run, focused } from "herdr";
 import * as Tabs from "./tabs.ts";
@@ -13,9 +14,9 @@ export const SEARCH = "https://duckduckgo.com/?q=";
 
 /** What was typed, as a URL: an address as is (https added), anything else searched. */
 export function target(text: string): string | null {
-  const s = text.trim();
+  const s = Str.trim(text);
 
-  if (!s) return null;
+  if (s === "") return null;
 
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
 
@@ -27,13 +28,13 @@ export function target(text: string): string | null {
 export function goTo(view: Browser, text: string, cx?: Context) {
   const url = target(text);
 
-  if (!url) return;
+  if (url === null || url === "") return;
 
   view.editing = false;
   view.error = null;
   view.tab.failed = null;
 
-  const first = !view.start;
+  const first = (view.start === null || view.start === "");
 
   if (first) view.start = url; // the view is created on it
   // A file (file://): the view's source changes (it loads the file in
@@ -60,7 +61,7 @@ export function retry(view: Browser) {
   view.error = null;
   view.tab.failed = null;
 
-  if (url) {
+  if (url !== undefined && url !== null && url !== "") {
     view.call("browser.navigate", { url });
     view.page = { ...view.page, loading: true, progress: 0.05 };
   } else view.call("browser.reload");
@@ -68,7 +69,7 @@ export function retry(view: Browser) {
 
 /** The page takes AppKit's keyboard (quietly: no view yet is no error). */
 export function focusPage(view: Browser) {
-  if (!view.start) return;
+  if (view.start === null || view.start === "") return;
 
   view.quiet(view.tab.id, "focus", {});
 }
@@ -85,7 +86,7 @@ export function leaveAddress(view: Browser) {
 export function external(view: Browser) {
   const url = view.page.href;
 
-  if (!url) return;
+  if (url === null || url === "") return;
 
   // cx.open_url would come back here as a new web pane (settings `links`).
   run("app.open_url", { url, in: "system" });
@@ -93,7 +94,7 @@ export function external(view: Browser) {
 
 export function editAddress(view: Browser) {
   // The page may hold AppKit's keyboard: typing would go on to it.
-  if (view.start && available()) view.call("blur");
+  if ((view.start !== null && view.start !== "") && available()) view.call("blur");
 
   view.editing = true;
 
@@ -102,7 +103,7 @@ export function editAddress(view: Browser) {
   view.input?.set_value(href);
 
   // The whole address selected, as a browser's: typing replaces it.
-  if (href) view.input?.set_selected_range({ start: 0, end: href.length });
+  if (href !== "") view.input?.set_selected_range({ start: 0, end: href.length });
 
   view.input?.focus();
 }
@@ -113,18 +114,18 @@ export function editAddress(view: Browser) {
 export function openCommand(view: Browser, value: string, cx: Context) {
   const a = Tabs.openArgs(value);
 
-  if (!a || !(a.slot !== null ? a.slot === view.slot : view.mine())) return;
+  if (a === null || !(a.slot !== null ? a.slot === view.slot : view.mine())) return;
 
   const url = target(a.url);
 
-  if (!url) return;
+  if (url === null || url === "") return;
 
-  openTab(view, url, a.engine ? { engine: a.engine } : {}, cx);
+  openTab(view, url, a.engine !== undefined ? { engine: a.engine } : {}, cx);
   view.claim();
 
   const me = view.ownPane();
 
-  if (me && focused()?.pane !== me.pane) run("pane.focus", { pane: me.pane });
+  if (me !== null && focused()?.pane !== me.pane) run("pane.focus", { pane: me.pane });
 
   view.handle?.focus();
   // Its view comes with the next frame.

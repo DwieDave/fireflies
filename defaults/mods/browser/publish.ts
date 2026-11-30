@@ -2,6 +2,7 @@
 // tab's title and favicon by the pane's slot for nocturne's shelf, the
 // favicons fetched into the cache.
 
+import { Array as Arr } from "effect";
 import type { AsyncContext, Context } from "gpui-kit";
 import * as herdr from "herdr";
 import { shared, setShared, panes } from "herdr";
@@ -25,17 +26,17 @@ export interface StoredTitles {
 }
 
 export const isStoredTitles = (value: unknown): value is StoredTitles =>
-  isPlainObject(value) && Object.keys(value).every((tab) => isString(Object.getOwnPropertyDescriptor(value, tab)?.value));
+  isPlainObject(value) && Arr.every(Object.keys(value), (tab) => isString(Object.getOwnPropertyDescriptor(value, tab)?.value));
 
 export const TAB_TITLES = sharedMapKey("browser.tab-titles", isStoredTitles);
 
 /** Every pane's tab titles (or icons), by slot, then by tab. */
 export const tabTitlesNow = (key: SharedMapKey<StoredTitles> = TAB_TITLES): ReadonlyMap<string, ReadonlyMap<string, string>> =>
-  new Map([...readSharedMap(shared, key)].map(([slot, titles]) => [slot, new Map(Object.entries(titles))]));
+  new Map(Arr.map([...readSharedMap(shared, key)], ([slot, titles]) => [slot, new Map(Object.entries(titles))]));
 
 /** Writes every pane's tab titles (or icons; by slot, then by tab) as stored. */
 export const writeTabTitles = (all: ReadonlyMap<string, ReadonlyMap<string, string>>, key: SharedMapKey<StoredTitles> = TAB_TITLES) =>
-  writeSharedMap(setShared, key, new Map([...all].map(([slot, titles]) => [slot, Object.fromEntries(titles)])));
+  writeSharedMap(setShared, key, new Map(Arr.map([...all], ([slot, titles]) => [slot, Object.fromEntries(titles)])));
 
 // The tab each pane shows, for the shelf: { [props.slot]: tab id }. A tab pinned
 // on its own is lit (and wears the focus) only while its pane shows it.
@@ -51,14 +52,14 @@ export const TAB_ICONS = sharedMapKey("browser.tab-icons", isStoredTitles);
 
 /** Same titles, in the same order. */
 export const sameTitles = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>) =>
-  a.size === b.size && [...a].every(([k, v], i) => [...b.keys()][i] === k && b.get(k) === v);
+  a.size === b.size && Arr.every([...a], ([k, v], i) => [...b.keys()][i] === k && b.get(k) === v);
 
 /** The tabs, kept for the next start (and the shown page, as before tabs). */
 export function saveTabs(view: Browser) {
   try {
     localStorage.setItem("tabs", Tabs.save(view.tabs));
 
-    if (view.page.href) localStorage.setItem("url", view.page.href);
+    if (view.page.href !== null && view.page.href !== "") localStorage.setItem("url", view.page.href);
   } catch {
     /* not kept */
   }
@@ -68,7 +69,7 @@ export function saveTabs(view: Browser) {
 
 /** The browser panes' slots (their pins and titles are kept by them). */
 export function liveSlots(): Set<string> {
-  return new Set(panes().flatMap((p) => {
+  return new Set(Arr.flatMap(panes(), (p) => {
     const slot = p.mod === "browser" ? Tabs.paneSlot(p) : null;
 
     return slot === null ? [] : [slot];
@@ -79,7 +80,7 @@ export function liveSlots(): Set<string> {
  *  tab: none, the shelf says the host or "Web"); slots of panes that are
  *  gone go. Written only when something changed. */
 export function publishTitle(view: Browser) {
-  if (!view.ownSlot || view.inspect || view.gone) return;
+  if (!view.ownSlot || (view.inspect !== null && view.inspect !== "") || view.gone) return;
 
   const live = liveSlots();
 
@@ -88,14 +89,14 @@ export function publishTitle(view: Browser) {
   publishShownTab(view, live);
 
   const was = readSharedMap(shared, TITLES);
-  const name = view.page.href || view.page.title ? Tabs.label(view.tab) : null;
-  const stale = [...was.keys()].some((k) => !live.has(k) && k !== view.slot);
+  const name = (view.page.href !== null && view.page.href !== "") || (view.page.title !== null && view.page.title !== "") ? Tabs.label(view.tab) : null;
+  const stale = Arr.some([...was.keys()], (k) => !live.has(k) && k !== view.slot);
 
   if ((was.get(view.slot) ?? null) === name && !stale) return;
 
-  const next = new Map([...was].filter(([k]) => live.has(k) && k !== view.slot));
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k) && k !== view.slot));
 
-  if (name) next.set(view.slot, name);
+  if (name !== null && name !== "") next.set(view.slot, name);
 
   writeSharedMap(setShared, TITLES, next);
 }
@@ -106,13 +107,13 @@ export function publishTitle(view: Browser) {
 export function publishTabTitles(view: Browser, live: ReadonlySet<string>, key: SharedMapKey<StoredTitles> = TAB_TITLES, mine: ReadonlyMap<string, string> = Tabs.tabTitles(view.tabs)) {
   const was = tabTitlesNow(key);
   const same = sameTitles(was.get(view.slot) ?? new Map(), mine);
-  const stale = [...was.keys()].some((k) => !live.has(k) && k !== view.slot);
+  const stale = Arr.some([...was.keys()], (k) => !live.has(k) && k !== view.slot);
 
   if (same && !stale) return;
 
-  const next = new Map([...was].filter(([k]) => live.has(k) && k !== view.slot));
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k) && k !== view.slot));
 
-  if (mine.size) next.set(view.slot, mine);
+  if (mine.size !== 0) next.set(view.slot, mine);
 
   writeTabTitles(next, key);
 }
@@ -121,11 +122,11 @@ export function publishTabTitles(view: Browser, live: ReadonlySet<string>, key: 
  *  entries go. Written only when something changed. */
 export function publishShownTab(view: Browser, live: ReadonlySet<string>) {
   const was = readSharedMap(shared, SHOWN_TABS);
-  const stale = [...was.keys()].some((k) => !live.has(k) && k !== view.slot);
+  const stale = Arr.some([...was.keys()], (k) => !live.has(k) && k !== view.slot);
 
   if (was.get(view.slot) === view.tab.id && !stale) return;
 
-  const next = new Map([...was].filter(([k]) => live.has(k) && k !== view.slot));
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k) && k !== view.slot));
 
   next.set(view.slot, view.tab.id);
   writeSharedMap(setShared, SHOWN_TABS, next);
@@ -147,13 +148,13 @@ export function publishIcons(view: Browser, live: ReadonlySet<string>) {
 
   const was = readSharedMap(shared, PAGE_ICONS);
   const icon = mine.get(view.tab.id) ?? null;
-  const stale = [...was.keys()].some((k) => !live.has(k) && k !== view.slot);
+  const stale = Arr.some([...was.keys()], (k) => !live.has(k) && k !== view.slot);
 
   if ((was.get(view.slot) ?? null) === icon && !stale) return;
 
-  const next = new Map([...was].filter(([k]) => live.has(k) && k !== view.slot));
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k) && k !== view.slot));
 
-  if (icon) next.set(view.slot, icon);
+  if (icon !== null && icon !== "") next.set(view.slot, icon);
 
   writeSharedMap(setShared, PAGE_ICONS, next);
 }
@@ -180,7 +181,7 @@ export function listIcons(view: Browser, cx: AsyncContext) {
 export function fetchIcon(view: Browser, t: Tab, link: string | null, cx: Context) {
   const o = Favicons.originOf(t.page.href);
 
-  if (!o || view.iconAsked.has(o.key)) return;
+  if (o === null || view.iconAsked.has(o.key)) return;
 
   view.iconAsked.add(o.key);
   cx.spawn(async (cx) => {

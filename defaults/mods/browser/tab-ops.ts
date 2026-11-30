@@ -1,6 +1,7 @@
 // What the tabs do: open, show, close, move by key or drag, and the shown
 // tab's view going quiet while another shows.
 
+import { Array as Arr, Option, String as Str } from "effect";
 import type { Context, Point } from "gpui-kit";
 import { shared, setShared, run } from "herdr";
 import { readSharedList, writeShared } from "./guard.ts";
@@ -15,8 +16,8 @@ import type Browser from "./main.ts";
 export function openTab(view: Browser, url: string | null, { background = false, opener = null, engine }: Tabs.OpenOptions, cx?: Context): Tab {
   const before = view.tabs.active;
   // A page's tab takes its opener's engine (Tabs.open); any other, the pane's.
-  const chosen = engine ?? (opener ? null : view.engine);
-  const [next, tab] = Tabs.open(view.tabs, url, chosen ? { background, opener, engine: chosen } : { background, opener });
+  const chosen = engine ?? (opener !== null && opener !== "" ? null : view.engine);
+  const [next, tab] = Tabs.open(view.tabs, url, chosen !== null ? { background, opener, engine: chosen } : { background, opener });
 
   view.tabs = next;
 
@@ -29,7 +30,7 @@ export function openTab(view: Browser, url: string | null, { background = false,
 /** Shows tab `id` (a click, a key, a command). */
 export function showTab(view: Browser, id: string | null, cx?: Context) {
   // A tab closed under the click (its ×): nothing to show.
-  if (!id || id === view.tabs.active || !view.tabs.list.some((t) => t.id === id)) return;
+  if ((id === null || id === "") || id === view.tabs.active || !Arr.some(view.tabs.list, (t) => t.id === id)) return;
 
   const before = view.tabs.active;
 
@@ -40,11 +41,11 @@ export function showTab(view: Browser, id: string | null, cx?: Context) {
 /** After another tab came to the front: the one before steps aside, the
  *  address follows (a blank tab: its field takes the keyboard). */
 export function shownTab(view: Browser, before: string | null, cx?: Context) {
-  if (before) view.quiet(before, "setVisible", { visible: false });
+  if (before !== null && before !== "") view.quiet(before, "setVisible", { visible: false });
 
   view.tab.live = true;
   view.quiet(view.tab.id, "setVisible", { visible: true });
-  view.editing = !view.start;
+  view.editing = (view.start === null || view.start === "");
 
   if (view.editing) {
     const input = view.input;
@@ -59,20 +60,20 @@ export function shownTab(view: Browser, before: string | null, cx?: Context) {
 /** Closes tab `id` (the shown one by default): its view goes, and its
  *  inspector pane. The last tab leaves a blank one: the pane stays. */
 export function closeTab(view: Browser, id: string | null, cx?: Context) {
-  const tab = view.tabs.list.find((t) => t.id === (id ?? view.tabs.active));
+  const tab = Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === (id ?? view.tabs.active)));
 
-  if (!tab) return;
+  if (tab === undefined) return;
 
-  const pane = tab.of ? inspectorPane(view, tab.of) : null;
+  const pane = tab.of !== null && tab.of !== "" ? inspectorPane(view, tab.of) : null;
 
-  if (pane) run("pane.close", { pane });
+  if (pane !== null && pane !== "") run("pane.close", { pane });
 
   if (tab.live) view.quiet(tab.id, "dispose");
 
   // Its pin on the shelf goes with it.
   const pins = view.ownSlot ? Tabs.dropTabPins(readSharedList(shared, Tabs.PINS_LIST), view.slot, tab.id) : null;
 
-  if (pins) writeShared(setShared, Tabs.PINS_KEY, pins);
+  if (pins !== null) writeShared(setShared, Tabs.PINS_KEY, pins);
 
   const was = view.tabs.active;
 
@@ -105,9 +106,9 @@ export function stepTab(view: Browser, id: string, by: number) {
 
 /** The tab the bar's tab keys act on: the one the ring is on, else the shown one. */
 export function keyTab(view: Browser): string {
-  const ringed = view.ring?.startsWith("tab:") ? view.ring.slice(4) : null;
+  const ringed = view.ring?.startsWith("tab:") ? Str.slice(4)(view.ring) : null;
 
-  return ringed && view.tabs.list.some((t) => t.id === ringed) ? ringed : view.tabs.active;
+  return (ringed !== null && ringed !== "") && Arr.some(view.tabs.list, (t) => t.id === ringed) ? ringed : view.tabs.active;
 }
 
 /** The pointer moved over a gap with a press down on a tab: past
@@ -115,9 +116,9 @@ export function keyTab(view: Browser): string {
 export function dragOver(view: Browser, gap: Gap, at: Point, cx: Context) {
   const p = view.pressed;
 
-  if (!p) return;
+  if (p === null) return;
 
-  if (!view.drag) {
+  if (view.drag === null) {
     if (Math.abs(at.x - p.x) < Tabs.DRAG_START) return;
 
     view.drag = { id: p.id, gap: null };
@@ -136,7 +137,7 @@ export function dropTab(view: Browser, cx: Context) {
   view.drag = null;
   view.pressed = null;
 
-  if (!d) return;
+  if (d === null) return;
 
   const at = Tabs.dropIndex(view.tabs, d.id, d.gap);
 

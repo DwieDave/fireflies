@@ -2,6 +2,7 @@
 // (parseEvent), what a failed load says (loadFailure), and what each event
 // does to its tab (onEvent).
 
+import { Option, Array as Arr, String as Str } from "effect";
 import { chromiumWords } from "./engine.ts";
 import { isMediaData, mediaUnsupported } from "./media.ts";
 import type { Context } from "gpui-kit";
@@ -127,9 +128,9 @@ export function loadFailure(d: LoadError): Failure | null {
     [-1102, "That file can't be read."],
   ]).get(code) ?? null : web && (code === 100 || code === 101) ? "This page can't be shown here: ↗ opens it in the system's browser." : null;
 
-  const said = (d.message ?? "").trim();
+  const said = Str.trim((d.message ?? ""));
   // WebKit's generic "The operation couldn't be completed. (… error N.)" says nothing.
-  const vague = !said || /couldn.t be completed|NSURLErrorDomain|WebKitErrorDomain/i.test(said);
+  const vague = said === "" || /couldn.t be completed|NSURLErrorDomain|WebKitErrorDomain/i.test(said);
   const message = words ?? (vague ? `The page didn't load${Number.isFinite(code) ? ` (error ${code})` : ""}.` : said);
 
   return { message, url };
@@ -156,7 +157,7 @@ function pageMoved(view: Browser, tab: Tab, event: "load.start" | "load.commit" 
     tab.failed = null;
   }
 
-  if ((event === "load.finish" || event === "web.location") && tab.page.href) saveTabs(view);
+  if ((event === "load.finish" || event === "web.location") && (tab.page.href !== null && tab.page.href !== "")) saveTabs(view);
 }
 
 /** A load that failed: it stops, and says what in words with the address to retry
@@ -166,7 +167,7 @@ function loadFailed(tab: Tab, d: LoadError) {
 
   const f = loadFailure(d);
 
-  if (f) {
+  if (f !== null) {
     tab.error = f.message;
     tab.failed = { url: f.url };
   }
@@ -175,9 +176,9 @@ function loadFailed(tab: Tab, d: LoadError) {
 /** What a web view's event does to its tab, the bar and the pane. */
 export function onEvent(view: Browser, e: WebEvent, cx: Context) {
   // Each tab's view says its id; a closed tab's last words go nowhere.
-  const tab = e.id === null || e.id === undefined ? view.tab : view.tabs.list.find((t) => t.id === e.id);
+  const tab = e.id === null || e.id === undefined ? view.tab : Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === e.id));
 
-  if (!tab) return;
+  if (tab === undefined) return;
 
   switch (e.event) {
     // A Chromium page wants media Chromium can't play here (media.ts).
@@ -187,11 +188,11 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       return;
     // A new window, a middle or Cmd click, the link menu (native view `tabs: true`).
     case "web.newTab":
-      if (!e.data.url) return;
+      if (e.data.url === "") return;
 
       openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id }, cx);
 
-      if (!e.data.background) cx.timer.after(300, () => focusPage(view));
+      if (e.data.background === undefined) cx.timer.after(300, () => focusPage(view));
 
       return;
     case "view.click":
@@ -260,7 +261,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
     case "pip.popIn": {
       const after = thenOf(e.data);
 
-      openOverlay({ ...PLAYER, snap: snapOn(), props: after ? { of: e.data.of, after } : { of: e.data.of } });
+      openOverlay({ ...PLAYER, snap: snapOn(), props: after !== null ? { of: e.data.of, after } : { of: e.data.of } });
 
       if (e.event === "pip.enter") {
         view.away = true;
@@ -281,7 +282,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       cx.timer.after(400, () => {
         const n = readShared(shared, PIP_PANE, null);
 
-        if (n?.of === view.pipOf && !n.park && panes().some((x) => x.pane === n.pane)) unhide(view, false);
+        if (n?.of === view.pipOf && !n.park && Arr.some(panes(), (x) => x.pane === n.pane)) unhide(view, false);
       });
 
       return;
@@ -293,6 +294,6 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
     case "pip.start":
       if (e.data?.result === "none") view.error = "No video on this page.";
 
-      if (e.data?.error) view.error = `Picture in picture: ${e.data.error}`;
+      if (e.data?.error !== undefined && e.data?.error !== "") view.error = `Picture in picture: ${e.data.error}`;
   }
 }

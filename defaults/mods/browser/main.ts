@@ -90,6 +90,7 @@
 // is per props).
 // { inspect }: an inspector pane for the web view with that key.
 
+import { Option, Array as Arr, String as Str } from "effect";
 import { defaultEngine, otherEngine, viewKind, chromiumReady } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { View, div } from "gpui-kit";
@@ -184,18 +185,18 @@ export default class Browser extends View {
     const pr = browserProps(p);
 
     // A web tab's menu: this mod as a popup (openTabMenu), props { tabMenu }.
-    if (pr.tabMenu) {
+    if (pr.tabMenu !== undefined) {
       initMenu(this, pr.tabMenu, cx);
 
       return;
     }
 
     // An inspector pane: Safari's Web Inspector for another pane's page.
-    this.inspect = pr.inspect ? String(pr.inspect) : null;
+    this.inspect = pr.inspect !== undefined && pr.inspect !== null && pr.inspect !== "" && pr.inspect !== 0 ? String(pr.inspect) : null;
     // The engine new pages open in: the props' (the palette's "New web pane in …"), else the setting.
     this.engine = pr.engine ?? defaultEngine();
 
-    if (this.inspect) {
+    if (this.inspect !== null && this.inspect !== "") {
       initInspector(this, cx);
 
       return;
@@ -203,7 +204,7 @@ export default class Browser extends View {
 
     // A slot from the props names this copy's pane too (panes() carries its props).
     this.ownSlot = Boolean(pr.slot);
-    this.slot = pr.slot ? String(pr.slot) : Math.random().toString(36).slice(2);
+    this.slot = pr.slot !== undefined && pr.slot !== null && pr.slot !== "" && pr.slot !== 0 ? String(pr.slot) : Str.slice(2)(Math.random().toString(36));
 
     if (!Browser.bound) {
       try {
@@ -239,7 +240,7 @@ export default class Browser extends View {
   get tab(): Tab {
     const shown = Tabs.activeTab(this.tabs);
 
-    if (shown) return shown;
+    if (shown !== undefined) return shown;
 
     // No tabs (close() always leaves one): a blank one.
     this.tabs = Tabs.single(null, 0.9);
@@ -314,17 +315,17 @@ export default class Browser extends View {
    *  the copy last focused or clicked (focused: a terminal, the palette's caller). */
   mine(): boolean {
     const f = focused()?.pane;
-    const pane = f ? panes().find((x) => x.pane === f && x.mod === "browser") : undefined;
-    const inspects = pane ? Tabs.paneInspects(pane) : null;
+    const pane = f !== undefined && f !== null && f !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === f && x.mod === "browser")) : undefined;
+    const inspects = pane !== undefined ? Tabs.paneInspects(pane) : null;
 
-    if (inspects !== null) return this.tabs.list.some((t) => this.keyOf(t) === inspects);
+    if (inspects !== null) return Arr.some(this.tabs.list, (t) => this.keyOf(t) === inspects);
 
-    const slot = pane ? Tabs.paneSlot(pane) : null;
+    const slot = pane !== undefined ? Tabs.paneSlot(pane) : null;
 
     if (slot !== null) return slot === this.slot;
 
     // A web pane without a slot: not one of the panes that have theirs.
-    if (pane && this.ownSlot) return false;
+    if (pane !== undefined && this.ownSlot) return false;
 
     const a = readShared(shared, ACTIVE, null);
 
@@ -333,7 +334,7 @@ export default class Browser extends View {
 
   /** Tab `t`'s web view key (an inspector pane's props name it), once it has one. */
   keyOf(t: Tab): string | null {
-    if (t.of || !t.start || !t.live || !available()) return t.of ?? null;
+    if ((t.of !== null && t.of !== "") || (t.start === null || t.start === "") || !t.live || !available()) return t.of ?? null;
 
     try {
       const r = herdr.nativeViewCall(t.id, "web.inspect", {});
@@ -354,7 +355,7 @@ export default class Browser extends View {
   }
 
   override async close() {
-    if (this.inspect || this.menu) return;
+    if ((this.inspect !== null && this.inspect !== "") || this.menu !== null) return;
 
     this.gone = true;
 
@@ -372,16 +373,16 @@ export default class Browser extends View {
    *  the focused browser pane (a click on the bar focuses it), else the only
    *  browser in the shown tab. */
   ownPane(): PaneInfo | null {
-    const all = panes().filter((x) => x.mod === "browser" && Tabs.paneInspects(x) === null);
+    const all = Arr.filter(panes(), (x) => x.mod === "browser" && Tabs.paneInspects(x) === null);
 
-    if (this.ownSlot) return all.find((x) => Tabs.paneSlot(x) === this.slot) ?? null;
+    if (this.ownSlot) return Option.getOrUndefined(Arr.findFirst(all, (x) => Tabs.paneSlot(x) === this.slot)) ?? null;
 
-    const focusedOne = all.find((x) => x.focused);
+    const focusedOne = Option.getOrUndefined(Arr.findFirst(all, (x) => x.focused));
 
-    if (focusedOne) return focusedOne;
+    if (focusedOne !== undefined) return focusedOne;
 
-    const tab = panes().find((x) => x.focused)?.tab;
-    const here = all.filter((x) => x.tab === tab);
+    const tab = Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.focused))?.tab;
+    const here = Arr.filter(all, (x) => x.tab === tab);
 
     return here.length === 1 ? here[0] ?? null : null;
   }
@@ -399,11 +400,11 @@ export default class Browser extends View {
     if (c === "keys") this.keysShown = !this.keysShown;
     else if (c === "url") this.edit();
     else if (c === "inspect") {
-      if (this.start) this.inspector(cx);
+      if (this.start !== null && this.start !== "") this.inspector(cx);
     }
     // Nothing open yet: no page to move (a call would only say there's no view).
     else if ((c === "reload" || c === "back" || c === "forward" || c === "web") && !(this.start && available())) return;
-    else if (c === "reload" && this.tab.failed && !this.page.loading) retry(this);
+    else if (c === "reload" && this.tab.failed !== null && !this.page.loading) retry(this);
     else if (c === "reload") this.call(this.page.loading ? "browser.stop" : "browser.reload");
     else if (c === "back") this.call("browser.back");
     else if (c === "forward") this.call("browser.forward");
@@ -412,7 +413,7 @@ export default class Browser extends View {
       this.call("focus");
     } else if (c === "pip") {
       // WebKit's player only (it takes a WKWebView).
-      if (this.start && viewKind(this.tab.engine, this.tab.start) === "web") this.call("web.pip");
+      if ((this.start !== null && this.start !== "") && viewKind(this.tab.engine, this.tab.start) === "web") this.call("web.pip");
     } else if (c === "zoom_in" || c === "zoom_out" || c === "zoom_reset") {
       const z = c === "zoom_reset" ? 0.9 : this.zoom + (c === "zoom_in" ? 0.1 : -0.1);
 
@@ -429,7 +430,7 @@ export default class Browser extends View {
     } else if (c === "tab_new") this.openTab(null, {}, cx);
     else if (c === "tab_close") this.closeTab(null, cx);
     else if (c === "tab_next" || c === "tab_prev") this.showTab(Tabs.step(this.tabs, c === "tab_next" ? 1 : -1), cx);
-    else if (/^tab:\d$/.test(c)) this.showTab(Tabs.nth(this.tabs, Number(c.slice(4))), cx);
+    else if (/^tab:\d$/.test(c)) this.showTab(Tabs.nth(this.tabs, Number(Str.slice(4)(c))), cx);
     else if (c === "tab_move_left" || c === "tab_move_right") stepTab(this, keyTab(this), c === "tab_move_right" ? 1 : -1);
     else if (c === "pin_tab") this.togglePin(keyTab(this));
     else if (c === "tab_menu") this.openTabMenu(keyTab(this), true);
@@ -494,7 +495,7 @@ export default class Browser extends View {
     // ? opens the keys in the page's place, ? esc q close them; meanwhile they take every key (keyhelp.ts).
     const help = keysKey(e, this.keysShown);
 
-    if (help) {
+    if (help !== null) {
       this.keysShown = help === "toggle" ? !this.keysShown : false;
 
       return true;
@@ -503,21 +504,21 @@ export default class Browser extends View {
     if (this.keysShown) return true;
 
     if (k === "tab") {
-      const ids = this.controls.filter((c) => c.enabled).map((c) => c.id);
+      const ids = Arr.map(Arr.filter(this.controls, (c) => c.enabled), (c) => c.id);
       const i = this.ring === null ? -1 : ids.indexOf(this.ring);
 
       this.ring = (i < 0 ? ids[m.shift ? ids.length - 1 : 0] : ids[(i + (m.shift ? -1 : 1) + ids.length) % ids.length]) ?? null;
-    } else if (k === "enter" && this.ring) {
-      const c = this.controls.find((x) => x.id === this.ring && x.enabled);
+    } else if (k === "enter" && (this.ring !== null && this.ring !== "")) {
+      const c = Option.getOrUndefined(Arr.findFirst(this.controls, (x) => x.id === this.ring && x.enabled));
 
-      if (c) c.action(cx);
+      if (c !== undefined) c.action(cx);
       else this.ring = null;
-    } else if (k === "escape" && this.ring) this.ring = null;
+    } else if (k === "escape" && (this.ring !== null && this.ring !== "")) this.ring = null;
     else if ((k === "enter" || k === "i") && ready) this.command("web");
     else if (k === "o" || k === "/") this.command("url");
     else if (k === "H") this.command("back");
     else if (k === "L") this.command("forward");
-    else if (k === "r" && this.start) this.command("reload");
+    else if (k === "r" && (this.start !== null && this.start !== "")) this.command("reload");
     else if (k === "+" || k === "=") this.command("zoom_in");
     else if (k === "-") this.command("zoom_out");
     else if (k === "0") this.command("zoom_reset");
@@ -532,7 +533,7 @@ export default class Browser extends View {
     else if (k === "m") this.command("tab_menu", cx);
     else if (k === "<") this.command("tab_move_left", cx);
     else if (k === ">") this.command("tab_move_right", cx);
-    else if (scroll) this.call("browser.scroll", scroll);
+    else if (scroll !== null) this.call("browser.scroll", scroll);
     else return false;
 
     return true;
@@ -671,18 +672,18 @@ export default class Browser extends View {
   override render() {
     const t = theme();
 
-    if (this.menu) return renderMenu(this, t, this.menu);
+    if (this.menu !== null) return renderMenu(this, t, this.menu);
 
     this.controls = [];
     this.barFocused = this.handle?.is_focused() ?? false;
 
-    if (this.inspect) {
+    if (this.inspect !== null && this.inspect !== "") {
       const frame = v_flex().id("inspector").size_full().bg(t.background);
 
-      const root = (this.handle ? frame.track_focus(this.handle) : frame)
+      const root = (this.handle !== null ? frame.track_focus(this.handle) : frame)
         .on_key_down((e, cx) => this.inspectorKey(e, cx));
 
-      if (this.lost) return root.child(this.blank(t, "Nothing to inspect", this.lost));
+      if (this.lost !== null && this.lost !== "") return root.child(this.blank(t, "Nothing to inspect", this.lost));
 
       return root
         .child(div().flex_1().min_h(0).relative().child(herdr.nativeView.new(INSPECTOR, { kind: "inspector", of: this.inspect })
@@ -692,20 +693,20 @@ export default class Browser extends View {
     const start = this.start;
 
     const body = !available() ? this.blank(t, "This Herdr has no native views", "The browser needs the DwieDave/fireflies build (native-view/0).")
-      : !start ? this.blank(t, "Nothing open", "Type an address or a search, then Enter.")
+      : start === null || start === "" ? this.blank(t, "Nothing open", "Type an address or a search, then Enter.")
       : div().flex_1().min_h(0).relative().child(webView(this, t, this.tab, start));
 
     // The other tabs' pages stay alive (their video, scroll, forms), out of
     // sight: in no room at all, which hides a native view.
     const shownId = this.tab.id;
 
-    const behind = !available() ? [] : this.tabs.list.flatMap((x) => (x.live && x.start && x.id !== shownId
+    const behind = !available() ? [] : Arr.flatMap(this.tabs.list, (x) => (x.live && (x.start !== null && x.start !== "") && x.id !== shownId
       ? [div().h(0).flex_none().overflow_hidden().child(webView(this, t, x, x.start))]
       : []));
 
     const frame = v_flex().id("browser").size_full().bg(t.background);
 
-    return (this.handle ? frame.track_focus(this.handle) : frame)
+    return (this.handle !== null ? frame.track_focus(this.handle) : frame)
       .key_context(CONTEXT)
       .on_action(TAB, (_e, cx) => this.key(tabEvent(false), cx))
       .on_action(TAB_BACK, (_e, cx) => this.key(tabEvent(true), cx))

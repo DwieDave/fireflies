@@ -2,6 +2,7 @@
 // lately, the one to show instead, parking the pane or settling its tab, and
 // bringing it back.
 
+import { Array as Arr, Option } from "effect";
 import { run, panes, spaces, focused, shared } from "herdr";
 import type { OverlaySpec, TabInfo } from "herdr";
 import { isBoolean, isString, nullable, object, readShared, sharedKey } from "./guard.ts";
@@ -36,9 +37,9 @@ export function noteShown(view: Browser) {
   const f = focused();
   const tab = f?.tab;
 
-  if (!f || !tab || view.seen.at(-1)?.tab === tab) return;
+  if (f === null || (tab === undefined || tab === null || tab === "") || view.seen.at(-1)?.tab === tab) return;
 
-  view.seen = [...view.seen.filter((x) => x.tab !== tab), { space: f.space, tab }].slice(-8);
+  view.seen = [...Arr.filter(view.seen, (x) => x.tab !== tab), { space: f.space, tab }].slice(-8);
 }
 
 /** Where to go when tab `away` (of space `space`) is put away: the tab shown
@@ -46,24 +47,24 @@ export function noteShown(view: Browser) {
  *  before (its tab), else another space. Null: nowhere else to go. */
 export function elsewhere(view: Browser, away: string, space: string): string | null {
   const all = spaces();
-  const tabOf = (id: string): SpaceTab | undefined => all.flatMap((s) => s.tabs.map((c) => ({ ...c, space: s.id }))).find((c) => c.id === id);
+  const tabOf = (id: string): SpaceTab | undefined => Option.getOrUndefined(Arr.findFirst(Arr.flatMap(all, (s) => s.tabs.map((c) => ({ ...c, space: s.id }))), (c) => c.id === id));
   const open = <T extends TabInfo>(c: T | undefined): c is T => c !== undefined && c.id !== away && !c.settled;
-  const here = all.find((s) => s.id === space)?.tabs ?? [];
-  const before = [...view.seen].reverse().map((x) => tabOf(x.tab)).filter(open);
-  const sameSpace = before.find((c) => c.space === space);
+  const here = Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === space))?.tabs ?? [];
+  const before = Arr.filter(Arr.map([...view.seen].reverse(), (x) => tabOf(x.tab)), open);
+  const sameSpace = Option.getOrUndefined(Arr.findFirst(before, (c) => c.space === space));
 
-  if (sameSpace) return sameSpace.id;
+  if (sameSpace !== undefined) return sameSpace.id;
 
-  const i = here.findIndex((c) => c.id === away);
-  const near = [...here.slice(i + 1), ...here.slice(0, Math.max(0, i)).reverse()].find(open);
+  const i = Option.getOrElse(Arr.findFirstIndex(here, (c) => c.id === away), () => -1);
+  const near = Option.getOrUndefined(Arr.findFirst([...here.slice(i + 1), ...here.slice(0, Math.max(0, i)).reverse()], open));
 
-  if (near) return near.id;
+  if (near !== undefined) return near.id;
 
-  if (before[0]) return before[0].id;
+  if (before[0] !== undefined) return before[0].id;
 
-  const other = all.find((s) => s.id !== space && s.tabs.some(open));
+  const other = Option.getOrUndefined(Arr.findFirst(all, (s) => s.id !== space && Arr.some(s.tabs, open)));
 
-  return other ? (other.tabs.find((c) => c.active && open(c)) ?? other.tabs.find(open))?.id ?? null : null;
+  return other !== undefined ? (Option.getOrUndefined(Arr.findFirst(other.tabs, (c) => c.active && open(c))) ?? Option.getOrUndefined(Arr.findFirst(other.tabs, open)))?.id ?? null : null;
 }
 
 /** While the video is in the player, this pane is out of the way: parked;
@@ -71,13 +72,13 @@ export function elsewhere(view: Browser, away: string, space: string): string | 
  *  settled tab but the shown one, so another tab shows first). The only tab
  *  of the only space stays as it is: there's nothing else to show. */
 export function hidePane(view: Browser) {
-  if (view.hidden) return;
+  if (view.hidden !== null) return;
 
   const me = view.ownPane();
 
-  if (!me || me.parked) return;
+  if (me === null || me.parked) return;
 
-  const placed = panes().filter((x) => x.tab === me.tab && !x.parked);
+  const placed = Arr.filter(panes(), (x) => x.tab === me.tab && !x.parked);
 
   if (placed.length > 1) {
     view.hidden = { pane: me.pane };
@@ -86,18 +87,18 @@ export function hidePane(view: Browser) {
     return;
   }
 
-  const space = spaces().find((s) => s.tabs.some((c) => c.id === me.tab));
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === me.tab)));
   const tab = space?.tabs.find((c) => c.id === me.tab);
 
-  if (!space || !tab || tab.settled) return;
+  if (space === undefined || tab === undefined || tab.settled) return;
 
   const shown = space.active && tab.active;
   const to = shown ? elsewhere(view, me.tab, space.id) : null;
 
-  if (shown && !to) return;
+  if (shown && (to === null || to === "")) return;
 
   // Show another first: settling the shown tab would keep it on the tab bar.
-  if (to) run("tab.select", { id: to });
+  if (to !== null && to !== "") run("tab.select", { id: to });
 
   view.hidden = { tab: me.tab };
   run("tab.settle", { id: me.tab });
@@ -110,17 +111,17 @@ export function unhide(view: Browser, show: boolean) {
 
   view.hidden = null;
 
-  if (!h) return;
+  if (h === null) return;
 
   if ("pane" in h) {
-    if (panes().find((x) => x.pane === h.pane)?.parked) run("pane.unpark", { pane: h.pane });
+    if (Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === h.pane))?.parked) run("pane.unpark", { pane: h.pane });
 
     return;
   }
 
-  const tab = spaces().flatMap((s) => s.tabs).find((c) => c.id === h.tab);
+  const tab = Option.getOrUndefined(Arr.findFirst(Arr.flatMap(spaces(), (s) => s.tabs), (c) => c.id === h.tab));
 
-  if (!tab) return;
+  if (tab === undefined) return;
 
   // tab.select shows it and takes it out of the settled ones.
   if (show) run("tab.select", { id: h.tab });

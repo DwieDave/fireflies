@@ -5,6 +5,7 @@
 // in WebKit and says so in a toast, "ask" asks in a toast first (a click on it
 // runs reopen:{ slot, tab, engine }), "error" leaves the page's own error.
 
+import { Option, Array as Arr } from "effect";
 import type { Context } from "gpui-kit";
 import { notify, settings } from "herdr";
 import { isBoolean, isString, nullable, object, parseJson } from "./guard.ts";
@@ -68,9 +69,9 @@ const isReopen = object({ tab: isString }, { slot: nullable(isString), engine: i
 export function reopenCommand(view: Browser, value: string, cx: Context) {
   const r = parseJson(value, isReopen);
 
-  if (!r || (r.slot ?? null) !== (view.slot ?? null)) return;
+  if (r === undefined || (r.slot ?? null) !== (view.slot ?? null)) return;
 
-  const tab = view.tabs.list.find((t) => t.id === r.tab);
+  const tab = Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === r.tab));
 
-  if (tab) view.reopenIn(tab, r.engine === "chromium" ? "chromium" : "webkit", cx);
+  if (tab !== undefined) view.reopenIn(tab, r.engine === "chromium" ? "chromium" : "webkit", cx);
 }

@@ -1,6 +1,7 @@
 // Safari's Web Inspector for a tab's page: the inspector pane itself
 // (initInspector), finding and opening it beside the page, its keys.
 
+import { Array as Arr, Option, String as Str } from "effect";
 import type { AsyncContext, Context, KeyEvent } from "gpui-kit";
 import * as herdr from "herdr";
 import { nextCommand, shared, setShared, run, panes } from "herdr";
@@ -41,7 +42,7 @@ export function initInspector(view: Browser, cx: AsyncContext) {
 
   cx.spawn(async (cx) => {
     for (;;) {
-      const c = String(await nextCommand()).replace(/^browser\./, "");
+      const c = Str.replace(/^browser\./, "")(String(await nextCommand()));
 
       if (c === "focus") handle.focus();
 
@@ -54,7 +55,7 @@ export function initInspector(view: Browser, cx: AsyncContext) {
 export function inspectorPane(view: Browser, of: string): string | null {
   const pane = readSharedMap(shared, INSPECTORS).get(of);
 
-  return pane && panes().some((x) => x.pane === pane) ? pane : null;
+  return (pane !== undefined && pane !== "") && Arr.some(panes(), (x) => x.pane === pane) ? pane : null;
 }
 
 /** The page's inspector in a split beside this pane, or closes it (the </> button). */
@@ -65,7 +66,7 @@ export function toggleInspector(view: Browser, cx?: Context) {
 
   const pane = inspectorPane(view, of);
 
-  if (!pane) {
+  if (pane === null || pane === "") {
     openInspector(view, of, cx);
 
     return;
@@ -83,16 +84,16 @@ export function openInspector(view: Browser, of: string, cx?: Context) {
   if (inspectorPane(view, of)) return;
 
   const mine = view.ownPane();
-  const before = new Set(panes().map((x) => x.pane));
+  const before = new Set(Arr.map(panes(), (x) => x.pane));
   const direction = view.barW > 1100 ? "right" : "down";
 
-  run("pane.split", mine ? { direction, pane: mine.pane, mod: "browser", props: { inspect: of } } : { direction, mod: "browser", props: { inspect: of } });
+  run("pane.split", mine !== null ? { direction, pane: mine.pane, mod: "browser", props: { inspect: of } } : { direction, mod: "browser", props: { inspect: of } });
 
   // Remember the new pane, to close it from here again.
   const note = (tries: number) => {
-    const made = panes().find((x) => !before.has(x.pane) && x.mod === "browser");
+    const made = Option.getOrUndefined(Arr.findFirst(panes(), (x) => !before.has(x.pane) && x.mod === "browser"));
 
-    if (made) writeSharedMap(setShared, INSPECTORS, new Map([...readSharedMap(shared, INSPECTORS), [of, made.pane]]));
+    if (made !== undefined) writeSharedMap(setShared, INSPECTORS, new Map([...readSharedMap(shared, INSPECTORS), [of, made.pane]]));
     else if (tries > 0) cx?.timer.after(100, () => note(tries - 1));
   };
 
@@ -115,7 +116,7 @@ export function inspected(view: Browser): string | null {
 
 /** The inspector pane's keys: enter puts the keyboard into it. */
 export function inspectorKey(view: Browser, e: KeyEvent, cx: Context) {
-  if (keyOf(e) !== "enter" || view.lost) return;
+  if (keyOf(e) !== "enter" || (view.lost !== null && view.lost !== "")) return;
 
   view.quiet(INSPECTOR, "focus", {});
   cx.stop_propagation();

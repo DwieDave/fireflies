@@ -2,6 +2,7 @@
 // the shelf's wish to show one, the menu as a popup copy of this mod, its
 // keys and its picks.
 
+import { Array as Arr } from "effect";
 import { div } from "gpui-kit";
 import type { AsyncContext, Context, Element, KeyEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -40,9 +41,9 @@ export function canPin(view: Browser): boolean {
 /** Pins tab `id` to the shelf, or unpins it. */
 export function togglePin(view: Browser, id: string) {
   const me = view.ownSlot ? view.ownPane() : null;
-  const props = me ? Tabs.paneProps(me) : null;
+  const props = me !== null ? Tabs.paneProps(me) : null;
 
-  if (!me || !props || !view.tabs.list.some((t) => t.id === id)) return;
+  if (me === null || (props === null || props === "" || props === 0) || !Arr.some(view.tabs.list, (t) => t.id === id)) return;
 
   writeShared(setShared, Tabs.PINS_KEY, Tabs.pinTab(readSharedList(shared, Tabs.PINS_LIST), { pane: me.pane, props }, id, !tabPinned(view, id), Date.now()));
 }
@@ -51,7 +52,7 @@ export function togglePin(view: Browser, id: string) {
 export function showCommand(view: Browser, value: string, cx: Context) {
   const a = Tabs.showArgs(value);
 
-  if (!a || !view.ownSlot || a.slot !== view.slot) return;
+  if (a === null || !view.ownSlot || a.slot !== view.slot) return;
 
   const w = readShared(shared, SHOW, null);
 
@@ -65,7 +66,7 @@ export function showCommand(view: Browser, value: string, cx: Context) {
 export function takeShow(view: Browser, cx: Context) {
   const w = readShared(shared, SHOW, null);
 
-  if (!w || !view.ownSlot || String(w.slot) !== view.slot) return;
+  if (w === null || !view.ownSlot || String(w.slot) !== view.slot) return;
 
   writeShared(setShared, SHOW, null);
 
@@ -80,7 +81,7 @@ export function openTabMenu(view: Browser, id: string, keyboard: boolean) {
   const index = Tabs.indexOf(view.tabs, id);
   const tab = view.tabs.list[index];
 
-  if (!tab) return;
+  if (tab === undefined) return;
 
   const menu: TabMenu = { slot: view.ownSlot ? view.slot : null, tab: id, title: Tabs.label(tab), pinned: tabPinned(view, id),
     canPin: canPin(view), index, count: view.tabs.list.length };
@@ -91,16 +92,16 @@ export function openTabMenu(view: Browser, id: string, keyboard: boolean) {
   // From the keyboard: under its tab on the strip (menu-place.ts), in the middle with no strip.
   const box = keyboard && view.tabs.list.length > 1 ? view.tabBoxes.get(id) ?? null : null;
 
-  openOverlay({ mod: "browser", ...overlayOf(keyboard ? (box ? { rect: box } : null) : "pointer"), frame: "none", width: MENU_W, height, props: { tabMenu: menu } });
+  openOverlay({ mod: "browser", ...overlayOf(keyboard ? (box !== null ? { rect: box } : null) : "pointer"), frame: "none", width: MENU_W, height, props: { tabMenu: menu } });
 }
 
 /** `tab_act:{ slot, tab, act }`: a pick in a tab's menu, for the pane it names. */
 export function tabAct(view: Browser, value: string, cx: Context) {
   const a = parseJson(value, object({ tab: isString }, { slot: oneOf(isString, isNumber, isNull), act: isString }));
 
-  if (!a || !(a.slot !== null && a.slot !== undefined ? view.ownSlot && String(a.slot) === view.slot : view.mine())) return;
+  if (a === undefined || !(a.slot !== null && a.slot !== undefined ? view.ownSlot && String(a.slot) === view.slot : view.mine())) return;
 
-  if (!view.tabs.list.some((t) => t.id === a.tab)) return;
+  if (!Arr.some(view.tabs.list, (t) => t.id === a.tab)) return;
 
   view.claim();
 
@@ -125,7 +126,7 @@ export function initMenu(view: Browser, menu: TabMenu, cx: AsyncContext) {
 export function pickRow(view: Browser, row: MenuRow | undefined) {
   const menu = view.menu;
 
-  if (!row?.enabled || !menu) return;
+  if (row?.enabled === undefined || menu === null) return;
 
   closeOwn();
   run(`browser.tab_act:${JSON.stringify({ slot: menu.slot, tab: menu.tab, act: row.act })}`);
@@ -168,7 +169,7 @@ export function renderMenu(view: Browser, t: Theme, menu: TabMenu): Element {
 
   const root = v_flex().id("tab-menu").size_full().bg(t.background).border(1).border_color(edge(t)).py(4);
 
-  return (view.handle ? root.track_focus(view.handle) : root)
+  return (view.handle !== null ? root.track_focus(view.handle) : root)
     .on_key_down((e, cx) => menuKey(view, e, cx))
     .on_scroll_wheel((e, cx) => {
       if (Math.abs(e.delta.y) >= 1) {
@@ -177,8 +178,8 @@ export function renderMenu(view: Browser, t: Theme, menu: TabMenu): Element {
       }
     })
     .child(div().h(MENU_ROW).flex_none().px(12).flex().items_center().text_size(11).text_color(t.dim).truncate().child(menu.title))
-    .children(sections.flatMap((part, k) => [
-      ...(k ? [div().relative().h(MENU_RULE).flex_none().mx(12).child(div().absolute().left(0).right(0).top(4).h(1).child(dither(t.muted, 1)))] : []),
-      ...part.map(row),
+    .children(Arr.flatMap(sections, (part, k) => [
+      ...(k !== 0 ? [div().relative().h(MENU_RULE).flex_none().mx(12).child(div().absolute().left(0).right(0).top(4).h(1).child(dither(t.muted, 1)))] : []),
+      ...Arr.map(part, row),
     ]));
 }

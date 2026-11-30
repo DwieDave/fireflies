@@ -2,6 +2,7 @@
 // inspector), the copy that last had the keyboard, the bar's icons and key
 // context, whether native views exist here, a bar button's shape.
 
+import { Array as Arr, String as Str } from "effect";
 import type { Context, KeyEvent } from "gpui-kit";
 import type { Scroll } from "./scroll.ts";
 import type { Props } from "gpui-shell";
@@ -16,7 +17,7 @@ export const ICONS = "mods/browser/icons";
 export const WEB_MARK = "mods/workspace-chrome/monitor.svg";
 
 /** A key's name: the typed character for printable keys ("H", "?", "+"), else GPUI's key. */
-export const keyOf = (e: KeyEvent): string => (isString(e.key_char) && e.key_char.length === 1 && e.key_char.trim() ? e.key_char : e.key);
+export const keyOf = (e: KeyEvent): string => (isString(e.key_char) && e.key_char.length === 1 && Str.trim(e.key_char) ? e.key_char : e.key);
 
 // The copy that last had the keyboard or a click: it takes broadcast commands
 // while no web pane is focused.
@@ -29,7 +30,7 @@ export const CONTEXT = "NocturneBrowser", TAB = "nocturne_browser::tab", TAB_BAC
 export const tabEvent = (shift: boolean): KeyEvent => ({ key: "tab", keystroke: shift ? "shift-tab" : "tab", modifiers: { shift, control: false, alt: false, platform: false, function: false } });
 
 /** An object (not an array, not null): its fields still to be proven. */
-export const isPlainObject = (value: unknown): value is object => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isPlainObject = (value: unknown): value is object => typeof value === "object" && value !== null && !Arr.isArray(value);
 
 /** A tab's menu, as the popup copy is opened with it (props { tabMenu }). */
 export const isTabMenu = object({ tab: isString, title: isString, pinned: isBoolean, canPin: isBoolean, index: isNumber, count: isNumber }, { slot: nullable(isString) });

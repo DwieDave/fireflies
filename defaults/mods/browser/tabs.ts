@@ -12,6 +12,7 @@
 //           live    its view exists: a restored tab gets one when first shown
 //           opener  the tab whose link opened it (it goes after its siblings)
 
+import { Array as Arr, Option, String as Str } from "effect";
 import type { Engine } from "./engine.ts";
 import type { PaneInfo } from "herdr";
 import type { Guarded } from "./guard.ts";
@@ -28,15 +29,15 @@ export interface JsonObject {
   readonly [key: string]: Json;
 }
 
-const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
+const isList = (value: unknown): value is readonly unknown[] => Arr.isArray(value);
 
 /** A plain object (not an array, not null) whose every value is JSON. */
 const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !isList(value) && Object.keys(value).every((key) => isJson(Object.getOwnPropertyDescriptor(value, key)?.value));
+  typeof value === "object" && value !== null && !isList(value) && Arr.every(Object.keys(value), (key) => isJson(Object.getOwnPropertyDescriptor(value, key)?.value));
 
 /** A JSON value, at every depth. */
 export const isJson = (value: unknown): value is Json =>
-  value === null || isString(value) || isNumber(value) || isBoolean(value) || (isList(value) && value.every((item) => isJson(item))) || isJsonObject(value);
+  value === null || isString(value) || isNumber(value) || isBoolean(value) || (isList(value) && Arr.every(value, (item) => isJson(item))) || isJsonObject(value);
 
 // ---- the tabs
 
@@ -96,9 +97,9 @@ export function single(url: string | null | undefined, zoom: number, engine: Eng
 }
 
 /** The shown tab (else the first; undefined only for an empty list, which close() never leaves). */
-export const activeTab = (m: Tabs): Tab | undefined => m.list.find((t) => t.id === m.active) ?? m.list[0];
+export const activeTab = (m: Tabs): Tab | undefined => Option.getOrUndefined(Arr.findFirst(m.list, (t) => t.id === m.active)) ?? m.list[0];
 
-export const indexOf = (m: Tabs, id: string | null): number => m.list.findIndex((t) => t.id === id);
+export const indexOf = (m: Tabs, id: string | null): number => Option.getOrElse(Arr.findFirstIndex(m.list, (t) => t.id === id), () => -1);
 
 /** open's options: behind the shown tab, the tab whose link opened it, its zoom. */
 export interface OpenOptions {
@@ -114,11 +115,11 @@ export interface OpenOptions {
  *  `background`: the shown tab stays. Returns `[tabs, tab]`. */
 export function open(m: Tabs, url: string | null, { background = false, opener = null, zoom, engine }: OpenOptions = {}): [Tabs, Tab] {
   const from = activeTab(m);
-  const by = opener ? m.list.find((t) => t.id === opener) : undefined;
+  const by = opener !== null && opener !== "" ? Option.getOrUndefined(Arr.findFirst(m.list, (t) => t.id === opener)) : undefined;
   const tab = makeTab(tabId(m.next), url, zoom ?? from?.zoom ?? 0.9, { opener, engine: engine ?? by?.engine ?? "webkit" });
   let at = m.list.length;
 
-  if (opener) {
+  if (opener !== null && opener !== "") {
     at = indexOf(m, opener) + 1;
 
     while (at < m.list.length && m.list[at]?.opener === opener) at++;
@@ -136,15 +137,13 @@ export function close(m: Tabs, id: string): [Tabs, Tab | null] {
   const i = indexOf(m, id);
   const closed = m.list[i];
 
-  if (!closed) return [m, null];
+  if (closed === undefined) return [m, null];
 
-  const list = m.list.filter((t) => t.id !== id)
-    // Its opened tabs now hang off nothing (they stay where they are).
-    .map((t) => (t.opener === id ? { ...t, opener: null } : t));
+  const list = Arr.map(Arr.filter(m.list, (t) => t.id !== id), (t) => (t.opener === id ? { ...t, opener: null } : t));
 
   const after = list[i] ?? list[i - 1];
 
-  if (!after) {
+  if (after === undefined) {
     const fresh = makeTab(tabId(m.next), null, closed.zoom, { engine: closed.engine });
 
     return [{ list: [fresh], active: fresh.id, next: m.next + 1 }, closed];
@@ -163,7 +162,7 @@ export function show(m: Tabs, id: string): Tabs {
   // (a link opened from it later goes right after it again).
   const was = id === m.active ? null : m.active;
 
-  return { ...m, active: id, list: m.list.map((t) => ({ ...t, live: t.live || t.id === id, opener: t.opener && t.opener === was ? null : t.opener })) };
+  return { ...m, active: id, list: Arr.map(m.list, (t) => ({ ...t, live: t.live || t.id === id, opener: (t.opener !== null && t.opener !== "") && t.opener === was ? null : t.opener })) };
 }
 
 /** The tab `by` steps from the shown one (wrapping); null for no tabs. */
@@ -186,13 +185,13 @@ export function nth(m: Tabs, n: number): string | null {
 export function move(m: Tabs, id: string, index: number): Tabs {
   const tab = m.list[indexOf(m, id)];
 
-  if (!tab) return m;
+  if (tab === undefined) return m;
 
   const to = Math.max(0, Math.min(m.list.length - 1, index || 0));
 
   if (to === indexOf(m, id)) return m;
 
-  const rest = m.list.filter((t) => t.id !== id);
+  const rest = Arr.filter(m.list, (t) => t.id !== id);
 
   return { ...m, list: [...rest.slice(0, to), { ...tab, opener: null }, ...rest.slice(to)] };
 }
@@ -218,9 +217,9 @@ export const gapAt = (id: string | null, x: number, width: number): Gap => ({ id
 export function dropIndex(m: Tabs, dragged: string, gap: Gap | null): number | null {
   const i = indexOf(m, dragged);
 
-  if (!gap || i < 0) return null;
+  if (gap === null || i < 0) return null;
 
-  const rest = m.list.map((t) => t.id).filter((x) => x !== dragged);
+  const rest = Arr.filter(Arr.map(m.list, (t) => t.id), (x) => x !== dragged);
   let at;
 
   if (gap.id === null) at = rest.length;
@@ -240,7 +239,7 @@ export function dropIndex(m: Tabs, dragged: string, gap: Gap | null): number | n
 export function stakeBefore(m: Tabs, dragged: string, index: number | null): string | null | undefined {
   if (index === null) return undefined;
 
-  const rest = m.list.map((t) => t.id).filter((x) => x !== dragged);
+  const rest = Arr.filter(Arr.map(m.list, (t) => t.id), (x) => x !== dragged);
 
   return rest[index] ?? null;
 }
@@ -248,7 +247,7 @@ export function stakeBefore(m: Tabs, dragged: string, index: number | null): str
 /** What survives a restart: each tab's address, title and zoom. */
 export function save(m: Tabs): string {
   return JSON.stringify({ active: m.active, next: m.next,
-    tabs: m.list.map(savedTab) });
+    tabs: Arr.map(m.list, savedTab) });
 }
 
 /** One tab in the saved "tabs" (localStorage). */
@@ -279,11 +278,11 @@ export function restore(text: string, zoom: number): Tabs | null {
   const saved = s?.tabs?.filter((t) => isSavedTab(t)) ?? [];
   const first = saved[0];
 
-  if (!s || !first) return null;
+  if (s === undefined || first === undefined) return null;
 
-  const active = saved.some((t) => t.id === s.active) ? s.active ?? first.id : first.id;
-  const list = saved.map((t) => makeTab(t.id, t.href ?? null, t.zoom || zoom, { title: t.title ?? null, live: t.id === active, engine: t.engine === "chromium" ? "chromium" : "webkit" }));
-  const top = Math.max(1, ...saved.map((t) => Number(/^web-(\d+)$/.exec(t.id)?.[1] ?? 1)));
+  const active = Arr.some(saved, (t) => t.id === s.active) ? s.active ?? first.id : first.id;
+  const list = Arr.map(saved, (t) => makeTab(t.id, t.href ?? null, t.zoom || zoom, { title: t.title ?? null, live: t.id === active, engine: t.engine === "chromium" ? "chromium" : "webkit" }));
+  const top = Math.max(1, ...Arr.map(saved, (t) => Number(/^web-(\d+)$/.exec(t.id)?.[1] ?? 1)));
 
   return { list, active, next: Math.max(s.next || 0, top + 1) };
 }
@@ -311,7 +310,7 @@ export type Source = { readonly url: string } | { readonly path: string; readonl
 export function source(url: string): Source {
   const path = filePath(url);
 
-  return path ? { path, trust: "interactive" } : { url };
+  return path !== null && path !== "" ? { path, trust: "interactive" } : { url };
 }
 
 /** A tab's name in the strip: its page's title, else its host (a file: its
@@ -319,16 +318,16 @@ export function source(url: string): Source {
 export function label(tab: Tab): string {
   const title = tab.page.title?.trim();
 
-  if (title) return title;
+  if (title !== undefined && title !== "") return title;
 
   const href = tab.page.href ?? tab.start ?? "";
   const file = filePath(href);
 
-  if (file) return file.split("/").filter(Boolean).at(-1) ?? file;
+  if (file !== null && file !== "") return Arr.filter(Str.split(file, "/"), Boolean).at(-1) ?? file;
 
   const host = /^[a-z]+:\/\/([^/?#]+)/i.exec(href)?.[1];
 
-  return host === undefined ? "new tab" : host.replace(/^www\./, "");
+  return host === undefined ? "new tab" : Str.replace(/^www\./, "")(host);
 }
 
 /** A slot as a command's JSON names it: a string (a number reads as one), or none. */
@@ -348,16 +347,16 @@ const isOpenValue = object({ url: isString }, { slot: isSlotValue, engine: isStr
 
 /** A `browser.open:<value>` value: JSON `{ url, slot?, engine? }`, or a bare URL. */
 export function openArgs(value: string): OpenArgs | null {
-  const v = value.trim();
+  const v = Str.trim(value);
 
-  if (!v) return null;
+  if (v === "") return null;
 
-  if (v.startsWith("{")) {
+  if (Str.startsWith("{")(v)) {
     const o = parseJson(v, isOpenValue);
 
     if (!o?.url.trim()) return null;
 
-    const url = o.url.trim(), slot = slotText(o.slot);
+    const url = Str.trim(o.url), slot = slotText(o.slot);
 
     return o.engine === "chromium" || o.engine === "webkit" ? { url, slot, engine: o.engine } : { url, slot };
   }
@@ -397,7 +396,7 @@ const propSlot = (props: Json | undefined): string | null => (isSlotted(props) ?
 const ofSlot = (r: PinRecord, slot: string | null) => r.mod === "browser" && propSlot(r.props) !== null && propSlot(r.props) === slot;
 
 /** Tab `tab` of the pane with this slot is pinned to the shelf. */
-export const tabPinned = (records: readonly PinRecord[], slot: string, tab: string): boolean => records.some((r) => ofSlot(r, slot) && r.tab === tab);
+export const tabPinned = (records: readonly PinRecord[], slot: string, tab: string): boolean => Arr.some(records, (r) => ofSlot(r, slot) && r.tab === tab);
 
 /** A browser pane as a pin names it: its id and its props (with its slot). */
 export interface PinnedPane {
@@ -408,7 +407,7 @@ export interface PinnedPane {
 /** The records with tab `tab` of `pane` pinned (at `now`) or not. */
 export function pinTab(records: readonly PinRecord[], pane: PinnedPane, tab: string, on: boolean, now: number): PinRecord[] {
   const slot = propSlot(pane.props);
-  const rest = records.filter((r) => !(ofSlot(r, slot) && r.tab === tab));
+  const rest = Arr.filter(records, (r) => !(ofSlot(r, slot) && r.tab === tab));
 
   return on ? [...rest, { pane: pane.pane, mod: "browser", props: pane.props, at: now, tab }] : rest;
 }
@@ -416,7 +415,7 @@ export function pinTab(records: readonly PinRecord[], pane: PinnedPane, tab: str
 /** The records without the pins of tab `tab` of the pane with this slot (it
  *  closed), or null when it had none. */
 export function dropTabPins(records: readonly PinRecord[], slot: string, tab: string): PinRecord[] | null {
-  const rest = records.filter((r) => !(ofSlot(r, slot) && r.tab === tab));
+  const rest = Arr.filter(records, (r) => !(ofSlot(r, slot) && r.tab === tab));
 
   return rest.length === records.length ? null : rest;
 }
@@ -445,11 +444,11 @@ const isShowValue = object({ tab: isString }, { slot: isSlotValue });
 export function showArgs(value: string): ShowArgs | null {
   const o = parseJson(value, isShowValue);
 
-  return o?.tab ? { slot: slotText(o.slot), tab: o.tab } : null;
+  return o?.tab !== undefined && o?.tab !== "" ? { slot: slotText(o.slot), tab: o.tab } : null;
 }
 
 /** Each tab's name for the shelf, by tab id; blank tabs have none. */
-export const tabTitles = (m: Tabs): ReadonlyMap<string, string> => new Map(m.list.flatMap((t) => (t.page.href || t.page.title || t.start ? [[t.id, label(t)] as const] : [])));
+export const tabTitles = (m: Tabs): ReadonlyMap<string, string> => new Map(Arr.flatMap(m.list, (t) => ((t.page.href !== null && t.page.href !== "") || (t.page.title !== null && t.page.title !== "") || (t.start !== null && t.start !== "") ? [[t.id, label(t)] as const] : [])));
 
 // ---- the tab's menu (a right-click on it, m in the bar): its rows in sections
 

@@ -1,6 +1,7 @@
 // The tab strip's drawing: each tab's number, favicon, title and ×, the drag's
 // lift and stake, + at the end.
 
+import { Array as Arr } from "effect";
 import { div, svg, image } from "gpui-kit";
 import type { Context, Element, Point } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -39,7 +40,7 @@ export function lift(t: Theme): Element[] {
 export function tabMark(view: Browser, t: Theme, tab: Tab, bright: boolean): Element {
   const icon = tabIcon(view, tab);
 
-  return icon ? image(icon).id(`webtab-icon-${tab.id}`).size(12).flex_none()
+  return icon !== null && icon !== "" ? image(icon).id(`webtab-icon-${tab.id}`).size(12).flex_none()
     : svg(WEB_MARK).id(`webtab-icon-${tab.id}`).size(12).flex_none().text_color(bright ? t.foreground : t.dim);
 }
 
@@ -55,7 +56,7 @@ export function stripView(view: Browser, t: Theme): Element {
   const drag = view.drag;
   const pins = view.ownSlot ? readSharedList(shared, Tabs.PINS_LIST) : null;
   const pinned = (id: string) => pins !== null && Tabs.tabPinned(pins, view.slot, id);
-  const stakeAt = drag ? Tabs.stakeBefore(view.tabs, drag.id, Tabs.dropIndex(view.tabs, drag.id, drag.gap)) : undefined;
+  const stakeAt = drag !== null ? Tabs.stakeBefore(view.tabs, drag.id, Tabs.dropIndex(view.tabs, drag.id, drag.gap)) : undefined;
 
   const item = (tab: Tab, i: number) => {
     const on = tab.id === view.tabs.active;
@@ -75,7 +76,7 @@ export function stripView(view: Browser, t: Theme): Element {
       // Where it's drawn (tabBox): m's menu hangs from it.
       .on_mouse_move((e, cx) => dragOver(view, Tabs.gapAt(tab.id, e.local_position.x, e.bounds.width), e.position, cx)).on_bounds_change(tabBox(view, tab.id))
       .on_mouse_up("left", (_e, cx) => {
-        if (!view.drag && view.pressed?.id === tab.id) {
+        if (view.drag === null && view.pressed?.id === tab.id) {
           view.claim();
           showTab(view, tab.id, cx);
           cx.notify();
@@ -114,7 +115,7 @@ export function stripView(view: Browser, t: Theme): Element {
       .when(stakeAt === tab.id, (el) => el.child(stake(t)));
   };
 
-  const items = view.tabs.list.map(item);
+  const items = Arr.map(view.tabs.list, item);
   const plusRinged = view.control("tab-new", true, (cx) => openTab(view, null, {}, cx));
   const end = (at: Point, cx: Context) => dragOver(view, { id: null, after: false }, at, cx);
 

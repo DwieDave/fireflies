@@ -2,6 +2,7 @@
 // address field and who has the keyboard, and the loops it lives on: the tabs
 // shown lately, its web views' events, its commands.
 
+import { String as Str } from "effect";
 import { reopenCommand } from "./media.ts";
 import type { AsyncContext } from "gpui-kit";
 import { InputState } from "gpui-base";
@@ -29,7 +30,7 @@ export function restoreTabs(view: Browser, url: string | null | undefined): void
     /* none kept */
   }
 
-  view.tabs = (savedTabs && Tabs.restore(savedTabs, zoom)) || Tabs.single(url ? target(url) : saved, zoom, view.engine);
+  view.tabs = (savedTabs && Tabs.restore(savedTabs, zoom)) || Tabs.single(url !== undefined && url !== null && url !== "" ? target(url) : saved, zoom, view.engine);
 }
 
 /** The address field and the keyboard: a blank pane types into the field; one
@@ -44,12 +45,12 @@ export function addressInput(view: Browser, cx: AsyncContext): void {
     view.go(input.value(), cx);
   });
   input.on("blur", (_e, cx) => {
-    if (view.start) {
+    if (view.start !== null && view.start !== "") {
       view.editing = false;
       cx.notify();
     }
   });
-  view.editing = !view.start;
+  view.editing = (view.start === null || view.start === "");
 
   if (view.editing) cx.timer.after(150, () => input.focus());
   // Opened as the focused pane (a link beside a terminal): the bar takes the keyboard.
@@ -82,7 +83,7 @@ export function listen(view: Browser, cx: AsyncContext): void {
 
         if (e === null) return;
 
-        if (e) view.onEvent(e, cx);
+        if (e !== undefined) view.onEvent(e, cx);
 
         cx.notify();
       }
@@ -91,7 +92,7 @@ export function listen(view: Browser, cx: AsyncContext): void {
 
   cx.spawn(async (cx) => {
     for (;;) {
-      const c = String(await nextCommand()).replace(/^browser\./, "");
+      const c = Str.replace(/^browser\./, "")(String(await nextCommand()));
 
       // "focus" comes to this copy alone (pane.go); the rest to every shown copy.
       // Sent too on a press into the page (it keeps AppKit's keyboard) and when
@@ -101,16 +102,16 @@ export function listen(view: Browser, cx: AsyncContext): void {
         view.takeShow(cx);
         view.claim();
 
-        if (view.editing && !view.start) view.input?.focus();
+        if (view.editing && (view.start === null || view.start === "")) view.input?.focus();
         else view.handle?.focus();
       }
       // A tab pinned to the shelf: the pane named by its slot shows it.
-      else if (c.startsWith("show:")) showCommand(view, c.slice(5), cx);
-      else if (c.startsWith("reopen:")) reopenCommand(view, c.slice(7), cx);
+      else if (Str.startsWith("show:")(c)) showCommand(view, Str.slice(5)(c), cx);
+      else if (Str.startsWith("reopen:")(c)) reopenCommand(view, Str.slice(7)(c), cx);
       // A pick in a tab's menu (the menu is another copy): { slot, tab, act }.
-      else if (c.startsWith("tab_act:")) view.tabAct(c.slice(8), cx);
+      else if (Str.startsWith("tab_act:")(c)) view.tabAct(Str.slice(8)(c), cx);
       // open names its pane by slot (else the one that takes the rest).
-      else if (c === "open" || c.startsWith("open:")) openCommand(view, c.slice(5), cx);
+      else if (c === "open" || Str.startsWith("open:")(c)) openCommand(view, Str.slice(5)(c), cx);
       else if (view.mine()) view.command(c, cx);
 
       cx.notify();

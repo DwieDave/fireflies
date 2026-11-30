@@ -4,6 +4,7 @@
 // a tab keeps the engine it was opened in, and a tab a page opens takes its
 // opener's.
 
+import { Array as Arr } from "effect";
 import * as herdr from "herdr";
 import { settings } from "herdr";
 import * as Tabs from "./tabs.ts";
@@ -16,7 +17,7 @@ export const isEngine = (v: unknown): v is Engine => v === "webkit" || v === "ch
 export function chromiumReady(): boolean {
   try {
     // Stock Herdr has no native views: the call throws there.
-    return herdr.nativeViewCapabilities().kinds.some((k) => k.kind === "chromium");
+    return Arr.some(herdr.nativeViewCapabilities().kinds, (k) => k.kind === "chromium");
   } catch {
     return false;
   }
