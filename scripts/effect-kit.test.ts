@@ -3,7 +3,7 @@
 // fakes: an in-memory server (httpTest) and, for the curl transport, a
 // local Bun server reached by the real curl. No request leaves the machine.
 import { test, expect, afterAll } from "bun:test";
-import { Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { DecodeError, Exec, Files, Hc, Workspace, curlClient, decodeJson, decodeJsonOption, execJson, execOk, filesService, hcJson, hcOk, here, hereOf, listOf, localStamp, localTime, mapOf, modRuntime, policy, readShared, retryAfter, sharedKey, Shared, writeShared } from "@fireflies/kit";
@@ -328,6 +328,30 @@ test("curl: nobody listening is a transport error (retried by the policy, then g
 });
 
 // ---- the view runtime
+
+test("a mod's logs reach the app's log at their own level, logDebug too (the engine's console: HERDR_APP_LOG filters them)", () => {
+  const seen: [string, string][] = [];
+  const was = { debug: console.debug, info: console.info, warn: console.warn, error: console.error };
+  for (const level of ["debug", "info", "warn", "error"] as const) console[level] = (line: unknown) => { seen.push([level, String(line)]); };
+  try {
+    const rt = modRuntime(Layer.empty);
+    rt.now(Effect.logDebug("lsp main.rs +12ms start"));
+    rt.now(Effect.log("ready", { files: 3 }));
+    rt.now(Effect.logWarning("slow"));
+    rt.now(Effect.logError("gone", Cause.fail("no server")));
+    expect(seen[0]).toEqual(["debug", "lsp main.rs +12ms start"]);
+    expect(seen[1]?.[0]).toBe("info");
+    expect(seen[1]?.[1]).toContain("ready");
+    expect(seen[1]?.[1]).toContain("files");
+    expect(seen[2]).toEqual(["warn", "slow"]);
+    expect(seen[3]?.[0]).toBe("error");
+    expect(seen[3]?.[1]).toContain("gone");
+    expect(seen[3]?.[1]).toContain("no server");
+    expect(seen.length).toBe(4);
+  } finally {
+    Object.assign(console, was);
+  }
+});
 
 test("a copy's runs: failures reported in its words, interruptions silent, close interrupts what's left", async () => {
   const notified: string[] = [];
