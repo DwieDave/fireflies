@@ -13,6 +13,12 @@ import { applyOperator, clipboardTo, enterInsert, getReg, setReg } from "./vim-o
 import type { Command } from "./vim-parse.ts";
 import { Array as Arr, String as Str } from "effect";
 
+/** The mode each visual key enters. */
+const VISUAL_KEYS: Readonly<Record<string, Mode>> = { v: "visual", V: "vline", "<C-v>": "vblock" };
+
+/** What D Y C S do to the selection's whole lines. */
+const LINE_OPS = { D: "d", Y: "y", C: "c", S: "c" } as const satisfies Readonly<Record<"D" | "Y" | "C" | "S", Operator>>;
+
 /** The selections of a visual mode from `a` (the anchor) to `c` (the caret). */
 export function visualSelections(mode: Mode, a: Pos, b: Buffer, c: Pos = b.cursor): Selection[] {
   if (mode === "visual") {
@@ -137,7 +143,7 @@ export function visualCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   if (op === "D" || op === "Y" || op === "C" || op === "S") {
     const lr = { start: { line: r.start.line, col: 0 }, end: { line: r.end.line, col: b.len(r.end.line) }, linewise: true };
 
-    applyOperator(b, vim, op === "Y" ? "y" : op === "D" ? "d" : "c", lr, cmd.reg, out);
+    applyOperator(b, vim, LINE_OPS[op], lr, cmd.reg, out);
 
     return op !== "Y";
   }
@@ -171,7 +177,7 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
     case "v":
     case "V":
     case "<C-v>": {
-      const want = key === "v" ? "visual" : key === "V" ? "vline" : "vblock";
+      const want = VISUAL_KEYS[key] ?? "vblock";
 
       if (vim.mode === want) {
         leaveVisual(vim, b);

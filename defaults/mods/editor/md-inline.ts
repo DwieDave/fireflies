@@ -5,7 +5,7 @@
 
 import type { Done, Sel } from "./md-text.ts";
 import { caret, pos, split } from "./md-text.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 
 // ---- inline marks
 
@@ -164,14 +164,14 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
 /** The span of `kind` holding [a, b) (or the selection is the span, marks and all). */
 export function spanCovering(line: string, kind: MarkKind, a: number, b: number): Span | null {
   // Each end inside the marked text, or right at the span's outer edge (the marks selected too).
-  return spans(line, kind).find((sp) => {
+  return Option.getOrNull(Arr.findFirst(spans(line, kind), (sp) => {
     const lo = sp.from + sp.open;
     const hi = sp.to - sp.close;
     const okA = a === sp.from || (lo <= a && a <= hi);
     const okB = b === sp.to || (lo <= b && b <= hi);
 
     return okA && okB;
-  }) ?? null;
+  }));
 }
 
 const unwrap = (line: string, sp: Span): string => Str.slice(0, sp.from)(line) + Str.slice(sp.from + sp.open, sp.to - sp.close)(line) + Str.slice(sp.to)(line);
@@ -207,7 +207,7 @@ function inlineLine(line: string, from: number, to: number, mark: string, kind: 
   let m = mark;
 
   if (kind === "code") {
-    const longest = Math.max(0, ...Arr.map([...Str.slice(a, b)(line).matchAll(/`+/g)], (x) => x[0].length));
+    const longest = Math.max(0, ...Arr.map([...Str.matchAll(/`+/g)(Str.slice(a, b)(line))], (x) => x[0].length));
     m = Str.repeat(longest + 1)("`");
     const pad = line[a] === "`" || line[b - 1] === "`" ? " " : "";
 
@@ -257,7 +257,7 @@ export function link(text: string, s: Sel): Done | null {
   const line = lines[l] ?? "";
   let a = s.start.col;
   let b = s.end.col;
-  const inside = links(line).find((k) => k.from <= a && b <= k.to && (a < k.to || a === b));
+  const inside = Option.getOrUndefined(Arr.findFirst(links(line), (k) => k.from <= a && b <= k.to && (a < k.to || a === b)));
 
   if (inside !== undefined && a === b && a > inside.from && a < inside.to) {
     // On a link: back to its text.

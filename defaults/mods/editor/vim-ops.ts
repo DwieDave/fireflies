@@ -10,6 +10,7 @@ import type { Motion } from "./vim-motions.ts";
 import type { Outcome } from "./vim-normal.ts";
 import type { Span } from "./vim-objects.ts";
 import { Array as Arr, String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 // ---- the machine
 
@@ -122,7 +123,7 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
       clipboardTo(out, vim);
 
       if (r.linewise === true) {
-        const indent = b.line(r.start.line).match(/^\s*/)?.[0] ?? "";
+        const indent = matchText(/^\s*/, b.line(r.start.line));
 
         b.replace({ line: r.start.line, col: 0 }, { line: r.end.line, col: b.len(r.end.line) }, indent);
         b.cursor = { line: r.start.line, col: indent.length };
@@ -146,7 +147,7 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
         if (op === ">") {
           if (line.length > 0) b.replace({ line: l, col: 0 }, { line: l, col: 0 }, Str.repeat(vim.shiftCount)(unit));
         } else {
-          const n = Math.min((line.match(/^ */)?.[0] ?? "").length, unit.length * vim.shiftCount);
+          const n = Math.min(matchText(/^ */, line).length, unit.length * vim.shiftCount);
           const tabs = Str.startsWith("\t")(line) ? 1 : 0;
 
           if (n !== 0 || tabs !== 0) b.replace({ line: l, col: 0 }, { line: l, col: n || tabs }, "");
@@ -166,12 +167,12 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
       const to = r.linewise === true ? { line: r.end.line, col: b.len(r.end.line) } : r.end;
       const t = b.text(from, to);
 
-      const f = (s: string): string =>
-        op === "gu"
-          ? Str.toLowerCase(s)
-          : op === "gU"
-            ? Str.toUpperCase(s)
-            : Arr.join(Arr.map([...s], (c) => (c === Str.toUpperCase(c) ? Str.toLowerCase(c) : Str.toUpperCase(c))), "");
+      const swap = (s: string): string => Arr.join(Arr.map([...s], (c) => (c === Str.toUpperCase(c) ? Str.toLowerCase(c) : Str.toUpperCase(c))), "");
+      const f = (s: string): string => {
+        if (op === "gu") return Str.toLowerCase(s);
+
+        return op === "gU" ? Str.toUpperCase(s) : swap(s);
+      };
 
       b.replace(from, to, f(t));
       b.cursor = r.linewise === true ? { line: r.start.line, col: b.cursor.col } : r.start;

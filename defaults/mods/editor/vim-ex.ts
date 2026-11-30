@@ -9,6 +9,7 @@ import { normalCommand } from "./vim-normal.ts";
 import { clipboardTo, deleteLines, setReg } from "./vim-ops.ts";
 import { visualSelections } from "./vim-visual.ts";
 import { String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 // ---- the ex line
 
@@ -382,11 +383,11 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
       for (let l = Math.min(one, two); l <= Math.max(one, two) && l <= b.last; l++) {
         const old = b.line(l);
 
-        const next = old.replace(rx, (found: string) => {
+        const next = replaceWith(rx, (m) => {
           count++;
 
-          return Str.replace(new RegExp(rx.source, Str.replace("g", "")(rx.flags)), replacement)(found);
-        });
+          return Str.replace(new RegExp(rx.source, Str.replace("g", "")(rx.flags)), replacement)(m[0]);
+        })(old);
 
         if (next !== old) {
           b.replace({ line: l, col: 0 }, { line: l, col: old.length }, next);

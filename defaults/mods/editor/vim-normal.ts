@@ -13,6 +13,7 @@ import { applyOperator, enterInsert, put, rangeOf, repeat } from "./vim-ops.ts";
 import type { Command } from "./vim-parse.ts";
 import { tokens } from "./vim-parse.ts";
 import { String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 /** What a command came to: a change (true), none (false), only commands for the editor
  *  ("nochange"), a key vim doesn't know ("unknown"), or an object still to come. */
@@ -139,7 +140,7 @@ function insertCommand(vim: Vim, b: Buffer, p: Pos, key: string): Outcome | null
       return true;
     case "o":
     case "O": {
-      const indent = (b.line(p.line).match(/^\s*/)?.[0] ?? "") + (key === "o" && /[{([:]\s*$/.test(b.line(p.line)) ? (vim.indent ?? "  ") : "");
+      const indent = matchText(/^\s*/, b.line(p.line)) + (key === "o" && /[{([:]\s*$/.test(b.line(p.line)) ? (vim.indent ?? "  ") : "");
 
       if (key === "o") {
         b.replace({ line: p.line, col: b.len(p.line) }, { line: p.line, col: b.len(p.line) }, "\n" + indent);
@@ -263,9 +264,9 @@ function editCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResul
       for (let l = p.line; l < last; l++) {
         const end = b.len(p.line);
         const nextLine = b.line(p.line + 1);
-        const lead = key === "J" ? (nextLine.match(/^\s*/)?.[0] ?? "").length : 0;
+        const lead = key === "J" ? matchText(/^\s*/, nextLine).length : 0;
         const sep = key === "J" && end > 0 && Str.trim(nextLine) !== "" && !Str.startsWith(")")(Str.trim(nextLine)) ? " " : "";
-        const trail = key === "J" ? (b.line(p.line).match(/\s*$/)?.[0] ?? "").length : 0;
+        const trail = key === "J" ? matchText(/\s*$/, b.line(p.line)).length : 0;
 
         b.replace({ line: p.line, col: end - trail }, { line: p.line + 1, col: lead }, sep);
         b.cursor = { line: p.line, col: end - trail };

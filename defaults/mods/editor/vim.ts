@@ -33,6 +33,7 @@ import { textObject } from "./vim-objects.ts";
 import { isVisual, modeOf, parse, parseVisual } from "./vim-parse.ts";
 import { visualCommand, visualSelections } from "./vim-visual.ts";
 import { Array as Arr, String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 /** Positions are { line, col }: zero-based, columns in JS string units. */
 export type Pos = EditorPosition;
@@ -475,7 +476,7 @@ function whichOf(at: LeaderNode): Which[] {
 }
 
 /** A leader entry to run, not a node of more keys. */
-const isEntry = (step: LeaderStep): step is LeaderEntry => Array.isArray(step);
+const isEntry = (step: LeaderStep): step is LeaderEntry => Arr.isArray(step);
 
 function leaderKey(vim: Vim, at: LeaderNode, key: string, out: FeedResult): FeedResult {
   if (key === "<esc>") {
@@ -537,7 +538,7 @@ function insertKey(vim: Vim, key: Key, doc: Doc, out: FeedResult): FeedResult {
     const b = new Buffer(doc.text, doc.cursor);
 
     if (!isString(key)) b.cursor = b.replace(b.cursor, b.cursor, key.insert);
-    else if (key === "<cr>") b.cursor = b.replace(b.cursor, b.cursor, "\n" + (b.line(b.cursor.line).match(/^\s*/)?.[0] ?? ""));
+    else if (key === "<cr>") b.cursor = b.replace(b.cursor, b.cursor, "\n" + matchText(/^\s*/, b.line(b.cursor.line)));
     else if (key === "<bs>") {
       const pr = b.prev(b.cursor);
 

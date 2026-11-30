@@ -5,7 +5,8 @@
 import type { FindKind, Pos, Vim } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank, isWord } from "./vim-buffer.ts";
-import { String as Str } from "effect";
+import { Array as Arr, Match, Option, String as Str } from "effect";
+import { indexFrom, lastIndexAt } from "./strings.ts";
 
 // ---- motions: (buf, from, count, vim, arg) -> { to, inclusive?, linewise?, exclusive? } | null
 
@@ -189,17 +190,17 @@ function findChar(b: Buffer, p: Pos, kind: FindKind, ch: string, count: number):
   for (let i = 0; i < count; i++) {
     if (kind === "f" || kind === "t") {
       const from = col + (kind === "t" && i === 0 ? 2 : 1);
-      const at = line.indexOf(ch, kind === "t" && i > 0 ? col + 2 : from - (kind === "t" ? 1 : 0));
+      const at = indexFrom(line, ch, kind === "t" && i > 0 ? col + 2 : from - (kind === "t" ? 1 : 0));
 
-      if (at < 0) return null;
+      if (Option.isNone(at)) return null;
 
-      col = at;
+      col = at.value;
     } else {
-      const at = line.lastIndexOf(ch, col - (kind === "T" && i === 0 ? 2 : 1));
+      const at = lastIndexAt(line, ch, col - (kind === "T" && i === 0 ? 2 : 1));
 
-      if (at < 0) return null;
+      if (Option.isNone(at)) return null;
 
-      col = at;
+      col = at.value;
     }
   }
 
@@ -263,7 +264,11 @@ export function searchFrom(b: Buffer, p: Pos, pat: string, back: boolean, count:
 
   let at = b.offset(p);
 
-  for (let i = 0; i < count; i++) at = back ? ([...hits].reverse().find((h) => h < at) ?? last) : (hits.find((h) => h > at) ?? first);
+  for (let i = 0; i < count; i++) {
+    const from = at;
+
+    at = back ? Option.getOrElse(Arr.findLast(hits, (h) => h < from), () => last) : Option.getOrElse(Arr.findFirst(hits, (h) => h > from), () => first);
+  }
 
   return b.pos(at);
 }
@@ -454,7 +459,11 @@ function screenMotion(b: Buffer, vim: Vim, key: string, count: number, hasCount:
     case "L": {
       const top = Math.max(0, Math.min(b.last, vim.top ?? 0));
       const bottom = Math.max(top, Math.min(b.last, top + (vim.rows ?? 2 * page) - 1));
-      const line = key === "H" ? Math.min(bottom, top + count - 1) : key === "L" ? Math.max(top, bottom - count + 1) : Math.floor((top + bottom) / 2);
+      const line = Match.value(key).pipe(
+        Match.when("H", () => Math.min(bottom, top + count - 1)),
+        Match.when("L", () => Math.max(top, bottom - count + 1)),
+        Match.orElse(() => Math.floor((top + bottom) / 2)),
+      );
 
       return { to: b.firstNonBlank(line), linewise: true, jump: true };
     }

@@ -4,7 +4,7 @@
 import type { Pos } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank } from "./vim-buffer.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 
 // ---- text objects: (buf, cursor, around, kind, count) -> { start, end, linewise? } (end exclusive)
 
@@ -110,7 +110,7 @@ function quoteObject(p: Pos, around: boolean, kind: string, line: string): Span 
   }
 
   if (open < 0) {
-    const after = idx.find((i) => i > p.col);
+    const after = Option.getOrUndefined(Arr.findFirst(idx, (i) => i > p.col));
     const j = after === undefined ? -1 : idx.indexOf(after);
     const end = idx[j + 1];
 

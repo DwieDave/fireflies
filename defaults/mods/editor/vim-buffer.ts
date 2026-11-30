@@ -4,6 +4,7 @@
 
 import type { Edit, Pos } from "./vim.ts";
 import { Array as Arr, String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 export const isWord = (c: string | undefined): boolean => /[\p{L}\p{N}_]/u.test(c ?? "");
 
@@ -92,7 +93,7 @@ export class Buffer {
   }
 
   firstNonBlank(n: number): Pos {
-    const lead = (this.line(n).match(/^\s*/)?.[0] ?? "").length;
+    const lead = matchText(/^\s*/, this.line(n)).length;
 
     return { line: n, col: Math.min(lead, Math.max(0, this.len(n) - (lead === this.len(n) ? 1 : 0))) };
   }
