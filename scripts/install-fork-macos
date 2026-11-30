@@ -15,8 +15,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # Chromium web panes (the `chromium` feature) need cmake and ninja to build
 # CEF's small C++ wrapper; cef-dll-sys fetches the pinned CEF archive itself
-# unless CEF_PATH names an unpacked one. The framework isn't installed here:
-# Fireflies downloads it when Chromium is enabled in Settings → Web.
+# unless CEF_PATH names an unpacked one. Its framework (340 MB) and helper
+# apps then go into the app (Contents/Frameworks), where Chromium's processes
+# run in CEF's sandbox (docs/security.md); FIREFLIES_CHROMIUM_BUNDLE=0 leaves
+# them out, and Fireflies downloads the framework when Chromium is enabled in
+# Settings → Web (unsandboxed: macOS's sandbox only lets them read the app).
 if command -v cmake >/dev/null && command -v ninja >/dev/null; then
   chromium=1
   cargo build --release --locked -p herdr-app -p fireflies-native-view --bin herdr-app --bin fireflies-cef-helper \
@@ -83,6 +86,25 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 # Finder does not inherit a login shell's PATH; hc must still be discoverable.
 /usr/libexec/PlistBuddy -c "Add :LSEnvironment:PATH string $HOME/.local/bin:/opt/homebrew/bin:/run/current-system/sw/bin:/usr/bin:/bin" "$app/Contents/Info.plist"
+# Chromium inside the app: the framework cef-dll-sys built against (CEF_PATH,
+# else its download under target/release) and helper apps made from
+# fireflies-cef-helper, then signed inside out (framework, helpers, the app).
+frameworks="$app/Contents/Frameworks"
+rm -rf "$frameworks/Chromium Embedded Framework.framework" "$frameworks/Fireflies Helper"*.app
+if [[ $chromium == 1 && ${FIREFLIES_CHROMIUM_BUNDLE:-1} != 0 ]]; then
+  framework=$(ls -td "${CEF_PATH:-/nonexistent}/Chromium Embedded Framework.framework" \
+    "${CEF_PATH:-/nonexistent}"/cef_macos_*/"Chromium Embedded Framework.framework" \
+    target/release/build/cef-dll-sys-*/out/cef_macos_*/"Chromium Embedded Framework.framework" 2>/dev/null | head -1 || true)
+  if [[ -n $framework ]]; then
+    "$app/Contents/MacOS/fireflies-cef-helper" --fireflies-bundle "$app" "$framework" >/dev/null
+    codesign --force --sign - "$frameworks/Chromium Embedded Framework.framework"
+    for helper in "$frameworks/Fireflies Helper"*.app; do codesign --force --sign - "$helper"; done
+    echo "Chromium is inside the app: its pages run in CEF's sandbox."
+  else
+    echo "No CEF framework found to put in the app: Chromium stays a download in Settings → Web, unsandboxed." >&2
+  fi
+fi
+rmdir "$frameworks" 2>/dev/null || true
 codesign --force --sign - "$app"
 ln -sfn "$app/Contents/MacOS/Fireflies" "$HOME/.local/bin/herdr-app"
 # The app's other name, the one its docs lead with; a `fireflies` that isn't a link is someone else's.

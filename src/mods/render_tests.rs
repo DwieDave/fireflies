@@ -721,6 +721,78 @@ export default class Demo extends View {
 }
 
 #[gpui::test]
+fn a_mod_hears_a_long_press_where_it_began_and_its_release_is_no_click(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, TouchEvent, TouchId, TouchPhase, VisualTestContext, point, px};
+
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    std::fs::write(staged.0.join("main.js"), r#"
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+export default class Demo extends View {
+  init() { this.log = []; }
+  render() {
+    return v_flex().w(300).h(200)
+      .child(div().id("row").w(100).h(50)
+        .on_click((_event, cx) => { this.log.push("click"); cx.notify(); })
+        .on_long_press((event, cx) => {
+          this.log.push(`${event.touch_phase}:${event.start_position.x}:${event.position.x}:${event.local_position.x}`);
+          cx.notify();
+        }))
+      .child(div().child(`log=${this.log.join(" ")}`));
+  }
+}
+"#).unwrap();
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let window = cx.add_window(|window, cx| {
+        RootedView(runtime.try_load(&staged.0, window, cx).unwrap())
+    });
+    let mut context = VisualTestContext::from_window(window.into(), cx);
+    context.update(|window, cx| window.draw(cx).clear(cx));
+    let view: gpui::Entity<gpui_shell::ScriptView> = window
+        .root(&mut context)
+        .unwrap()
+        .read_with(&context, |root, cx| root.0.read(cx).content().clone().downcast().unwrap());
+    let touch = |phase: TouchPhase, x: f32| TouchEvent {
+        id: TouchId(1),
+        phase,
+        position: point(px(x), px(20.)),
+        predicted_position: None,
+        force: None,
+    };
+    let log = |context: &mut VisualTestContext| {
+        context.run_until_parked();
+        context.update(|window, cx| window.draw(cx).clear(cx));
+        context.update(|_, cx| view.read(cx).snapshot().map(gpui_shell::RenderSnapshot::debug_tree).unwrap_or_default())
+    };
+
+    // A finger rests past the long-press time: the hold, then its moves and its lift
+    // reach the element it began on, and the lift is no click.
+    context.simulate_event(touch(TouchPhase::Started, 20.));
+    context.executor().advance_clock(std::time::Duration::from_millis(600));
+    context.run_until_parked();
+    context.simulate_event(touch(TouchPhase::Moved, 24.));
+    context.simulate_event(touch(TouchPhase::Ended, 24.));
+    let tree = log(&mut context);
+    assert!(tree.contains("log=started:20:20:20 moved:20:24:24 ended:20:24:24"), "{tree}");
+
+    // A quick tap is still a click, and no long press.
+    context.simulate_event(touch(TouchPhase::Started, 30.));
+    context.simulate_event(touch(TouchPhase::Ended, 30.));
+    let tree = log(&mut context);
+    assert!(tree.contains("ended:20:24:24 click"), "{tree}");
+
+    // The desktop: a mouse held as long is a click, never a long press.
+    context.simulate_mouse_down(point(px(40.), px(20.)), MouseButton::Left, Modifiers::default());
+    context.executor().advance_clock(std::time::Duration::from_millis(600));
+    context.run_until_parked();
+    context.simulate_mouse_up(point(px(40.), px(20.)), MouseButton::Left, Modifiers::default());
+    let tree = log(&mut context);
+    assert!(tree.contains("ended:20:24:24 click click"), "{tree}");
+    assert!(!tree.contains("click started"), "{tree}");
+}
+
+#[gpui::test]
 fn long_theme_names_stay_inside_their_card(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();

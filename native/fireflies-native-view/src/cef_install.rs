@@ -1,4 +1,6 @@
-//! Chromium is not in the app: the person enables it in Settings, and this
+//! Chromium is not in the app unless it was built or installed into it
+//! (crate::cef_layout, the bundled layout: then this has nothing to do and
+//! `status` says `bundled`). Otherwise the person enables it in Settings, and this
 //! downloads the pinned CEF build into the app's data folder (`set_home`,
 //! `<app home>/chromium`), checks it against the hash fixed here, and unpacks
 //! the framework only. `remove` deletes it again.
@@ -115,7 +117,7 @@ pub fn frameworks_dir(home: &Path) -> PathBuf {
     build_dir(home).join("Fireflies Chromium.app/Contents/Frameworks")
 }
 
-pub const FRAMEWORK: &str = "Chromium Embedded Framework.framework";
+pub use crate::cef_layout::FRAMEWORK;
 
 /// Whether the pinned framework is unpacked in place.
 pub fn installed(home: &Path) -> bool {
@@ -156,7 +158,8 @@ fn sizes(home: &Path, installed: bool) -> (u64, u64) {
 }
 
 /// For `nativeViewCapabilities().chromium` (Settings reads it):
-/// `{ available, installed, version, phase, done, total, error, engineBytes, dataBytes }`.
+/// `{ available, installed, bundled, version, phase, done, total, error, engineBytes, dataBytes }`.
+/// `bundled`: Chromium is inside the app (installed, nothing to download or remove).
 pub fn status() -> Value {
     let Some(a) = archive() else {
         return json!({ "available": false });
@@ -173,16 +176,18 @@ pub fn status() -> Value {
         Phase::Failed(m) => ("failed", Some(m.clone())),
     };
     let done = std::fs::metadata(part_path(&home, &a)).map(|m| m.len()).unwrap_or(0);
-    let installed = installed(&home);
+    let bundled = crate::cef_layout::this_app_bundled().is_some();
+    let installed = bundled || installed(&home);
     json!({
         "available": true,
         "installed": installed,
+        "bundled": bundled,
         "version": CEF_VERSION.split('+').next_back().unwrap_or(CEF_VERSION).trim_start_matches("chromium-"),
         "phase": name,
         "done": done,
         "total": a.size,
         "error": error,
-        "engineBytes": sizes(&home, installed).0,
+        "engineBytes": if bundled { 0 } else { sizes(&home, installed).0 },
         "dataBytes": sizes(&home, installed).1,
     })
 }
@@ -191,7 +196,7 @@ pub fn status() -> Value {
 pub fn install() -> Result<(), String> {
     let a = archive().ok_or("Chromium isn't offered on this computer")?;
     let home = home().ok_or("Chromium has no folder")?;
-    if installed(&home) {
+    if installed(&home) || crate::cef_layout::this_app_bundled().is_some() {
         return Ok(());
     }
     {

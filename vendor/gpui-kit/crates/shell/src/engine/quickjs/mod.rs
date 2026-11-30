@@ -4555,6 +4555,31 @@ impl ShellRuntime {
         });
     }
 
+    /// HERDR: delivers one phase of a long press to a script handler: where
+    /// the finger is now and where it came down.
+    pub(crate) fn dispatch_long_press(
+        self: &Rc<Self>,
+        id: CallbackId,
+        event: &gpui::LongPressEvent,
+        bounds: Option<gpui::Bounds<gpui::Pixels>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let position = event.position;
+        let start = event.start_position;
+        let touch_phase = touch_phase_name(event.phase);
+        self.dispatch_simple_event(id, "long press", window, cx, move |ctx| {
+            let payload = Object::new(ctx.clone())?;
+            payload.set("touch_phase", touch_phase)?;
+            set_pointer_geometry(ctx, &payload, position, bounds)?;
+            let start_position = Object::new(ctx.clone())?;
+            start_position.set("x", f32::from(start.x))?;
+            start_position.set("y", f32::from(start.y))?;
+            payload.set("start_position", start_position)?;
+            Ok(payload)
+        });
+    }
+
     /// The lifetime checks, scope entry and job drain every dispatch shares,
     /// with only the payload left to the caller.
     ///
@@ -7639,6 +7664,7 @@ impl ShellRuntime {
                 "on_drop",
                 "on_scroll_wheel",
                 "on_pinch",
+                "on_long_press",
                 "on_action",
                 "key_context",
                 "aria_level",
@@ -8644,6 +8670,7 @@ impl ShellRuntime {
             | "on_drop"
             | "on_scroll_wheel"
             | "on_pinch"
+            | "on_long_press"
             | "tab_bar"
             | "empty_group"
             | "drop_indicator"
@@ -10644,6 +10671,7 @@ fn callback_op_name(method: &str) -> Option<&'static str> {
         "on_drop" => "on_drop",
         "on_scroll_wheel" => "on_scroll_wheel",
         "on_pinch" => "on_pinch",
+        "on_long_press" => "on_long_press",
         "on_item_click" => "on_item_click",
         "on_item_secondary_click" => "on_item_secondary_click",
         "on_resize" => "on_resize",
