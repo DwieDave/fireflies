@@ -220,7 +220,7 @@ test("usage: ? lists every key; the toolbar's last control is ? keys", () => {
   const keys = taken(() => { const u = surface(usage.default, ["key"], { keysShown: false }); return (e, cx) => u.key(e, cx); });
   expect(keys).toEqual(expect.arrayContaining(["r", "p", "?"]));
   expect(unnamed(usage.KEYS, keys)).toEqual([]);
-  const u: any = surface(usage.default, ["toolbar", "providers"], { keysShown: false });
+  const u: any = surface(usage.default, ["toolbar", "plainBar", "status", "providers"], { keysShown: false });
   expect(texts(u.toolbar(theme, null, null)).slice(-2)).toEqual(["?", "keys"]);
 });
 

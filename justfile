@@ -231,6 +231,8 @@ test:
     bun test scripts/notifications-hook.test.ts
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
+    # The usage pane by layout: nocturne pinned to integrate's trees in every state, plain cards with no checker, sky, candle, moon or sheep (its own process: stands in for gpui).
+    bun test scripts/usage-look.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
     bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
