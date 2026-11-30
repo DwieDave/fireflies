@@ -44,11 +44,14 @@ export interface Host {
   /** run(name, args): herdr's and the kit's Commands, in one list. */
   readonly runs: [string, any][];
   readonly notes: unknown[];
+  /** Every hc and program run, through herdr or the deck's services. */
+  readonly hcs: (readonly string[])[];
+  readonly execs: (readonly string[])[];
 }
 
 export const newHost = (): Host => ({
   props: null, layout: layouts.nocturne, layoutName: "nocturne", store: new Map(), terminals: [], spaces: [], panes: [], focused: null,
-  platform: "macos", zoom: 0.9, exec: () => NONE, hc: () => NONE, opened: [], closed: [], runs: [], notes: [],
+  platform: "macos", zoom: 0.9, exec: () => NONE, hc: () => NONE, opened: [], closed: [], runs: [], notes: [], hcs: [], execs: [],
 });
 
 let looks = 0;
@@ -60,8 +63,14 @@ export const use = (host: Host, name: string) => {
   host.layoutName = `${name}-${looks}`;
 };
 
+/** How a test file draws: with this file's recorders (draw-record.ts), or
+ *  with dialog-stubs.ts' (imported first, they stand in for gpui already). */
+export interface StandInOptions {
+  readonly gpui?: boolean;
+}
+
 /** herdr, gpui-kit and gpui-base as stand-ins over `host` (once per test file); `extra`: more of herdr. */
-export function standIn(host: Host, extra: Record<string, unknown> = {}) {
+export function standIn(host: Host, extra: Record<string, unknown> = {}, options: StandInOptions = {}) {
   mock.module("herdr", () => ({
     theme: () => theme,
     props: () => host.props,
@@ -70,7 +79,7 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}) {
     window: () => ({ platform: host.platform }),
     shared: (k: string) => (k === "layout" ? host.layoutName : host.store.get(k) ?? null),
     setShared: (k: string, v: any) => { host.store.set(k, v); return null; },
-    openOverlay: (spec: unknown) => { host.opened.push(spec); return `o${host.opened.length + 10}`; },
+    openOverlay: (spec: unknown) => { host.opened.push(spec); return `ov${host.opened.length}`; },
     closeOverlay: (id: unknown) => { host.closed.push(id); return null; },
     run: (name: string, args: unknown) => { host.runs.push([name, args]); return null; },
     terminals: () => host.terminals,
@@ -83,10 +92,20 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}) {
     appHome: () => "/tmp/none",
     notify: (note: unknown) => { host.notes.push(note); return null; },
     // nocturne's jobs.ts and prompt.ts (the strip's side) call these.
-    hc: (args: readonly string[]) => Promise.resolve(host.hc(args)),
-    exec: (command: string, args: readonly string[], options?: { readonly cwd?: string; readonly on?: string | null }) => Promise.resolve(host.exec(command, args, options)),
+    hc: (args: readonly string[]) => {
+      host.hcs.push(args);
+
+      return Promise.resolve(host.hc(args));
+    },
+    exec: (command: string, args: readonly string[], options?: { readonly cwd?: string; readonly on?: string | null }) => {
+      host.execs.push([command, ...args]);
+
+      return Promise.resolve(host.exec(command, args, options));
+    },
     ...extra,
   }));
+  if (options.gpui === false) return;
+
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
   mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex"), ScrollHandle: { new: () => ({ scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }) } }));
   (globalThis as any).window = { paint_path: make("paint_path") };
@@ -99,8 +118,16 @@ export function scriptsServices(host: Host) {
     run: (name, args) => Effect.sync(() => { host.runs.push([name, args ?? {}]); }),
     next: Queue.take(said),
   }));
-  const exec = execTest((command, args, options) => host.exec(command, args, options));
-  const hc = hcTest((args) => host.hc(args));
+  const exec = execTest((command, args, options) => {
+    host.execs.push([command, ...args]);
+
+    return host.exec(command, args, options);
+  });
+  const hc = hcTest((args) => {
+    host.hcs.push(args);
+
+    return host.hc(args);
+  });
   const look = { spaces: () => host.spaces, panes: () => host.panes, focused: () => host.focused, terminals: () => host.terminals };
   const notify = notifyTest();
   const layer = Layer.mergeAll(commands, exec.layer, hc.layer, sharedTest(host.store).layer, workspaceTest(look).layer, notify.layer);

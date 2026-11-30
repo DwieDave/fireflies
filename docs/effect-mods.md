@@ -1043,6 +1043,38 @@ scripts/fixtures/pip/nocturne.json). What a read of it showed, and what closed e
 | Its own copy of nocturne's `dither()` | main.ts | the look library's `fill` and `lit` |
 | Nothing tested the events, the key commands, the timers or close: the tests built players with `Object.create` and called methods | scripts/pip.test.ts | copies made through `init` on the stand-in: events and commands through queues, the clock moved by the test, close checked (21 tests, the old ones kept) |
 
+**Wave 2: scripts, done (2026-11-30).** The script runner in the Effect
+pass: its 388 findings fixed, its guard.ts, guards.ts and here.ts gone. What
+it decodes is Schema: its props, its shared keys (`scripts.deck`,
+`scripts.prompts`, `scripts.recent`, `scripts.found` entry by entry,
+`scripts.flake`, `scripts.handover`), the terminals and the strip's records
+(`TerminalSchema`, which keeps every field and label the strip wrote), the job
+queue (`listOf`), the manifests' JSON (`looseJson(schema)`) and `nix flake
+show`'s two shapes. The probe and `nix flake show` run through `Exec`, `hc
+read` and the password bar's ctrl-c through `Hc`, the App Management opener
+through `Exec`, the folder for a deck opened without one is the kit's
+`here`. Each copy attaches in `init` (fx.ts): the folder's read, the command
+loop, the beat, the focus retries, an ask's expiry and the step-aside after a
+move are runs on it, ended by `close()`. The job queue is still written at once
+(not as an effect of the deck's): a job has to be there before the deck closes.
+Its tests (scripts-*.test.ts) run on scripts/scripts-host.ts with no async
+code (nocturne's jobs.ts and prompt.ts, which the runs tests drive, are
+waited on with `Effect.tryPromise` at that edge); nocturne's draws are
+integrate's in eight states (scripts/fixtures/scripts/nocturne.json). What a
+read of it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| An ended run's output that hc couldn't read showed "(its output is gone)", the reason dropped (`.catch(() => null)`) | actions.ts `showOutput` | "(its output can't be read: …)" with hc's words; a run the core no longer has is still "gone" (test) |
+| The App Management opener and the password bar's ctrl-c swallowed a failure (`.catch(() => null)`) | bars.ts | runs on the copy's runtime: a failure is a toast titled Scripts (test) |
+| The command loop, the 1 s beat and the focus retries were `cx.spawn` / `cx.timer`, and `close()` (async) ended none of them | main.ts | runs on the copy's runtime; `close()` ends them (test) |
+| One script kept in another shape dropped the folder's whole remembered list | state.ts `FOUND` | `listOf`: that script alone is left out |
+| Manifests' JSON and `nix flake show` walked by hand (`getOwnPropertyDescriptor`), `JSON.parse` in a `try` that swallowed everything | guards.ts, detect.ts, nix.ts | Schemas (`Record(String, Json)`, `looseJson(schema)` giving an `Option`) |
+| Its own copy of "the folder for a pane opened without one" | here.ts | the kit's `here` |
+| A pane's slot from `Date.now()` and `Math.random()`; the beat, the handover and an ask read the wall clock | place.ts, main.ts, actions.ts | the runtime's Clock and Random (`nowMs`, `randomId`) |
+| A zoom that isn't positive could size the deck by it (`settings().zoom \|\| 1`) | place.ts `unzoom` | a zoom that isn't positive is 1 |
+| Terminal escapes stripped character by character | state.ts `plain` | one pattern |
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's

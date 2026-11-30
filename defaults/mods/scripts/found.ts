@@ -33,26 +33,33 @@ export const lookForScripts = (v: ScriptsDeck): Act => Effect.gen(function* () {
     return;
   }
 
-  yield* Exec.use((x) => x.run("sh", ["-c", PROBE], { cwd: folder, on: v.on, timeout: 15000 })).pipe(Effect.matchEffect({
-    onFailure: (e) => Effect.sync(() => { v.failed = e.message; }),
-    onSuccess: (r) => found(v, folder, r.stdout),
+  const flake = yield* Exec.use((x) => x.run("sh", ["-c", PROBE], { cwd: folder, on: v.on, timeout: 15000 })).pipe(Effect.matchEffect({
+    onFailure: (e) => Effect.sync(() => {
+      v.failed = e.message;
+
+      return false;
+    }),
+    onSuccess: (r) => found(v, r.stdout),
   }));
+
   v.looking = false;
   yield* redraw;
+
+  // The list shows meanwhile: the flake's evaluation is the same run's next step (a fork would end with this one).
+  if (flake) yield* evalFlake(v, folder);
 });
 
-/** What the probe printed: the folder's scripts, its flake's in the background, the last one again if asked. */
-const found = (v: ScriptsDeck, folder: string, stdout: string): Act => Effect.gen(function* () {
+/** What the probe printed: the folder's scripts, the last one again if asked. True: the folder has a flake to evaluate. */
+const found = (v: ScriptsDeck, stdout: string): Effect.Effect<boolean, never, ScriptsApp | ViewServices> => Effect.gen(function* () {
   const probe = parseProbe(stdout);
 
   v.sys = probe.sys;
   v.base = detect(probe);
   v.failed = null;
   yield* mergeFound(v);
-
-  if (probe.ls.has("flake.nix")) yield* Effect.forkChild(evalFlake(v, folder));
-
   yield* runAgain(v);
+
+  return probe.ls.has("flake.nix");
 });
 
 /** nocturne.scripts-again: the last script picked here, picked again. */

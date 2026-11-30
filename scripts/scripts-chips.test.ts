@@ -5,36 +5,36 @@
 // runs. Ending a running one (stop, again) asks first. Every chip's click and
 // key, and the row's widths in the deck. Stand-ins for gpui and herdr
 // (mock.module is process-wide: this file runs alone).
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, beforeEach } from "bun:test";
 import { find, texts, theme, cx as mkcx } from "./dialog-stubs.ts";
+import { Effect } from "effect";
+import { newHost, scriptsServices, standIn, until } from "./scripts-host.ts";
 
-const st: any = {};
-mock.module("herdr", () => ({
-  props: () => st.props, theme: () => theme, settings: () => ({ zoom: 0.9 }), window: () => ({ platform: "macos" }),
-  shared: (k: string) => st.shared[k] ?? null, setShared: (k: string, v: unknown) => { st.shared[k] = v; },
-  run: (name: string, args?: any) => { st.runs.push([name, args]); return null; },
-  closeOverlay: (id: unknown) => { st.closed.push(id); }, openOverlay: () => "o9", notify: () => null,
-  keys: () => [], spaces: () => [], panes: () => [], terminals: () => st.terms, agents: () => [], focused: () => null,
-  hc: async (a: string[]) => { st.hc.push(a); return { code: 1, stdout: "" }; }, home: () => "/h", appHome: () => "/tmp/none", exec: async () => ({ code: 1, stdout: "", stderr: "" }),
-  nextCommand: () => new Promise(() => {}), readTextFile: async () => null, writeTextFile: async () => null, layout: () => null,
-}));
+const host = newHost();
+
+standIn(host, { theme: () => theme }, { gpui: false });
 
 const term = (address: string, name: string, live: boolean, extra: any = {}) => ({
   address, state: live ? "running" : "finished", exit_code: live ? null : 0, created_ms: Date.now() - 15000, finished_ms: live ? null : Date.now(),
   labels: { "nocturne.script": `nix:${name}`, "nocturne.script.name": name, "nocturne.script.runner": "nix", "nocturne.script.cmd": `run ${name}`, "nocturne.script.folder": "/src" }, ...extra,
 });
 beforeEach(() => {
-  Object.assign(st, { shared: {}, runs: [], closed: [], hc: [], props: { overlay: "d1" },
-    terms: [term("t1", "build", true), term("t2", "switch homelab", false)] });
+  host.store.clear();
+  host.runs.length = 0;
+  host.closed.length = 0;
+  host.hcs.length = 0;
+  host.props = { overlay: "d1" };
+  host.terminals = [term("t1", "build", true), term("t2", "switch homelab", false)];
 });
 
-const deck = await import("../defaults/mods/scripts/main.ts");
+const deck: typeof import("../defaults/mods/scripts/main.ts") = require("../defaults/mods/scripts/main.ts");
 const { default: Deck } = deck;
-const { CHIP, CHIPS_W, ASK_MS } = await import("../defaults/mods/scripts/state.ts");
-const { JOBS } = await import("../defaults/mods/scripts/runs.ts");
-const menus = await import("../defaults/mods/scripts/run-menu.ts");
+const { CHIP, CHIPS_W, ASK_MS }: typeof import("../defaults/mods/scripts/state.ts") = require("../defaults/mods/scripts/state.ts");
+const { JOBS }: typeof import("../defaults/mods/scripts/runs.ts") = require("../defaults/mods/scripts/runs.ts");
+const menus: typeof import("../defaults/mods/scripts/run-menu.ts") = require("../defaults/mods/scripts/run-menu.ts");
 
 function open() {
+  deck.useServices(scriptsServices(host).layer);
   const d: any = new Deck();
   const c = mkcx();
   c.timer = { after() {}, every() {} };
@@ -48,7 +48,7 @@ function open() {
 const k = (name: string, mods: any = {}) => ({ key: name, key_char: name.length === 1 ? name : null, modifiers: { shift: false, control: false, platform: false, alt: false, ...mods } });
 const press = (o: any, name: string, mods: any = {}) => { o.draw(); o.d.onKey(k(name, mods), o.c, o.d.items); };
 const click = (o: any, id: string) => { const el: any = find(o.draw(), id); expect(el).toBeDefined(); el.calls.on_click[0]({}, o.c); };
-const jobs = () => (st.shared[JOBS] ?? []).map((j: any) => j.steps.map((s: any) => s.hc[0]).join("+"));
+const jobs = () => ((host.store.get(JOBS) as any) ?? []).map((j: any) => j.steps.map((s: any) => s.hc[0]).join("+"));
 
 // ---- the chips
 
@@ -89,10 +89,10 @@ test("watch: a running one floats its terminal (click and w); an ended one shows
   let o = open();
   o.d.cursor = 0;
   click(o, "w-0");
-  expect(st.runs).toEqual([["terminal.peek", { terminal: "t1", float: true }]]);
+  expect(host.runs).toEqual([["terminal.peek", { terminal: "t1", float: true }]]);
   o = open(); o.d.cursor = 0;
   press(o, "w");
-  expect(st.runs.at(-1)).toEqual(["terminal.peek", { terminal: "t1", float: true }]);
+  expect(host.runs.at(-1)).toEqual(["terminal.peek", { terminal: "t1", float: true }]);
   o = open(); o.d.cursor = 1;
   click(o, "w-1");
   expect(o.d.output?.r?.address).toBe("t2");
@@ -100,7 +100,7 @@ test("watch: a running one floats its terminal (click and w); an ended one shows
 
 test("remove: an ended run goes at once (click, x, cmd-⌫)", () => {
   for (const how of ["click", "x", "cmd-backspace"]) {
-    st.shared = {};
+    host.store.clear();
     const o = open();
     o.d.cursor = 1;
     if (how === "click") click(o, "d-1");
@@ -112,7 +112,7 @@ test("remove: an ended run goes at once (click, x, cmd-⌫)", () => {
 
 test("stop asks first: the chip says stop?, a second press stops it (click or x), another run's press doesn't count", () => {
   for (const how of ["click", "x", "cmd-backspace"]) {
-    st.shared = {};
+    host.store.clear();
     const o = open();
     o.d.cursor = 0;
     const go = () => (how === "click" ? click(o, "s-0") : how === "x" ? press(o, "x") : press(o, "backspace", { platform: true }));
@@ -145,7 +145,7 @@ test("the question lapses after ASK_MS: a late second press asks again", () => {
 
 test("again: an ended run starts again at once (click, R, cmd-r); a running one asks, as it's stopped first", () => {
   for (const how of ["click", "R", "cmd-r"]) {
-    st.shared = {};
+    host.store.clear();
     const o = open();
     o.d.cursor = 1;
     if (how === "click") click(o, "a-1");
@@ -153,7 +153,7 @@ test("again: an ended run starts again at once (click, R, cmd-r); a running one 
     else press(o, "r", { platform: true });
     expect(jobs()).toEqual(["rm+run"]);
   }
-  st.shared = {};
+  host.store.clear();
   const o = open();
   o.d.cursor = 0;
   press(o, "r", { shift: true });
@@ -178,7 +178,7 @@ test("a run's menu: m under the cursor's run, a right-click at the press; its en
   const menuKey = (name: string, mods: any = {}) => menus.runMenuKey(o.d, o.d.runMenu, k(name, mods), o.c);
   menuKey("escape");
   expect(o.d.runMenu).toBeNull();
-  expect(st.closed).toEqual([]);
+  expect(host.closed).toEqual([]);
   // A right press 30 px into the first run's row, 10 down: the menu just past it; x (remove? no: t1 runs: stop asks).
   find(o.draw(), "run-0").calls.on_mouse_down[1]({ position: { x: 0, y: 0 }, local_position: { x: 27, y: 9 } }, o.c);
   expect(o.d.cursor).toBe(0);
@@ -248,14 +248,19 @@ test("an ended run's output draws, and its ‹ back takes the list back", () => 
 });
 
 test("a switch's password bar draws; cancel presses ctrl-c in the run and closes the window", () => {
-  st.props = { overlay: "pw1", password: "t5", name: "switch homelab" };
+  host.props = { overlay: "pw1", password: "t5", name: "switch homelab" };
+  deck.useServices(scriptsServices(host).layer);
   const d: any = new Deck();
   const c = mkcx();
   d.init({}, c);
   const r: any = d.render();
   expect(texts(r)).toContain("switch homelab");
   find(r, "pw-cancel")!.calls.on_click[0]({}, c);
-  expect(st.hc).toEqual([["keys", "t5", "ctrl+c"]]);
-  expect(st.closed).toEqual(["pw1"]);
-  expect(st.shared["scripts.prompts"]).toEqual({ t5: { closed: true } });
+  expect(host.closed).toEqual(["pw1"]);
+  expect(host.store.get("scripts.prompts")).toEqual({ t5: { closed: true } });
+
+  // ctrl-c goes through the deck's Hc, on the copy's runtime.
+  return Effect.runPromise(Effect.andThen(until(() => host.hcs.length > 0), Effect.sync(() => {
+    expect(host.hcs).toEqual([["keys", "t5", "ctrl+c"]]);
+  })));
 });
