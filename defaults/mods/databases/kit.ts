@@ -181,8 +181,10 @@ export const litRow = (t: Theme, el: Element, active: boolean): Element => (dith
  *  rounded, the theme's hover under the pointer). */
 export function chip(t: Theme, id: string, label: string | Element, on: boolean, action: (cx: Context) => void, color?: Color | null): Element {
   const art = dithered();
+
   const base = h_flex().id(id).relative().h(byLook(20, 22)).px(7).flex_none().items_center().text_size(byLook(11, 12)).cursor_pointer()
     .text_color(on ? t.foreground : color ?? t.muted);
+
   const hovered = art ? base.hover((s) => s.text_color(t.foreground)) : base.rounded(6).hover((s) => s.text_color(t.foreground).bg(t.hover));
 
   return hovered

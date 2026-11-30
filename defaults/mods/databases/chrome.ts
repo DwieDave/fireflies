@@ -49,8 +49,18 @@ function connParts(t: Theme, v: DbView, narrow: boolean): Element {
     });
 }
 
-/** The top bar's controls: where the window's ✕ is, the move (opening.ts): ◧ into a pane, from a pane ⧉ out to a window; ↻; ✕ in a window. */
-function controls(t: Theme, v: DbView): { readonly move: Element; readonly refresh: Element; readonly close: Element } {
+/** The top bar's controls, each with its hover. */
+interface Controls {
+  /** Where the window's ✕ is, the move (opening.ts): ◧ into a pane, from a pane ⧉ out to a window. */
+  readonly move: Element;
+  /** ↻: read it again. */
+  readonly refresh: Element;
+  /** ✕: a window's close. */
+  readonly close: Element;
+}
+
+/** The top bar's controls (see Controls). */
+function controls(t: Theme, v: DbView): Controls {
   const win = isWindow(v);
 
   return {
@@ -114,6 +124,7 @@ function keyBar(t: Theme, v: DbView): Element {
     Match.when("editor", () => "Query"),
     Match.orElse(() => PANEL_NAME[v.panel]),
   );
+
   // Nocturne's caps; a plain layout's name as written.
   const word = dithered() ? Str.toUpperCase(named) : named;
 
