@@ -337,6 +337,10 @@ test:
     bun test scripts/scripts-touch.test.ts
     # the usage pane on a phone: the sheet at 393x852 in both looks (the sky as the head, the providers as chips, the candle over the moon at the phone's width, ⋯ read again), every key given a place, the desktop's trees as recorded before (scripts/usage-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
     bun test scripts/usage-touch.test.ts
+    # the notifications on a phone: the overview and the question dialog as sheets at 393x852 in both looks (requests as rows by group, a tap opens one in full with its answers in the bar, a hold its menu), every key given a place, the desktop's trees as recorded before (scripts/notifications-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
+    bun test scripts/notifications-touch.test.ts
+    # the agent graph on a phone: the sheet at 393x852 in both looks (the sessions as chips, the graph fitted to the width, a tap opens a node's details as a sheet, a hold its menu, ⋯ the session's acts), every key given a place, the desktop's trees as recorded before (scripts/agent-graph-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
+    bun test scripts/agent-graph-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.

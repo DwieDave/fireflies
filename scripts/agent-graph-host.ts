@@ -15,6 +15,11 @@ import type { Schema } from "effect";
 import { Redraw } from "@fireflies/kit";
 import type { ViewFx } from "@fireflies/kit";
 import { commandsTest, execTest, filesTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { DESKTOP } from "@fireflies/kit";
+import type { DeviceInfo } from "@fireflies/kit";
+
+export { InputStandIn, byId, callOf, flat, handler, idOf, kids, make, texts, tree } from "./views-record.ts";
+export type { Rec } from "./views-record.ts";
 
 interface Result {
   readonly code: number;
@@ -31,6 +36,8 @@ export interface Host {
   layout: unknown;
   layoutName: string | null;
   platform: string;
+  /** What herdr's device() answers (a phone in the touch tests). */
+  device: DeviceInfo;
   spaces: unknown[];
   panes: unknown[];
   terminals: unknown[];
@@ -42,7 +49,7 @@ export interface Host {
 /** A host with nothing in it, on Nocturne's look, zoom 1. */
 export const newHost = (theme: unknown): Host => ({
   shared: {}, props: null, theme, settings: { zoom: 1, ui_font_family: "Departure Mono" },
-  layout: { scrim: { dither: true }, corners: "square" }, layoutName: "nocturne", platform: "macos",
+  layout: { scrim: { dither: true }, corners: "square" }, layoutName: "nocturne", platform: "macos", device: DESKTOP,
   spaces: [], panes: [], terminals: [], focused: null, commands: [],
 });
 
@@ -54,6 +61,7 @@ export function agentsHerdr(host: Host): Record<string, (...a: any[]) => unknown
     settings: () => host.settings,
     layout: () => host.layout,
     window: () => ({ platform: host.platform }),
+    device: () => host.device,
     shared: (k: string) => (k === "layout" ? host.layoutName : host.shared[k] ?? null),
     setShared: (k: string, v: unknown) => { host.shared[k] = v; return null; },
     spaces: () => host.spaces, panes: () => host.panes, terminals: () => host.terminals, focused: () => host.focused,
