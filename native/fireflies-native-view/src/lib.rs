@@ -19,6 +19,8 @@ mod page;
 #[cfg(all(target_os = "macos", feature = "chromium"))]
 pub mod chromium;
 pub mod cef_install;
+// Where Chromium's framework and helpers live, and whether its sandbox can run (no CEF).
+pub mod cef_layout;
 // Chromium's DevTools in a pane: the frontend's WebSocket to the page (no CEF).
 pub mod devtools;
 #[cfg(target_os = "macos")]
@@ -614,6 +616,11 @@ pub fn capabilities() -> Value {
     // Chromium: whether this build has it, and its download (Settings follows it).
     let mut chromium = cef_install::status();
     chromium["built"] = json!(cfg!(feature = "chromium"));
+    // Whether it runs sandboxed (null until it starts; crate::cef_layout).
+    #[cfg(all(target_os = "macos", feature = "chromium"))]
+    {
+        chromium["sandbox"] = crate::chromium::sandbox_state();
+    }
     json!({ "interface": INTERFACE, "platform": std::env::consts::OS, "available": cfg!(target_os = "macos"), "kinds": kinds, "chromium": chromium })
 }
 

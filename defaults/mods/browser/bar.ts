@@ -192,7 +192,10 @@ export function webView(view: Browser, t: Theme, tab: Tab, start: string): Eleme
 
   // A Chromium page under a dialog is dimmed by its opacity, so what's drawn
   // under it shows through: the placeholder only while there's no page yet.
-  if (chromium && !tab.page.loading && (tab.page.href !== null && tab.page.href !== "")) return el.child(div().flex_1());
+  if (chromium && !tab.starting && !tab.page.loading && (tab.page.href !== null && tab.page.href !== "")) return el.child(div().flex_1());
 
-  return el.child(blankPage(view, t, tab.page.loading ? "Loading…" : "", tab.page.href));
+  // The run's first Chromium view waits for Chromium's start (a second or two).
+  const title = chromium && tab.starting ? "Starting Chromium…" : tab.page.loading ? "Loading…" : "";
+
+  return el.child(blankPage(view, t, title, tab.page.href));
 }

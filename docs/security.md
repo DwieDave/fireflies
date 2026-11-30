@@ -44,6 +44,20 @@ On macOS the installer and updater verify certificate-signed bundles and preserv
 Apple notarization is tested separately; it is not required for publishing a release.
 Do not assume every download is notarized or signed.
 
+## Chromium web panes and their sandbox
+
+Chromium pages (web panes in the Chromium engine, macOS) run in Chromium's own processes, helpers beside its framework.
+Those processes are meant to run in CEF's macOS sandbox: a page that breaks its renderer still can't read your files.
+The sandbox only works where Chromium sits inside the app, `Fireflies.app/Contents/Frameworks/` (the framework and five `Fireflies Helper` apps), because the seatbelt profile Chromium gives its helpers lets them read the app bundle and little else.
+
+- A build with Chromium inside the app runs it sandboxed: `scripts/install-fork-macos` puts it there when it builds with Chromium (`FIREFLIES_CHROMIUM_BUNDLE=0` leaves it out), and so does a nix build that bundles it. The app is then about 340 MB larger.
+- Chromium downloaded from Settings → Web lives in the app home (`<app home>/chromium`), outside the app, and runs **without** the sandbox: its helpers couldn't load their framework inside it.
+- Every start says which in the app's log and in `<app home>/chromium/profile/chromium.log` (`Chromium runs in its sandbox` or `Chromium runs WITHOUT its sandbox: <why>`). `native.debug` and `nativeViewCapabilities().chromium.sandbox` say it too (`{ on, why }`).
+- `FIREFLIES_CHROMIUM_NO_SANDBOX=1` in the app's environment turns the sandbox off, for when it breaks pages.
+- If a sandboxed start dies before Chromium has run 15 seconds (Chromium ends the app when its GPU process can't start), the file `<app home>/chromium/sandbox-trial` stays behind, and the next start runs without the sandbox and says so. Delete the file to try the sandbox again.
+
+Chromium keeps its own profile (logins, cookies, cache) in `<app home>/chromium/profile`, never your Chrome profile, and stores cookies without the login keychain (`--use-mock-keychain`): they are protected by your account's file permissions, like the rest of the app home.
+
 ## Telemetry
 
 Fireflies collects and sends no usage data: no reports, no install ID.

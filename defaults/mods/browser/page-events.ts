@@ -73,6 +73,9 @@ export const WebEventSchema = Schema.Union([
   event(["web.mediaUnsupported"], MediaDataSchema),
   eventOpt(["pip.start"], Schema.Struct({ result: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) })),
   event(["pip.snapped"], Schema.Struct({ on: Schema.Boolean })),
+  // A Chromium view waits for Chromium's start (the first in a run), then is made.
+  eventOpt(["chromium.starting"], Schema.Struct({})),
+  event(["chromium.started"], Schema.Struct({ ok: Schema.Boolean, error: maybe(Schema.String) })),
   eventOpt(["view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
 ]);
 
@@ -177,6 +180,14 @@ function loadFailed(tab: Tab, d: LoadError) {
   }
 }
 
+/** Chromium starts for this tab's view (the run's first): the placeholder says so until
+ *  it has; a start that failed says why in the error line. */
+function chromiumStart(tab: Tab, e: Extract<WebEvent, { event: "chromium.starting" | "chromium.started" }>) {
+  tab.starting = e.event === "chromium.starting";
+
+  if (e.event === "chromium.started" && !e.data.ok) tab.error = `Chromium didn't start: ${e.data.error ?? "no reason given"}`;
+}
+
 /** What a web view's event does to its tab, the bar and the pane. */
 export function onEvent(view: Browser, e: WebEvent, cx: Context) {
   // Each tab's view says its id; a closed tab's last words go nowhere.
@@ -185,6 +196,11 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
   if (tab === undefined) return;
 
   switch (e.event) {
+    case "chromium.starting":
+    case "chromium.started":
+      chromiumStart(tab, e);
+
+      return;
     // A Chromium page wants media Chromium can't play here (media.ts).
     case "web.mediaUnsupported":
       mediaUnsupported(view, tab, e.data, cx);

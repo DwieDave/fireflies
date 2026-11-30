@@ -1447,6 +1447,36 @@ test("engine: the chip reopens the page in WebKit; t opens the pane's engine, a 
   expect(viewsOf(view.render()).find(([id]: any) => id === view.tab.id)?.[1].kind).toBe("web");
 });
 
+test("engine: while Chromium starts its tab says so under the view, then loads; a start that fails says why", () => {
+  reset();
+  app.chromium = true;
+  const { view, cx, mod } = webPane({ props: { slot: "e1", url: "https://a.example/", engine: "chromium" } });
+  // What the views send, read as the mod reads them.
+  for (const e of [{ id: "web", event: "chromium.starting" }, { id: "web", event: "chromium.started", data: { ok: false, error: "x" } }]) expect(mod.parseEvent(JSON.stringify(e))?.event).toBe(e.event);
+  expect(mod.parseEvent(JSON.stringify({ id: "web", event: "chromium.started", data: {} }))).toBeUndefined();
+  expect(strings(view.render())).not.toContain("Starting Chromium…");
+  view.onEvent({ id: "web", event: "chromium.starting", data: {} }, cx);
+  expect(strings(view.render())).toContain("Starting Chromium…");
+  view.onEvent({ id: "web", event: "chromium.started", data: { ok: true, error: null } }, cx);
+  view.onEvent({ id: "web", event: "load.start", data: { href: "https://a.example/", loading: true } }, cx);
+  let text = strings(view.render());
+  expect(text).not.toContain("Starting Chromium…");
+  expect(text).toContain("Loading…");
+  // Loaded: nothing under the page (a dimmed Chromium page shows what's under it).
+  view.onEvent({ id: "web", event: "load.finish", data: { href: "https://a.example/", loading: false } }, cx);
+  expect(strings(view.render())).not.toContain("Loading…");
+  // A start that failed: no more waiting, the reason in the error line.
+  view.onEvent({ id: "web", event: "chromium.starting", data: {} }, cx);
+  view.onEvent({ id: "web", event: "chromium.started", data: { ok: false, error: "can't load the Chromium framework" } }, cx);
+  text = strings(view.render());
+  expect(text).not.toContain("Starting Chromium…");
+  expect(text.join(" ")).toContain("Chromium didn't start: can't load the Chromium framework");
+  // A WebKit tab never says it.
+  view.tab.engine = "webkit";
+  view.tab.starting = true;
+  expect(strings(view.render())).not.toContain("Starting Chromium…");
+});
+
 test("engine: a tab's engine survives a restart; browser.open takes one", () => {
   let m = Tabs.single("https://a.example/", 0.9, "chromium");
   [m] = Tabs.open(m, "https://b.example/", { engine: "webkit" });

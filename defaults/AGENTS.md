@@ -2459,7 +2459,9 @@ The main ones:
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
-- Chromium for web panes (macOS, this fork): not part of the app until the person enables it in
+- Chromium for web panes (macOS, this fork): inside the app when it was built or installed with it
+  (`Fireflies.app/Contents/Frameworks`: `nativeViewCapabilities().chromium.bundled`, installed,
+  nothing to download), else not part of the app until the person enables it in
   Settings → Web, which runs `chromium.install`: it downloads the pinned CEF build (about 135 MB)
   into `<app home>/chromium`, checks it against the hash the app pins, and unpacks the framework
   (about 330 MB on disk); a cut or cancelled download (`chromium.cancel`) resumes on the next
@@ -2476,9 +2478,19 @@ The main ones:
   media element's own; `nosource`, a source with nothing playable in it; `drm`, a refused
   DRM request: all `sure`; `probe`, it asked for H.264 or AAC, heard no, then a play
   started and nothing played for 8 s: likely). The browser follows `chromium_video`.
-  Building with Chromium: the app's `chromium` cargo feature (off by default; it needs the
-  pinned CEF archive's headers as `CEF_PATH`, cmake and ninja), and the
-  `fireflies-cef-helper` executable beside the app's own.
+  Chromium starts with the run's first Chromium view, on a later turn than the frame that asked
+  for it (so the mod's children under the view show first): that view gets `chromium.starting`,
+  then `chromium.started { ok, error }` and is made when its mod draws again. With `web_engine`
+  `"chromium"` it starts by itself a few seconds after the app. A new Chromium page stays
+  see-through until it has painted (the mod's children show under it), then fades in.
+  Its pages run in CEF's sandbox only when Chromium is inside the app; the downloaded one runs
+  without it (docs/security.md). `nativeViewCapabilities().chromium.sandbox` says which once it
+  runs (`{ on, why }`, null before), as does the app's log; `FIREFLIES_CHROMIUM_NO_SANDBOX=1`
+  turns it off. Building with Chromium: the app's `chromium` cargo feature (off by default; it
+  needs the pinned CEF archive's headers as `CEF_PATH`, cmake and ninja), and the
+  `fireflies-cef-helper` executable beside the app's own; `fireflies-cef-helper
+  --fireflies-bundle <App.app> <Chromium Embedded Framework.framework> [bundle id]` puts the
+  framework and helper apps into an app (what `scripts/install-fork-macos` runs).
 - Native views (this fork, interface native-view/0): `native.debug` (every native view's frame,
   visibility, focus, content state and recent events), `native.call {key, action, args?}`
   (one whitelisted action, key `<copy>:<id>`). A web view takes a `zoom` prop
