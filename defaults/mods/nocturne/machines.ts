@@ -11,13 +11,14 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { setShared, shared, window as appWindow } from "herdr";
+import { window as appWindow } from "herdr";
 import * as herdrAll from "herdr";
 import type { AgentInfo, SpaceInfo, Theme } from "herdr";
 import { dither, navRing } from "./kit.ts";
 import type { Nav } from "./nav.ts";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
 import { Schema } from "effect";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The chosen machine: { machine } (null: this one); absent: all of them. */
 export const MACHINE_KEY = sharedKey("nocturne.machine", Schema.NullOr(Schema.Struct({ machine: Schema.NullOr(Schema.String) })));
@@ -68,14 +69,14 @@ export function machineTags(names: readonly Machine[]): Map<Machine, string> {
 
 /** The stored choice if that machine is offered, else undefined (all). */
 export function chosenMachine(names: readonly Machine[]): Machine | undefined {
-  const kept = readShared(shared, MACHINE_KEY, null);
+  const kept = readNow(MACHINE_KEY, null);
 
   return kept && names.includes(kept.machine) ? kept.machine : undefined;
 }
 
 /** Chooses a machine (undefined: all). */
 export function chooseMachine(machine: Machine | undefined): void {
-  writeShared(setShared, MACHINE_KEY, machine === undefined ? null : { machine });
+  writeNow(MACHINE_KEY, machine === undefined ? null : { machine });
 }
 
 /** The filter as this draw sees it, from the draw's spaces and agents (no other request than machines()). */

@@ -29,7 +29,7 @@ import type { AsyncContext, Context, Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
-import { theme, props, run, exec, home, spaces, panes, focused, shared, setShared, openOverlay, closeOverlay, pickFolder } from "herdr";
+import { theme, props, run, exec, home, spaces, panes, focused, setShared, openOverlay, closeOverlay, pickFolder } from "herdr";
 import type { ExecResult, SpaceInfo, Theme } from "herdr";
 import { dither, eyebrow, keyedSpec, spaceFolder } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
@@ -40,7 +40,8 @@ import { FOOT, HEAD, ROW, fieldBox, pickRow, pickerFoot, pickerHead, sayNow } fr
 import type { PickRow } from "./newspace-draw.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared, listOf } from "@fireflies/kit";
+import { sharedKey, listOf } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** shared() key: the folders spaces were made in or attached to here, newest first. */
 export const RECENT = "nocturne.recent-folders";
@@ -95,10 +96,10 @@ export function openSpacePicker({ at = null, space = null, wasOpen = false, repl
   // The dock (dock.ts) keeps no folder: nothing attaches it, from any menu or palette.
   if (space != null && space !== "" && isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.id === space)))) return null;
 
-  const open = readShared(shared, OPEN_KEY, null);
+  const open = readNow(OPEN_KEY, null);
 
   if (open?.id != null && open?.id !== "") {
-    writeShared(setShared, OPEN_KEY, null);
+    writeNow(OPEN_KEY, null);
     closeOverlay(open.id);
 
     // The same picker asked for again: that closes it. Another one replaces it.
@@ -113,14 +114,14 @@ export function openSpacePicker({ at = null, space = null, wasOpen = false, repl
     ? { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, at, height: HEAD + LIST_MAX + 4 * SEC + FOOT + 12, props }
     : keyedSpec({ mod: "nocturne", kind: "dialog", frame: "none", width: WIDTH, props }));
 
-  writeShared(setShared, OPEN_KEY, { id, space: space ?? null });
+  writeNow(OPEN_KEY, { id, space: space ?? null });
 
   return id;
 }
 
 /** A new-space picker is open ("+ new" stays lit; not for one attaching a space). */
 export const pickerOpen = (): boolean => {
-  const open = readShared(shared, OPEN_KEY, null);
+  const open = readNow(OPEN_KEY, null);
 
   return Boolean(open?.id) && (open?.space == null || open?.space === "");
 };
@@ -236,14 +237,14 @@ export default class NewSpace {
 
     const overlay = overlayNow();
 
-    if (readShared(shared, OPEN_KEY, null)?.id === overlay) writeShared(setShared, OPEN_KEY, null);
+    if (readNow(OPEN_KEY, null)?.id === overlay) writeNow(OPEN_KEY, null);
 
     if (overlay != null && overlay !== "") closeOverlay(overlay);
   }
 
   /** The overlay is going (esc, a click beside it, a pick). */
   closing(): void {
-    if (readShared(shared, OPEN_KEY, null)?.id === overlayNow()) writeShared(setShared, OPEN_KEY, null);
+    if (readNow(OPEN_KEY, null)?.id === overlayNow()) writeNow(OPEN_KEY, null);
   }
 
   // ---- the folders
@@ -378,7 +379,7 @@ export default class NewSpace {
 
     const list = sources({
       here: f.here != null && f.here !== "" ? { path: f.here, branch: f.hereBranch ?? null } : null,
-      spaces: f.spaces, near: f.near, recent: this.space != null ? [] : readShared(shared, RECENT_KEY, []), home: this.home, git: f.git,
+      spaces: f.spaces, near: f.near, recent: this.space != null ? [] : readNow(RECENT_KEY, []), home: this.home, git: f.git,
     });
 
     const now = this.space != null ? spaceFolder(this.space, panes()) : null;
@@ -562,7 +563,7 @@ export default class NewSpace {
       run("space.new", newArgs(folder, name, this.home));
     }
 
-    if (folder != null && folder !== "" && (this.on == null || this.on === "")) setShared(RECENT, remember(readShared(shared, RECENT_KEY, []), folder));
+    if (folder != null && folder !== "" && (this.on == null || this.on === "")) setShared(RECENT, remember(readNow(RECENT_KEY, []), folder));
 
     this.close();
   }

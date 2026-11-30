@@ -3,7 +3,7 @@
 // app's commands under the palette's names, what's focused or waiting now, every
 // layout; the commands that stay out (OUT) and why; the key bound to each.
 
-import { commands, layouts, run, window as win, panes, terminals, updates } from "herdr";
+import { commands, layouts, run, window as win, panes, updates } from "herdr";
 import type { PaneInfo } from "herdr";
 import { here, chromiumReady } from "./panels.ts";
 import { gitOpen } from "./git.ts";
@@ -13,7 +13,7 @@ import type { Binding } from "./keymap.ts";
 
 import { openEntries } from "./palette-open.ts";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { isTerminal } from "./schemas.ts";
+import { terminalsNow } from "./draw.ts";
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 
@@ -416,7 +416,7 @@ function stateEntries(): Entry[] {
     out.push({ name: "pane.move", args: {}, group: "Pane", title: "Move this pane to a new tab", words: "pane move tab own detach break out" });
   }
 
-  const all = Arr.filter(terminals(), (x) => isTerminal(x));
+  const all = terminalsNow();
   const term = h.terminal != null && h.terminal !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === h.terminal)) : null;
 
   if (term != null) {

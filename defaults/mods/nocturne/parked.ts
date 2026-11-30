@@ -11,15 +11,14 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, theme, shared } from "herdr";
+import { panes, props, theme } from "herdr";
 import { dither, pip, navRing } from "./kit.ts";
 import { CURSOR_KEY } from "./nav.ts";
 import { mark, middleCloses, paneMenu, paneName } from "./header.ts";
 import type { MiddleHeld } from "./header.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, Schema } from "effect";
-import { readShared } from "@fireflies/kit";
-
+import { readNow } from "./draw.ts";
 
 /** A chip's props from the app: its pane. */
 const ChipPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String) });
@@ -42,7 +41,7 @@ export default class Parked {
 
     if (p == null) return div();
 
-    const c = readShared(shared, CURSOR_KEY, null);
+    const c = readNow(CURSOR_KEY, null);
     const on = c?.region === "parked" && c.pane === p.pane;
     const lit = this.hovered || on;
     const st = p.status;

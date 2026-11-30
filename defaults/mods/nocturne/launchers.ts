@@ -26,11 +26,12 @@
 // herdr as a namespace (as scratchpad.ts): the tests that stand in for it without its files
 // calls still load Nocturne; a read that can't run leaves the list as it was.
 import * as herdr from "herdr";
-import { run, shared, setShared } from "herdr";
+import { run } from "herdr";
 import * as fs from "fs/promises";
 import type { Panel } from "./panels.ts";
 import { Array as Arr, String as Str, Schema, Option } from "effect";
-import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 const LauncherSchema = Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
@@ -47,7 +48,7 @@ const sameLaunchers = Schema.toEquivalence(LAUNCHERS.schema);
 
 /** The launchers last read. */
 export function launchers(): readonly Launcher[] {
-  return readShared(shared, LAUNCHERS, []);
+  return readNow(LAUNCHERS, []);
 }
 
 /** A mod folder's name as Fireflies takes it (no hidden ones, no paths). */
@@ -68,7 +69,7 @@ export async function readLaunchers(): Promise<void> {
     found.push({ ...l, mod });
   }
 
-  if (!sameLaunchers(found, launchers())) writeShared(setShared, LAUNCHERS, found);
+  if (!sameLaunchers(found, launchers())) writeNow(LAUNCHERS, found);
 }
 
 /** A new pane's or tab's slot (the mod finds its own pane by it). */

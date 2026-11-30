@@ -39,7 +39,7 @@ import { div, svg, image } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, MouseMoveEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, theme, shared, setShared, layout, focused, nextCommand } from "herdr";
+import { spaces, panes, run, theme, layout, focused, nextCommand } from "herdr";
 import type { SpaceInfo, TabInfo, Theme } from "herdr";
 import { statusMark } from "./winged.ts";
 import { byKey, dither, spaceFolder, givenName, dropBelow, navRing, toolGround, toolHover, TOOL_LOOK, pinTab } from "./kit.ts";
@@ -68,7 +68,7 @@ import type { Gap, StakeAt } from "./tabdrag.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Predicate } from "effect";
-import { readShared, writeShared } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 const chrome = (n: string) => `mods/workspace-chrome/${n}.svg`;
 
@@ -419,7 +419,7 @@ export default class Tabs {
       // "+ new" in its own block (newbutton.ts) draws its own ring.
       : this.cursor === "tab-new" && newButtonNode() != null ? { region: "new", item: "tab-new" } : null;
 
-    if (JSON.stringify(want) !== JSON.stringify(readShared(shared, CURSOR_KEY, null))) writeShared(setShared, CURSOR_KEY, want);
+    if (JSON.stringify(want) !== JSON.stringify(readNow(CURSOR_KEY, null))) writeNow(CURSOR_KEY, want);
   }
 
   /** Is the cursor on this control of the strip's own row? */

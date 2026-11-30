@@ -16,12 +16,13 @@
 // A bare path (`nocturne.reveal:/abs/x`) works too; `~/` is the home; this
 // computer's paths only. The files pane's menu runs nocturne.reveal.
 
-import { spaces, panes, focused, run, shared, setShared, exec, notify, home, window as appWindow } from "herdr";
+import { spaces, panes, focused, run, exec, notify, home, window as appWindow } from "herdr";
 import type { PaneInfo } from "herdr";
 import { folderCandidates } from "./folders.ts";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { tilde } from "./folderlist.ts";
-import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 const MOD = "file-tree";
 const WIDTH = 280;
@@ -66,7 +67,7 @@ export function toggleFiles(): void {
 
 /** Closes the panel; the keyboard goes back to where it came from. */
 function closeFiles(open: PaneInfo): void {
-  const from = readShared(shared, FROM_KEY, null);
+  const from = readNow(FROM_KEY, null);
   const had = focused()?.pane === open.pane;
 
   run("pane.close", { pane: open.pane });
@@ -86,7 +87,7 @@ export function focusFiles(): void {
     return;
   }
 
-  writeShared(setShared, FROM_KEY, here);
+  writeNow(FROM_KEY, here);
 
   if (open == null) {
     toggleFiles(); // the new pane is focused and takes the keyboard itself

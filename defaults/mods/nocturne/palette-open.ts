@@ -20,7 +20,7 @@ import { TOASTS, toastKey } from "./toast.ts";
 import { updateShown, dismissUpdate } from "./screens.ts";
 import type { Entry, EntryArgs } from "./palette-entries.ts";
 import { Array as Arr, Option, String as Str } from "effect";
-import { writeShared } from "@fireflies/kit";
+import { writeNow } from "./draw.ts";
 
 // The scratchpad is a panel too (panels.ts): its pick runs nocturne.scratchpad(-tab), opened by the sidebar's copy.
 const BIND: ReadonlyMap<string, string> = new Map([["files", "nocturne.files"], ["git", "nocturne.git"], ["diff", "nocturne.diff"], ["worktrees", "nocturne.worktrees"], ["github", "nocturne.github"], ["scratchpad", "nocturne.scratchpad"], ["databases", "nocturne.databases"]]);
@@ -135,7 +135,7 @@ function agentAndSpaceEntries(h: Here): Entry[] {
     out.push({ name: "nocturne", args: { worktree: "new" }, group: "Space", icon: "git-branch", title: "New worktree…",
       words: "git branch checkout folder space worktree add", go: () => openWorktrees({ space: space.id, action: "new" }) });
     out.push({ name: "nocturne", args: { space: "folder" }, group: "Space", icon: "folder", title: "Change this space's folder…",
-      words: "space folder directory attach repo cwd", go: () => writeShared(setShared, EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: Date.now() }) });
+      words: "space folder directory attach repo cwd", go: () => writeNow(EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: Date.now() }) });
   }
 
   return out;

@@ -16,7 +16,7 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, run, theme, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
+import { keys, run, theme, props, closeOverlay, openOverlay, window as win } from "herdr";
 import type { Theme } from "herdr";
 import { dither, eyebrow } from "./kit.ts";
 import type { Binding } from "./keymap.ts";
@@ -25,7 +25,8 @@ import type { Listed } from "./palette-entries.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, decodeJsonOption } from "@fireflies/kit";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow } from "./draw.ts";
 
 // Fixed heights, so the list keeps one height while you move.
 const SHOWN = 12;
@@ -194,7 +195,7 @@ export default class Palette {
         command: { name: "mod.clone", args: {} },
       } });
     } else {
-      run(e.name, e.name === "layout.clone" ? { name: readShared(shared, LAYOUT, null) ?? "main" } : e.args);
+      run(e.name, e.name === "layout.clone" ? { name: readNow(LAYOUT, null) ?? "main" } : e.args);
     }
   }
 

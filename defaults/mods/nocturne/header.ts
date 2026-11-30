@@ -29,7 +29,7 @@ import { div, svg } from "gpui-kit";
 import type { Context, Element, MouseButtonEvent, Size } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, InputState } from "gpui-base";
-import { panes, spaces, props, run, theme, home, shared, setShared, keys } from "herdr";
+import { panes, spaces, props, run, theme, home, keys } from "herdr";
 import type { PaneInfo, Status, Theme } from "herdr";
 import { NAME_PANE, openMenu } from "./menu.ts";
 import { statusMark } from "./winged.ts";
@@ -42,7 +42,9 @@ import { openEqualize } from "./equalize.ts";
 import { launchers, launcherIcon } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
+import { titlesKey } from "./schemas.ts";
 
 /** A pane as a header draws it: a pane (panes()), or a pane-less terminal (peek.ts). */
 export interface HeaderPane {
@@ -157,7 +159,7 @@ function viewerName(p: HeaderPane): string | null {
 
   const slot = pr.slot;
 
-  return (slot && readShared(shared, sharedKey(`${p.mod}.titles`, mapOf(Schema.String)), new Map()).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
+  return (slot && readNow(titlesKey(p.mod ?? ""), new Map()).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
 }
 
 const CHROME = (n: string) => `mods/workspace-chrome/${n}.svg`;
@@ -212,7 +214,7 @@ const NAME_ASK = sharedKey(NAME_PANE, Schema.NullOr(Schema.Struct({ terminal: Sc
 
 /** Asks this pane's header to name its terminal in place (as the menu's Rename). */
 export function renamePane(p: Pick<HeaderPane, "terminal"> | null | undefined): void {
-  if (p?.terminal != null && p?.terminal !== "") writeShared(setShared, NAME_ASK, { terminal: p.terminal, at: Date.now() });
+  if (p?.terminal != null && p?.terminal !== "") writeNow(NAME_ASK, { terminal: p.terminal, at: Date.now() });
 }
 
 /** A header control: an icon or a text, its tooltip, what it does. */
@@ -276,7 +278,6 @@ const HeaderPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String
 
 const isHeaderProps = Schema.is(HeaderPropsSchema);
 
-
 export default class Header {
   hovered = false;
   /** A middle press on the bar, until it's let go (middleCloses). */
@@ -302,7 +303,7 @@ export default class Header {
     input.on("submit", (_e, later) => this.name(input.value(), later));
     // The pane menu (another copy of this mod) asks through shared(NAME_PANE);
     // a request from before this header was made is old.
-    this.nameAsked = readShared(shared, NAME_ASK, null)?.at ?? null;
+    this.nameAsked = readNow(NAME_ASK, null)?.at ?? null;
     // Only a lazygit pane shows git state; every other header stays idle.
     this.poll(cx);
     cx.timer.every(4000, (later) => this.poll(later));
@@ -366,7 +367,7 @@ export default class Header {
 
   /** Starts naming when the pane menu asked about this pane, once per request. */
   answerNaming(p: HeaderPane): void {
-    const ask = readShared(shared, NAME_ASK, null);
+    const ask = readNow(NAME_ASK, null);
 
     if (ask == null || ask.at === this.nameAsked) return;
 
@@ -448,7 +449,7 @@ export default class Header {
 
   /** The tab strip's keyboard cursor in this header: the control's id, else null. */
   cursor(p: HeaderPane): string | null {
-    const c = readShared(shared, CURSOR_KEY, null);
+    const c = readNow(CURSOR_KEY, null);
 
     return c?.region === "head" && c.pane === p.pane ? (c.item ?? null) : null;
   }
@@ -500,7 +501,7 @@ export default class Header {
 
     // The pane menu's Rename is answered just after this render, from a task:
     // a render can't start the field and draw again (sky.ts does the same).
-    const ask = readShared(shared, NAME_ASK, null);
+    const ask = readNow(NAME_ASK, null);
 
     if (ask != null && ask.at !== this.nameAsked) {
       cx.timer.after(0, (later) => {

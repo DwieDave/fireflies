@@ -34,7 +34,7 @@ import { div, svg, image } from "gpui-kit";
 import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, knownAgents, openOverlay, closeOverlay, props, window as appWindow, keys, shared, setShared } from "herdr";
+import { theme, spaces, knownAgents, openOverlay, closeOverlay, props, window as appWindow, keys } from "herdr";
 import type { Theme } from "herdr";
 import { ART, LOGO, dither, eyebrow, keyedSpec } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
@@ -45,7 +45,8 @@ import { openSpacePicker } from "./newspace.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
+import { sharedKey, mapOf } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
@@ -124,8 +125,8 @@ export function shortcut(name: string, section = "global"): string {
 export const OPEN = "nocturne.newOpen";
 const OPEN_KEY = sharedKey(OPEN, Schema.NullOr(Schema.String));
 
-const destNow = (): Dest => (readShared(shared, DEST, null) === "tab" ? "tab" : "pane");
-const showMissing = () => readShared(shared, MISSING_KEY, null) === true;
+const destNow = (): Dest => (readNow(DEST, null) === "tab" ? "tab" : "pane");
+const showMissing = () => readNow(MISSING_KEY, null) === true;
 const CONTEXT = "NocturneNew";
 const FLIP = "nocturne_new::flip";
 const CLOSE = "nocturne_new::close";
@@ -230,10 +231,10 @@ export interface NewMenuOpening {
  *  `wasOpen`: "+ new" was lit when pressed (tabs.ts tool): the press closed
  *  the menu already, or closes it now; either way it stays closed. */
 export function openNewMenu({ centered = false, at = null, wasOpen = false }: NewMenuOpening = {}): void {
-  const open = readShared(shared, OPEN_KEY, null);
+  const open = readNow(OPEN_KEY, null);
 
   if (open != null && open !== "") {
-    writeShared(setShared, OPEN_KEY, null);
+    writeNow(OPEN_KEY, null);
     closeOverlay(open);
 
     return;
@@ -255,11 +256,11 @@ export function openNewMenu({ centered = false, at = null, wasOpen = false }: Ne
       ? { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, height: MOST, at, props }
       : { mod: "nocturne", kind: "popup", frame: "none", width: WIDTH, height: MOST, props });
 
-  writeShared(setShared, OPEN_KEY, id);
+  writeNow(OPEN_KEY, id);
 }
 
 /** The menu is open (the strip lights "+ new" and drops its tooltip). */
-export const newMenuOpen = (): boolean => Boolean(readShared(shared, OPEN_KEY, null));
+export const newMenuOpen = (): boolean => Boolean(readNow(OPEN_KEY, null));
 
 // The menu at its tallest (layout px); past it the body scrolls. Four rows of tiles (Processes,
 // Databases and a launcher fill the fourth) with the agents a machine has: 640 and a tile row, which
@@ -275,13 +276,13 @@ export function menuHeight(agents: readonly KnownAgent[], show = showMissing()):
 }
 
 /** The agents a machine ("": this one) last reported, as the menu keeps them. */
-export const lastKnownAgents = (machine: string): readonly KnownAgent[] => readShared(shared, KNOWN, new Map()).get(machine) ?? [];
+export const lastKnownAgents = (machine: string): readonly KnownAgent[] => readNow(KNOWN, new Map()).get(machine) ?? [];
 
 /** How tall the menu is for the agents it last found on the shown space's machine. */
 export function newMenuHeight(): number {
   const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? "";
 
-  return menuHeight(readShared(shared, KNOWN, new Map()).get(machine) ?? []);
+  return menuHeight(readNow(KNOWN, new Map()).get(machine) ?? []);
 }
 
 /** The menu's overlay, from its props. */
@@ -309,7 +310,7 @@ export default class NewMenu {
   init(_props: Props | undefined, cx: Context): void {
     const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? null;
 
-    this.agents = readShared(shared, KNOWN, new Map()).get(machine ?? "") ?? [];
+    this.agents = readNow(KNOWN, new Map()).get(machine ?? "") ?? [];
     this.cursor = 0;
 
     const handle = cx.focus_handle();
@@ -340,7 +341,7 @@ export default class NewMenu {
         const found = Arr.filter((await knownAgents({ on: machine })), (a) => isKnownAgent(a));
 
         this.agents = found;
-        writeShared(setShared, KNOWN, new Map(readShared(shared, KNOWN, new Map())).set(machine ?? "", found));
+        writeNow(KNOWN, new Map(readNow(KNOWN, new Map())).set(machine ?? "", found));
       } catch {
         this.failed = true;
       }
@@ -357,7 +358,7 @@ export default class NewMenu {
 
   /** The overlay is going (any way: a pick, esc, a click beside it, cmd-n). */
   closing(): void {
-    if (readShared(shared, OPEN_KEY, null) === overlayNow()) writeShared(setShared, OPEN_KEY, null);
+    if (readNow(OPEN_KEY, null) === overlayNow()) writeNow(OPEN_KEY, null);
   }
 
   /** Flips where new things land (Tab, or its action). Once per press. */
@@ -365,7 +366,7 @@ export default class NewMenu {
     if (Date.now() - this.flipped < 80) return;
 
     this.flipped = Date.now();
-    writeShared(setShared, DEST, destNow() === "tab" ? "pane" : "tab");
+    writeNow(DEST, destNow() === "tab" ? "pane" : "tab");
     cx.notify();
   }
 
@@ -375,7 +376,7 @@ export default class NewMenu {
     if (x == null || x.off === true) return;
 
     if (x.kind === "missing") {
-      writeShared(setShared, MISSING_KEY, !showMissing());
+      writeNow(MISSING_KEY, !showMissing());
       // The cursor stays on the row (it moves down as the agents show).
       this.keep = x.id;
       cx?.notify();
@@ -445,7 +446,7 @@ export default class NewMenu {
         .on_mouse_down("left", stop)
         .on_click((_e: ClickEvent, cx: Context) => {
           cx.stop_propagation();
-          writeShared(setShared, DEST, id);
+          writeNow(DEST, id);
           cx.notify();
         })
         .when(on, (el) => el.child(dither(edge(t), 1)).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)))

@@ -13,11 +13,12 @@
 // it's typed there), nor without a prompt (sudo took a cached password, or
 // Touch ID's own dialog asks). The strip's timer calls watchPrompts.
 
-import { hc, terminals, shared, setShared, openOverlay, closeOverlay } from "herdr";
+import { hc, openOverlay, closeOverlay } from "herdr";
 import type { OverlaySpec } from "herdr";
 import { Array as Arr, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
+import { sharedKey, mapOf } from "@fireflies/kit";
 import { LabelsSchema } from "./schemas.ts";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
 
 /** A copy of ../scripts/nix.ts SUDO_PROMPT (a mod can't import another's files). */
 export const SUDO_PROMPT = "password to activate (sudo): ";
@@ -34,7 +35,7 @@ type PromptWindow = typeof PromptWindowSchema.Type;
 const PROMPTS_KEY = sharedKey(PROMPTS, mapOf(PromptWindowSchema));
 
 /** The small windows now, by run address. */
-const promptsNow = (): Map<string, PromptWindow> => new Map(readShared(shared, PROMPTS_KEY, new Map()));
+const promptsNow = (): Map<string, PromptWindow> => new Map(readNow(PROMPTS_KEY, new Map()));
 
 /** A window's overlay id, if it has one open. */
 const idOf = (w: PromptWindow | undefined): string | null => (w != null && "id" in w ? w.id : null);
@@ -77,7 +78,7 @@ let busy = false;
 
 /** Opens and closes the small windows for the live switch runs' prompts. */
 export async function watchPrompts(): Promise<void> {
-  const live = Arr.filter(Arr.filter(terminals(), (t) => isRun(t)), (t) => (t.labels?.["nocturne.script.plan"] ?? "") !== "");
+  const live = Arr.filter(Arr.filter(terminalsNow(), (t) => isRun(t)), (t) => (t.labels?.["nocturne.script.plan"] ?? "") !== "");
 
   if (busy || (live.length === 0 && promptsNow().size === 0)) return;
 
@@ -96,18 +97,18 @@ export async function watchPrompts(): Promise<void> {
         if (mine != null || t.floating === true) continue;
 
         // Claimed before it opens, so another copy of the strip doesn't open one too.
-        writeShared(setShared, PROMPTS_KEY, now.set(t.address, { id: null }));
+        writeNow(PROMPTS_KEY, now.set(t.address, { id: null }));
 
         const id = openOverlay(promptOverlay(t.address, t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"]));
 
-        writeShared(setShared, PROMPTS_KEY, promptsNow().set(t.address, { id }));
+        writeNow(PROMPTS_KEY, promptsNow().set(t.address, { id }));
       } else {
         const id = idOf(mine);
 
         if (id != null && id !== "") {
           closeOverlay(id);
           now.delete(t.address);
-          writeShared(setShared, PROMPTS_KEY, now);
+          writeNow(PROMPTS_KEY, now);
         }
       }
     }
@@ -124,7 +125,7 @@ export async function watchPrompts(): Promise<void> {
       left.delete(a);
     }
 
-    if (gone.length !== 0) writeShared(setShared, PROMPTS_KEY, left);
+    if (gone.length !== 0) writeNow(PROMPTS_KEY, left);
   } finally {
     busy = false;
   }

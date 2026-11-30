@@ -13,14 +13,14 @@
 
 import { div, svg } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
-import { terminals, openOverlay, closeOverlay, shared, setShared, exec } from "herdr";
+import { openOverlay, closeOverlay, exec } from "herdr";
 import type { Theme } from "herdr";
 import { ART, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
 import { Array as Arr, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
-import { isTerminal } from "./schemas.ts";
+import { sharedKey } from "@fireflies/kit";
 import type { Terminal } from "./schemas.ts";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
 
 /** The deck's two tabs. */
 const DeckTabSchema = Schema.Literals(["procs", "ports"]);
@@ -56,15 +56,15 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
   const open = procsOpen();
 
   if (open != null && open !== "") {
-    const d = readShared(shared, DECK_KEY, null);
+    const d = readNow(DECK_KEY, null);
 
     if (tab != null && d != null && d.tab !== tab) {
-      writeShared(setShared, DECK_KEY, { ...d, want: tab, beat: Date.now() });
+      writeNow(DECK_KEY, { ...d, want: tab, beat: Date.now() });
 
       return;
     }
 
-    writeShared(setShared, DECK_KEY, null);
+    writeNow(DECK_KEY, null);
     closeOverlay(open);
 
     return;
@@ -79,13 +79,13 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
     ? { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
-  writeShared(setShared, DECK_KEY, { id, tab: tab ?? "procs", beat: Date.now() });
+  writeNow(DECK_KEY, { id, tab: tab ?? "procs", beat: Date.now() });
 }
 
 /** The open deck's overlay id, or null. The deck renews shared(DECK) every
  *  refresh, so a note left by an app restart doesn't swallow a press. */
 export function procsOpen(): string | null {
-  const d = readShared(shared, DECK_KEY, null);
+  const d = readNow(DECK_KEY, null);
 
   return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 6000 ? d.id : null;
 }
@@ -134,7 +134,7 @@ let reading = false;
 
 /** The strip's read of the count, at most every 10 s, and none while the deck reads it. */
 export async function readCount(now = Date.now()): Promise<void> {
-  const c = readShared(shared, COUNT_KEY, null);
+  const c = readNow(COUNT_KEY, null);
 
   if (reading === true || (c && now - (c.at ?? 0) < 10000)) return;
 
@@ -143,7 +143,7 @@ export async function readCount(now = Date.now()): Promise<void> {
   try {
     const r = await exec("sh", ["-c", PORTS_PROBE], { timeout: 10000 });
 
-    writeShared(setShared, COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, Arr.filter(terminals(), (t) => isTerminal(t))) });
+    writeNow(COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, terminalsNow()) });
   } catch {
     /* no count: the mark alone */
   } finally {
@@ -158,7 +158,7 @@ export function procsControl(t: Theme, tool: ToolButton): Element {
   readCount();
 
   const open = Boolean(procsOpen());
-  const n = readShared(shared, COUNT_KEY, null)?.n ?? 0;
+  const n = readNow(COUNT_KEY, null)?.n ?? 0;
   const tip = n !== 0 ? `Processes and ports · ${n} listening` : "Processes and ports";
   const mark = svg(`${ART}/tree.svg`).size(9).text_color(open ? t.accent : t.muted);
   const press = (e: MouseButtonEvent | undefined, wasOpen: boolean) => toggleProcs({ at: dropAt(e), wasOpen });

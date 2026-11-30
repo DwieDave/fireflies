@@ -17,10 +17,11 @@
 // "sslmode" how it asks for TLS (libpq's names: "disable" … "verify-full"; the databases mod
 // refuses another).
 
-import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
+import { openOverlay, closeOverlay, run } from "herdr";
 import { here } from "./panels.ts";
 import { String as Str, Schema, Option } from "effect";
-import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
 const WINDOW = sharedKey("databases.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
@@ -39,7 +40,7 @@ export type ConnectArgs = typeof ConnectArgsSchema.Type;
 
 /** The open window's overlay id, or null. */
 export function databasesOpen(): string | null {
-  const w = readShared(shared, WINDOW, null);
+  const w = readNow(WINDOW, null);
 
   return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
@@ -50,7 +51,7 @@ type DbProps = { folder: string | null; on: string | null; connect?: Omit<Connec
 function openWindow(props: DbProps): void {
   const id = openOverlay({ mod: "databases", kind: "window", key: "databases", frame: "none", scrim: true, width: 0.88, height: 0.88, resizable: { min: [520, 360] }, props });
 
-  writeShared(setShared, WINDOW, { id, beat: Date.now() });
+  writeNow(WINDOW, { id, beat: Date.now() });
 }
 
 /** The props a window opens with now (an attached space's folder, else the focused pane's). */
@@ -66,7 +67,7 @@ export function toggleDatabases(): void {
 
   if (open != null && open !== "") {
     closeOverlay(open);
-    writeShared(setShared, WINDOW, null);
+    writeNow(WINDOW, null);
 
     return;
   }

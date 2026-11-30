@@ -6,11 +6,12 @@
 // it's open in shared(WINDOW) and renews that every few seconds, so a stale
 // note (an app restart) doesn't swallow a press.
 
-import { openOverlay, closeOverlay, shared, setShared, spaces, panes } from "herdr";
+import { openOverlay, closeOverlay, spaces, panes } from "herdr";
 import { here } from "./panels.ts";
 import { spaceFolder } from "./kit.ts";
 import { Array as Arr, Option, Schema } from "effect";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The git window's note that it's open: its overlay, renewed every few seconds (the git mod writes it too). */
 const WINDOW = sharedKey("git.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite), folder: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
@@ -18,7 +19,7 @@ const FRESH = 10000;
 
 /** The open git window's overlay id, or null. */
 export function gitOpen(): string | null {
-  const w = readShared(shared, WINDOW, null);
+  const w = readNow(WINDOW, null);
 
   return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
@@ -44,7 +45,7 @@ export function toggleGit({ review = false, worktrees = null }: GitOpening = {})
 
   if (open != null && open !== "") {
     closeOverlay(open);
-    writeShared(setShared, WINDOW, null);
+    writeNow(WINDOW, null);
 
     return;
   }
@@ -62,7 +63,7 @@ export function toggleGit({ review = false, worktrees = null }: GitOpening = {})
 function openGitWindow(props: GitProps): void {
   const id = openOverlay({ mod: "git", kind: "window", key: "git", frame: "none", scrim: true, width: 0.88, height: 0.88, resizable: { min: [420, 300] }, props });
 
-  writeShared(setShared, WINDOW, { id, beat: Date.now(), folder: props.folder });
+  writeNow(WINDOW, { id, beat: Date.now(), folder: props.folder });
 }
 
 /** What openWorktrees is asked: for which space, and what to do. */
@@ -84,7 +85,7 @@ export function openWorktrees({ space = null, action = "open", branch, tab, argv
 
   if (open != null && open !== "") {
     closeOverlay(open);
-    writeShared(setShared, WINDOW, null);
+    writeNow(WINDOW, null);
   }
 
   const h = here();

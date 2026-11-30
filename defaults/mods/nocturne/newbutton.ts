@@ -15,20 +15,19 @@
 import { div } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme, shared, layout, run, settings } from "herdr";
+import { theme, layout, run, settings } from "herdr";
 import { dither, dropBelow, navRing, toolGround, toolHover } from "./kit.ts";
 import { openNewMenu, newMenuOpen, WIDTH as NEW_W } from "./newmenu.ts";
 import { CURSOR_KEY, isLayoutNode } from "./nav.ts";
 import type { LayoutNode } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { readShared } from "@fireflies/kit";
+import { readNow } from "./draw.ts";
 
 export const ROLE = "newbutton";
 
 // Room after the button, layout px: the main block's side padding, so its
 // edge lines up with the panes' right edge.
 const END = 8;
-
 
 /** The shown layout's tree, or null. */
 const tree = (): LayoutNode | null => {
@@ -79,7 +78,7 @@ export default class NewButton {
   render(): Element {
     const t = theme();
     const open = Boolean(newMenuOpen());
-    const ring = readShared(shared, CURSOR_KEY, null)?.region === "new";
+    const ring = readNow(CURSOR_KEY, null)?.region === "new";
 
     const button = h_flex().id("tab-new").relative().flex_none().h(24).px(7).items_center().text_size(11)
       .text_color(open ? t.foreground : t.muted)

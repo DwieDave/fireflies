@@ -26,7 +26,7 @@
 import { svg, div } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle } from "gpui-kit";
 import type { Props } from "gpui-shell";
-import { theme, props, run, terminals, keys, shared, setShared, spaces, panes, openOverlay, closeOverlay } from "herdr";
+import { theme, props, run, keys, spaces, panes, openOverlay, closeOverlay } from "herdr";
 import type { PaneInfo, SpaceInfo, TabInfo, Theme } from "herdr";
 import { keysView, keysKey, keysHeight } from "@fireflies/keyhelp";
 import { Popup, icon, popupHeight } from "./popup.ts";
@@ -42,8 +42,8 @@ import { HelpLineSchema } from "./nav.ts";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
-import { isTerminal } from "./schemas.ts";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
@@ -272,7 +272,7 @@ export function tabPinItems(t: Theme, tab: string): PopupItem[] {
  *  move it there whole (tab.move {id, space}), 1 to 9 keyed. A space's last tab
  *  says first that its space closes. */
 export function toSpaceRows(t: Theme, tab: string): PopupItem[] {
-  const m = tabMove(tab, spaces(), readShared(shared, SPACE_ROWS_KEY, []));
+  const m = tabMove(tab, spaces(), readNow(SPACE_ROWS_KEY, []));
 
   if (m == null || m.to.length === 0) return [];
 
@@ -349,17 +349,17 @@ export function openMenu(menu: MenuProps, { width = 220, centered = false, at = 
 const GIT_MENU_KEY = sharedKey("nocturne.git-menu", Schema.NullOr(Schema.String));
 
 /** The git mark's menu is open. */
-export const gitMenuOpen = (): boolean => Boolean(readShared(shared, GIT_MENU_KEY, null));
+export const gitMenuOpen = (): boolean => Boolean(readNow(GIT_MENU_KEY, null));
 
 /** Opens the git mark's menu, or closes it when it's open. `wasOpen`: it was
  *  open when the ▾ was pressed (tabs.ts tool): that press closed it already (a
  *  popup closes on any press beside it), or closes it now; either way it stays
  *  closed, as "+ new" does (newmenu.ts openNewMenu). */
 export function toggleGitMenu({ centered = false, at = null, wasOpen = false }: { readonly centered?: boolean; readonly at?: DropAt | null; readonly wasOpen?: boolean } = {}): void {
-  const open = readShared(shared, GIT_MENU_KEY, null);
+  const open = readNow(GIT_MENU_KEY, null);
 
   if (open != null && open !== "") {
-    writeShared(setShared, GIT_MENU_KEY, null);
+    writeNow(GIT_MENU_KEY, null);
     closeOverlay(open);
 
     return;
@@ -367,7 +367,7 @@ export function toggleGitMenu({ centered = false, at = null, wasOpen = false }: 
 
   if (wasOpen) return;
 
-  writeShared(setShared, GIT_MENU_KEY, openMenu({ tab: "git" }, { centered, at }));
+  writeNow(GIT_MENU_KEY, openMenu({ tab: "git" }, { centered, at }));
 }
 
 // The chrome's keys overview (role "keyshelp"): a dialog, since the sidebar,
@@ -436,7 +436,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
     return [
       item(t, "focus", "terminal", "Focus", "agent.focus", { terminal: address }),
-      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeShared(setShared, NAME_AGENT_KEY, { address, at: Date.now() }) },
+      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_AGENT_KEY, { address, at: Date.now() }) },
       ...pinItems(t, { pane: null, terminal: address }),
       ...(mine != null ? moveItems(t, mine.pane) : []),
       ...(mine != null ? [{ rule: true } as const, item(t, "close", "x", alone ? "Close pane & tab" : "Close pane", "pane.close", { pane: mine.pane }, t.blocked)] : []),
@@ -445,7 +445,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
   if (p?.tab === "space") {
     const id = tg.id ?? "";
-    const edit = (kind: SpaceEdit) => () => writeShared(setShared, EDIT_SPACE_KEY, { id, kind, at: Date.now() });
+    const edit = (kind: SpaceEdit) => () => writeNow(EDIT_SPACE_KEY, { id, kind, at: Date.now() });
 
     // The dock (dock.ts) stays tied to no folder and isn't deleted by a slip:
     // no folder, worktree or delete rows (`herdr-app do space.close` still closes it).
@@ -522,7 +522,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 /** A pane's menu ("pane": { pane, terminal }): rename, pin, dock, split, zoom,
  *  even out, park, right-clicks, send back, move, close. */
 function paneItems(t: Theme, tg: typeof MenuTargetSchema.Type): PopupItem[] {
-  const all = Arr.filter(terminals(), (x) => isTerminal(x));
+  const all = terminalsNow();
   const term = Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === tg.terminal));
   const parent = term?.parent != null && term?.parent !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === term.parent)) : undefined;
   // Once right-clicks go to the program, Shift+right-click still opens this menu.
@@ -534,7 +534,7 @@ function paneItems(t: Theme, tg: typeof MenuTargetSchema.Type): PopupItem[] {
   const pane = tg.pane ?? null;
 
   return [
-    ...(term != null ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeShared(setShared, NAME_PANE_KEY, { terminal: term.address, at: Date.now() }) }] : []),
+    ...(term != null ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_PANE_KEY, { terminal: term.address, at: Date.now() }) }] : []),
     // Any pane can be pinned to the top of the sky: an agent's, a shell's, a web page, an editor.
     ...pinItems(t, { pane, terminal: term != null ? term.address : null }),
     // A web pane's shown tab, on its own (its other tabs: their menu in the pane's strip).
@@ -583,7 +583,7 @@ export default class Menu {
     const p = props();
     const id = isOverlayId(p) ? p.overlay : null;
 
-    if (id !== null && readShared(shared, GIT_MENU_KEY, null) === id) writeShared(setShared, GIT_MENU_KEY, null);
+    if (id !== null && readNow(GIT_MENU_KEY, null) === id) writeNow(GIT_MENU_KEY, null);
   }
 }
 

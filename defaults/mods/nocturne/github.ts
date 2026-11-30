@@ -4,10 +4,11 @@
 // that every few seconds, so a stale note (an app restart) doesn't swallow a
 // press.
 
-import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
+import { openOverlay, closeOverlay, run } from "herdr";
 import { here } from "./panels.ts";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
 import { Schema } from "effect";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The GitHub window's note that it's open: its overlay, renewed every few seconds (the github mod writes it too). */
 const WINDOW = sharedKey("github.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
@@ -15,7 +16,7 @@ const FRESH = 10000;
 
 /** The open window's overlay id, or null. */
 export function githubOpen(): string | null {
-  const w = readShared(shared, WINDOW, null);
+  const w = readNow(WINDOW, null);
 
   return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
@@ -26,7 +27,7 @@ export function toggleGithub(): void {
 
   if (open != null && open !== "") {
     closeOverlay(open);
-    writeShared(setShared, WINDOW, null);
+    writeNow(WINDOW, null);
 
     return;
   }
@@ -47,7 +48,7 @@ function openWindow(form: FormAsk | null): void {
   const props = form != null ? { folder, on: h.on, ...form } : { folder, on: h.on };
   const id = openOverlay({ mod: "github", kind: "window", key: "github", frame: "none", scrim: true, width: 0.85, height: 0.85, resizable: { min: [520, 360] }, props });
 
-  writeShared(setShared, WINDOW, { id, beat: Date.now() });
+  writeNow(WINDOW, { id, beat: Date.now() });
 }
 
 /** nocturne.github-pr / nocturne.github-run (the palette, keys.json, the git

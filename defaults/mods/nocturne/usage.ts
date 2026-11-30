@@ -17,7 +17,7 @@
 import { div, svg } from "gpui-kit";
 import type { AsyncContext, ClickEvent, Color, Context, Element, MouseButtonEvent, Size } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, run, shared, setShared } from "herdr";
+import { spaces, panes, run } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
 import { Array as Arr, Clock, Effect, Option, String as Str, Schema } from "effect";
 import { localTime, redraw } from "@fireflies/kit";
@@ -29,7 +29,8 @@ import { runtime } from "./fx.ts";
 import { PROVIDERS, provider, pickProvider, lastUsage, usageNote, refreshUsage, windowName } from "@fireflies/usage-limits";
 import type { ProviderId, Usage, UsageServices, UsageWindow } from "@fireflies/usage-limits";
 import { edge } from "@fireflies/tones";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 const FOLDED = sharedKey("nocturne.usageFolded", Schema.Boolean);
 const TICK = "30 seconds";
@@ -138,7 +139,7 @@ export class UsageSection {
   }
 
   get folded(): boolean {
-    return readShared(shared, FOLDED, false);
+    return readNow(FOLDED, false);
   }
 
   /** The path: what's used in the tone of how close the limit is, and the plus where the clock is. */
@@ -257,7 +258,7 @@ export class UsageSection {
     const note = runtime.now(usageNote());
     const who = runtime.now(provider);
     const folded = this.folded;
-    const fold = () => writeShared(setShared, FOLDED, !folded);
+    const fold = () => writeNow(FOLDED, !folded);
     const foldOn = nav?.("usage-fold", "usage", { go: fold }) ?? false;
     const nums = d === null ? "" : Arr.join(Arr.flatMap([d.session, d.week], (w) => (w === null ? [] : [`${left(w)}%`])), " · ");
 

@@ -21,7 +21,7 @@ import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseB
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
-import { theme, props, closeOverlay, run, spaces, keys, commands, hc, setShared, shared, presentUpdateNotes, updates, nextCommand } from "herdr";
+import { theme, props, closeOverlay, run, spaces, keys, commands, hc, presentUpdateNotes, updates, nextCommand } from "herdr";
 import type { Status, Theme } from "herdr";
 import { rows } from "./keymap.ts";
 import type { KeyEntry, MapRow } from "./keymap.ts";
@@ -30,7 +30,8 @@ import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
@@ -45,18 +46,18 @@ const UPDATE_SHOWN = sharedKey("nocturne.update-shown", Schema.NullOr(Schema.Str
 
 /** Whether an update note is on show (not closed yet). */
 export const updateShown = (): boolean => {
-  const shown = readShared(shared, UPDATE_SHOWN, null);
+  const shown = readNow(UPDATE_SHOWN, null);
 
-  return Boolean(shown) && readShared(shared, DISMISSED, null) !== shown;
+  return Boolean(shown) && readNow(DISMISSED, null) !== shown;
 };
 
 /** Closes the update note on show (nocturne.update-close, or nocturne.toast-close with no toast). */
 export function dismissUpdate(): boolean {
-  const d = readShared(shared, UPDATE_SHOWN, null);
+  const d = readNow(UPDATE_SHOWN, null);
 
-  if (d == null || d === "" || readShared(shared, DISMISSED, null) === d) return false;
+  if (d == null || d === "" || readNow(DISMISSED, null) === d) return false;
 
-  writeShared(setShared, DISMISSED, d);
+  writeNow(DISMISSED, d);
 
   return true;
 }
@@ -182,7 +183,7 @@ export class Welcome {
   }
 
   done(outcome: "finished" | "skipped"): void {
-    writeShared(setShared, WELCOMED, outcome);
+    writeNow(WELCOMED, outcome);
     closeMe();
   }
 
@@ -680,9 +681,9 @@ export class UpdateNote {
     const p = isUpdateProps(raw) ? raw : {};
     const dismissal = p.dismissal ?? null;
 
-    if (p.label == null || p.label === "" || readShared(shared, DISMISSED, null) === dismissal) return div();
+    if (p.label == null || p.label === "" || readNow(DISMISSED, null) === dismissal) return div();
 
-    if (readShared(shared, UPDATE_SHOWN, null) !== dismissal) writeShared(setShared, UPDATE_SHOWN, dismissal);
+    if (readNow(UPDATE_SHOWN, null) !== dismissal) writeNow(UPDATE_SHOWN, dismissal);
 
     const link = (id: string, label: string, action: () => void) => div().id(id).px(6).h_full().flex().items_center().cursor_pointer().text_size(11).text_color(t.accent)
       .hover((s) => s.text_color(t.foreground)).on_click(() => action()).child(label);
@@ -703,7 +704,7 @@ export class UpdateNote {
         .hover((s) => s.text_color(t.foreground).bg(edge(t)))
         .on_mouse_down("left", (_e, cx) => {
           cx.stop_propagation();
-          writeShared(setShared, DISMISSED, dismissal);
+          writeNow(DISMISSED, dismissal);
         })
         .child(svg(W("x")).size(12))));
   }

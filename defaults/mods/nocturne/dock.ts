@@ -19,10 +19,11 @@
 // A new shell's terminal has no address until it's there: SHELL_KEY holds
 // { at, before } (the dock's panes when it was asked for) until the sky sees
 // a terminal pane in the dock that wasn't there before (newShell()), and pins it.
-import { spaces, run, shared, setShared, home, panes as panesNow } from "herdr";
+import { spaces, run, home, panes as panesNow } from "herdr";
 import type { PaneInfo, SpaceInfo } from "herdr";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** What to do in the dock once it's there: move a pane in, or open a web page,
  *  a files pane (at `path`, its slot `slot`: how its pin finds it) or a shell there. */
@@ -46,7 +47,7 @@ export const DOCK_NAME = "dock";
 export const MAKING = 10000;
 
 /** The dock's record now, or null. */
-const record = (): DockRecord | null => readShared(shared, DOCK, null);
+const record = (): DockRecord | null => readNow(DOCK, null);
 
 /** The dock's id from a record (DOCK_KEY), or null. */
 export const recordId = (rec: DockRecord | null): string | null => rec?.id || null;
@@ -113,7 +114,7 @@ export function act(id: string | null, next: DockThen | null): void {
   }
 
   if (next.kind === "shell") {
-    writeShared(setShared, SHELL, { at: Date.now(), before: Arr.map(dockPanes(id, spaces(), panesNow()), (p) => p.pane) });
+    writeNow(SHELL, { at: Date.now(), before: Arr.map(dockPanes(id, spaces(), panesNow()), (p) => p.pane) });
     run("tab.new", { space: id });
 
     return;
@@ -143,7 +144,7 @@ export function toDock(next: DockThen): boolean {
 
   if (making != null && Date.now() - (making.at ?? 0) <= MAKING) return false;
 
-  writeShared(setShared, DOCK, { making: { at: Date.now(), before: Arr.map(spaces(), (s) => s.id), next } });
+  writeNow(DOCK, { making: { at: Date.now(), before: Arr.map(spaces(), (s) => s.id), next } });
   run("space.new", { name: DOCK_NAME, folder: home(), machine: "" });
 
   return true;
@@ -156,7 +157,7 @@ export function adoptDock(): boolean {
 
   if (r == null) return false;
 
-  writeShared(setShared, DOCK, r.id != null && r.id !== "" ? { id: r.id } : null);
+  writeNow(DOCK, r.id != null && r.id !== "" ? { id: r.id } : null);
   act(r.id, r.next);
 
   return true;
@@ -196,15 +197,15 @@ export function newShell(ask: ShellAsk | null, inDock: readonly PaneInfo[], live
 }
 
 /** A shell asked for in the dock is on its way. */
-export const shellWaiting = (): boolean => Boolean(readShared(shared, SHELL, null));
+export const shellWaiting = (): boolean => Boolean(readNow(SHELL, null));
 
 /** The sky calls this from a task after drawing (`live`: the core's live
  *  terminals): the new shell's terminal once it runs (the ask is then done), else null. */
 export function adoptShell(live: ReadonlySet<string>): string | null {
   const d = dock();
-  const r = newShell(readShared(shared, SHELL, null), d != null ? dockPanes(d.id, spaces(), panesNow()) : [], live, Date.now());
+  const r = newShell(readNow(SHELL, null), d != null ? dockPanes(d.id, spaces(), panesNow()) : [], live, Date.now());
 
-  if (r != null && r !== "") writeShared(setShared, SHELL, null);
+  if (r != null && r !== "") writeNow(SHELL, null);
 
   return r === "gone" ? null : r;
 }

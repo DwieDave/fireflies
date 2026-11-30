@@ -6,7 +6,7 @@
 import { div, svg, image } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, focused, panes } from "herdr";
+import { focused, panes } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
 import { cursorMark, dither, givenName, goToPin, cornerTicks, LOGO, shownWebTab, statusColor } from "./kit.ts";
 import { fileIcon, iconColor, iconSvg } from "@fireflies/viewer/file-icons";
@@ -19,8 +19,9 @@ import { pinActs } from "./sky-keys.ts";
 import type Sky from "./sky.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, String as Str, Schema, Predicate } from "effect";
-import { sharedKey, readShared, mapOf } from "@fireflies/kit";
-import { jsonMapOf } from "./schemas.ts";
+import { sharedKey, mapOf } from "@fireflies/kit";
+import { jsonMapOf, titlesKey } from "./schemas.ts";
+import { readNow } from "./draw.ts";
 
 /** A web pane's props, as far as its name goes: its slot and the address it opened on. */
 export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) });
@@ -38,8 +39,8 @@ export const TAB_TITLES = sharedKey("browser.tab-titles", mapOf(Schema.JsonObjec
 export function webName(p: { readonly props?: unknown } | null | undefined, tab: string | null = null): string {
   const pr = isWebProps(p?.props) ? p.props : {};
   const slot = pr.slot;
-  const tabs = slot === undefined || tab == null || tab === "" ? undefined : readShared(shared, TAB_TITLES, new Map()).get(slot);
-  const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readShared(shared, TITLES, new Map()).get(slot);
+  const tabs = slot === undefined || tab == null || tab === "" ? undefined : readNow(TAB_TITLES, new Map()).get(slot);
+  const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readNow(TITLES, new Map()).get(slot);
 
   if (title) return String(title);
 
@@ -62,8 +63,8 @@ export function webIcon(p: { readonly props?: unknown } | null | undefined, tab:
 
   if (slot === undefined) return null;
 
-  const tabs = tab != null && tab !== "" ? readShared(shared, TAB_ICONS, new Map()).get(slot) : undefined;
-  const icon = tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readShared(shared, PAGE_ICONS, new Map()).get(slot);
+  const tabs = tab != null && tab !== "" ? readNow(TAB_ICONS, new Map()).get(slot) : undefined;
+  const icon = tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readNow(PAGE_ICONS, new Map()).get(slot);
 
   return Predicate.isString(icon) && Str.startsWith("cache/browser-icons/")(icon) ? icon : null;
 }
@@ -84,7 +85,7 @@ export function shownFile(p: PaneInfo | null | undefined): string | null {
   if (p?.mod == null || p?.mod === "" || !FILE_VIEWERS.has(p.mod)) return null;
 
   const pr = isFileProps(p.props) ? p.props : {};
-  const title = pr.slot != null && pr.slot !== "" ? readShared(shared, sharedKey(`${p.mod}.titles`, mapOf(Schema.String)), new Map()).get(pr.slot) : undefined;
+  const title = pr.slot != null && pr.slot !== "" ? readNow(titlesKey(p.mod ?? ""), new Map()).get(pr.slot) : undefined;
 
   if (title?.startsWith("Scratchpad · ") === true) return "scratchpad.md";
 

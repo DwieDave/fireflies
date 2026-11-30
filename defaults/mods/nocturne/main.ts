@@ -40,6 +40,7 @@ import Menu, { KeysDialog } from "./menu.ts";
 import Toast from "./toast.ts";
 import { Welcome, WhatsNew, Keys, UpdateNote } from "./screens.ts";
 import { Schema } from "effect";
+import { freshDraw } from "./draw.ts";
 
 /** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...). */
 interface Role {
@@ -83,7 +84,10 @@ export default class Nocturne extends View {
       return div().child(`nocturne: no role "${isRoleProps(p) ? (p.role ?? "undefined") : "undefined"}"`);
     }
 
-    return this.role.render(cx);
+    // One listing and one reading of each shared key for the whole render (draw.ts).
+    const role = this.role;
+
+    return freshDraw(() => role.render(cx));
   }
 
   /** Fireflies' last call before the copy goes: passed on to its role as

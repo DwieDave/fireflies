@@ -47,7 +47,7 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, run, hc, theme, setAgentOrder, nextCommand, shared, setShared, settings, layout, focused } from "herdr";
+import { spaces, panes, run, hc, theme, setAgentOrder, nextCommand, setShared, settings, layout, focused } from "herdr";
 import type { AgentInfo, SpaceInfo, Status, Theme } from "herdr";
 import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, dockWeb, dockShell, dockFiles, pinDockShell, dockFocused, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
 import { tidy, tidyTabs, onShelf, storedRecords, PANES_KEY, TABS_KEY, GONE_AFTER as PIN_GONE } from "./pins.ts";
@@ -90,7 +90,7 @@ import { placeCursor, toggleKeys, sidebarKey, railActs, jarCommand } from "./sky
 import { noteLandings, glint, stamp, meadowView } from "./meadow.ts";
 import { pinLit, pinName, pinWhere } from "./shelf.ts";
 import { railView } from "./rail.ts";
-import { readShared, writeShared } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** After a draw, the dock's (dock.ts) open asks: a dock being made that has
  *  appeared gets its id, then what was asked of it; a shell asked for there is
@@ -255,7 +255,7 @@ export default class Sky {
     input.on("submit", (_e, later) => this.name(Str.trim(input.value()), later));
     // A firefly's menu (another copy of this mod) asks for naming through
     // shared(NAME_AGENT); a request from before this sky was made is old.
-    this.nameAsked = readShared(shared, NAME_AGENT_KEY, null)?.at ?? null;
+    this.nameAsked = readNow(NAME_AGENT_KEY, null)?.at ?? null;
     this.clock = clock();
     // The pointer's own firefly (glow.ts): a nested view, so following the
     // pointer rebuilds only it.
@@ -305,7 +305,7 @@ export default class Sky {
   /** Starts naming the agent a firefly menu asked about, once per request
    *  (from a task, never a render: see render). */
   answerNaming(list: readonly AgentInfo[], cx: Context): void {
-    const ask = readShared(shared, NAME_AGENT_KEY, null);
+    const ask = readNow(NAME_AGENT_KEY, null);
 
     if (ask == null || ask.at === this.nameAsked) return;
 
@@ -385,7 +385,7 @@ export default class Sky {
     const folded = this.folded;
 
     // Remember the open width only from a settled, open sidebar.
-    if (!folded && this.want == null && this.size.width >= RAIL_BELOW) writeShared(setShared, OPEN_WIDTH, Math.round(this.size.width));
+    if (!folded && this.want == null && this.size.width >= RAIL_BELOW) writeNow(OPEN_WIDTH, Math.round(this.size.width));
 
     this.want = !folded;
     this.foldAt = Date.now();
@@ -395,7 +395,7 @@ export default class Sky {
   }
 
   askFold(): void {
-    const open = Math.max(RAIL_BELOW + 40, readShared(shared, OPEN_WIDTH, 0) || OPEN_DEFAULT);
+    const open = Math.max(RAIL_BELOW + 40, readNow(OPEN_WIDTH, 0) || OPEN_DEFAULT);
 
     run("layout.resize", { id: "sidebar", px: this.want === true ? railWidth() : open });
   }
@@ -654,7 +654,7 @@ export default class Sky {
     // after this render, from a task: answering starts a field, focuses it
     // and draws again (cx.notify), which a render can't do (GPUI refuses it,
     // and the sidebar showed "could not be re-rendered" for a frame).
-    if (this.asked(readShared(shared, NAME_AGENT_KEY, null), this.nameAsked) || this.asked(readShared(shared, EDIT_SPACE_KEY, null), this.spaces.editAsked)) {
+    if (this.asked(readNow(NAME_AGENT_KEY, null), this.nameAsked) || this.asked(readNow(EDIT_SPACE_KEY, null), this.spaces.editAsked)) {
       cx.timer.after(0, (later) => {
         this.answerNaming(list, later);
         this.spaces.answer(this.folded, later);

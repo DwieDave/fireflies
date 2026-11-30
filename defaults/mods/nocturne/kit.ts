@@ -3,7 +3,7 @@
 
 import { div, svg } from "gpui-kit";
 import type { Color, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
-import { settings, terminals, hc, home, run, agents, focused, panes, shared, setShared, spaces } from "herdr";
+import { settings, hc, home, run, agents, focused, panes, shared, setShared, spaces } from "herdr";
 import type { AgentInfo, ExecResult, OverlaySpec, PaneInfo, SpaceInfo, Status, Theme } from "herdr";
 import type { Rect } from "@fireflies/menu-place";
 import { overlayOf } from "@fireflies/menu-place";
@@ -19,8 +19,8 @@ import { Array as Arr, Option, String as Str, Schema } from "effect";
 export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
 
 import { edge } from "@fireflies/tones";
-import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
-import { isTerminal } from "./schemas.ts";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { sharedKey, mapOf } from "@fireflies/kit";
 import type { JsonMap, Labels, Terminal } from "./schemas.ts";
 
 export const ART = "mods/nocturne/art";
@@ -68,37 +68,8 @@ export function dropBelow(e: Pick<MouseButtonEvent, "position" | "local_position
  *  to another pane or tab, and ends with it. */
 export const NAME_LABEL = "nocturne.name";
 
-/** The listing kept while the sidebar draws (oneListing): a draw asks for a
- *  terminal's labels once per agent and again in every comparison of its
- *  sort, and each terminals() hands the whole listing over (every terminal
- *  with its argv: an agent started with a brief carries kilobytes). Asked
- *  afresh each time, a sidebar with a dozen such agents ran past the render's
- *  budget and stopped drawing ("could not be re-rendered"). `at` ends it by
- *  itself if a draw was cut off before it could. */
-const LISTING_MS = 100;
-let listing: { readonly at: number; readonly list: Terminal[] } | null = null;
-
-const listed = (): Terminal[] => terminals().filter((t) => isTerminal(t));
-
-/** Every terminal herdr-core lists, as Nocturne reads them (the listing parsed). */
-export function terminalsNow(): Terminal[] {
-  if (listing === null) return listed();
-
-  const age = Date.now() - listing.at;
-
-  return age >= 0 && age < LISTING_MS ? listing.list : listed();
-}
-
-/** Runs a draw with one listing of the terminals for all of it. */
-export function oneListing<A>(draw: () => A): A {
-  listing = { at: Date.now(), list: listed() };
-
-  try {
-    return draw();
-  } finally {
-    listing = null;
-  }
-}
+// The draw's one listing and its shared reads: draw.ts (oneDraw).
+export { oneDraw as oneListing, terminalsNow } from "./draw.ts";
 
 /** A terminal (an address) as listed now, or undefined. */
 const terminalAt = (terminal: string | null | undefined): Terminal | undefined => (terminal != null && terminal !== "" ? Option.getOrUndefined(Arr.findFirst(terminalsNow(), (x) => x.address === terminal)) : undefined);
@@ -217,7 +188,7 @@ export const SHOWN_TABS = sharedKey("browser.shown-tabs", mapOf(Schema.String));
 export function shownWebTab(p: { readonly props?: unknown } | null | undefined): string | null {
   const slot = isWebProps(p?.props) ? p.props.slot : undefined;
 
-  return slot === undefined ? null : (readShared(shared, SHOWN_TABS, new Map()).get(slot) ?? null);
+  return slot === undefined ? null : (readNow(SHOWN_TABS, new Map()).get(slot) ?? null);
 }
 
 /** Tab `tab` of web pane `p` has a tile of its own. */
@@ -302,7 +273,7 @@ export function goToPin(it: JarItem): void {
     const props = it.pane.props;
     const want = { slot: (isWebProps(props) ? props.slot : undefined) ?? null, tab: it.tab };
 
-    writeShared(setShared, WEB_SHOW_KEY, { ...want, at: Date.now() });
+    writeNow(WEB_SHOW_KEY, { ...want, at: Date.now() });
     run("pane.focus", { pane: it.pane.pane });
     run(`browser.show:${JSON.stringify(want)}`);
 
@@ -470,7 +441,7 @@ let keyed = false;
 
 /** The cursor's band or ring (or a box over the cursor's thing), reporting where it's drawn. */
 export const cursorMark = (el: Element): Element => el.id("nav-cursor").on_bounds_change((b) => {
-  writeShared(setShared, CURSOR_BOX, { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) });
+  writeNow(CURSOR_BOX, { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) });
 });
 
 /** Runs a key of the cursor's thing (a sidebar's or the strip's verb). */
@@ -486,7 +457,7 @@ export function byKey<T>(go: () => T): T {
 
 /** The cursor's thing (window px) while its key runs; null otherwise. */
 export function keyedAt(): Rect | null {
-  return keyed ? readShared(shared, CURSOR_BOX, null) : null;
+  return keyed ? readNow(CURSOR_BOX, null) : null;
 }
 
 /** An overlay opened while a cursor's key runs: a dialog (the middle) or a popup at the pointer

@@ -4,6 +4,8 @@
 // load it.
 
 import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect";
+import { mapOf, sharedKey } from "@fireflies/kit";
+import type { SharedKey } from "@fireflies/kit";
 
 // ---- JSON values whose keys are data: a mod pane's props, a command's arguments
 
@@ -130,3 +132,11 @@ export type Terminal = typeof TerminalSchema.Type;
 
 /** The value is a terminal as listed (the listing is herdr-core's, untyped). */
 export const isTerminal = Schema.is(TerminalSchema);
+
+// ---- what other mods note about their panes
+
+/** A mod's panes' titles by slot (`<mod>.titles`: the browser, the viewers, the editor): one schema for every mod's key, so a draw reads each once (draw.ts). */
+const TitlesSchema = mapOf(Schema.String);
+
+/** The shared key where `mod` notes its panes' titles by slot. */
+export const titlesKey = (mod: string): SharedKey<ReadonlyMap<string, string>, typeof TitlesSchema.Encoded> => sharedKey(`${mod}.titles`, TitlesSchema);

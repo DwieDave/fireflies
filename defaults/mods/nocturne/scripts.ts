@@ -14,15 +14,16 @@
 import { div, svg } from "gpui-kit";
 import type { Color, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { terminals, openOverlay, closeOverlay, shared, setShared, notify, hc, exec } from "herdr";
+import { openOverlay, closeOverlay, notify, hc, exec } from "herdr";
 import type { Status, Theme } from "herdr";
 import { ART, dither, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
 import { here } from "./panels.ts";
 import { Array as Arr, String as Str, Schema, Option } from "effect";
-import { sharedKey, readShared, writeShared, mapOf, decodeJsonOption } from "@fireflies/kit";
-import { TerminalSchema, isTerminal } from "./schemas.ts";
+import { sharedKey, mapOf, decodeJsonOption } from "@fireflies/kit";
+import { TerminalSchema } from "./schemas.ts";
 import type { Terminal } from "./schemas.ts";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
 
 export const DECK = "scripts.deck";
 
@@ -46,14 +47,14 @@ export const DECK_H = 470;
 const isRun = (t: Terminal) => Boolean(t.labels?.["nocturne.script"]);
 
 /** The live runs' terminals. */
-const liveRuns = (): Terminal[] => Arr.filter(Arr.filter(terminals(), (t) => isTerminal(t)), (t) => isRun(t));
+const liveRuns = (): Terminal[] => Arr.filter(terminalsNow(), (t) => isRun(t));
 
 /** Every run's terminal record: live ones from terminals(), ended ones kept in shared(ENDED). */
 export function scriptTerminals(): Terminal[] {
   const all = liveRuns();
   const live = new Set(Arr.map(all, (t) => t.address));
 
-  return [...all, ...Arr.filter([...readShared(shared, ENDED_KEY, new Map()).values()], (t) => !live.has(t.address))];
+  return [...all, ...Arr.filter([...readNow(ENDED_KEY, new Map()).values()], (t) => !live.has(t.address))];
 }
 
 /** Follows runs: terminals() lists only live terminals, so a run that ends
@@ -65,7 +66,7 @@ let checking = false;
 
 export async function trackRuns(): Promise<void> {
   const live = liveRuns();
-  const tracked = new Map(readShared(shared, TRACK, new Map()));
+  const tracked = new Map(readNow(TRACK, new Map()));
   let changed = false;
 
   for (const t of live) {
@@ -75,7 +76,7 @@ export async function trackRuns(): Promise<void> {
     }
   }
 
-  if (changed) writeShared(setShared, TRACK, tracked);
+  if (changed) writeNow(TRACK, tracked);
 
   const gone = Arr.filter([...tracked.keys()], (a) => !Arr.some(live, (t) => t.address === a));
 
@@ -84,8 +85,8 @@ export async function trackRuns(): Promise<void> {
   checking = true;
 
   try {
-    const ended = new Map(readShared(shared, ENDED_KEY, new Map()));
-    const now = new Map(readShared(shared, TRACK, new Map()));
+    const ended = new Map(readNow(ENDED_KEY, new Map()));
+    const now = new Map(readNow(TRACK, new Map()));
 
     for (const a of gone) {
       const r = await hc(["get", a, "--json"]).catch(() => null);
@@ -110,8 +111,8 @@ export async function trackRuns(): Promise<void> {
 
     const newest = [...ended.values()].sort((x, y) => (x.finished_ms ?? 0) - (y.finished_ms ?? 0)).slice(-30);
 
-    writeShared(setShared, ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
-    writeShared(setShared, TRACK, now);
+    writeNow(ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
+    writeNow(TRACK, now);
   } finally {
     checking = false;
   }
@@ -178,7 +179,7 @@ export function toggleDeck({ focus = "pick", centered = false, show = null, agai
   const open = deckOpen();
 
   if (open != null && open !== "") {
-    writeShared(setShared, DECK_KEY, null);
+    writeNow(DECK_KEY, null);
     closeOverlay(open);
 
     if ((show == null || show === "") && !again) return;
@@ -197,13 +198,13 @@ export function toggleDeck({ focus = "pick", centered = false, show = null, agai
     ? { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
-  writeShared(setShared, DECK_KEY, { id, beat: Date.now() });
+  writeNow(DECK_KEY, { id, beat: Date.now() });
 }
 
 /** The open deck's overlay id, or null. The deck renews shared(DECK) every
  *  second, so a note left by an app restart doesn't swallow a press. */
 export function deckOpen(): string | null {
-  const d = readShared(shared, DECK_KEY, null);
+  const d = readNow(DECK_KEY, null);
 
   return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 4000 ? d.id : null;
 }
@@ -243,20 +244,20 @@ async function needsAppManagement(r: ScriptRun): Promise<boolean> {
 
 /** One toast per failed run (killed ones aren't failures). */
 export function tellFailures(list: readonly ScriptRun[]): void {
-  const told = readShared(shared, TOLD, new Map());
+  const told = readNow(TOLD, new Map());
   const fresh = Arr.filter(list, (r) => failed(r) && (told.get(r.address) ?? 0) === 0 && Date.now() - (r.ended || 0) < 60000);
   // Forget runs that are gone, so the note stays small.
   const keep = new Map(Arr.filter([...told], ([a]) => Arr.some(list, (r) => r.address === a)));
 
   if (fresh.length === 0) {
-    if (keep.size !== told.size) writeShared(setShared, TOLD, keep);
+    if (keep.size !== told.size) writeNow(TOLD, keep);
 
     return;
   }
 
   for (const r of fresh) keep.set(r.address, 1);
 
-  writeShared(setShared, TOLD, keep);
+  writeNow(TOLD, keep);
 
   for (const r of fresh) {
     const name = r.name ?? "";
