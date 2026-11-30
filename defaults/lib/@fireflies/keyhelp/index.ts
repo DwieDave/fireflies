@@ -22,13 +22,12 @@
 // Rows may carry `go` (git's runnable rows): `opts.cursor` marks one, a press runs it.
 
 import { Array as Arr, String as Str } from "effect";
-import { div, PathBuilder, Background } from "gpui-kit";
+import { div } from "gpui-kit";
 import type { Color, Context, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { settings, window as appWindow } from "herdr";
 import type { Theme } from "herdr";
 import { edge } from "@fireflies/tones";
-import { flat } from "@fireflies/layout-look";
+import { fill } from "@fireflies/look";
 
 /** One row: the key, what it does, and (git's runnable rows) what a press runs.
  *  git's rows also carry the key a press of the row's own letter runs (`key`)
@@ -80,20 +79,8 @@ export interface KeysViewOptions {
   readonly narrow?: boolean;
 }
 
-const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-
-/** The dither fill, as nocturne/kit.ts has it. */
-function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
-
-  if (plain !== null) return plain;
-
-  const asked = settings().zoom;
-  const zoom = asked > 0 ? asked : 1;
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom * dpr)))).absolute().top(0).left(0).size_full();
-}
+/** The fill under the bar's rule and the chosen row: look's (a checker in nocturne, flat in a plain layout). */
+const dither = (color: Color, cell = 1): Element => fill(color, cell);
 
 const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 

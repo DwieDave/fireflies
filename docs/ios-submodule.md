@@ -205,7 +205,7 @@ the kit a `Files` layer of its own.
 | `home` | machine | 17: databases, editor, file-tree, finder, git, machine-add, markdown, menu, nocturne, pane, preview, procs, scripts, terminals-bar, terminals-pane, win98, worktree |
 | `appHome` | machine | 10: browser, databases, editor, file-tree, git, github, markdown, nocturne, preview, procs |
 | `checking` | window | — |
-| `device` | window | 17: agent-graph, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pip, procs, scripts, usage |
+| `device` | window | 18: agent-graph, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pip, preview, procs, scripts, usage |
 | `readTextFile` | machine | 16: agent-graph, browser, changes, databases, editor, file-tree, files, finder, git, github, machine-add, markdown, nocturne, notifications, preview, usage |
 | `writeTextFile` | machine | 13: agent-graph, browser, databases, editor, file-tree, finder, git, github, markdown, nocturne, notifications, preview, usage |
 | `highlight` | window | 7: databases, editor, file-tree, finder, git, nocturne, preview |
@@ -307,7 +307,7 @@ the kit a `Files` layer of its own.
 | editor-route | — | — | — | — |
 | envrc | — | `Exec`, `Files` | — | `exec`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | form-keys | — | — | — | — |
-| keyhelp | `settings`, `window` | — | `layout-look`, `tones` | — |
+| keyhelp | — | — | `look`, `tones` | — |
 | kit | — | `Commands`, `Device`, `Exec`, `Files`, `Hc`, `Notify`, `Redraw`, `Shared`, `Workspace` | — | `exec`, `hc`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | layout-look | `layout`, `shared` | — | — | — |
 | look | `device`, `settings`, `window` | — | `layout-look`, `menu-place`, `tones` | — |
@@ -315,7 +315,7 @@ the kit a `Files` layer of its own.
 | menu-place | — | — | — | — |
 | scratch | — | `Exec`, `Files` | — | `exec`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | tones | — | — | — | — |
-| toolground | `settings`, `window` | — | `layout-look`, `tones` | — |
+| toolground | — | — | `look`, `tones` | — |
 | usage-limits | — | `Exec`, `Shared`, `Workspace` | — | `exec` |
-| viewer | `appHome`, `highlight`, `home`, `languageOf`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `theme`, `watchFolder`, `window` | `Commands`, `Exec`, `Files` | `keyhelp`, `layout-look`, `tones` | `appHome`, `exec`, `home`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `readTextFile`, `watchFolder`, `writeTextFile` |
+| viewer | `appHome`, `highlight`, `home`, `languageOf`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `theme`, `watchFolder`, `window` | `Commands`, `Exec`, `Files` | `keyhelp`, `look`, `tones` | `appHome`, `exec`, `home`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `readTextFile`, `watchFolder`, `writeTextFile` |
 <!-- host-surface:end -->
