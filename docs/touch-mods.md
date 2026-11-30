@@ -270,6 +270,32 @@ finger-driven tablet, the one-column layout to a phone).
     yes in red ("yes, do it"); the rest a solid "yes".
 37. github: a pull request row's trail is its size (+a −d); its square is the
     rollup's tone, hollow while queued.
+38. notifications: the overview's sheet is titled "waiting on you" (the
+    desktop's words; the concept calls it alerts), what waits in words under
+    it; the chips are all and the three groups with their counts (the
+    concept's done and ci aren't this mod's: a finished agent and CI are
+    the sidebar's and github's).
+39. notifications: a tap opens a request in full, not its pane (the
+    concept's alerts land in the pane; go to is in the bar and the menu);
+    ‹ goes back to the list; a hold opens the request's menu at the foot
+    (the desktop's m, without keys); ⋯ on the list reads again, on a
+    request opens its menu.
+40. notifications: a permission's answers are the bar's buttons, one per
+    option in its terminal's order, the label cut to the width (a yes
+    solid, a no in the blocked tone), then yes, but… / no, but…; the line
+    is typed in the bar, cancel / send.
+41. notifications: a swipe left puts an error away (the concept's "swipe
+    left: dismiss"); it is all the mod can put away, so no other row slides.
+42. notifications: on a phone no bell runs the engine (the iOS app draws its
+    own bell in the sky), so the overview reads the agents itself while it
+    is open, at the bell's pace.
+43. notifications: the question dialog is a sheet: its questions and the
+    review as chips (the desktop's tab / shift-tab), the options as rows (a
+    tap picks as a click does; a single choice goes on), "other" typed in
+    the bar (drop / keep), submit in the bar; ‹ goes back to the request in
+    the overview (the desktop's esc only closes).
+44. notifications: the bell (its tooltip, the strip's cursor on it) stays
+    the desktop's.
 
 ## The checklist, per mod
 
@@ -378,6 +404,10 @@ the tests included. Each firefly ticks its rows in its report.
   iOS app's own lock-screen and alert sheet are native; the mod's overview
   and ask as a sheet: requests as rows by group, tap answers in full, the
   answer buttons in the bar.
+  ✓ done (touch-agents): notifications/phone.ts, phone-detail.ts,
+  phone-ask.ts, phone-acts.ts (`KEY_PLACES` by the overview's KEYS,
+  `COMMAND_PLACES` by COMMAND_KEYS), scripts/notifications-touch.test.ts;
+  `forms` in mod.json.
 - agent-graph: the graph, a node's details, right-click a node's menu.
   Phone: the graph scaled to the width, tap a node: its details as a sheet,
   hold: its menu; chips pick the session.

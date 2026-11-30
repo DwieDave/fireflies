@@ -10,7 +10,8 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, run, window as appWindow } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
-import { boxed, edge, frameBox, lit, rule } from "@fireflies/look";
+import { boxed, edge, frameBox, lit, phone, rule } from "@fireflies/look";
+import { phoneAsk } from "./phone-ask.ts";
 import { items } from "./engine.ts";
 import { where } from "./model.ts";
 import type { Item } from "./model.ts";
@@ -198,6 +199,8 @@ export default class AskDialog {
     const it = this.item;
 
     if (it !== null && (now === null || !sameQuestions(now.request.questions, it.request.questions)) && this.busy === null) this.changed = true;
+
+    if (phone()) return phoneAsk(this);
 
     const root = frameBox(t, v_flex().id("notify-ask").relative().size_full().bg(t.background).text_color(t.foreground).text_size(11));
 

@@ -826,6 +826,18 @@ the highlighted line shows where it will land.
   herdr-core's words for it and the end of the agent's screen, with peek and
   go to; an agent family gets exact answers by an adapter in the mod's
   `model.ts` (`describe` the request from its screen, `step` the keys).
+  On a phone (`phone()`, notifications/phone.ts; docs/touch-mods.md) the
+  overview is a sheet: "waiting on you" over what waits, ⋯ reads again, the
+  chips all · permissions · questions · needs a look, the requests as rows of
+  56 by group; a tap opens one in full (‹ back to the list, ⋯ its menu) with
+  its answers in the bar: a button per option, then yes, but… / no, but…
+  (the line typed in the bar); a question block's answer… opens the
+  question dialog, also a sheet (the questions and the review as chips, the
+  options as rows, "other" typed in the bar, submit there, ‹ back to the
+  request). A hold opens a request's menu at the foot, a swipe left puts an
+  error away. No bell runs there, so the overview runs the engine while it is
+  open. notifications/phone-acts.ts places every key and command;
+  scripts/notifications-touch.test.ts walks them.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.

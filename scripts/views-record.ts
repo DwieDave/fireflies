@@ -3,7 +3,7 @@
 // `map` runs its function and `when` its branch on anything truthy, as
 // those views use them. The finders are draw-record.ts'.
 
-export { byId, callOf, handler, idOf, kids, texts, tree } from "./draw-record.ts";
+export { byId, callOf, idOf, kids, texts, tree } from "./draw-record.ts";
 export type { Rec } from "./draw-record.ts";
 
 
@@ -56,4 +56,17 @@ export class InputStandIn {
   value() { return this.v; }
   set_value(v: string) { this.v = v; }
   focus() {}
+}
+
+/** The function handed to the first `name` call on `el`, whatever comes before it (on_mouse_down("left", f)): a test calls it as gpui would. */
+export function handler(el: unknown, name: string): (...args: any[]) => unknown {
+  if (!isRecorded(el)) throw new Error(`handler: not a recorded element (${name})`);
+
+  for (const [k, a] of el.calls) {
+    const f = k === name ? a.find((x) => typeof x === "function") : undefined;
+
+    if (f !== undefined) return f as (...args: any[]) => unknown;
+  }
+
+  throw new Error(`handler: no ${name} on ${el.kind}`);
 }

@@ -35,7 +35,8 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, closeOverlay, run } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, Duration, Effect, Match, Number as Num, Option, String as Str } from "effect";
-import { boxed, edge, frameBox, icon, lit, radius, rule } from "@fireflies/look";
+import { boxed, edge, frameBox, icon, lit, phone, radius, rule } from "@fireflies/look";
+import { phoneEngine, phoneOverview } from "./phone.ts";
 import { items, dismiss } from "./engine.ts";
 import { group, age, headline, summary, where, TYPES } from "./model.ts";
 import type { Item } from "./model.ts";
@@ -110,6 +111,8 @@ export default class Overview {
     fx.run(Effect.andThen(Effect.sleep(FOCUS_LATER), Effect.sync(focus)), { redraw: false });
     // The bell learns the drop-down is still open (open.ts overviewOpen), every BEAT while it is.
     fx.run(Effect.forever(Effect.andThen(Effect.sync(() => overviewBeat(overviewProps().overlay)), Effect.sleep(Duration.millis(BEAT)))), { redraw: false });
+
+    if (phone()) phoneEngine(this, cx);
   }
 
   /** The overlay closed (main.ts close()): no longer ours to close, its effects end. */
@@ -390,6 +393,8 @@ export default class Overview {
   }
 
   render(): Element {
+    if (phone()) return phoneOverview(this);
+
     const t = theme();
     const list = this.list();
     const it = this.current(list);
