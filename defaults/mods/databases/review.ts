@@ -10,7 +10,8 @@ import type { Color, Context, Element, KeyEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, Option, String as Str } from "effect";
-import { chip, dither, pip, popupScrim, stop } from "./kit.ts";
+import { chip, dialogBox, dither, pip, popupScrim, stop } from "./kit.ts";
+import { dithered, glyph } from "@fireflies/look";
 import { changeAt, changesWord, counted } from "./edits.ts";
 import type { SaveStatement } from "./save-sql.ts";
 import { discardAll, dropEdit, keepEdit, liveEdits, nextEdit, openReview, runSave, toggleNull, undoCell } from "./cell-edit.ts";
@@ -103,7 +104,7 @@ function reviewRow(t: Theme, s: SaveStatement, i: number, failed: boolean, error
 
   if (s.role === "update") {
     return block.pt(6)
-      .child(h_flex().gap(6).text_size(10).text_color(failed ? t.ansi1 : t.muted).child(div().child(failed ? "✕" : String(s.row + 1))).child(div().child(s.where)))
+      .child(h_flex().gap(6).text_size(10).text_color(failed ? t.ansi1 : t.muted).child(div().child(failed ? glyph("✕", "x", 11) : String(s.row + 1))).child(div().child(s.where)))
       .child(div().pl(14).child(sqlBlock(t, `review-sql-${i}`, s.text, false)))
       .when(failed, (el) => el.child(div().pl(14).text_color(t.ansi1).child(error)));
   }
@@ -134,13 +135,13 @@ export function reviewPanel(t: Theme, v: DbView): Element {
     .child(chip(t, "review-yes", err !== null ? "y  try again" : `y  commit to ${where}`, false, () => runSave(v), t.ansi3))
     .child(chip(t, "review-no", "esc  back", false, () => { if (!r.busy) v.review = null; }));
 
-  const box = v_flex().id("db-review-box").w(Math.min(760, v.size.width - 40)).max_h(Math.min(560, v.size.height - 80)).bg(t.background).border(1).border_color(t.ansi3).p(12).gap(6).text_size(11)
+  const box = dialogBox(t, v_flex().id("db-review-box").w(Math.min(760, v.size.width - 40)).max_h(Math.min(560, v.size.height - 80)), t.ansi3).p(12).gap(6).text_size(11)
     .child(h_flex().gap(8).items_center().text_size(12)
       .child(pip(t.ansi3, 7))
       .child(div().text_color(t.foreground).child(`Save ${changesWord(r.cells)} to ${r.table}`))
       .child(div().text_color(t.dim).child(`${rowsChanged} row${rowsChanged === 1 ? "" : "s"} · one transaction`)))
     .child(div().text_size(10).text_color(t.dim).child("Each UPDATE finds its row by its key and checks it still holds what was read. If one changes no row or fails, nothing is saved."))
-    .child(div().relative().h(2).flex_none().child(dither(edge(t), 1)))
+    .child(dithered() ? div().relative().h(2).flex_none().child(dither(edge(t), 1)) : div().h(1).flex_none().bg(t.border))
     .child(v_flex().id("db-review-list").flex_1().min_h(0).overflow_y_scroll().gap(2).py(4)
       .children(Arr.map(r.statements, (s, i) => reviewRow(t, s, i, err?.index === i, err?.message ?? ""))))
     .when(err !== null && (err.index === null || r.statements[err.index] === undefined), (el) => el.child(div().text_color(t.ansi1).child(`✕ ${err?.message ?? ""}`)))

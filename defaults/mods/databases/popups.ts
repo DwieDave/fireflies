@@ -17,7 +17,8 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, Option, String as Str } from "effect";
 import type { Ask, Menu, Taken } from "./state.ts";
-import { band, chip, dither, popupScrim, stop } from "./kit.ts";
+import { chip, dither, fieldBox, litRow, popupScrim, stop } from "./kit.ts";
+import { dithered, glyph, menuBox } from "@fireflies/look";
 import { keysKey, keysView } from "@fireflies/keyhelp";
 import { helpSections, keyName, shown } from "./keys.ts";
 import { keepRename } from "./menus.ts";
@@ -247,12 +248,12 @@ export function askBar(t: Theme, v: DbView, ask: Ask): Element {
 
   const bar = h_flex().id("db-ask").relative().h(32).flex_none().px(12).gap(12).items_center().text_size(12)
     .child(div().absolute().inset_0().child(dither(tint, 1)))
-    .child(div().relative().text_color(danger ? t.ansi1 : t.ansi3).child(danger ? "✕" : "!"))
+    .child(div().relative().text_color(danger ? t.ansi1 : t.ansi3).child(danger ? glyph("✕", "x") : "!"))
     .child(div().relative().flex_1().min_w(0).truncate().text_color(t.foreground).child(ask.text));
 
   if (ask.step === 2 && ask.input !== null) {
     return bar.child(div().relative().text_color(t.dim).child(`type ${ask.verdict.target ?? "yes"}`))
-      .child(div().relative().w(180).border(1).border_color(t.ansi1).px(6).child(Input.new(ask.input).text_size(12).text_color(t.foreground)))
+      .child(fieldBox(div().relative().w(180), t.ansi1).px(6).child(Input.new(ask.input).text_size(12).text_color(t.foreground)))
       .child(chip(t, "db-ask-no", "esc  no", false, () => dropAsk(v)));
   }
 
@@ -320,9 +321,8 @@ export function menuLayer(t: Theme, v: DbView): Element | null {
   // What a key's menu stands at is found now, not when it opened: the window may have been resized since.
   const at = placeMenu({ width: w, height: h }, v.size, m.near ?? keyedAt(v, m));
 
-  const rows = Arr.map(m.rows, (r, i) => h_flex().id(`menu-${i}`).relative().h(r.sub !== undefined && Str.isNonEmpty(r.sub) ? 34 : 24).flex_none().px(10).gap(10).items_center().cursor_pointer()
-    .hover((s) => s.bg(`${edge(t)}55`))
-    .when(i === m.at, (el) => el.children(band(t, true)))
+  const rows = Arr.map(m.rows, (r, i) => rowGround(t, h_flex().id(`menu-${i}`).relative().h(r.sub !== undefined && Str.isNonEmpty(r.sub) ? 34 : 24).flex_none().px(10).gap(10).items_center().cursor_pointer())
+    .when(i === m.at, (el) => litRow(t, el, true))
     .on_click((_e, cx) => {
       v.menu = null;
       r.go();
@@ -335,10 +335,16 @@ export function menuLayer(t: Theme, v: DbView): Element | null {
     .when(Boolean(r.key), (el) => el.child(div().relative().flex_none().text_color(t.accent).child(r.key ?? ""))));
 
   return dimLayer("db-menu", () => { v.menu = null; })
-    .child(v_flex().id("db-menu-box").absolute().left(at.x).top(at.y).w(w).max_h(h).bg(t.background).border(1).border_color(t.accent).py(4).overflow_y_scroll()
+    .child(menuBox(t, v_flex().id("db-menu-box").absolute().left(at.x).top(at.y).w(w).max_h(h)).py(4).overflow_y_scroll()
       .on_mouse_down("left", stop)
       .child(div().px(10).pb(4).text_size(10).text_color(t.muted).truncate().child(m.title))
       .children(rows));
+}
+
+/** A menu row's ground under the pointer: nocturne's edge tone; a plain layout's row inset in the
+ *  popover, rounded, the theme's hover. */
+function rowGround(t: Theme, el: Element): Element {
+  return dithered() ? el.hover((s) => s.bg(`${edge(t)}55`)) : el.mx(4).rounded(6).hover((s) => s.bg(t.hover));
 }
 
 /** A query tab's name asked for. */
@@ -347,9 +353,9 @@ function renamePanel(t: Theme, v: DbView): Element {
 
   if (r === null) return div();
 
-  return centered("db-rename", v_flex().id("db-rename-box").w(Math.min(380, v.size.width - 40)).bg(t.background).border(1).border_color(t.accent).p(14).gap(10)
+  return centered("db-rename", menuBox(t, v_flex().id("db-rename-box").w(Math.min(380, v.size.width - 40))).p(14).gap(10)
     .child(div().text_color(t.foreground).child(`Rename ${r.tab.name}`))
-    .child(div().border(1).border_color(t.accent).px(8).py(4).child(Input.new(r.input).text_size(12).text_color(t.foreground)))
+    .child(fieldBox(div(), t.accent).px(8).py(4).child(Input.new(r.input).text_size(12).text_color(t.foreground)))
     .child(h_flex().gap(8).justify_end()
       .child(chip(t, "db-rename-ok", "enter  rename", false, () => keepRename(v), t.accent))
       .child(chip(t, "db-rename-no", "esc  leave it", false, () => leaveRename(v)))), () => leaveRename(v));
@@ -362,7 +368,7 @@ function passwordPanel(t: Theme, v: DbView): Element {
 
   const c = Option.getOrUndefined(Arr.findFirst([...v.saved, ...v.sent, ...Arr.map(v.found, (f) => f.conn)], (x) => x.id === pw.conn));
 
-  return centered("db-password", v_flex().id("db-password-box").w(Math.min(420, v.size.width - 40)).bg(t.background).border(1).border_color(t.accent).p(14).gap(10)
+  return centered("db-password", menuBox(t, v_flex().id("db-password-box").w(Math.min(420, v.size.width - 40))).p(14).gap(10)
     .child(div().text_color(t.foreground).child(`Password for ${c?.name ?? "the connection"}`))
     .map((el) => {
       // Asked because a cluster's secret couldn't be read (or was refused): why, in words.
@@ -370,7 +376,7 @@ function passwordPanel(t: Theme, v: DbView): Element {
 
       return read !== undefined && !read.ok ? el.child(div().id("db-pw-why").text_size(10).text_color(t.blocked).child(read.text)) : el;
     })
-    .child(div().border(1).border_color(t.accent).px(8).py(4).child(Input.new(pw.input).text_size(12).text_color(t.foreground)))
+    .child(fieldBox(div(), t.accent).px(8).py(4).child(Input.new(pw.input).text_size(12).text_color(t.foreground)))
     .child(div().text_size(10).text_color(t.dim).child(c?.secret === "keychain" ? "kept in the system keychain" : "kept in this window's memory until it closes; never written anywhere"))
     .child(h_flex().gap(8).justify_end()
       .child(chip(t, "db-pw-ok", "enter  connect", false, () => pw.done(), t.accent))

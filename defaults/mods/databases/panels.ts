@@ -18,7 +18,7 @@ import { KIND_NAME, onFile, where } from "./kinds.ts";
 import type { TableRef } from "./catalog.ts";
 import type { LogLine, PanelId, StructTab, TablesTab } from "./state.ts";
 import { PANEL_KEY, tablesTabsOf } from "./state.ts";
-import { ART, band, chip, empty, groupRule, kindBadge, lock, panel, pip, titleTabs } from "./kit.ts";
+import { chip, empty, groupRule, kindBadge, litRow, lock, panel, pip, titleTabs } from "./kit.ts";
 import { connState, stateTip, stateWord, whereOf } from "./connstate.ts";
 import { statePip } from "./connmark.ts";
 import type { EmptyWords } from "./dbs.ts";
@@ -41,6 +41,7 @@ import { forwardShown } from "./forward.ts";
 import { missingView, readingView } from "./read-view.ts";
 import type { default as DbView } from "./main.ts";
 import { edge } from "@fireflies/tones";
+import { dithered, icon, pick as byLook } from "@fireflies/look";
 
 /** A row's handlers: picked (a click), opened (a double click), its menu (a right click, at the
  *  pointer); a press that may become a drag (press.ts), the drop target it is, its hover. */
@@ -56,7 +57,7 @@ interface RowHandlers {
 /** A list row: its band when it's the cursor's, its parts. */
 function listRow(t: Theme, v: DbView, id: string, cursor: boolean, active: boolean, parts: readonly Element[], h: RowHandlers): Element {
   const row = h_flex().id(id).relative().h(19).flex_none().pl(10).pr(8).gap(8).items_center().overflow_hidden().cursor_pointer()
-    .when(cursor, (el) => el.children(band(t, active)))
+    .when(cursor, (el) => litRow(t, el, active))
     .when(Boolean(h.tip), (el) => el.tooltip(h.tip ?? ""))
     .on_mouse_down("left", (e, cx) => {
       cx.stop_propagation();
@@ -136,7 +137,7 @@ function secretMark(t: Theme, v: DbView, c: Conn, name: string): Element {
   const color = read !== undefined && !read.ok ? t.blocked : t.ansi6;
 
   return h_flex().flex_shrink(2).min_w(0).max_w(180).gap(4).items_center()
-    .child(svg(`${ART}/shield.svg`).size(9).flex_none().text_color(color)).child(text(t, name, color).min_w(0));
+    .child(svg(icon("shield", "shield")).size(byLook(9, 12)).flex_none().text_color(color)).child(text(t, name, color).min_w(0));
 }
 
 /** A connection whose client isn't on this machine: "no psql" on its row (said before connecting). */
@@ -161,7 +162,7 @@ function pinMark(t: Theme, v: DbView, c: Conn): Element[] {
       togglePin(v, c);
       cx.notify();
     })
-    .child(svg(`${ART}/pin.svg`).size(7).text_color(pinned ? t.accent : t.muted).opacity(pinned ? 1 : 0.7))];
+    .child(svg(icon("pin", "pin")).size(byLook(7, 11)).text_color(pinned ? t.accent : t.muted).opacity(pinned ? 1 : 0.7))];
 }
 
 /** The state a pin's hover adds for the active connection ("· connected · in lantern as app"). */
@@ -392,8 +393,12 @@ export function tablesPanel(t: Theme, v: DbView): Element {
 /** An empty database's words in [2]: which database, the server's others as chips (a click
  *  connects to one), enter's way on, and the list one click away. */
 function emptyDbView(t: Theme, v: DbView, e: EmptyWords): Element {
-  return v_flex().size_full().items_center().justify_center().gap(8).px(16).text_size(11)
-    .child(svg(`${ART}/moon-1.svg`).w(40).h(40).text_color(t.muted).opacity(0.6).loop("opacity", { from: 0.35, to: 0.7, period: 5200 }))
+  // The moon is nocturne's art: a plain layout has none here.
+  const art = icon("moon-1", null);
+  const base = v_flex().size_full().items_center().justify_center().gap(8).px(16).text_size(byLook(11, 12.5));
+  const lit = art === null ? base : base.child(svg(art).w(40).h(40).text_color(t.muted).opacity(0.6).loop("opacity", { from: 0.35, to: 0.7, period: 5200 }));
+
+  return lit
     .child(div().text_center().text_color(t.muted).child(e.title))
     .child(div().text_center().max_w(460).text_color(t.dim).child(e.note))
     .when(e.others.length > 0, (el) => el.child(h_flex().flex_wrap().justify_center().gap(4).max_w(460)
@@ -543,6 +548,13 @@ function jsonLine(t: Theme, line: string, i: number): Element {
   ).child(Str.replace(/ /g, " ")(p))));
 }
 
+/** The Value tab's text box: on the edge tone (nocturne), on the raised tone, rounded (plain). */
+function valueBox(t: Theme): Element {
+  const box = v_flex().id("value-text").relative().flex_1().min_h(0).p(8).overflow_y_scroll();
+
+  return dithered() ? box.bg(`${edge(t)}55`) : box.bg(t.raised).rounded(6);
+}
+
 /** The Value tab: the picked cell of the shown grid, whole (JSON pretty-printed). */
 function valueBody(t: Theme, v: DbView): Element {
   const g = shownGrid(v);
@@ -559,7 +571,7 @@ function valueBody(t: Theme, v: DbView): Element {
   return v_flex().size_full().px(10).pt(2).gap(4)
     .child(h_flex().gap(8).text_size(10).text_color(t.muted).child(div().child(`${column} · row ${g.at.row + 1}`)).child(div().flex_1()).child(div().text_color(t.accent).child("y")).child(div().child("copy")))
     .when(change !== null, (el) => el.child(h_flex().gap(6).text_size(10).child(div().flex_none().text_color(t.ansi3).child("changed · was")).child(div().min_w(0).truncate().text_color(t.muted).child(wasWords(change?.was ?? null, (text) => text)))))
-    .child(v_flex().id("value-text").relative().flex_1().min_h(0).p(8).overflow_y_scroll().bg(`${edge(t)}55`)
+    .child(valueBox(t)
       .when(cell === null, (el) => el.text_color(t.dim))
       .children(Arr.map(lines, (l, i) => jsonLine(t, l, i))));
 }

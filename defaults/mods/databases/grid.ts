@@ -25,6 +25,7 @@ import type { Range } from "./select.ts";
 import { hasRange, inRange, rangeOf } from "./select.ts";
 import { dither, pip, stop, zoom } from "./kit.ts";
 import { edge as edgeTone, tone } from "@fireflies/tones";
+import { dithered } from "@fireflies/look";
 
 /** A character's width and a row's height, in px at the grid's text size. */
 export const CH = 7.8;
@@ -147,7 +148,7 @@ function header(t: Theme, look: GridLook, set: ResultSet, cols: readonly GridCol
     const tip = look.tips?.[i] ?? (look.types?.[i] !== undefined && Str.isNonEmpty(look.types?.[i]) ? `${name} · ${look.types[i]}` : name);
 
     const cell = h_flex().id(`${look.id}-h-${i}`).relative().flex_none().w(w).h(HEAD).px(8).gap(6).items_center().overflow_hidden()
-      .border_r(1).border_color(edgeTone(t)).cursor_pointer().tooltip(tip)
+      .border_r(1).border_color(dithered() ? edgeTone(t) : t.border).cursor_pointer().tooltip(tip)
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
 
@@ -169,16 +170,22 @@ function header(t: Theme, look: GridLook, set: ResultSet, cols: readonly GridCol
     return h.target(cell, `col:${i}`);
   });
 
+  // The header's ground: nocturne's dithered edge tone, a plain layout's raised tone.
+  const ground = dithered() ? div().absolute().inset_0().child(dither(`${edgeTone(t)}99`, 1)) : div().absolute().inset_0().bg(t.raised);
+
   return h_flex().relative().h(HEAD).flex_none()
-    .child(div().absolute().inset_0().child(dither(`${edgeTone(t)}99`, 1)))
+    .child(ground)
     .child(div().relative().flex_none().w(gutter))
     .children(cells);
 }
 
 /** The edited cell: an input in an accent box, as wide as it needs. */
 function editCell(t: Theme, look: GridLook, r: number, i: number, c: GridColumn, ed: NonNullable<GridOverlay["editing"]>): Element {
-  return div().id(`${look.id}-c-${r}-${i}`).relative().flex_none().w(Math.max(EDIT_MIN, colWidth(c))).h(ROW).px(4).flex().items_center().overflow_hidden()
-    .bg(t.background).border_1().border_color(t.accent)
+  const box = div().id(`${look.id}-c-${r}-${i}`).relative().flex_none().w(Math.max(EDIT_MIN, colWidth(c))).h(ROW).px(4).flex().items_center().overflow_hidden()
+    .bg(t.background).border_1().border_color(t.accent);
+
+  // Square in nocturne, rounded in a plain layout.
+  return (dithered() ? box : box.rounded(4))
     .on_mouse_down("left", stop)
     .child(Input.new(ed.input).flex_1().text_size(11.2).text_color(t.foreground))
     .when(ed.isNull, (el) => el.child(div().flex_none().pl(4).text_color(t.ansi3).child("NULL")));
@@ -257,7 +264,7 @@ function row(t: Theme, look: GridLook, set: ResultSet, cols: readonly GridColumn
 
   return h_flex().id(`${look.id}-r-${r}`).relative().h(ROW).flex_none()
     .when(r % 2 === 1, (el) => el.bg(tone(t, 0.12)))
-    .when(cur, (el) => el.child(div().absolute().inset_0().child(dither(`${edgeTone(t)}66`, 1))))
+    .when(cur, (el) => (dithered() ? el.child(div().absolute().inset_0().child(dither(`${edgeTone(t)}66`, 1))) : el.bg(t.selected)))
     .child(h.target(num, `row:${r}`))
     .children(cells);
 }

@@ -20,7 +20,8 @@ import type { Taken } from "./state.ts";
 import type { Format } from "./export.ts";
 import { FORMATS, FORMAT_NAME, exportName, exportText, writeOut } from "./export.ts";
 import { runOn } from "./session.ts";
-import { chip, popupScrim, stop } from "./kit.ts";
+import { chip, fieldBox, popupScrim, stop } from "./kit.ts";
+import { menuBox, pick as byLook, radius } from "@fireflies/look";
 import { hint } from "@fireflies/keyhelp";
 import type { default as DbView } from "./main.ts";
 import { nowMs, pickFolder } from "./app.ts";
@@ -223,24 +224,24 @@ export class ExportForm {
 
     const row = (id: string, label: string, chips: Element[]) => v_flex().gap(4)
       .child(div().text_color(t.dim).child(label))
-      .child(ring(h_flex().id(`exp-${id}`).gap(4).p(2), on(id), t.accent).children(chips));
+      .child(ring(h_flex().id(`exp-${id}`).gap(4).p(2), on(id), t.accent, radius(6)).children(chips));
 
     const pickChip = (id: string, label: string, onNow: boolean, set: () => void) => chip(t, id, label, onNow, set);
 
     return div().id("db-export").absolute().inset_0().flex().items_center().justify_center().text_size(12)
       .child(popupScrim("db-export-scrim"))
-      .child(v_flex().id("db-export-box").relative().w(Math.min(520, this.v.size.width - 32)).bg(t.background).border(1).border_color(t.accent).on_mouse_down("left", stop)
+      .child(menuBox(t, v_flex().id("db-export-box").relative().w(Math.min(520, this.v.size.width - 32))).on_mouse_down("left", stop)
         .child(h_flex().h(30).px(14).items_center().text_color(t.foreground).child(title))
         .child(v_flex().px(14).pb(12).gap(10)
           .when(this.whichList().length > 1, (el) => el.child(row("which", "what", Arr.map(this.whichList(), (w) => pickChip(`exp-w-${w}`, WHICH_NAME[w], this.which === w, () => { this.which = w; })))))
           .child(row("format", "format", Arr.map(FORMATS, (f) => pickChip(`exp-f-${f}`, FORMAT_NAME[f], this.format === f, () => { this.format = f; }))))
           .child(row("to", "to", [pickChip("exp-to-clip", "the clipboard", !this.toFile, () => { this.toFile = false; }), pickChip("exp-to-file", "a file…", this.toFile, () => { this.toFile = true; })]))
           .when(this.toFile, (el) => el.child(v_flex().gap(4).child(div().text_color(t.dim).child("named (the folder is asked next)"))
-            .child(h_flex().h(26).px(8).items_center().border(1).border_color(on("name") ? t.accent : t.muted).child(Input.new(this.name).flex_1().text_size(12).text_color(t.foreground)))))
+            .child(fieldBox(h_flex().h(26).px(8).items_center(), on("name") ? t.accent : byLook(t.muted, t.input)).child(Input.new(this.name).flex_1().text_size(12).text_color(t.foreground)))))
           .when(this.error !== null, (el) => el.child(div().text_color(t.blocked).child(this.error ?? "")))
           .child(h_flex().gap(8).justify_end()
-            .child(ring(chip(t, "exp-go", this.busy ? "exporting…" : "Export  enter", false, () => this.v.run(this.go()), t.accent), on("go"), t.accent))
-            .child(ring(chip(t, "exp-cancel", "Cancel  esc", false, () => this.close()), on("cancel"), t.accent))))
+            .child(ring(chip(t, "exp-go", this.busy ? "exporting…" : "Export  enter", false, () => this.v.run(this.go()), t.accent), on("go"), t.accent, radius(6)))
+            .child(ring(chip(t, "exp-cancel", "Cancel  esc", false, () => this.close()), on("cancel"), t.accent, radius(6)))))
         .child(h_flex().h(22).px(14).gap(12).items_center().text_size(11)
           .children(Arr.map(formHints(stops, this.at, { mac: appWindow().platform === "macos", submit: "export" }), ([k, w], i) => hint(t, `exp-hint-${i}`, k, w)))));
   }

@@ -333,10 +333,14 @@ test:
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
     bun test scripts/databases-lastview.test.ts
+    # The Databases window by layout: nocturne pinned to integrate's trees in 22 states (a real SQLite file), plain cards, popovers and title bar, no checker or art, key menus at the row in both looks.
+    bun test scripts/databases-look.test.ts
     # The GitHub window back where it was left in its space (github/lastview.ts): its tab, selection and filters per space id, written by the tick when changed; another space and another folder open as before; a pane's own place still wins.
     bun test scripts/github-lastview.test.ts
     # The fireflies command in the manual and installers: every call written fireflies (never herdr-app or hc), each fireflies <word> a window command, app, core or a core command, ls the core's (fireflies app ls the window's); ff linked.
     bun test scripts/fireflies-cli.test.ts
+    # The host surface in docs/ios-submodule.md (scripts/host-surface.ts): per mod and library the herdr functions it calls, the kit services and libraries it uses; every declared function placed as window, machine or desktop; the table current.
+    bun test scripts/host-surface.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view

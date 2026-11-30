@@ -79,6 +79,9 @@ pub use drag_paths::DraggedPaths;
 pub(crate) mod engine;
 pub(crate) mod entities;
 pub(crate) mod error;
+// HERDR: the command-line host needs the desktop platform crate, which has no
+// iOS platform; an iOS embedder runs the runtime on its own platform.
+#[cfg(not(target_os = "ios"))]
 pub mod host;
 pub mod host_modules;
 pub mod library_modules;
