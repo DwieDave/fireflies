@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DESKTOP } from "@fireflies/kit";
 import type { DeviceInfo } from "@fireflies/kit";
-import { PHONE, PHONE_SIZE } from "@fireflies/kit/testing";
+import { PHONE } from "@fireflies/kit/testing";
 import { byId, callOf, handler, layouts, texts, theme, tree } from "./draw-record.ts";
 import { hostContext, markdownHerdr, newHost, recordingGpui } from "./markdown-host.ts";
 
@@ -90,4 +90,123 @@ test("the desktop draws as before the phone layout, in both looks (element trees
 
   expect(Object.keys(hashes).sort()).toEqual(Object.keys(before).sort());
   for (const k of Object.keys(before)) expect([k, hashes[k]]).toEqual([k, before[k]]);
+});
+
+// ---- the phone
+
+const P: typeof import("../defaults/mods/markdown/phone.ts") = require("../defaults/mods/markdown/phone.ts");
+
+/** A viewer on the phone in `look`, its page 800 tall (every block drawn). */
+const onPhone = async (look: "nocturne" | "main", extra: Record<string, unknown> = {}) => {
+  await use(look, PHONE);
+
+  const v = viewer(TEXT, extra);
+
+  v.doc.viewH = 800;
+  v.rawDoc.viewH = 800;
+
+  return v;
+};
+
+/** Every recorded element under `v`, in drawing order. */
+const all = (v: unknown, out: any[] = []): any[] => {
+  if (Array.isArray(v)) {
+    for (const x of v) all(x, out);
+
+    return out;
+  }
+
+  if (v === null || typeof v !== "object" || !("calls" in v)) return out;
+
+  out.push(v);
+  for (const [, a] of (v as any).calls) all(a, out);
+
+  return out;
+};
+const words = (v: unknown) => texts(v).filter((w) => w !== "" && w !== "‹" && w !== "⋯");
+const press = (v: any, id: string) => handler(byId(v.render(cx), id), "on_click")({}, cx);
+
+for (const look of ["nocturne", "main"] as const) {
+  test(`${look} on the phone: the file over its folder in the head, ⋯, the text at 15 px, the home indicator clear, no toolbar and no keys`, async () => {
+    const v = await onPhone(look);
+    const drawn = v.render(cx);
+
+    expect(byId(drawn, "markdown-phone")).toBeDefined();
+    expect(byId(drawn, "md-toolbar")).toBeUndefined();
+    expect(words(byId(drawn, "md-head"))).toEqual(["notes.md", "/d"]);
+    expect(byId(drawn, "md-head-back")).toBeUndefined();
+    expect(JSON.stringify(callOf(byId(drawn, "md-head-more"), "size"))).toBe("[[44]]");
+    expect(callOf(byId(drawn, "md-page"), "pb")).toEqual([[34]]);
+    expect(all(drawn).some((e) => e.kind.startsWith("markdown(") )).toBe(true);
+    expect(all(drawn).filter((e) => callOf(e, "text_size").some(([s]) => s === 15)).length).toBeGreaterThan(0);
+    expect(words(drawn).some((w) => /^(r|e|f|y|esc|enter|\?|MD|rendered|raw)$/.test(w))).toBe(false);
+    expect(JSON.stringify(tree(drawn)).includes(look === "nocturne" ? "mods/nocturne/art/scratchpad.svg" : "mods/nocturne/plain/notebook-pen.svg")).toBe(true);
+  });
+}
+
+test("a task's box is a finger's square (44), its tap ticks the task in the file", async () => {
+  const v = await onPhone("main");
+  const boxes = all(v.render(cx)).filter((e) => /-box-\d+$/.test(String(callOf(e, "id")[0]?.[0] ?? "")));
+  const ticked: number[] = [];
+
+  expect(boxes.length).toBe(2);
+  for (const b of boxes) expect(callOf(b, "size")).toEqual([[44]]);
+  v.tick = (line: number) => { ticked.push(line); };
+  handler(boxes[0], "on_click")({}, cx);
+  expect(ticked).toEqual([4]);
+});
+
+test("a tap on a link to another .md opens it here, and ‹ in the head goes back", async () => {
+  const v = await onPhone("nocturne");
+  const text = all(v.render(cx)).find((e) => e.kind.startsWith("markdown(") && callOf(e, "on_link_click").length > 0);
+
+  handler(text, "on_link_click")("other.md", cx);
+  expect(v.path).toBe("/d/other.md");
+  expect(words(byId(v.render(cx), "md-head"))[0]).toBe("other.md");
+  press(v, "md-head-back");
+  expect(v.path).toBe("/d/notes.md");
+  expect(byId(v.render(cx), "md-head-back")).toBeUndefined();
+});
+
+test("⋯ holds raw or rendered, edit, the folder in files, copy the path, read again; an entry closes it", async () => {
+  const v = await onPhone("main");
+
+  press(v, "md-head-more");
+  expect(words(byId(v.render(cx), "md-held-box"))).toEqual(["notes.md", "show the source", "edit", "in the editor", "the folder in files", "copy the path", "read again"]);
+  press(v, "md-x-raw");
+  expect(v.raw).toBe(true);
+  expect(byId(v.render(cx), "md-held-box")).toBeUndefined();
+  press(v, "md-head-more");
+  expect(words(byId(v.render(cx), "md-x-raw"))).toEqual(["show it rendered"]);
+  press(v, "md-x-copy");
+  expect(cx.clip).toBe("/d/notes.md");
+  press(v, "md-head-more");
+  press(v, "md-x-files");
+  expect(host.commands.at(-1)).toEqual(["pane.split", { edge: "right", px: 280, mod: "file-tree", props: { folder: "/d", on: null } }]);
+});
+
+test("another machine's file: its name in the head's second line, edit runs $EDITOR there", async () => {
+  const v = await onPhone("nocturne", { on: "box" });
+
+  expect(words(byId(v.render(cx), "md-head"))[1]).toBe("box:/d");
+  press(v, "md-head-more");
+  expect(words(byId(v.render(cx), "md-x-edit"))).toEqual(["edit", "$EDITOR on box"]);
+});
+
+test("every key of the viewer has a place on the phone: the head, ⋯ or a finger's own", async () => {
+  const v = await onPhone("nocturne", { history: [{ path: "/d/index.md", scrollY: 0 }] });
+  const drawn = v.render(cx);
+  const more = new Set(P.moreItems(v).map((x) => x.id));
+  const missing: string[] = [];
+
+  for (const [k] of M.KEYS) {
+    const at = P.PLACES.get(k);
+
+    if (at === undefined) missing.push(`${k}: no place`);
+    else if (at.where === "more" && !more.has(at.id)) missing.push(`${k}: no ${at.id} in ⋯`);
+    else if (at.where === "head" && byId(drawn, at.id) === undefined) missing.push(`${k}: no ${at.id} in the head`);
+  }
+
+  expect(missing).toEqual([]);
+  expect([...P.PLACES.keys()].sort()).toEqual(M.KEYS.map(([k]) => k).sort());
 });

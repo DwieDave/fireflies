@@ -9,13 +9,26 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
-import { home } from "herdr";
+import { home, settings } from "herdr";
 import { basename, dirname, tilde } from "@fireflies/markdown/paths";
 import type { DocLink } from "./links.ts";
 import { keysHint, keysView } from "@fireflies/keyhelp";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { dithered, edge as edgeTone, fill, glyph, icon, kbd, rule } from "@fireflies/look";
 import type { default as Markdown } from "./main.ts";
+
+/** The page's widest line (a phone is narrower). */
+export const WIDTH = 780;
+
+/** The zoom the window draws at (1 when it isn't a positive number). */
+const zoom = (): number => {
+  const z = settings().zoom;
+
+  return z > 0 ? z : 1;
+};
+
+/** Window px to the px a draw asks for. */
+export const unzoom = (v: number): number => v / zoom();
 
 /** A 50% checker dither filling the parent (the look's fill: flat in a plain layout). */
 export const dither = (color: Color, cell = 1): Element => fill(color, cell);

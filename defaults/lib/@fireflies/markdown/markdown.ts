@@ -90,6 +90,8 @@ export interface DocOptions {
   readonly unzoom: (px: number) => number;
   readonly notify: (cx: Context) => void;
   readonly chosen?: string | null | undefined;
+  /** A finger's least target (a phone's 44): a task's box is pressed in a square this big, drawn at its size inside. */
+  readonly hit?: number | undefined;
 }
 
 /** Rendered Markdown's options: who takes link clicks, the text size. */
@@ -469,8 +471,22 @@ export class MarkdownDoc {
     }));
   }
 
-  /** A task's box: a click ticks or unticks it. */
+  /** A task's box: a click ticks or unticks it (a finger: anywhere in its `hit` square). */
   tickBox(t: Theme, it: TaskItem, id: string, o: DocOptions): Element {
+    const hit = o.hit ?? null;
+
+    if (hit !== null) {
+      const drawn = div().relative().size(12).flex_none().border(1).border_color(it.checked === true ? t.accent : t.muted);
+
+      return div().id(id).size(hit).flex_none().flex().items_center().justify_center()
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          o.onTask?.(it.line, cx);
+        })
+        .child(it.checked === true ? drawn.child(div().absolute().top(2).left(2).right(2).bottom(2).child(o.dither(t.accent))) : drawn);
+    }
+
     const box = div().id(id).relative().size(12).mt(3).flex_none().border(1).border_color(it.checked === true ? t.accent : t.muted)
       .cursor_pointer().hover((s) => s.border_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
