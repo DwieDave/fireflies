@@ -10,6 +10,11 @@ import { spawnSync } from "node:child_process";
 import { Effect, Layer } from "effect";
 import type { Schema } from "effect";
 import { commandsTest, execTest, filesTest, hcTest, notifyTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { DESKTOP } from "@fireflies/kit";
+import type { DeviceInfo } from "@fireflies/kit";
+
+export { InputStandIn, byId, callOf, flat, handler, idOf, kids, make, texts, tree } from "./views-record.ts";
+export type { Rec } from "./views-record.ts";
 
 interface Result {
   readonly code: number;
@@ -26,6 +31,8 @@ export interface Host {
   layout: unknown;
   layoutName: string | null;
   platform: string;
+  /** What herdr's device() answers (a phone in the touch tests). */
+  device: DeviceInfo;
   /** Every overlay opened, closed, and run(name, args). */
   readonly opened: any[];
   readonly closed: string[];
@@ -35,7 +42,7 @@ export interface Host {
 /** A host with nothing in it, on Nocturne's look, zoom 0.9. */
 export const newHost = (theme: unknown): Host => ({
   shared: {}, props: null, theme, settings: { zoom: 0.9, ui_font_family: "Departure Mono" },
-  layout: { scrim: { dither: true }, corners: "square" }, layoutName: "nocturne", platform: "macos",
+  layout: { scrim: { dither: true }, corners: "square" }, layoutName: "nocturne", platform: "macos", device: DESKTOP,
   opened: [], closed: [], commands: [],
 });
 
@@ -47,6 +54,7 @@ export function notificationsHerdr(host: Host): Record<string, (...a: any[]) => 
     settings: () => host.settings,
     layout: () => host.layout,
     window: () => ({ platform: host.platform }),
+    device: () => host.device,
     shared: (k: string) => (k === "layout" ? host.layoutName : host.shared[k] ?? null),
     setShared: (k: string, v: unknown) => { host.shared[k] = v; return null; },
     openOverlay: (spec: unknown) => { host.opened.push(spec); return `o${host.opened.length + 8}`; },
@@ -88,3 +96,4 @@ export const shellExec = (env: () => Record<string, string | undefined>) => (com
 
 /** Runs `effect` on `layer`, for a test to return (bun waits for it). */
 export const runOn = <A, E, R>(layer: Layer.Layer<R>, effect: Effect.Effect<A, E, R>): Promise<A> => Effect.runPromise(Effect.provide(effect, layer));
+

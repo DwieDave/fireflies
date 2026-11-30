@@ -303,6 +303,49 @@ finger-driven tablet, the one-column layout to a phone).
 47. editor: a conflict's answers (reload theirs in red, keep mine) head the
     bar while it lasts, not a sheet: the desktop's line doesn't stop the
     typing either.
+48. notifications: the overview's sheet is titled "waiting on you" (the
+    desktop's words; the concept calls it alerts), what waits in words under
+    it; the chips are all and the three groups with their counts (the
+    concept's done and ci aren't this mod's: a finished agent and CI are
+    the sidebar's and github's).
+49. notifications: a tap opens a request in full, not its pane (the
+    concept's alerts land in the pane; go to is in the bar and the menu);
+    ‹ goes back to the list; a hold opens the request's menu at the foot
+    (the desktop's m, without keys); ⋯ on the list reads again, on a
+    request opens its menu.
+50. notifications: a permission's answers are the bar's buttons, one per
+    option in its terminal's order, the label cut to the width (a yes
+    solid, a no in the blocked tone), then yes, but… / no, but…; the line
+    is typed in the bar, cancel / send.
+51. notifications: a swipe left puts an error away (the concept's "swipe
+    left: dismiss"); it is all the mod can put away, so no other row slides.
+52. notifications: on a phone no bell runs the engine (the iOS app draws its
+    own bell in the sky), so the overview reads the agents itself while it
+    is open, at the bell's pace.
+53. notifications: the question dialog is a sheet: its questions and the
+    review as chips (the desktop's tab / shift-tab), the options as rows (a
+    tap picks as a click does; a single choice goes on), "other" typed in
+    the bar (drop / keep), submit in the bar; ‹ goes back to the request in
+    the overview (the desktop's esc only closes).
+54. notifications: the bell (its tooltip, the strip's cursor on it) stays
+    the desktop's.
+55. agent-graph (no screen in the concept): the graph is fitted to the
+    phone's width, but no smaller than 75% (below it a node's second line
+    goes); a wider graph is dragged by a finger. ⋯ zooms in, out and fits
+    it again; no pinch (not known to reach a mod).
+56. agent-graph: a tap on a node opens its details as a whole sheet (‹ back
+    to the graph), not the desktop's lower half: an agent's or the session's
+    steps (still at the desktop's 11 px: the feed's rows are measured for
+    it), a run's or a phase's agents as rows (a tap opens one); the bar
+    holds follow, the terminal, ask and a run's fold. A second tap on a run
+    doesn't fold it (the bar and the hold menu do).
+57. agent-graph: the stats strip is one line under the chips (agents,
+    working, done, Σ time, tokens and cost); a tap opens every agent's share
+    as a sheet, with the tokens' split the strip's tooltip gives.
+58. agent-graph: ⋯ holds what the desktop's keys do with no node: the
+    session's own steps, the next working agent (w), every agent's share (s),
+    the terminal (f), zoom in / out / fit (+ - 0). The sessions are chips
+    only when there are two or more. No swipes.
 
 ## The checklist, per mod
 
@@ -319,7 +362,7 @@ the tests included. Each firefly ticks its rows in its report.
 | done (touch-decks) | procs, scripts, usage | no (usage only in the flow) | done |
 | viewers (2) | markdown, preview, finder | no | 3 h |
 | done (touch-editor) | editor | no | done |
-| agents (2) | notifications, agent-graph | alerts: yes (a-reach.html) | 3 h |
+| done (touch-agents) | notifications, agent-graph | alerts: yes (a-reach.html) | done |
 | dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
 | none | the rest | | desktop only |
 
@@ -415,9 +458,16 @@ the tests included. Each firefly ticks its rows in its report.
   iOS app's own lock-screen and alert sheet are native; the mod's overview
   and ask as a sheet: requests as rows by group, tap answers in full, the
   answer buttons in the bar.
+  ✓ done (touch-agents): notifications/phone.ts, phone-detail.ts,
+  phone-ask.ts, phone-acts.ts (`KEY_PLACES` by the overview's KEYS,
+  `COMMAND_PLACES` by COMMAND_KEYS), scripts/notifications-touch.test.ts;
+  `forms` in mod.json.
 - agent-graph: the graph, a node's details, right-click a node's menu.
   Phone: the graph scaled to the width, tap a node: its details as a sheet,
   hold: its menu; chips pick the session.
+  ✓ done (touch-agents): agent-graph/phone.ts, phone-detail.ts,
+  phone-acts.ts (`PLACES` by KEYS), scripts/agent-graph-touch.test.ts;
+  `forms` in mod.json.
 
 #### menu, confirm, prompt, toast, help (each under 210 lines)
 

@@ -77,6 +77,8 @@ import { attach, nowMs } from "./fx.ts";
 import type { NodeMenu } from "./node-menu.ts";
 import { menuEntries, menuKey, nodeAnchor } from "./node-menu.ts";
 import type { Anchor, Pt } from "@fireflies/menu-place";
+import { phone } from "@fireflies/look";
+import { phoneAgents } from "./phone.ts";
 
 /** What ? lists: every key key() takes, ? keys last. */
 export const KEYS: readonly KeyRow[] = [
@@ -343,6 +345,8 @@ export default class Agents extends View {
   }
 
   override render() {
+    if (phone()) return phoneAgents(this);
+
     const t = theme();
 
     this.now = nowMs();

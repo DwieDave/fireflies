@@ -646,6 +646,19 @@ the highlighted line shows where it will land.
   When the shown space is on another machine, the peek's Keep button uses the
   nearest ancestor's space on the terminal's machine, or the first space there
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
+- **Agents graph** (the `agent-graph` mod, the tab strip's "agents" or "+ new"):
+  what a Claude Code session spawned (subagents, workflow runs, their phases)
+  as a graph from its files under ~/.claude; a click on a node shows its
+  steps below, a right-click (or `m`) its menu, `?` every key (main.ts).
+  On a phone (`phone()`, agent-graph/phone.ts; docs/touch-mods.md) it is a
+  sheet: the session in the head (⋯: the session's own steps, the next
+  working agent, every agent's share, the terminal, zoom in / out / fit), the
+  sessions as chips, every agent's totals in a line (a tap: each agent's
+  share), the graph fitted to the width (75% at the least, a finger drags
+  it); a tap on a node opens its steps or its run's agents as a sheet (‹ back,
+  follow / terminal / ask, a run's fold in the bar), a hold its menu at the
+  foot. agent-graph/phone-acts.ts places every key of `?`;
+  scripts/agent-graph-touch.test.ts walks them.
 - **Scripts** (Nocturne's script runner, the `scripts` mod): the
   tab strip's ▶ (its deck hangs under it, like "+ new"'s menu; a second click
   closes either, and it stays closed; the button is lit while its view is open;
@@ -828,6 +841,18 @@ the highlighted line shows where it will land.
   herdr-core's words for it and the end of the agent's screen, with peek and
   go to; an agent family gets exact answers by an adapter in the mod's
   `model.ts` (`describe` the request from its screen, `step` the keys).
+  On a phone (`phone()`, notifications/phone.ts; docs/touch-mods.md) the
+  overview is a sheet: "waiting on you" over what waits, ⋯ reads again, the
+  chips all · permissions · questions · needs a look, the requests as rows of
+  56 by group; a tap opens one in full (‹ back to the list, ⋯ its menu) with
+  its answers in the bar: a button per option, then yes, but… / no, but…
+  (the line typed in the bar); a question block's answer… opens the
+  question dialog, also a sheet (the questions and the review as chips, the
+  options as rows, "other" typed in the bar, submit there, ‹ back to the
+  request). A hold opens a request's menu at the foot, a swipe left puts an
+  error away. No bell runs there, so the overview runs the engine while it is
+  open. notifications/phone-acts.ts places every key and command;
+  scripts/notifications-touch.test.ts walks them.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
