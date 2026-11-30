@@ -9,6 +9,7 @@ import { grid, step, pickUp, carry } from "./board-layout.ts";
 import { itemUrl } from "./board-cards.ts";
 import { menuKey, openConvert, openFields, openLimit, openProjects, openViews } from "./projects-menus.ts";
 import { archive, dropCard } from "./projects-edits.ts";
+import { keyedCardMenu } from "./card-menu.ts";
 import type { default as Projects } from "./projects.ts";
 
 const DIRS = new Map<string, Dir>([
@@ -125,6 +126,7 @@ export function boardKey(proj: Projects, b: Board, lay: Layout, k: string, cx: C
     if (url !== null && url !== undefined && url !== "") proj.app.openUrl(url, cx);
   } else if (k === "x" && item !== null) archive(proj, item, cx);
   else if (k === "i" && item?.content.kind === "draft") openConvert(proj, b, item);
+  else if (k === "." && item !== null) keyedCardMenu(proj, b, lay);
   else if (k === "-") toggleFold(proj, lay, a.col);
   else if (k === "z" && lay.lane !== null) toggleLane(proj, lay, item);
   else if (k === "w" && lay.columns[a.col] !== undefined) openLimit(proj, lay, a.col);
