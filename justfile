@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -208,6 +208,8 @@ test:
     bun test scripts/pip.test.ts
     # The diff stub hands its old ways over to git's Review tab (an overlay, a pane, enter), nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/diff.test.ts
+    # The equalize-panes popup: nocturne drawn as integrate drew it, main's plain look, its keys, pointer and the command it runs through the kit.
+    bun test scripts/equalize-panes-view.test.ts
     # Keys never land behind a floating window that shows: every Git and GitHub window opens with a scrim, GitHub takes the keyboard on `focus`.
     bun test scripts/nocturne-floatfocus.test.ts
     # Usage limits (@fireflies/usage-limits): a scratch app asks nothing; no mod carries a copy.

@@ -9,63 +9,15 @@
 // the mod with require (after the stand-ins are in place).
 
 import { mock } from "bun:test";
-import { readFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
 import type { Schema } from "effect";
 import { commandsTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { layouts, make, theme } from "./draw-record.ts";
 
-const ROOT = `${import.meta.dir}/..`;
+// ---- recorders (draw-record.ts)
 
-// ---- recorders
-
-/** One element: its kind (div, svg("…")) and every call made on it. */
-export interface Rec {
-  readonly kind: string;
-  readonly calls: [string, unknown[]][];
-}
-
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && "calls" in v && "kind" in v;
-
-/** A function's argument as recorded: functions as "fn", elements by kind. */
-const arg = (x: unknown): unknown => (typeof x === "function" ? "fn" : x);
-
-/** An element maker that records (`when` runs its branch, as gpui's). */
-export const make = (kind: string) => (...a: unknown[]): any => {
-  const rec: Rec = { kind: a.length > 0 ? `${kind}(${JSON.stringify(a.map((x) => (isRec(x) ? x.kind : arg(x))))})` : kind, calls: [] };
-  const el: any = new Proxy(rec, {
-    get: (o, k) => (k === "calls" || k === "kind" ? (o as any)[k] : k === "then" ? undefined : (...args: unknown[]) => {
-      o.calls.push([String(k), args.map(arg)]);
-
-      if (String(k) === "when" && args[0] === true && typeof args[1] === "function") return args[1](el);
-
-      return el;
-    }),
-  });
-
-  return el;
-};
-
-/** A recorded element as plain data (for toEqual and a fixture). */
-export const tree = (v: unknown): unknown => (isRec(v) ? { kind: v.kind, calls: v.calls.map(([k, a]) => [k, a.map(tree)]) } : Array.isArray(v) ? v.map(tree) : v);
-
-/** Every text child in a recorded tree, in order. */
-export const texts = (v: unknown, out: string[] = []): string[] => {
-  if (Array.isArray(v)) {
-    for (const x of v) texts(x, out);
-
-    return out;
-  }
-
-  if (!isRec(v)) return out;
-
-  for (const [k, a] of v.calls) {
-    if (k === "child" && typeof a[0] === "string") out.push(a[0]);
-
-    texts(a, out);
-  }
-
-  return out;
-};
+export { layouts, make, tree, texts, theme } from "./draw-record.ts";
+export type { Rec } from "./draw-record.ts";
 
 // ---- the herdr stand-in
 
@@ -80,14 +32,6 @@ export interface Host {
   readonly closed: string[];
   readonly ran: [string, unknown][];
 }
-
-/** The two layouts: nocturne (dithered, square) and main (plain). */
-export const layouts: Record<string, unknown> = {
-  nocturne: JSON.parse(readFileSync(`${ROOT}/defaults/layouts/nocturne.json`, "utf8")),
-  main: JSON.parse(readFileSync(`${ROOT}/defaults/layouts/main.json`, "utf8")),
-};
-
-export const theme: Record<string, string> = new Proxy({ background: "#080808", foreground: "#c6c6c6", accent: "#80a0ff", muted: "#949494", dim: "#5F6D6D", border: "#323437", input: "#323437", canvas: "#080808", popover: "#101010", raised: "#181818", selected: "#1c1c1c", hover: "#1c1c1c" }, { get: (o: any, k) => o[k] ?? "#808080" });
 
 export const newHost = (): Host => ({ props: null, layout: layouts.nocturne, layoutName: "nocturne", shared: {}, panes: [], opened: [], closed: [], ran: [] });
 
