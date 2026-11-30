@@ -534,6 +534,19 @@ declare module "gpui-kit" {
     modifiers: Modifiers;
   }
 
+  /** What an `on_long_press` handler receives. */
+  export interface LongPressEvent {
+    /** "started" once the finger has rested past the long-press time (the hold), then
+     *  "moved" while it moves on, "ended" or "cancelled" when it lifts. */
+    touch_phase: "started" | "moved" | "ended" | "cancelled";
+    /** Where the finger is, in window px. */
+    position: Point;
+    /** Where the finger came down, in window px. */
+    start_position: Point;
+    local_position?: Point;
+    bounds?: import("gpui-shell").ElementBounds;
+  }
+
   /** What an `on_scroll_wheel` handler receives. */
   export interface ScrollWheelEvent {
     /** The scroll distance in pixels, whichever unit the device reported. */
@@ -823,6 +836,15 @@ declare module "gpui-kit" {
      * this element, on platforms that report one.
      */
     on_pinch<Self extends Element>(this: Self, handler: (event: PinchEvent, cx: Context) => void): Self;
+    /**
+     * GPUI `InteractiveElement::on_long_press` (HERDR): a finger resting on this
+     * element past the long-press time, on touch platforms; a mouse never makes
+     * one. Its "started" phase claims the touch: the release is no click and
+     * moving on is no scroll; this element then hears "moved", "ended" and
+     * "cancelled". A swipe is not a long press: it arrives as `on_scroll_wheel`
+     * with a `touch_phase`.
+     */
+    on_long_press<Self extends Element>(this: Self, handler: (event: LongPressEvent, cx: Context) => void): Self;
     /**
      * `handler(event, cx)` when the named action is dispatched to this element
      * or to something inside it.
