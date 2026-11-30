@@ -6,7 +6,9 @@
 // through init with herdr and gpui stand-ins (mock.module is process-wide:
 // this file runs alone).
 import { keysNow as shippedNow } from "./nocturne-mods.ts";
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Deferred, Effect } from "effect";
+import { editorHerdr, editorServices, hostContext, newHost, resetHost, settle as turnsOver } from "./editor-host.ts";
 
 class El {
   kids: any[] = [];
@@ -30,28 +32,14 @@ const byId = (root: any, id: string) => all(root).find((x) => x.calls?.id?.[0]?.
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr: a file, settings, and a language server whose answers the tests give
-const requests: any[] = [];
-const notes: any[] = [];
+/** The server's answer to a question: a value, or an Effect (one the test settles, a failure). */
 let answer: (method: string, params: any) => any = () => null;
-let paneList: any[] = [];
-let zoomNow = 0.9;
-let onDisk = "fn main() {\n    let x = 1;\n}\n";
-// The app's keys (keys.json, as herdr.keys() lists them) and what run() ran.
-const ran: any[] = [];
-let keysNow: { section: string; keys: string; action: string }[] = [];
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: zoomNow, editor: {} }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => ({ path: "/p/src/a.rs", slot: "s1" }), theme: () => theme, run: (name: string, args?: any) => { ran.push(args === undefined ? [name] : [name, args]); return null; },
-  keys: () => keysNow, panes: () => paneList, shared: () => null, setShared: () => {},
-  readTextFile: async (p: string) => (p === "/p/src/a.rs" ? onDisk : null), writeTextFile: async () => null, watchFolder: () => new Promise(() => {}),
-  nextCommand: () => new Promise(() => {}),
-  // The pane's own start never gets past its first process: the tests set the server.
-  exec: () => new Promise(() => {}), languageOf: (p: string) => (/\.rs$/.test(p) ? "rust" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: (_id: number, method: string, params: any) => { notes.push([method, params]); },
-  lspRequest: (_id: number, method: string, params: any, opts: any) => { requests.push([method, params, opts]); return Promise.resolve(answer(method, params)); },
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: () => null, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const zoomNow = 0.9;
+const A = "/p/src/a.rs";
+const DISK = "fn main() {\n    let x = 1;\n}\n";
+const host = newHost();
+host.settings = { zoom: 0.9, editor: {} };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 /** gpui-base's EditorState: the text, a caret, its handlers, and where it drew words. */
@@ -76,30 +64,44 @@ mock.module("gpui-base", () => ({
 (globalThis as any).localStorage = { getItem: () => null, setItem: () => {} };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const { LspCancelled, LspFailed } = await import("../defaults/mods/editor/lsp.ts");
+const requests: any[] = host.requests;
+const notes: any[] = host.notes;
+const ran: any[] = host.ran;
 const { cardPlace, changeBetween, cardMarkdown } = await import("../defaults/mods/editor/logic.ts");
+const { linkAt } = await import("../defaults/mods/editor/cmd-click.ts");
 const { progressWord, busy } = await import("../defaults/mods/editor/lsp-replies.ts");
 
 // ---- a pane, its context and its timers
 /** Redraws asked for, on any context (the pane's own from init too). */
 let redraws = 0;
-let later: [number, (cx: any) => void][] = [];
+const { cx: hostCx, tick: fireTimers, only, reset, waiting } = hostContext({ notify: () => { redraws++; } });
+/** A call's context: its own counts, the pane's timers. */
 function cx(): any {
-  return {
-    stopped: 0, notified: 0, stop_propagation() { this.stopped++; }, notify() { this.notified++; redraws++; },
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => true }),
-    read_from_clipboard: () => null, write_to_clipboard() {},
-  };
+  return { ...hostCx, stopped: 0, notified: 0, stop_propagation() { this.stopped++; }, notify() { this.notified++; redraws++; } };
 }
 /** Runs the timers that are due (all of them: the tests don't wait). */
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); }
-const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+function tick() { fireTimers(); }
+/** The pane's runs turned over (an answer taken, a card filled). */
+const flush = turnsOver;
 
-async function pane(vim = true): Promise<any> {
-  later = [];
+/** Every pane a test opened: closed at its end. */
+const open: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* turnsOver;
+})));
+
+const pane = (vim = true) => Effect.gen(function* () {
+  reset();
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
+  yield* flush;
   p.paneVim = vim;
   p.vimSettled(vim);
   // As on_size_change reports it: window pixels, zoomed (a 1000 x 800 pane at 0.9).
@@ -108,8 +110,15 @@ async function pane(vim = true): Promise<any> {
   p.sent = ed.v;
   tick();
   return p;
-}
-beforeEach(() => { requests.length = 0; notes.length = 0; answer = () => null; paneList = []; zoomNow = 0.9; });
+});
+beforeEach(() => {
+  resetHost(host);
+  host.settings = { zoom: zoomNow, editor: {} };
+  host.props = { path: A, slot: "s1" };
+  host.files.set(A, DISK);
+  answer = () => null;
+  host.lspAnswer = (method, params) => answer(method, params);
+});
 
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 const ESC = key("escape");
@@ -148,60 +157,60 @@ test("placement: near the right edge it slides in to stay inside the pane; a nar
   expect([narrow.left, narrow.width]).toEqual([8, 284]);
 });
 
-test("the caret's card (cmd-i) opens at the caret's word: window coordinates, unzoomed, below the bar", async () => {
-  const p = await pane(false);
+test("the caret's card (cmd-i) opens at the caret's word: window coordinates, unzoomed, below the bar", () => run(Effect.gen(function* () {
+  const p = yield* pane(false);
   answer = () => HOVER;
   ed.caret = { line: 1, col: 8 };
   ed.drawn = { x: 40 + 270, y: 60 + 180, width: 9, height: 18, view: { x: 40, y: 60, width: 900, height: 700 } };
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   const card = p.cardView(theme, "mono");
   // The word's spot in the editor (270, 180 zoomed: 300, 200), plus the
   // gutter's inset and the bar (30) above the text (one file: no tab strip).
   expect(card.calls.left[0][0]).toBeCloseTo(300 + 12, 5);
   expect(card.calls.top[0][0]).toBeCloseTo(200 + 30 + 20 + 2, 5);
   expect(texts(card)).toContain("let x: i32");
-});
+})));
 
-test("near the pane's foot the card goes above its word, its bottom just over it (sizes come zoomed, 0.9)", async () => {
-  const p = await pane();
+test("near the pane's foot the card goes above its word, its bottom just over it (sizes come zoomed, 0.9)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = () => HOVER;
   // The word on the text's last lines: 700 px down the editor (630 zoomed).
   ed.drawn = { x: 40 + 90, y: 60 + 630, width: 18, height: 16.2, view: { x: 40, y: 60, width: 900, height: 700 } };
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   const card = p.cardView(theme, "mono");
   expect(card.calls.top).toBeUndefined();
   // 800 px pane: the word's top at 700 + 30 (the bar; one file: no tab strip), the card's bottom 2 px over it.
   expect(card.calls.bottom[0][0]).toBeCloseTo(800 - (730 - 2), 5);
   expect(card.calls.max_h[0][0]).toBe(400);
-});
+})));
 
-test("the pointer's card opens under the word the pointer rests on", async () => {
-  const p = await pane();
+test("the pointer's card opens under the word the pointer rests on", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = () => HOVER;
   ed.drawn = { x: 40 + 225, y: 60 + 90, width: 27, height: 18, view: { x: 40, y: 60, width: 900, height: 700 } };
   p.hovered({ hovering: true, line: 1, col: 8, x: 490, y: 150, width: 27, height: 18 }, cx());
-  await flush();
+  yield* flush;
   expect(requests.at(-1)[1].position).toEqual({ line: 1, character: 8 });
   const card = p.cardView(theme, "mono");
   expect(card.calls.left[0][0]).toBeCloseTo(250 + 12, 5);
   expect(card.calls.top[0][0]).toBeCloseTo(100 + 30 + 20 + 2, 5);
   // Over an editor without the keyboard (another pane's), it stays while the pointer rests.
   ed.hasKeys = false;
-  later = [];
+  reset();
   p.hovered({ hovering: true, line: 0, col: 3 }, cx());
-  await flush();
+  yield* flush;
   tick(); tick();
   expect(p.card?.line).toBe(0);
   ed.hasKeys = true;
-});
+})));
 
-test("the card stays at its word as the text scrolls, and waits off screen while the word is", async () => {
-  const p = await pane();
+test("the card stays at its word as the text scrolls, and waits off screen while the word is", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = () => HOVER;
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   const before = p.cardView(theme, "mono").calls.top[0][0];
   ed.drawn = { ...ed.drawn, y: ed.drawn.y - 90 };
   const c = cx();
@@ -211,18 +220,18 @@ test("the card stays at its word as the text scrolls, and waits off screen while
   ed.drawn = null; // scrolled out of view
   expect(p.cardView(theme, "mono")).toBe(null);
   expect(p.card).not.toBe(null);
-});
+})));
 
 // ---- how it closes
 
 const modes: [string, boolean, string | null][] = [["vim normal", true, "normal"], ["vim insert", true, "insert"], ["vim visual", true, "visual"], ["vim off", false, null]];
 for (const [name, vim, mode] of modes) {
-  test(`${name}: esc closes the card and does nothing else`, async () => {
-    const p = await pane(vim);
+  test(`${name}: esc closes the card and does nothing else`, () => run(Effect.gen(function* () {
+    const p = yield* pane(vim);
     answer = () => HOVER;
     if (mode) { p.vim.mode = mode; p.vim.anchor = { line: 0, col: 0 }; }
     p.command("hover", cx());
-    await flush();
+    yield* flush;
     expect(p.card.parts.length).toBe(2);
     const c = cx();
     // The editor's key handler (vim's, or the editor's own) sees esc first.
@@ -231,56 +240,56 @@ for (const [name, vim, mode] of modes) {
     if (mode) expect(p.vim.mode).toBe(mode);
     // With the card gone, esc is vim's (or the editor's) again.
     if (mode === "insert") { ed.handlers.key(ESC, cx()); expect(p.vim.mode).toBe("normal"); }
-  });
+  })));
 
-  test(`${name}: cmd-i on an open card closes it; a caret move, typing, a click outside and losing the keyboard close it`, async () => {
-    const p = await pane(vim);
+  test(`${name}: cmd-i on an open card closes it; a caret move, typing, a click outside and losing the keyboard close it`, () => run(Effect.gen(function* () {
+    const p = yield* pane(vim);
     answer = () => HOVER;
     if (mode) { p.vim.mode = mode; p.vim.anchor = { line: 0, col: 0 }; }
-    const open = async () => { p.command("hover", cx()); await flush(); expect(p.card).not.toBe(null); };
+    const open = () => Effect.gen(function* () { p.command("hover", cx()); yield* flush; expect(p.card).not.toBe(null); });
     // cmd-i again (its command; vim's K runs the same one).
-    await open();
+    yield* open();
     p.command("hover", cx());
     expect(p.card).toBe(null);
     // The caret moves (a key the editor or vim takes): gone once the key is done.
-    await open();
+    yield* open();
     ed.handlers.key(key(vim && mode !== "insert" ? "j" : "down"), cx());
     ed.caret = { line: 2, col: 0 };
     tick();
     expect(p.card).toBe(null);
     // A key that moves nothing (vim's g before d) leaves it.
-    await open();
+    yield* open();
     if (vim && mode === "normal") { ed.handlers.key(key("g"), cx()); tick(); expect(p.card).not.toBe(null); }
     // Typing.
     ed.v += "x";
     ed.handlers.change({}, cx());
     expect(p.card).toBe(null);
     // A click outside the card (the pane's own mouse-down; the card stops its own).
-    await open();
+    yield* open();
     const root = p.render(cx());
     root.calls.on_mouse_down.find((a: any[]) => a[0] === "left")[1]({}, cx());
     expect(p.card).toBe(null);
-    await open();
+    yield* open();
     const card = byId(p.render(cx()), "editor-card");
     expect(card.calls.on_mouse_down[0][0]).toBe("left");
     // The editor losing the keyboard: its blur, or (when that doesn't come)
     // the next look at its focus.
     ed.handlers.blur({}, cx());
     expect(p.card).toBe(null);
-    later = [];
-    await open();
+    reset();
+    yield* open();
     ed.hasKeys = false;
     tick();
     expect(p.card).toBe(null);
     ed.hasKeys = true;
-  });
+  })));
 }
 
-test("a long card scrolls by ctrl-d / ctrl-u (and page keys); its footer says so, and how to close it", async () => {
-  const p = await pane();
+test("a long card scrolls by ctrl-d / ctrl-u (and page keys); its footer says so, and how to close it", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = () => HOVER;
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   const foot = () => texts(byId(p.render(cx()), "card-foot"));
   expect(foot()).toEqual(["rust-analyzer", "gd", "definition", "esc", "close"]);
   // Measured: 900 px of answer in a 300 px window.
@@ -300,27 +309,27 @@ test("a long card scrolls by ctrl-d / ctrl-u (and page keys); its footer says so
   Object.assign(p.card, { contentH: 100, viewH: 300, scroll: 0 });
   ed.handlers.key(key("d", { control: true }), cx());
   expect(p.card.scroll).toBe(0);
-});
+})));
 
-test("the type depth's − / + ask again at another level, keeping the card where it is", async () => {
-  const p = await pane(false);
+test("the type depth's − / + ask again at another level, keeping the card where it is", () => run(Effect.gen(function* () {
+  const p = yield* pane(false);
   p.lang = "typescript";
   answer = (_m, params) => ({ contents: { kind: "markdown", value: "```ts\ntype T = " + (params.verbosityLevel ? "{ a: 1 }" : "T") + "\n```" }, canIncreaseVerbosityLevel: !params.verbosityLevel });
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   // The depth's keys, and how to close it, fit: the server's name gives way.
   expect(texts(byId(p.render(cx()), "card-foot"))).toEqual(["−", "type depth 0", "+", "ctrl-−/=", "cmd-k d", "definition", "esc", "close"]);
   p.command("hover-more", cx());
-  await flush();
+  yield* flush;
   expect(requests.at(-1)[1].verbosityLevel).toBe(1);
   expect(p.card.keyboard).toBe(true);
   expect(texts(p.cardView(theme, "mono"))).toContain("type T = { a: 1 }");
-});
+})));
 
 // ---- a card that opens waiting, and fills in by itself
 
-test("asked before the server is ready: the card opens at once with what it waits for, and fills in when the answer comes", async () => {
-  const p = await pane();
+test("asked before the server is ready: the card opens at once with what it waits for, and fills in when the answer comes", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.server = { status: "starting", name: "rust-analyzer" };
   p.command("hover", cx());
   // On screen now, saying what it waits for; no second key press needed.
@@ -332,32 +341,31 @@ test("asked before the server is ready: the card opens at once with what it wait
   p.progressed({ token: "i", value: { kind: "begin", title: "Indexing" } }, cx());
   p.progressed({ token: "i", value: { kind: "report", message: "120/340 (std)" } }, cx());
   p.cardState(cx());
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(true);
   expect(texts(p.cardView(theme, "mono"))).toContain("rust-analyzer: indexing 120/340. The answer comes when it's done.");
   // Done indexing: asked again, filled in.
   answer = () => HOVER;
   p.progressed({ token: "i", value: { kind: "end" } }, cx());
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(false);
   expect(texts(p.cardView(theme, "mono"))).toEqual(expect.arrayContaining(["let x: i32", "A number."]));
-});
+})));
 
-test("an empty answer between rust-analyzer's phases (no work open, some a moment ago) waits, and asks again each second", async () => {
-  const p = await pane();
+test("an empty answer between rust-analyzer's phases (no work open, some a moment ago) waits, and asks again each second", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.progressed({ token: "f", value: { kind: "begin", title: "Fetching" } }, cx());
   p.progressed({ token: "f", value: { kind: "end" } }, cx()); // the gap before its next phase
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(true);
   expect(p.card.note).toBe(null);
   expect(texts(p.cardView(theme, "mono"))).toContain("rust-analyzer is loading the workspace. The answer comes when it's done.");
   // A second on, it has the workspace: the card fills in without a key.
   answer = () => HOVER;
-  later = later.filter(([ms]) => ms === 1000);
-  expect(later.length).toBe(1);
+  expect(only(1000)).toBe(1);
   tick();
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(false);
   expect(texts(p.cardView(theme, "mono"))).toContain("A number.");
   // Long settled, an empty answer is the answer: nothing here.
@@ -366,29 +374,29 @@ test("an empty answer between rust-analyzer's phases (no work open, some a momen
   p.closeCard(cx());
   ed.caret = { line: 0, col: 1 };
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   expect(p.card.note.text).toBe("rust-analyzer has nothing for this place.");
-});
+})));
 
-test("loading the project's environment: the waiting card names its .envrc", async () => {
-  const p = await pane();
+test("loading the project's environment: the waiting card names its .envrc", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.server = { status: "env", envrc: "/home/a/p", names: ["rust-analyzer"] };
   p.command("hover", cx());
   expect(texts(p.cardView(theme, "mono"))).toContain("Loading this project's environment (~/p/.envrc)…");
-});
+})));
 
-test("the pointer's card stays quiet while the server can't answer; the bar shows the server's own words", async () => {
-  const p = await pane();
+test("the pointer's card stays quiet while the server can't answer; the bar shows the server's own words", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.server = { status: "ready", id: 7, name: "rust-analyzer", caps: {} };
   p.progressed({ token: "b", value: { kind: "begin", title: "Building compile-time-deps", percentage: 40 } }, cx());
   p.hovered({ hovering: true, line: 1, col: 8 }, cx());
-  await flush();
+  yield* flush;
   expect(p.cardView(theme, "mono")).toBe(null);
   expect(texts(byId(p.bar(theme), "bar-server"))).toEqual(["building compile-time-deps 40%"]);
   p.progressed({ token: "b", value: { kind: "end" } }, cx());
   p.progressed({ token: "c", value: { kind: "begin", title: "cargo check" } }, cx());
   expect(texts(byId(p.bar(theme), "bar-server"))).toEqual(["rust-analyzer · cargo check…"]);
-});
+})));
 
 test("progress words: the work answers wait on first, its count or percentage", () => {
   const m = (...l: any[]) => new Map(l.map((p, i) => [String(i), p]));
@@ -402,8 +410,8 @@ test("progress words: the work answers wait on first, its count or percentage", 
 
 // ---- the leads editors win their speed with
 
-test("edits go to the server as ranges, a moment after typing and before any question", async () => {
-  const p = await pane();
+test("edits go to the server as ranges, a moment after typing and before any question", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   ed.v = "fn main() {\n    let xy = 1;\n}\n";
   ed.handlers.change({}, cx());
   expect(notes.filter(([m]) => m === "textDocument/didChange").length).toBe(0);
@@ -411,14 +419,14 @@ test("edits go to the server as ranges, a moment after typing and before any que
   p.command("hover", cx()); // a question flushes first
   const change = notes.find(([m]) => m === "textDocument/didChange")[1];
   expect(change.contentChanges).toEqual([{ range: { start: { line: 1, character: 9 }, end: { line: 1, character: 9 } }, text: "y" }]);
-  expect(requests.at(-1)[2]).toEqual({ key: "hover" });
+  expect(requests.at(-1)[2]).toBe("hover");
   // Another editor with the file open: the whole text (their buffers differ).
-  paneList = [{ mod: "editor", props: { path: "/p/src/a.rs" } }, { mod: "editor", props: { path: "/p/src/a.rs" } }];
+  host.panes = [{ mod: "editor", props: { path: "/p/src/a.rs" } }, { mod: "editor", props: { path: "/p/src/a.rs" } }];
   ed.v += "//";
   ed.handlers.change({}, cx());
   tick();
   expect(notes.filter(([m]) => m === "textDocument/didChange").at(-1)[1].contentChanges).toEqual([{ text: ed.v }]);
-});
+})));
 
 test("changeBetween: one ranged change in UTF-16 positions", () => {
   expect(changeBetween("ab\ncd", "ab\ncxd")).toEqual({ range: { start: { line: 1, character: 1 }, end: { line: 1, character: 1 } }, text: "x" });
@@ -427,11 +435,11 @@ test("changeBetween: one ranged change in UTF-16 positions", () => {
   expect(changeBetween("x", "x")).toBe(null);
 });
 
-test("an answer is kept for its place until the text changes: asking again is instant", async () => {
-  const p = await pane();
+test("an answer is kept for its place until the text changes: asking again is instant", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = () => HOVER;
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   p.command("hover", cx());
   p.command("hover", cx());
   expect(p.card.parts.length).toBe(2);
@@ -440,35 +448,34 @@ test("an answer is kept for its place until the text changes: asking again is in
   ed.handlers.change({}, cx());
   p.command("hover", cx());
   expect(requests.filter(([m]) => m === "textDocument/hover").length).toBe(2);
-});
+})));
 
-test("a hover the pointer left is cancelled by the next (herdr's keyed request); the cancelled one changes nothing, the next fills its card", async () => {
-  const p = await pane();
+test("a hover the pointer left is cancelled by the next (herdr's keyed request); the cancelled one changes nothing, the next fills its card", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const first = deferred();
-  answer = () => first.promise;
+  answer = () => first.effect;
   p.hovered({ hovering: true, line: 0, col: 3 }, cx());
-  expect(requests.at(-1)[2]).toEqual({ key: "hover" });
+  expect(requests.at(-1)[2]).toBe("hover");
   answer = () => HOVER;
   p.hovered({ hovering: true, line: 1, col: 8 }, cx()); // the pointer rests on another word
-  first.reject(new Error("cancelled"));
-  await flush();
+  first.reject(cancelled());
+  yield* flush;
   expect([p.card.line, p.card.col, p.card.parts.length]).toEqual([1, 8, 2]);
-});
+})));
 
 test("the card's Markdown: rust-analyzer's headings become bold lines (code blocks are parts of their own)", () => {
   expect(cardMarkdown("Spawns.\n\n# Examples\nsee below\n## Errors ##\n#notaheading")).toBe("Spawns.\n\n**Examples**\nsee below\n**Errors**\n#notaheading");
 });
 
-test("a file changed on disk and reloaded is saved as far as the server goes (rust-analyzer checks on save)", async () => {
-  const p = await pane();
+test("a file changed on disk and reloaded is saved as far as the server goes (rust-analyzer checks on save)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const disk = "fn main() {\n    let x: u32 = \"many\";\n}\n";
-  onDisk = disk;
+  host.files.set(A, disk);
   p.load(cx(), null, true);
-  await flush();
+  yield* flush;
   expect(notes.map(([m]) => m)).toEqual(["textDocument/didChange", "textDocument/didSave"]);
   expect(notes[1][1]).toEqual({ textDocument: { uri: "file:///p/src/a.rs" }, text: disk });
-  onDisk = "fn main() {\n    let x = 1;\n}\n";
-});
+})));
 
 // ---- item 6: a card left at "Asking rust-analyzer…" while its answer had come
 // An editor event's cx (a key: vim's K, gd; the pointer's hover; a click) is
@@ -480,7 +487,7 @@ function callCx(): any {
     live: true, stopped: 0,
     stop_propagation() { this.stopped++; },
     notify() { if (!c.live) throw new TypeError("cx.notify(): this call has returned"); redraws++; },
-    timer: { after: (ms: number, fn: any) => { if (!c.live) throw new TypeError("cx.timer: this call has returned"); later.push([ms, fn]); }, every() {} },
+    timer: { after: (ms: number, fn: any) => { if (!c.live) throw new TypeError("cx.timer: this call has returned"); return hostCx.timer.after(ms, fn); }, every() {} },
     spawn: (fn: any) => { if (!c.live) throw new TypeError("cx.spawn: this call has returned"); const t = cx(); t.notify = () => { redraws++; }; fn(t); },
     focus_handle: () => ({ focus() {}, is_focused: () => true }), read_from_clipboard: () => null, write_to_clipboard() {},
   };
@@ -489,135 +496,145 @@ function callCx(): any {
 /** A key as the editor hands it over: its handler runs, then the call returns. */
 function press(k: any) { const c = callCx(); const taken = ed.handlers.key(k, c); c.live = false; return taken; }
 /** An answer that comes when the test says. */
-function deferred() { let resolve!: (v: any) => void, reject!: (e: any) => void; const promise = new Promise((a, b) => { resolve = a; reject = b; }); promise.catch(() => {}); return { promise, resolve, reject }; }
+function deferred() {
+  const d = Effect.runSync(Deferred.make<unknown, InstanceType<typeof LspFailed> | InstanceType<typeof LspCancelled>>());
+  return {
+    effect: Deferred.await(d),
+    resolve: (v: unknown) => { Effect.runSync(Deferred.succeed(d, v)); },
+    reject: (e: InstanceType<typeof LspFailed> | InstanceType<typeof LspCancelled>) => { Effect.runSync(Deferred.fail(d, e)); },
+  };
+}
+/** The server's refusal, a newer question's cancel. */
+const refused = (message: string) => Effect.fail(LspFailed.make({ method: "textDocument/hover", message }));
+const cancelled = () => LspCancelled.make({ method: "textDocument/hover", message: "cancelled" });
 /** A card waits on nothing: no request out, no ask scheduled. Never allowed while it says it's asking. */
 function stranded(p: any) {
   const c = p.card;
-  return !!c && c.pending && !(c.inflight > 0) && !later.length;
+  return !!c && c.pending && !(c.inflight > 0) && waiting() === 0;
 }
-const tickAll = async () => { for (let i = 0; i < 5 && later.length; i++) { tick(); await flush(); } };
+const tickAll = Effect.gen(function* () { for (let i = 0; i < 5 && waiting() > 0; i++) { tick(); yield* flush; } });
 
-test("item 6: vim's K: the answer that comes after the key's call returned fills the card and redraws it", async () => {
-  const p = await pane(true);
+test("item 6: vim's K: the answer that comes after the key's call returned fills the card and redraws it", () => run(Effect.gen(function* () {
+  const p = yield* pane(true);
   const d = deferred();
-  answer = () => d.promise;
+  answer = () => d.effect;
   press(key("K", { shift: true }, "K"));
   expect(p.card?.pending).toBe(true);
   const before = redraws;
   d.resolve(HOVER);
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(false);
   expect(texts(p.cardView(theme, "mono"))).toContain("A number.");
   // The card on screen is the one with the answer: a redraw came after it.
   expect(redraws).toBeGreaterThan(before);
-});
+})));
 
-test("item 6: the pointer's hover: the answer after the event's call fills its card and redraws", async () => {
-  const p = await pane();
+test("item 6: the pointer's hover: the answer after the event's call fills its card and redraws", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const d = deferred();
-  answer = () => d.promise;
+  answer = () => d.effect;
   const c = callCx();
   ed.handlers.hover({ hovering: true, line: 1, col: 8 }, c);
   c.live = false;
   const before = redraws;
   d.resolve(HOVER);
-  await flush();
+  yield* flush;
   expect(p.card?.parts.length).toBe(2);
   expect(redraws).toBeGreaterThan(before);
-});
+})));
 
-test("item 6: an empty answer while rust-analyzer settles, asked by K: asked again, and the card fills", async () => {
-  const p = await pane(true);
+test("item 6: an empty answer while rust-analyzer settles, asked by K: asked again, and the card fills", () => run(Effect.gen(function* () {
+  const p = yield* pane(true);
   p.lastWork = Date.now(); // a phase just ended
   answer = () => null;
   press(key("K", { shift: true }, "K"));
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(true);
   answer = () => HOVER;
   p.lastWork = 0;
-  await tickAll();
+  yield* tickAll;
   expect(p.card.pending).toBe(false);
   expect(texts(p.cardView(theme, "mono"))).toContain("A number.");
-});
+})));
 
-test("item 6: 'content modified' during a late indexing step, asked by K: asked again, and the card fills", async () => {
-  const p = await pane(true);
+test("item 6: 'content modified' during a late indexing step, asked by K: asked again, and the card fills", () => run(Effect.gen(function* () {
+  const p = yield* pane(true);
   p.progressed({ token: "i", value: { kind: "begin", title: "Indexing" } }, cx());
-  answer = () => Promise.reject(new Error("content modified"));
+  answer = () => refused("content modified");
   press(key("K", { shift: true }, "K"));
-  await flush();
+  yield* flush;
   expect(p.card.pending).toBe(true);
   answer = () => HOVER;
   p.progressed({ token: "i", value: { kind: "end" } }, cx());
   p.lastWork = 0;
-  await flush();
-  await tickAll();
+  yield* flush;
+  yield* tickAll;
   expect(p.card.pending).toBe(false);
   expect(p.card.parts.length).toBe(2);
-});
+})));
 
-test("item 6: the pointer's hover then cmd-i on the same word before the answer: the keyboard's card opens and fills (the first ask is cancelled)", async () => {
-  const p = await pane();
+test("item 6: the pointer's hover then cmd-i on the same word before the answer: the keyboard's card opens and fills (the first ask is cancelled)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const first = deferred();
-  answer = () => first.promise;
+  answer = () => first.effect;
   p.hovered({ hovering: true, line: 1, col: 8 }, cx());
   ed.caret = { line: 1, col: 8 };
   answer = () => HOVER;
   p.command("hover", cx()); // the pointer's card isn't drawn yet: this opens the caret's
-  first.reject(new Error("cancelled")); // herdr's keyed request: the newer ask cancels the older
-  await flush();
+  first.reject(cancelled()); // herdr's keyed request: the newer ask cancels the older
+  yield* flush;
   expect(p.card?.keyboard).toBe(true);
   expect(p.card.pending).toBe(false);
   expect(p.card.parts.length).toBe(2);
-});
+})));
 
-test("item 6: an older ask's answer for the open card's place fills it, whichever ask it came from", async () => {
-  const p = await pane();
+test("item 6: an older ask's answer for the open card's place fills it, whichever ask it came from", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const first = deferred(), second = deferred();
   let n = 0;
-  answer = () => (n++ ? second.promise : first.promise);
+  answer = () => (n++ ? second.effect : first.effect);
   p.hovered({ hovering: true, line: 1, col: 8 }, cx());
   ed.caret = { line: 1, col: 8 };
   p.command("hover", cx()); // a new card at the same place, asking again
   first.resolve(HOVER); // the first ask answers (not cancelled by this server)
-  await flush();
+  yield* flush;
   expect(p.card.keyboard).toBe(true);
   expect(p.card.pending).toBe(false);
   second.resolve(null); // the later, empty one changes nothing
-  await flush();
+  yield* flush;
   expect(p.card.parts.length).toBe(2);
-});
+})));
 
-test("item 6, the guard: whatever ends the request (answer, nothing, failure, cancel), the card never sits asking with nothing pending", async () => {
+test("item 6, the guard: whatever ends the request (answer, nothing, failure, cancel), the card never sits asking with nothing pending", () => run(Effect.gen(function* () {
   const outcomes: [string, () => any][] = [
-    ["answer", () => HOVER], ["nothing", () => null], ["failure", () => Promise.reject(new Error("boom"))],
-    ["cancelled", () => Promise.reject(new Error("cancelled"))],
+    ["answer", () => HOVER], ["nothing", () => null], ["failure", () => refused("boom")],
+    ["cancelled", () => Effect.fail(cancelled())],
   ];
   for (const [name, outcome] of outcomes) {
-    const p = await pane(true);
-    later = [];
+    const p = yield* pane(true);
+    reset();
     answer = outcome;
     press(key("K", { shift: true }, "K"));
-    await flush();
-    await tickAll();
+    yield* flush;
+    yield* tickAll;
     // Settled: the answer, "has nothing", why it failed; a cancel with nothing newer asks once more, then says so.
     expect([name, stranded(p)]).toEqual([name, false]);
     expect([name, p.card?.pending ?? false]).toEqual([name, false]);
   }
-});
+})));
 
-test("item 6: vim's gd with the card open goes to the definition (its call has returned by the answer)", async () => {
-  const p = await pane(true);
+test("item 6: vim's gd with the card open goes to the definition (its call has returned by the answer)", () => run(Effect.gen(function* () {
+  const p = yield* pane(true);
   answer = (m) => (m === "textDocument/definition" ? { uri: "file:///p/src/a.rs", range: { start: { line: 2, character: 0 } } } : HOVER);
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   expect(p.card).not.toBe(null);
   press(key("g"));
   press(key("d"));
-  await flush();
+  yield* flush;
   expect(p.card).toBe(null);
   expect(ed.caret).toEqual({ line: 2, col: 0 });
-});
+})));
 
 // ---- item 7: the app's pane keys reach the app with an editor focused
 // The shipped bindings (defaults/keys.macos.json): the global section's and
@@ -640,30 +657,30 @@ const PANE_KEYS: [string, string][] = [
 ];
 for (const [name, vim, mode] of modes) {
   for (const card of [false, true]) {
-    test(`item 7: ${name}${card ? ", a card open" : ""}: the pane keys run the app's command, and the editor does nothing with them`, async () => {
-      keysNow = listing();
-      const p = await pane(vim);
+    test(`item 7: ${name}${card ? ", a card open" : ""}: the pane keys run the app's command, and the editor does nothing with them`, () => run(Effect.gen(function* () {
+      host.keys = listing();
+      const p = yield* pane(vim);
       answer = () => HOVER;
       if (mode) { p.vim.mode = mode; p.vim.anchor = { line: 0, col: 0 }; }
-      if (card) { p.command("hover", cx()); await flush(); expect(p.card).not.toBe(null); }
+      if (card) { p.command("hover", cx()); yield* flush; expect(p.card).not.toBe(null); }
       ed.caret = { line: 1, col: 4 };
       const text = ed.v, before = JSON.stringify(ed.selection());
       for (const [k, action] of PANE_KEYS) {
         ran.length = 0;
-        later = [];
+        reset();
         const taken = press(chord(k));
         tick();
         expect([k, taken, ran]).toEqual([k, true, [[action]]]);
         expect([k, ed.v, ed.caret, JSON.stringify(ed.selection())]).toEqual([k, text, { line: 1, col: 4 }, before]);
         if (mode) expect([k, p.vim.mode]).toEqual([k, mode]);
       }
-    });
+    })));
   }
 }
 
-test("item 7: the editor's own section keeps its keys (cmd-s saves, not the layout's fold); keys typed go on as before", async () => {
-  keysNow = listing();
-  const p = await pane(false);
+test("item 7: the editor's own section keeps its keys (cmd-s saves, not the layout's fold); keys typed go on as before", () => run(Effect.gen(function* () {
+  host.keys = listing();
+  const p = yield* pane(false);
   for (const k of ["cmd-s", "cmd-f", "cmd-i", "ctrl-g", "cmd-l"]) {
     ran.length = 0;
     expect([k, press(chord(k)), ran]).toEqual([k, false, []]);
@@ -671,11 +688,11 @@ test("item 7: the editor's own section keeps its keys (cmd-s saves, not the layo
   ran.length = 0;
   expect([press(key("a")), press(key("up")), ran]).toEqual([false, false, []]);
   // A binding with its arguments as an object (a person's keys.json) runs with them.
-  keysNow = [...listing(), { section: "global", keys: "cmd-alt-y", action: JSON.stringify({ command: "pane.go", args: { direction: "up" } }) }];
+  host.keys = [...listing(), { section: "global", keys: "cmd-alt-y", action: JSON.stringify({ command: "pane.go", args: { direction: "up" } }) }];
   p.appKeys = null;
   ran.length = 0;
   expect([press(chord("cmd-alt-y")), ran]).toEqual([true, [["pane.go", { direction: "up" }]]]);
-});
+})));
 
 // ---- item 8: a card's first seen frame is its final place
 /** Where a drawn card is, and whether it's seen: its left, its anchored edge, its height limit. */
@@ -693,18 +710,18 @@ function measured(p: any, contentH: number, viewH = contentH) {
 }
 const LONG = { contents: { kind: "markdown", value: "```rust\npub fn spawn<F, T>(f: F) -> JoinHandle<T>\n```\n---\n" + "Spawns a new thread. ".repeat(80) } };
 
-test("item 8: near the pane's foot, waiting then filled with a long answer: every seen frame is at the settled place", async () => {
-  const p = await pane();
+test("item 8: near the pane's foot, waiting then filled with a long answer: every seen frame is at the settled place", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   // The word 500 px down an 800 px pane: 250 px below it, 460 above.
   ed.drawn = { x: 40 + 90, y: 60 + (500 - 30) * zoomNow, width: 27, height: 18 * zoomNow, view: { x: 40, y: 60, width: 900, height: 700 } };
   const d = deferred();
-  answer = () => d.promise;
+  answer = () => d.effect;
   p.command("hover", cx());
   const seen: any[] = [];
   const look = () => { const f = frame(p); if (f?.seen) seen.push(f); };
   look();                 // the first frame: waiting
   measured(p, 38); look(); // its size report
-  d.resolve(LONG); await flush();
+  d.resolve(LONG); yield* flush;
   look();                 // filled, before its size is known
   measured(p, 900, 370); look(); // settled: taller than any room, scrolling
   expect(seen.length).toBeGreaterThan(0);
@@ -713,37 +730,37 @@ test("item 8: near the pane's foot, waiting then filled with a long answer: ever
   // It's above the line (not enough room under it for a card), its bottom just over the word.
   expect(settled.top).toBe(null);
   expect(settled.bottom).toBeCloseTo(800 - 498, 5);
-});
+})));
 
-test("item 8: a card below its line that fills and grows taller than the room stays below and scrolls: no flip, no frame elsewhere", async () => {
-  const p = await pane();
+test("item 8: a card below its line that fills and grows taller than the room stays below and scrolls: no flip, no frame elsewhere", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   // The word 100 px down: 680 px below it.
   ed.drawn = { x: 40 + 90, y: 60 + (100 - 30) * zoomNow, width: 27, height: 18 * zoomNow, view: { x: 40, y: 60, width: 900, height: 700 } };
   const d = deferred();
-  answer = () => d.promise;
+  answer = () => d.effect;
   p.command("hover", cx());
   const first = frame(p);
   measured(p, 38);
-  d.resolve(LONG); await flush();
+  d.resolve(LONG); yield* flush;
   const mid = frame(p);
   measured(p, 2000, 380);
   const settled = frame(p);
   expect([first, mid]).toEqual([settled, settled]);
   expect(settled.top).toBeCloseTo(120, 5);
   expect(settled.bottom).toBe(null);
-});
+})));
 
-test("item 8: a short answer near the foot opens above at once, as a long one does (the side never waits on a height)", async () => {
-  const p = await pane();
+test("item 8: a short answer near the foot opens above at once, as a long one does (the side never waits on a height)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   ed.drawn = { x: 40 + 90, y: 60 + (600 - 30) * zoomNow, width: 27, height: 18 * zoomNow, view: { x: 40, y: 60, width: 900, height: 700 } };
   answer = () => HOVER;
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   const first = frame(p);
   measured(p, 60);
   expect(frame(p)).toEqual(first);
   expect(first.top).toBe(null);
-});
+})));
 
 // ---- cmd+click: go to definition, or open the link under the pointer
 const click = (mods: any = {}) => ({ button: "left", click_count: 1, position: { x: 0, y: 0 }, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
@@ -757,41 +774,35 @@ function pressAt(p: any, at: { line: number; col: number }, mods: any) {
   return c;
 }
 
-test("cmd+click on a symbol goes to its definition, as cmd-k d does; a plain click, or cmd+alt, does nothing more", async () => {
-  const p = await pane(false);
+test("cmd+click on a symbol goes to its definition, as cmd-k d does; a plain click, or cmd+alt, does nothing more", () => run(Effect.gen(function* () {
+  const p = yield* pane(false);
   answer = (m) => (m === "textDocument/definition" ? { uri: "file:///p/src/a.rs", range: { start: { line: 2, character: 0 } } } : null);
   pressAt(p, { line: 1, col: 8 }, {});
   pressAt(p, { line: 1, col: 8 }, { platform: true, alt: true });
-  await flush();
+  yield* flush;
   expect(requests.filter(([m]) => m === "textDocument/definition")).toEqual([]);
   const c = pressAt(p, { line: 1, col: 8 }, { platform: true });
   expect(c.stopped).toBe(1);
-  await tickAll();
+  yield* tickAll;
   expect(requests.find(([m]) => m === "textDocument/definition")?.[1].position).toEqual({ line: 1, character: 8 });
   expect(ed.caret).toEqual({ line: 2, col: 0 });
-});
+})));
 
-test("cmd+click with no definition says so, as cmd-k d does", async () => {
-  const p = await pane(false);
+test("cmd+click with no definition says so, as cmd-k d does", () => run(Effect.gen(function* () {
+  const p = yield* pane(false);
   pressAt(p, { line: 1, col: 8 }, { platform: true });
-  await tickAll();
+  yield* tickAll;
   expect(texts(p.bar(theme)).join(" ")).toContain("no definition found");
-});
+})));
 
-test("cmd+click on a web address or a path opens it as the card's links do, not the definition", async () => {
-  const was = onDisk;
-  onDisk = "// see https://example.com/doc. or [the notes](notes/plan.md)\nfn main() {}\n";
-  try {
-    const p = await pane(false);
-    ran.length = 0;
-    pressAt(p, { line: 0, col: 12 }, { platform: true });
-    await tickAll();
-    expect(ran).toContainEqual(["app.open_url", { url: "https://example.com/doc", in: "app" }]);
-    expect(requests.filter(([m]) => m === "textDocument/definition")).toEqual([]);
-  } finally {
-    onDisk = was;
-  }
-  const { linkAt } = await import("../defaults/mods/editor/cmd-click.ts");
+test("cmd+click on a web address or a path opens it as the card's links do, not the definition", () => run(Effect.gen(function* () {
+  host.files.set(A, "// see https://example.com/doc. or [the notes](notes/plan.md)\nfn main() {}\n");
+  const p = yield* pane(false);
+  ran.length = 0;
+  pressAt(p, { line: 0, col: 12 }, { platform: true });
+  yield* tickAll;
+  expect(ran).toContainEqual(["app.open_url", { url: "https://example.com/doc", in: "app" }]);
+  expect(requests.filter(([m]) => m === "textDocument/definition")).toEqual([]);
   const line = "see [the notes](notes/plan.md) and ~/x/y.md, src/a.rs:12:5, ./b, a.b, x/y";
   expect(linkAt(line, 6)).toBe("notes/plan.md");
   expect(linkAt(line, 38)).toBe("~/x/y.md");
@@ -800,4 +811,4 @@ test("cmd+click on a web address or a path opens it as the card's links do, not 
   expect(linkAt(line, 66)).toBe(null); // a.b: a symbol
   expect(linkAt(line, 71)).toBe(null); // x/y: no extension, no ./
   expect(linkAt(line, 1)).toBe(null);
-});
+})));

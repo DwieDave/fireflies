@@ -206,6 +206,7 @@ export function editorServices(host: EditorHost, lsp: typeof LspModule) {
 
 interface Timer {
   readonly at: number;
+  readonly ms: number;
   readonly fire: (cx: unknown) => void;
   live: boolean;
 }
@@ -229,7 +230,7 @@ export function hostContext(extra: Record<string, unknown> = {}) {
     timer: {
       every() {},
       after(ms: number, fire: (cx: unknown) => void) {
-        const t: Timer = { at: now + ms, fire, live: true };
+        const t: Timer = { at: now + ms, ms, fire, live: true };
 
         timers.push(t);
 
@@ -262,6 +263,13 @@ export function hostContext(extra: Record<string, unknown> = {}) {
     }
   };
 
+  /** Every live timer but those set for `ms` forgotten; how many are left. */
+  const only = (ms: number): number => {
+    for (const t of timers) if (t.ms !== ms) t.live = false;
+
+    return timers.filter((t) => t.live).length;
+  };
+
   /** Live timers waiting (a poll, a debounce). */
   const waiting = () => timers.filter((t) => t.live).length;
 
@@ -273,7 +281,7 @@ export function hostContext(extra: Record<string, unknown> = {}) {
   /** Forgets every timer (a test's start). */
   const reset = () => { timers.length = 0; };
 
-  return { cx, advance, drain, tick, reset, waiting, clock: () => now };
+  return { cx, advance, drain, tick, only, reset, waiting, clock: () => now };
 }
 
 /** The host's disk as a record (`files[path]`, `files[path] = text`, `delete files[path]`), for tests written against one. */
