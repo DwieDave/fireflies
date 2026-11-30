@@ -44,12 +44,12 @@
 //            the panes, esc / q to the pane it came from.
 
 import { div, svg } from "gpui-kit";
-import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size } from "gpui-kit";
+import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, run, hc, theme, setAgentOrder, nextCommand, setShared, settings, layout, focused } from "herdr";
+import { spaces, panes, run, hc, theme, setAgentOrder, setShared, settings, layout, focused } from "herdr";
 import type { AgentInfo, SpaceInfo, Status, Theme } from "herdr";
-import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, dockWeb, dockShell, dockFiles, pinDockShell, dockFocused, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
+import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, pinDockShell, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
 import { tidy, tidyTabs, onShelf, storedRecords, PANES_KEY, TABS_KEY, GONE_AFTER as PIN_GONE } from "./pins.ts";
 import type { JarItem } from "./pins.ts";
 import { walkStops, walkAt, walkNext } from "./walk.ts";
@@ -61,36 +61,28 @@ import { shownAgents, withMachineBar } from "./machines.ts";
 import type { MachineView } from "./machines.ts";
 import { SIDEBAR_HELP, blockOf, isLayoutNode } from "./nav.ts";
 import type { NavActs } from "./nav.ts";
-import { toggleGit, openWorktrees } from "./git.ts";
 import { UsageSection } from "./usage.ts";
-import { focusFiles, pathCommand } from "./files.ts";
-import { togglePicker } from "./picker.ts";
-import { copyScratchpadPath, openScratchpad } from "./scratchpad.ts";
-import { toggleGithub, githubForm } from "./github.ts";
-import { toggleDeck, lastFailed, grantAppManagement } from "./scripts.ts";
-import { databasesCommand, openAsCommand } from "./inpane.ts";
-import { toggleProcs } from "./procs.ts";
-import { openNewMenu, OPEN as NEW_OPEN } from "./newmenu.ts";
-import { openSpacePicker } from "./newspace.ts";
-import { gridify } from "./gridify.ts";
-import { toastKey } from "./toast.ts";
-import { dismissUpdate } from "./screens.ts";
+import { OPEN as NEW_OPEN } from "./newmenu.ts";
 import { calm } from "./flight.ts";
 import { Fireglow, nextGlow, GONE_AFTER } from "./glow.ts";
 import type { GlowPlace, GlowProps } from "./glow.ts";
 import { bindTab, tabActions } from "@fireflies/form-keys";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Effect } from "effect";
 
 export { GLOW_SQUARE };
 
 import { stop, clock, moonPhase, REDRAW_ON_SHOW, CHECK, REDRAW_DELAY, railWidth, RAIL_BELOW, OPEN_WIDTH, OPEN_DEFAULT, SETTLE, SECTION_RANK } from "./sky-plan.ts";
 import type { Clock, NavEntry, Landing, GlowSky, RailTops } from "./sky-plan.ts";
-import { placeCursor, toggleKeys, sidebarKey, railActs, jarCommand } from "./sky-keys.ts";
+import { placeCursor, toggleKeys, sidebarKey, railActs } from "./sky-keys.ts";
 import { noteLandings, glint, stamp, meadowView } from "./meadow.ts";
 import { pinLit, pinName, pinWhere } from "./shelf.ts";
 import { railView } from "./rail.ts";
 import { readNow, writeNow } from "./draw.ts";
+import type { Fx } from "./fx.ts";
+import { attach, every, nowMs } from "./fx.ts";
+import { Commands } from "@fireflies/kit";
+import { skyCommand } from "./sky-commands.ts";
 
 /** After a draw, the dock's (dock.ts) open asks: a dock being made that has
  *  appeared gets its id, then what was asked of it; a shell asked for there is
@@ -110,6 +102,9 @@ function dockTasks(cx: Context): void {
 }
 
 export default class Sky {
+  /** The copy's handle on the runtime (fx.ts): what this sky runs ends with it. */
+  fx: Fx | null = null;
+
   spaces = new Spaces();
   handle: FocusHandle | null = null;
   cursor: string | null = null;
@@ -150,7 +145,8 @@ export default class Sky {
   shownTabs = new Set<string>();
   tabSpace = new Map<string, SpaceInfo>();
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     // No "+ new" menu outlives a restart or a layout switch: forget one.
     setShared(NEW_OPEN, null);
     this.spaces = new Spaces();
@@ -195,57 +191,13 @@ export default class Sky {
     // update note; nocturne.update-close closes the update note (screens.ts).
     // A saved file doesn't restart this loop: changes to it need the layout
     // shown again (another layout and back) or the app restarted.
-    cx.spawn(async (later) => {
-      for (;;) {
-        const c = Str.replace(/^nocturne\./, "")((await nextCommand()));
-
-        if (c === "focus") this.takeKeys();
-        else if (c === "sidebar") toggleKeys(this);
-        else if (c === "next") this.spaces.step(1);
-        else if (c === "prev") this.spaces.step(-1);
-        else if (c === "fold") this.fold(later);
-        // nocturne.git:pane / :tab / :window or :{"as", folder?, on?} (github, scripts too): inpane.ts.
-        else if (databasesCommand(c)) { /* a connection sent to the Databases window, or it opened */ }
-        else if (pathCommand(c, later)) { /* nocturne.copy-path / nocturne.reveal (files.ts) */ }
-        else if (openAsCommand(c)) { /* opened */ }
-        else if (c === "git" || c === "lazygit") toggleGit();
-        else if (c === "diff") toggleGit({ review: true });
-        else if (c === "worktrees") openWorktrees();
-        else if (c === "files") focusFiles();
-        else if (c === "picker") togglePicker("files");
-        else if (c === "grep") togglePicker("grep");
-        else if (c === "scratchpad" || c === "scratchpad-tab") openScratchpad(c === "scratchpad-tab");
-        else if (c === "scratchpad-copy-path") copyScratchpadPath(later);
-        else if (c === "github") toggleGithub();
-        else if (c === "github-pr") githubForm("pr");
-        else if (c === "github-run") githubForm("run");
-        else if (c === "scripts") toggleDeck({ centered: true });
-        else if (c === "scripts-again") toggleDeck({ centered: true, again: true });
-        else if (c === "scripts-failed") toggleDeck({ centered: true, focus: "runs", show: lastFailed() });
-        else if (c === "scripts-grant") grantAppManagement();
-        else if (c === "procs") toggleProcs({ centered: true });
-        else if (c === "ports") toggleProcs({ centered: true, tab: "ports" });
-        else if (c === "gridify") gridify(later);
-        else if (c === "new") openNewMenu({ centered: true });
-        else if (c === "space-new") openSpacePicker();
-        else if (jarCommand(c)) { /* pinned, moved in the jar, or the tab sent to a space */ }
-        else if (c === "dock") dockFocused();
-        else if (c === "dock-web") dockWeb();
-        else if (c === "dock-shell") dockShell();
-        else if (c === "dock-files") dockFiles();
-        else if (c === "agent-next") this.walk(1);
-        else if (c === "agent-prev") this.walk(-1);
-        // With no toast on show, closing one closes the update note.
-        else if (c === "toast" || c === "toast-close" || c === "toast-dismiss") {
-          if (!toastKey(c) && c !== "toast") dismissUpdate();
-        } else if (c === "update-close") dismissUpdate();
-
-        later.notify();
-      }
-    });
+    fx.run(Effect.forever(Effect.flatMap(Commands.use((x) => x.next), (c) => Effect.sync(() => {
+      this.command(Str.replace(/^nocturne\./, "")(c), cx);
+      cx.notify();
+    }))), { redraw: false });
     this.size = { width: 248, height: 800 };
     this.want = null;
-    cx.timer.every(SETTLE, (later) => this.settle(later));
+    fx.run(every(SETTLE, () => this.settle(cx)), { redraw: false });
     this.field = { width: 248, height: 300 };
     this.naming = null;
 
@@ -267,14 +219,19 @@ export default class Sky {
     this.railTops = {};
     this.glowAt = null;
     this.glowSky = {};
-    cx.timer.every(5000, (later) => {
+    fx.run(every(5000, () => {
       const c = clock();
 
       if (c.time !== this.clock.time) {
         this.clock = c;
-        later.notify();
+        cx.notify();
       }
-    });
+    }), { redraw: false });
+  }
+
+  /** One of the sidebar's commands (nocturne.<c>: sky-commands.ts). */
+  command(c: string, cx: AsyncContext): void {
+    skyCommand(this, c, cx);
   }
 
   /** nocturne.agent-next / agent-prev (walk.ts): the next / previous stop in
@@ -388,7 +345,7 @@ export default class Sky {
     if (!folded && this.want == null && this.size.width >= RAIL_BELOW) writeNow(OPEN_WIDTH, Math.round(this.size.width));
 
     this.want = !folded;
-    this.foldAt = Date.now();
+    this.foldAt = nowMs();
     this.reasked = false;
     this.askFold();
     cx.notify();
@@ -404,7 +361,7 @@ export default class Sky {
   settle(cx: Context): void {
     if (this.want == null) return;
 
-    const age = Date.now() - this.foldAt;
+    const age = nowMs() - this.foldAt;
 
     if (age < SETTLE) return;
 
@@ -412,7 +369,7 @@ export default class Sky {
 
     if (!there && !this.reasked) {
       this.reasked = true;
-      this.foldAt = Date.now();
+      this.foldAt = nowMs();
       this.askFold();
 
       return;
@@ -453,7 +410,7 @@ export default class Sky {
     this.naming = null;
     cx.notify();
 
-    if (terminal != null && terminal !== "") nameTerminal(terminal, value);
+    if (terminal != null && terminal !== "") this.fx?.run(nameTerminal(terminal, value));
 
     this.refocus();
   }
@@ -544,12 +501,12 @@ export default class Sky {
 
     if (recs.length === 0 && tabs.length === 0) return;
 
-    const out = recs.length !== 0 ? tidy(recs, panes(), this.missing, Date.now()) : null;
+    const out = recs.length !== 0 ? tidy(recs, panes(), this.missing, nowMs()) : null;
 
     if (out != null) cx.timer.after(0, () => setShared(PANES_KEY, storedRecords(out)));
 
     // Whole tabs' pins (pins.ts tidyTabs): one that moved space notes it, one closed goes.
-    const outTabs = tabs.length !== 0 ? tidyTabs(tabs, spaces(), this.missingTabs, Date.now()) : null;
+    const outTabs = tabs.length !== 0 ? tidyTabs(tabs, spaces(), this.missingTabs, nowMs()) : null;
 
     if (outTabs != null) cx.timer.after(0, () => setShared(TABS_KEY, outTabs));
 

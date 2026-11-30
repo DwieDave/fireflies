@@ -21,6 +21,7 @@ import { Array as Arr, String as Str, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import type { Terminal } from "./schemas.ts";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** The deck's two tabs. */
 const DeckTabSchema = Schema.Literals(["procs", "ports"]);
@@ -59,7 +60,7 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
     const d = readNow(DECK_KEY, null);
 
     if (tab != null && d != null && d.tab !== tab) {
-      writeNow(DECK_KEY, { ...d, want: tab, beat: Date.now() });
+      writeNow(DECK_KEY, { ...d, want: tab, beat: nowMs() });
 
       return;
     }
@@ -79,7 +80,7 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
     ? { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
-  writeNow(DECK_KEY, { id, tab: tab ?? "procs", beat: Date.now() });
+  writeNow(DECK_KEY, { id, tab: tab ?? "procs", beat: nowMs() });
 }
 
 /** The open deck's overlay id, or null. The deck renews shared(DECK) every
@@ -87,7 +88,7 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
 export function procsOpen(): string | null {
   const d = readNow(DECK_KEY, null);
 
-  return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 6000 ? d.id : null;
+  return d?.id != null && d?.id !== "" && nowMs() - (d.beat ?? 0) < 6000 ? d.id : null;
 }
 
 /** Listening ports whose process runs in one of `terms` (live local terminals' records). */
@@ -133,7 +134,7 @@ export function countPorts(text: string | null | undefined, terms: readonly Term
 let reading = false;
 
 /** The strip's read of the count, at most every 10 s, and none while the deck reads it. */
-export async function readCount(now = Date.now()): Promise<void> {
+export async function readCount(now = nowMs()): Promise<void> {
   const c = readNow(COUNT_KEY, null);
 
   if (reading === true || (c && now - (c.at ?? 0) < 10000)) return;
@@ -143,7 +144,7 @@ export async function readCount(now = Date.now()): Promise<void> {
   try {
     const r = await exec("sh", ["-c", PORTS_PROBE], { timeout: 10000 });
 
-    writeNow(COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, terminalsNow()) });
+    writeNow(COUNT_KEY, { at: nowMs(), n: countPorts(r.stdout, terminalsNow()) });
   } catch {
     /* no count: the mark alone */
   } finally {

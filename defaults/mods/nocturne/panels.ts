@@ -30,7 +30,8 @@ import { procsOpen, toggleProcs } from "./procs.ts";
 import { databasesOpen, toggleDatabases } from "./databases.ts";
 import { openAs } from "./inpane.ts";
 import { launcherPanels } from "./launchers.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option } from "effect";
+import { randomId } from "./fx.ts";
 
 /** Where things would open now. */
 export interface Here {
@@ -62,7 +63,7 @@ export const modPane = (mod: string): PaneInfo | null => {
 };
 
 // Each copy of the web pane keeps its page and zoom by its slot.
-const slot = () => Date.now().toString(36) + Str.slice(2, 6)(Math.random().toString(36));
+const slot = (): string => randomId();
 
 /** terminal.open's arguments here. */
 type TerminalOpen = { place: "auto"; pane?: string; folder?: string; argv?: readonly string[] };

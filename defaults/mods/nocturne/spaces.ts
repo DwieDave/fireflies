@@ -48,6 +48,7 @@ import type { Nav, NavActs } from "./nav.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str } from "effect";
 import { readNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 // The shown space's plate and its corner ticks: this far in from the sidebar's edges.
 export const SHOWN_INSET = 8;
@@ -135,7 +136,7 @@ export default class Spaces {
     // Where its Change folder… hangs: under the pressed row, or under the cursor's row (a key).
     const row = e != null ? null : keyedAt();
 
-    this.pressed = e != null ? { id: s.id, at: dropBelow(e, PICKER_WIDTH), when: Date.now() } : row != null ? { id: s.id, at: { x: Math.round(row.x), y: Math.round(row.y + row.h) }, when: Date.now() } : null;
+    this.pressed = e != null ? { id: s.id, at: dropBelow(e, PICKER_WIDTH), when: nowMs() } : row != null ? { id: s.id, at: { x: Math.round(row.x), y: Math.round(row.y + row.h) }, when: nowMs() } : null;
     openMenu({ tab: "space", target: { id: s.id } }, { centered });
   }
 
@@ -169,7 +170,7 @@ export default class Spaces {
       const p = this.pressed;
 
       this.pressed = null;
-      this.folder(s, !folded && p?.id === s.id && Date.now() - p.when < 30000 ? p.at : null);
+      this.folder(s, !folded && p?.id === s.id && nowMs() - p.when < 30000 ? p.at : null);
 
       return;
     }

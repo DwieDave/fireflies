@@ -12,6 +12,8 @@ import type { NavActs } from "./nav.ts";
 import type { GlowProps } from "./glow.ts";
 import { Array as Arr, String as Str, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
+import { localTime } from "@fireflies/kit";
+import { nowMs } from "./fx.ts";
 
 export const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 
@@ -27,9 +29,9 @@ export interface Clock {
 
 /** The time ("14:05") and date ("Fri 6 Nov") right now. */
 export function clock(): Clock {
-  const d = new Date();
+  const d = localTime(nowMs());
 
-  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, date: `${DAYS[d.getDay()] ?? ""} ${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}` };
+  return { time: `${pad(d.hours)}:${pad(d.minutes)}`, date: `${DAYS[d.weekday] ?? ""} ${d.day} ${MONTHS[d.month - 1] ?? ""}` };
 }
 
 /** A lane of the meadow: its top and height (layout px), and whether it's in the jar. */

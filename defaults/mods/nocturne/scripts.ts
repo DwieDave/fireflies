@@ -24,6 +24,7 @@ import { sharedKey, mapOf, decodeJsonOption } from "@fireflies/kit";
 import { TerminalSchema } from "./schemas.ts";
 import type { Terminal } from "./schemas.ts";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 export const DECK = "scripts.deck";
 
@@ -71,7 +72,7 @@ export async function trackRuns(): Promise<void> {
 
   for (const t of live) {
     if ((tracked.get(t.address) ?? 0) === 0) {
-      tracked.set(t.address, Date.now());
+      tracked.set(t.address, nowMs());
       changed = true;
     }
   }
@@ -94,7 +95,7 @@ export async function trackRuns(): Promise<void> {
 
       if (rec?.state === "live") {
         // Started a moment ago, not in terminals() yet; give up on it after a minute.
-        if (Date.now() - (tracked.get(a) ?? 0) > 60000) now.delete(a);
+        if (nowMs() - (tracked.get(a) ?? 0) > 60000) now.delete(a);
 
         continue;
       }
@@ -198,7 +199,7 @@ export function toggleDeck({ focus = "pick", centered = false, show = null, agai
     ? { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "scripts", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
-  writeNow(DECK_KEY, { id, beat: Date.now() });
+  writeNow(DECK_KEY, { id, beat: nowMs() });
 }
 
 /** The open deck's overlay id, or null. The deck renews shared(DECK) every
@@ -206,7 +207,7 @@ export function toggleDeck({ focus = "pick", centered = false, show = null, agai
 export function deckOpen(): string | null {
   const d = readNow(DECK_KEY, null);
 
-  return d?.id != null && d?.id !== "" && Date.now() - (d.beat ?? 0) < 4000 ? d.id : null;
+  return d?.id != null && d?.id !== "" && nowMs() - (d.beat ?? 0) < 4000 ? d.id : null;
 }
 
 const tone = (r: ScriptRun): Status => (r.live ? "working" : r.reason === "killed" ? "idle" : r.code === 0 ? "done" : "blocked");
@@ -245,7 +246,7 @@ async function needsAppManagement(r: ScriptRun): Promise<boolean> {
 /** One toast per failed run (killed ones aren't failures). */
 export function tellFailures(list: readonly ScriptRun[]): void {
   const told = readNow(TOLD, new Map());
-  const fresh = Arr.filter(list, (r) => failed(r) && (told.get(r.address) ?? 0) === 0 && Date.now() - (r.ended || 0) < 60000);
+  const fresh = Arr.filter(list, (r) => failed(r) && (told.get(r.address) ?? 0) === 0 && nowMs() - (r.ended || 0) < 60000);
   // Forget runs that are gone, so the note stays small.
   const keep = new Map(Arr.filter([...told], ([a]) => Arr.some(list, (r) => r.address === a)));
 

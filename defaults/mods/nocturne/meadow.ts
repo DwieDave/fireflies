@@ -22,6 +22,7 @@ import { shelfView } from "./shelf.ts";
 import type Sky from "./sky.ts";
 import { edge as edgeTone } from "@fireflies/tones";
 import { Array as Arr, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
 
 /** How the sidebar's wings beat (sky-plan.ts FLAP): by status, a landing one
  *  as a working one; 3 cells deep; resting ones and a calm sky hold them still. */
@@ -33,7 +34,7 @@ function beatOf(a: AgentInfo, h: number, landing: Landing | undefined): Beat | n
 
 /** Notes agents that just went to rest; they're `landing` for LAND ms. */
 export function noteLandings(sky: Sky, t: Theme, list: readonly AgentInfo[], cx: Context): void {
-  const now = Date.now();
+  const now = nowMs();
 
   for (const a of list) {
     const was = sky.seen.get(a.address);
@@ -192,7 +193,7 @@ export function railGlass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = 
     .children(pair((side) => strip(side(div().top(BODY).bottom(0).w(2), 0)))) // the walls
     .child(strip(div().bottom(0).left(0).right(0).h(2))); // the base
 
-  const glinting = sky.glintUntil > Date.now();
+  const glinting = sky.glintUntil > nowMs();
 
   // The glass: the body and the neck, faintly moonlit (or red while one needs you).
   const fill = (c: Color, o: number) => [
@@ -260,7 +261,7 @@ export function glass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = NECK
     .child(strip(div().top(LID + 6).left(Math.round(n / 3) + 2).w(4).h(2), t.foreground).opacity(0.45));
 
   const inner = div();
-  const glinting = sky.glintUntil > Date.now();
+  const glinting = sky.glintUntil > nowMs();
 
   const fill = (c: Color, o: number) => [
     div().absolute().top(JAR_BODY).left(2).right(2).bottom(3).opacity(o).child(dither(c, 1)),
@@ -302,10 +303,10 @@ export function glint(sky: Sky, jarred: readonly (AgentInfo | JarItem)[], cx: Co
   const seen = sky.jarSeen;
   const fresh = seen != null ? Arr.filter(jarred, (a) => !seen.has(heldKey(a))) : [];
 
-  if (Date.now() >= sky.glintUntil) sky.arriving = null;
+  if (nowMs() >= sky.glintUntil) sky.arriving = null;
 
   if (fresh.length !== 0) {
-    sky.glintUntil = Date.now() + GLINT;
+    sky.glintUntil = nowMs() + GLINT;
     sky.arriving = new Set([...(sky.arriving ?? []), ...Arr.map(fresh, (a) => heldKey(a))]);
     cx.timer.after(GLINT + 50, (later) => later.notify());
   }
@@ -315,7 +316,7 @@ export function glint(sky: Sky, jarred: readonly (AgentInfo | JarItem)[], cx: Co
 
 /** Pins made elsewhere get their place in the jar; an unpin's leftover time goes (pins.ts stamps). Once per value. */
 export function stamp(sky: Sky): void {
-  const now = Date.now();
+  const now = nowMs();
 
   for (const [k, v] of sky.stamped) if (now - v > 5000) sky.stamped.delete(k);
 

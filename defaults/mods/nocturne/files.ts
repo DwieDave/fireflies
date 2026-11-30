@@ -19,10 +19,11 @@
 import { spaces, panes, focused, run, exec, notify, home, window as appWindow } from "herdr";
 import type { PaneInfo } from "herdr";
 import { folderCandidates } from "./folders.ts";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { tilde } from "./folderlist.ts";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { randomId } from "./fx.ts";
 
 const MOD = "file-tree";
 const WIDTH = 280;
@@ -44,7 +45,7 @@ export function filesPane(): PaneInfo | null {
 }
 
 /** A slot names a files pane, so it keeps its own filters. */
-export const filesSlot = (): string => `files-${Date.now().toString(36)}${Str.slice(2, 6)(Math.random().toString(36))}`;
+export const filesSlot = (): string => `files-${randomId()}`;
 
 /** Opens the files pane at the focused pane's folder; closes it when it's there. */
 export function toggleFiles(): void {

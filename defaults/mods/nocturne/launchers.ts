@@ -32,6 +32,7 @@ import type { Panel } from "./panels.ts";
 import { Array as Arr, String as Str, Schema, Option } from "effect";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { randomId } from "./fx.ts";
 
 const LauncherSchema = Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
@@ -73,7 +74,7 @@ export async function readLaunchers(): Promise<void> {
 }
 
 /** A new pane's or tab's slot (the mod finds its own pane by it). */
-const slot = (): string => Date.now().toString(36) + Str.slice(2, 6)(Math.random().toString(36));
+const slot = (): string => randomId();
 
 /** A launcher's icon: the svg in its mod's folder, else the stock "layers"
  *  (as panels name icons). Also its mod's panes', tabs' and tiles' mark (header.ts modLook). */

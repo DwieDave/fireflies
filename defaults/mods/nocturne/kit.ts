@@ -3,8 +3,8 @@
 
 import { div, svg } from "gpui-kit";
 import type { Color, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
-import { settings, hc, home, run, agents, focused, panes, shared, setShared, spaces } from "herdr";
-import type { AgentInfo, ExecResult, OverlaySpec, PaneInfo, SpaceInfo, Status, Theme } from "herdr";
+import { settings, home, run, agents, focused, panes, shared, setShared, spaces } from "herdr";
+import type { AgentInfo, OverlaySpec, PaneInfo, SpaceInfo, Status, Theme } from "herdr";
 import type { Rect } from "@fireflies/menu-place";
 import { overlayOf } from "@fireflies/menu-place";
 import { isDock, toDock, newSlot, adoptShell } from "./dock.ts";
@@ -14,14 +14,16 @@ import type { JarItem, PaneRecord, SortedAgents, TabRecord } from "./pins.ts";
 // The toolbar's ground and the dither fill: toolground.ts (the same file in
 // ../nocturne and ../notifications).
 import { dither } from "@fireflies/toolground";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
 
 export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
 
 import { edge } from "@fireflies/tones";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
-import { sharedKey, mapOf } from "@fireflies/kit";
+import { sharedKey, mapOf, hcOk } from "@fireflies/kit";
 import type { JsonMap, Labels, Terminal } from "./schemas.ts";
+import type { ExecError, ExitError, Hc } from "@fireflies/kit";
+import { act, nowMs } from "./fx.ts";
 
 export const ART = "mods/nocturne/art";
 export const FONT = "Departure Mono";
@@ -80,9 +82,11 @@ export function givenName(terminal: string | null | undefined): string | null {
 }
 
 /** Names a terminal; "" takes the name away, so it goes by its program's again. */
-export function nameTerminal(terminal: string, name: string): Promise<ExecResult | void> {
-  return hc(["label", terminal, `${NAME_LABEL}=${Str.trim(name)}`]).catch(() => {});
-}
+export const nameTerminal = (terminal: string, name: string): Effect.Effect<void, ExecError | ExitError, Hc> => label(terminal, NAME_LABEL, Str.trim(name));
+
+/** Sets a label on a terminal (`hc label`; "" takes it away). */
+export const label = (terminal: string, name: string, value: string): Effect.Effect<void, ExecError | ExitError, Hc> =>
+  Effect.asVoid(hcOk(["label", terminal, `${name}=${value}`]));
 
 /** A terminal's labels (an address), {} if it's gone. */
 export const labelsOf = (terminal: string | null | undefined): Labels => terminalAt(terminal)?.labels ?? {};
@@ -96,7 +100,7 @@ export function pin(terminal: string | null | undefined, on = !pinned(terminal))
   if (terminal == null || terminal === "") return;
 
   run("terminal.pin", { terminal, pinned: on });
-  hc(["label", terminal, `${AT_LABEL}=${on ? Date.now() : ""}`]).catch(() => {});
+  act(label(terminal, AT_LABEL, on ? String(nowMs()) : ""));
 }
 
 /** The sidebar's agent order (pins.ts sortAgents): { pinned, rest, all }. */
@@ -130,7 +134,7 @@ export function pinTab(tab: string | null | undefined, on = !tabPinnedNow(tab)):
 
   if (on && found == null) return;
 
-  storeTabs(pinWholeTab(tabRecordsNow(), tab, found?.space.id ?? null, on, Date.now()));
+  storeTabs(pinWholeTab(tabRecordsNow(), tab, found?.space.id ?? null, on, nowMs()));
 }
 
 /** The shown tab (the focused space's), or null. */
@@ -177,7 +181,7 @@ export function pinPane(p: PinTarget | null | undefined, on = !panePinnedNow(p))
 
   if (info == null) return;
 
-  storeRecords(pinPaneRecord(paneRecordsNow(), info, on, Date.now()));
+  storeRecords(pinPaneRecord(paneRecordsNow(), info, on, nowMs()));
 }
 
 /** The web tab each web pane shows (browser/publish.ts), by slot: { [slot]: tab id }. */
@@ -197,7 +201,7 @@ export const webTabPinnedNow = (p: PaneInfo, tab: string): boolean => tabPinned(
 /** Pins tab `tab` of web pane `p` to the shelf on its own (a record with `tab`,
  *  as the browser's tab menu writes it), or unpins it. */
 export function pinWebTab(p: PaneInfo, tab: string, on = !webTabPinnedNow(p, tab)): void {
-  storeRecords(pinTabRecord(paneRecordsNow(), p, tab, on, Date.now()));
+  storeRecords(pinTabRecord(paneRecordsNow(), p, tab, on, nowMs()));
 }
 
 /** Moves a pin (its jar key: a terminal's address or "pane:<id>") one step up
@@ -205,11 +209,11 @@ export function pinWebTab(p: PaneInfo, tab: string, on = !webTabPinnedNow(p, tab
 export function movePin(key: string | null | undefined, dir: number): void {
   if (key == null || key === "") return;
 
-  const times = reorder(jar(), key, dir, Date.now());
+  const times = reorder(jar(), key, dir, nowMs());
 
   if (times.length === 0) return;
 
-  for (const [k, at] of times) if (!isPaneKey(k) && !isTabKey(k)) hc(["label", k, `${AT_LABEL}=${at}`]).catch(() => {});
+  act(Effect.forEach(Arr.filter(times, ([k]) => !isPaneKey(k) && !isTabKey(k)), ([k, at]) => label(k, AT_LABEL, String(at)), { discard: true }));
 
   if (Arr.some(times, ([k]) => isPaneKey(k))) storeRecords(retime(paneRecordsNow(), times));
 
@@ -273,7 +277,7 @@ export function goToPin(it: JarItem): void {
     const props = it.pane.props;
     const want = { slot: (isWebProps(props) ? props.slot : undefined) ?? null, tab: it.tab };
 
-    writeNow(WEB_SHOW_KEY, { ...want, at: Date.now() });
+    writeNow(WEB_SHOW_KEY, { ...want, at: nowMs() });
     run("pane.focus", { pane: it.pane.pane });
     run(`browser.show:${JSON.stringify(want)}`);
 
@@ -292,7 +296,7 @@ export function goToPin(it: JarItem): void {
 /** Takes a jar item out of the jar (a web tab's pin: that tab's alone). */
 export function unpin(it: JarItem): void {
   if (it.kind === "tab") pinTab(it.tabInfo.id, false);
-  else if (it.kind === "pane" && it.tab != null && it.tab !== "") storeRecords(pinTabRecord(paneRecordsNow(), it.pane, it.tab, false, Date.now()));
+  else if (it.kind === "pane" && it.tab != null && it.tab !== "") storeRecords(pinTabRecord(paneRecordsNow(), it.pane, it.tab, false, nowMs()));
   else if (it.kind === "pane") pinPane({ pane: it.pane.pane, terminal: null }, false);
   else pin(it.key, false);
 }
@@ -324,7 +328,7 @@ export function dockFocused(): void {
 /** A new mod pane in the dock, pinned to the shelf: its pin is written by its
  *  props (a fresh slot), so it's found once the pane is there (pins.ts findPane). */
 function dockMod(mod: string, props: JsonMap, slot: string): void {
-  storeRecords([...paneRecordsNow(), { pane: `new:${slot}`, mod, props, at: Date.now() }]);
+  storeRecords([...paneRecordsNow(), { pane: `new:${slot}`, mod, props, at: nowMs() }]);
 }
 
 /** nocturne.dock-web: a new web pane in the dock, pinned to the shelf. */

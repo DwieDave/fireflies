@@ -21,9 +21,10 @@
 // a terminal pane in the dock that wasn't there before (newShell()), and pins it.
 import { spaces, run, home, panes as panesNow } from "herdr";
 import type { PaneInfo, SpaceInfo } from "herdr";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { randomId, nowMs } from "./fx.ts";
 
 /** What to do in the dock once it's there: move a pane in, or open a web page,
  *  a files pane (at `path`, its slot `slot`: how its pin finds it) or a shell there. */
@@ -114,7 +115,7 @@ export function act(id: string | null, next: DockThen | null): void {
   }
 
   if (next.kind === "shell") {
-    writeNow(SHELL, { at: Date.now(), before: Arr.map(dockPanes(id, spaces(), panesNow()), (p) => p.pane) });
+    writeNow(SHELL, { at: nowMs(), before: Arr.map(dockPanes(id, spaces(), panesNow()), (p) => p.pane) });
     run("tab.new", { space: id });
 
     return;
@@ -126,7 +127,7 @@ export function act(id: string | null, next: DockThen | null): void {
 }
 
 /** A fresh slot for a web pane (browser keeps its page by slot). */
-export const newSlot = (): string => `dock-${Date.now().toString(36)}${Str.slice(2, 6)(Math.random().toString(36))}`;
+export const newSlot = (): string => `dock-${randomId()}`;
 
 /** Into the dock: there now, at once; else the dock is made first and `next`
  *  follows once the sky sees it (adoptDock). False: not taken (the dock is
@@ -142,9 +143,9 @@ export function toDock(next: DockThen): boolean {
 
   const making = record()?.making;
 
-  if (making != null && Date.now() - (making.at ?? 0) <= MAKING) return false;
+  if (making != null && nowMs() - (making.at ?? 0) <= MAKING) return false;
 
-  writeNow(DOCK, { making: { at: Date.now(), before: Arr.map(spaces(), (s) => s.id), next } });
+  writeNow(DOCK, { making: { at: nowMs(), before: Arr.map(spaces(), (s) => s.id), next } });
   run("space.new", { name: DOCK_NAME, folder: home(), machine: "" });
 
   return true;
@@ -153,7 +154,7 @@ export function toDock(next: DockThen): boolean {
 /** The sky calls this from a task after drawing: a dock being made that has
  *  appeared gets its id, and what was asked of it is done. */
 export function adoptDock(): boolean {
-  const r = adopt(record(), spaces(), Date.now());
+  const r = adopt(record(), spaces(), nowMs());
 
   if (r == null) return false;
 
@@ -203,7 +204,7 @@ export const shellWaiting = (): boolean => Boolean(readNow(SHELL, null));
  *  terminals): the new shell's terminal once it runs (the ask is then done), else null. */
 export function adoptShell(live: ReadonlySet<string>): string | null {
   const d = dock();
-  const r = newShell(readNow(SHELL, null), d != null ? dockPanes(d.id, spaces(), panesNow()) : [], live, Date.now());
+  const r = newShell(readNow(SHELL, null), d != null ? dockPanes(d.id, spaces(), panesNow()) : [], live, nowMs());
 
   if (r != null && r !== "") writeNow(SHELL, null);
 

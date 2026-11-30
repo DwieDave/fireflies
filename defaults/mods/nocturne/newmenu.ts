@@ -47,6 +47,7 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey, mapOf } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
@@ -363,9 +364,9 @@ export default class NewMenu {
 
   /** Flips where new things land (Tab, or its action). Once per press. */
   flip(cx: Context): void {
-    if (Date.now() - this.flipped < 80) return;
+    if (nowMs() - this.flipped < 80) return;
 
-    this.flipped = Date.now();
+    this.flipped = nowMs();
     writeNow(DEST, destNow() === "tab" ? "pane" : "tab");
     cx.notify();
   }

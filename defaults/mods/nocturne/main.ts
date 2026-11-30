@@ -41,13 +41,17 @@ import Toast from "./toast.ts";
 import { Welcome, WhatsNew, Keys, UpdateNote } from "./screens.ts";
 import { Schema } from "effect";
 import { freshDraw } from "./draw.ts";
+import { attach } from "./fx.ts";
+import type { Fx } from "./fx.ts";
 
-/** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...). */
+/** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...).
+ *  Its init gets the copy's handle on the runtime (fx.ts): its loops, timers and
+ *  reads run there and end with the copy. */
 interface Role {
-  init?(props: Props | undefined, cx: Context): void;
+  init?(props: Props | undefined, cx: AsyncContext, fx: Fx): void;
   render(cx: Context): Element;
-  /** Fireflies' last call before the copy goes. */
-  closing?(cx: AsyncContext): void | Promise<void>;
+  /** Fireflies' last call before the copy goes (several roles close their own overlay). */
+  closing?(): void;
 }
 
 const ROLES: ReadonlyMap<string, new () => Role> = new Map<string, new () => Role>([
@@ -63,6 +67,7 @@ const isRoleProps = Schema.is(RolePropsSchema);
 
 export default class Nocturne extends View {
   role: Role | null = null;
+  fx: Fx | null = null;
 
   override init(p: Props | undefined, cx: AsyncContext): void {
     const raw = props() ?? p;
@@ -73,8 +78,11 @@ export default class Nocturne extends View {
     const name = pr.role ?? pr.dialog ?? (pr.tab != null && pr.tab !== "" ? "menu" : pr.title !== undefined ? "toast" : undefined);
     const R = name != null && name !== "" ? ROLES.get(name) : undefined;
 
+    const fx = attach(cx);
+
+    this.fx = fx;
     this.role = R != null ? new R() : null;
-    this.role?.init?.(pr, cx);
+    this.role?.init?.(pr, cx, fx);
   }
 
   override render(cx: Context): Element {
@@ -91,8 +99,10 @@ export default class Nocturne extends View {
   }
 
   /** Fireflies' last call before the copy goes: passed on to its role as
-   *  closing() (several roles' close() closes their own overlay). */
-  override async close(cx: AsyncContext): Promise<void> {
-    await this.role?.closing?.(cx);
+   *  closing(), then everything the copy runs is stopped (the app waits 250 ms). */
+  override close(): Promise<void> | void {
+    this.role?.closing?.();
+
+    return this.fx?.close();
   }
 }

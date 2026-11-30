@@ -117,7 +117,7 @@ test("the + new menu's Scratchpad tile: a click, its letter s, enter on it; the 
 });
 
 test("the command (cmd-shift-;, and what the palette and menu run) reaches the sidebar's loop, which opens the note", () => {
-  const sky = readFileSync("defaults/mods/nocturne/sky.ts", "utf8");
+  const sky = readFileSync("defaults/mods/nocturne/sky-commands.ts", "utf8");
   expect(sky).toMatch(/c === "scratchpad" \|\| c === "scratchpad-tab"\) openScratchpad\(c === "scratchpad-tab"\)/);
   expect(JSON.parse(readFileSync("defaults/keys.macos.json", "utf8"))).toBeTruthy();
   expect(readFileSync("defaults/keys.macos.json", "utf8")).toContain('"cmd-shift-;": "nocturne.scratchpad"');
@@ -202,5 +202,5 @@ test("copy its path: the note's path to the clipboard, a toast saying what was c
   expect(e.bind).toBe("nocturne.scratchpad-copy-path");
   p.go(e);
   expect(ran).toEqual([["nocturne.scratchpad-copy-path", undefined]]);
-  expect(readFileSync("defaults/mods/nocturne/sky.ts", "utf8")).toMatch(/c === "scratchpad-copy-path"\) copyScratchpadPath\(later\)/);
+  expect(readFileSync("defaults/mods/nocturne/sky-commands.ts", "utf8")).toMatch(/c === "scratchpad-copy-path"\) copyScratchpadPath\(cx\)/);
 });

@@ -21,6 +21,7 @@ import { updateShown, dismissUpdate } from "./screens.ts";
 import type { Entry, EntryArgs } from "./palette-entries.ts";
 import { Array as Arr, Option, String as Str } from "effect";
 import { writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 // The scratchpad is a panel too (panels.ts): its pick runs nocturne.scratchpad(-tab), opened by the sidebar's copy.
 const BIND: ReadonlyMap<string, string> = new Map([["files", "nocturne.files"], ["git", "nocturne.git"], ["diff", "nocturne.diff"], ["worktrees", "nocturne.worktrees"], ["github", "nocturne.github"], ["scratchpad", "nocturne.scratchpad"], ["databases", "nocturne.databases"]]);
@@ -135,7 +136,7 @@ function agentAndSpaceEntries(h: Here): Entry[] {
     out.push({ name: "nocturne", args: { worktree: "new" }, group: "Space", icon: "git-branch", title: "New worktree…",
       words: "git branch checkout folder space worktree add", go: () => openWorktrees({ space: space.id, action: "new" }) });
     out.push({ name: "nocturne", args: { space: "folder" }, group: "Space", icon: "folder", title: "Change this space's folder…",
-      words: "space folder directory attach repo cwd", go: () => writeNow(EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: Date.now() }) });
+      words: "space folder directory attach repo cwd", go: () => writeNow(EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: nowMs() }) });
   }
 
   return out;
@@ -283,7 +284,7 @@ function keyboardEntries(h: Here): Entry[] {
     const term = h.terminal;
 
     out.push({ name: "nocturne", args: { rename: "pane" }, group: "Pane", icon: "square-pen", title: "Rename this pane",
-      words: "name title terminal label pane header", go: () => setShared(NAME_PANE, { terminal: term, at: Date.now() }) });
+      words: "name title terminal label pane header", go: () => setShared(NAME_PANE, { terminal: term, at: nowMs() }) });
   }
 
   return out;

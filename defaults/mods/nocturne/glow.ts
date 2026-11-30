@@ -29,6 +29,7 @@ import { theme } from "herdr";
 import type { Theme } from "herdr";
 import { ART, dither } from "./kit.ts";
 import { Array as Arr, Schema } from "effect";
+import { nowMs } from "./fx.ts";
 
 // The halo's half-width (fireglow-halo.svg is 48 px), the lit night's two
 // steps (half-width, opacity). Readable first: the halo's dots stay darker
@@ -208,7 +209,7 @@ export class Fireglow extends View {
 
     if (lively !== true) return drawGlow(theme(), p);
 
-    const { frame, wait } = pulseFrame(Date.now());
+    const { frame, wait } = pulseFrame(nowMs());
     // One timer at a time: the next frame's, from the latest render.
     const tick = ++this.tick;
 

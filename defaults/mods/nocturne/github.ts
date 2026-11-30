@@ -9,6 +9,7 @@ import { here } from "./panels.ts";
 import { sharedKey } from "@fireflies/kit";
 import { Schema } from "effect";
 import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** The GitHub window's note that it's open: its overlay, renewed every few seconds (the github mod writes it too). */
 const WINDOW = sharedKey("github.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
@@ -18,7 +19,7 @@ const FRESH = 10000;
 export function githubOpen(): string | null {
   const w = readNow(WINDOW, null);
 
-  return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && nowMs() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** Opens the window over the tab, or closes it. */
@@ -48,7 +49,7 @@ function openWindow(form: FormAsk | null): void {
   const props = form != null ? { folder, on: h.on, ...form } : { folder, on: h.on };
   const id = openOverlay({ mod: "github", kind: "window", key: "github", frame: "none", scrim: true, width: 0.85, height: 0.85, resizable: { min: [520, 360] }, props });
 
-  writeNow(WINDOW, { id, beat: Date.now() });
+  writeNow(WINDOW, { id, beat: nowMs() });
 }
 
 /** nocturne.github-pr / nocturne.github-run (the palette, keys.json, the git
@@ -57,5 +58,5 @@ function openWindow(form: FormAsk | null): void {
  *  branch in shared("github.create") first. */
 export function githubForm(what: GithubForm): void {
   if ((githubOpen() ?? "") !== "") run(what === "pr" ? "github.new-pr" : "github.run-workflow");
-  else openWindow({ tab: what === "pr" ? "prs" : "actions", create: what, at: Date.now() });
+  else openWindow({ tab: what === "pr" ? "prs" : "actions", create: what, at: nowMs() });
 }

@@ -21,6 +21,7 @@ import { connectArgsOf, connectDatabases, databasesOpen, openDatabases, toggleDa
 import type { ConnectArgs } from "./databases.ts";
 import { String as Str, Schema, Option } from "effect";
 import { decodeJsonOption } from "@fireflies/kit";
+import { randomId } from "./fx.ts";
 
 /** The mods that open in panes this way. */
 export type PaneMod = "git" | "github" | "scripts" | "procs" | "databases";
@@ -44,7 +45,7 @@ const TAB_NAME = { git: "git", github: "github", scripts: "scripts", procs: "pro
 const NAMES: ReadonlyMap<string, PaneMod> = new Map([["git", "git"], ["lazygit", "git"], ["github", "github"], ["scripts", "scripts"], ["procs", "procs"], ["databases", "databases"]]);
 
 /** A new pane's slot. */
-export const newSlot = () => Date.now().toString(36) + Str.slice(2, 6)(Math.random().toString(36));
+export const newSlot = (): string => randomId();
 
 /** `pane`, `tab`, `window`, or JSON `{as, folder?, on?}`; null for anything else. */
 export function parseAsk(value: string): Ask | null {

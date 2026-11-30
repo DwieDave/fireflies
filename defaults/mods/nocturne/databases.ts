@@ -22,6 +22,7 @@ import { here } from "./panels.ts";
 import { String as Str, Schema, Option } from "effect";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
 const WINDOW = sharedKey("databases.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
@@ -42,7 +43,7 @@ export type ConnectArgs = typeof ConnectArgsSchema.Type;
 export function databasesOpen(): string | null {
   const w = readNow(WINDOW, null);
 
-  return w?.id != null && w?.id !== "" && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && nowMs() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** The window's props: the shown space's folder and machine, and a connection to open. */
@@ -51,7 +52,7 @@ type DbProps = { folder: string | null; on: string | null; connect?: Omit<Connec
 function openWindow(props: DbProps): void {
   const id = openOverlay({ mod: "databases", kind: "window", key: "databases", frame: "none", scrim: true, width: 0.88, height: 0.88, resizable: { min: [520, 360] }, props });
 
-  writeNow(WINDOW, { id, beat: Date.now() });
+  writeNow(WINDOW, { id, beat: nowMs() });
 }
 
 /** The props a window opens with now (an attached space's folder, else the focused pane's). */

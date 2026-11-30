@@ -26,7 +26,7 @@
 // blue ring), ⋯ and close; it says where through shared(nav.ts CURSOR).
 
 import { div, svg } from "gpui-kit";
-import type { Context, Element, MouseButtonEvent, Size } from "gpui-kit";
+import type { Context, Element, MouseButtonEvent, Size, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, InputState } from "gpui-base";
 import { panes, spaces, props, run, theme, home, keys } from "herdr";
@@ -45,6 +45,8 @@ import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import { titlesKey } from "./schemas.ts";
+import type { Fx } from "./fx.ts";
+import { attach, nowMs } from "./fx.ts";
 
 /** A pane as a header draws it: a pane (panes()), or a pane-less terminal (peek.ts). */
 export interface HeaderPane {
@@ -214,7 +216,7 @@ const NAME_ASK = sharedKey(NAME_PANE, Schema.NullOr(Schema.Struct({ terminal: Sc
 
 /** Asks this pane's header to name its terminal in place (as the menu's Rename). */
 export function renamePane(p: Pick<HeaderPane, "terminal"> | null | undefined): void {
-  if (p?.terminal != null && p?.terminal !== "") writeNow(NAME_ASK, { terminal: p.terminal, at: Date.now() });
+  if (p?.terminal != null && p?.terminal !== "") writeNow(NAME_ASK, { terminal: p.terminal, at: nowMs() });
 }
 
 /** A header control: an icon or a text, its tooltip, what it does. */
@@ -279,6 +281,9 @@ const HeaderPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String
 const isHeaderProps = Schema.is(HeaderPropsSchema);
 
 export default class Header {
+  /** The copy's handle on the runtime (fx.ts): what this header runs ends with it. */
+  fx: Fx | null = null;
+
   hovered = false;
   /** A middle press on the bar, until it's let go (middleCloses). */
   held: MiddleHeld = { middle: false };
@@ -291,7 +296,8 @@ export default class Header {
   nameAsked: number | null = null;
   polling = false;
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     this.hovered = false;
     this.width = 1000;
     this.git = null;
@@ -361,7 +367,7 @@ export default class Header {
 
     if (p?.terminal == null || p?.terminal === "") return;
 
-    nameTerminal(p.terminal, value);
+    this.fx?.run(nameTerminal(p.terminal, value));
     run("pane.focus", { pane: p.pane });
   }
 

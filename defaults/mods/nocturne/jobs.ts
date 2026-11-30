@@ -15,6 +15,7 @@ import type { ExecResult } from "herdr";
 import { String as Str, Schema, Option, Array as Arr } from "effect";
 import { sharedKey, listOf, mapOf, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 export const JOBS = "scripts.jobs";
 
@@ -55,7 +56,7 @@ export async function runJobs(): Promise<void> {
   setShared(JOBS, []);
 
   try {
-    for (const job of jobs) if (Date.now() - (job.at ?? 0) < STALE) await runJob(job);
+    for (const job of jobs) if (nowMs() - (job.at ?? 0) < STALE) await runJob(job);
   } finally {
     working = false;
   }
@@ -81,7 +82,7 @@ async function runJob(job: Job): Promise<void> {
     if (address == null || address === "") continue;
 
     // A short script can end before the strip ever sees it live: follow it from here.
-    writeNow(TRACK, new Map(readNow(TRACK, new Map())).set(address, Date.now()));
+    writeNow(TRACK, new Map(readNow(TRACK, new Map())).set(address, nowMs()));
 
     if (job.watch === true) run("terminal.peek", { terminal: address, float: true });
   }

@@ -26,6 +26,7 @@ import { sharedKey, listOf } from "@fireflies/kit";
 import { StoredCommandSchema, commandOf, storedCommand, argsOf } from "./schemas.ts";
 import type { Command } from "./schemas.ts";
 import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 // The level's theme color: the same words the fireflies use for status.
 const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = new Map([["error", "blocked"], ["warning", "working"], ["success", "done"], ["info", "accent"]]);
@@ -88,7 +89,7 @@ const TOASTS_KEY = sharedKey(TOASTS, listOf(ListedSchema));
 // A toast that went without saying so (the app quit) is forgotten after this.
 const STALE = 10 * 60_000;
 
-const listed = (): Listed[] => Arr.flatMap(readNow(TOASTS_KEY, []), (x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
+const listed = (): Listed[] => Arr.flatMap(readNow(TOASTS_KEY, []), (x) => (nowMs() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
 const store = (list: readonly Listed[]) => setShared(TOASTS, Arr.map(list, (x) => ({ overlay: x.overlay, action: x.action != null ? storedCommand(x.action) : null, at: x.at })));
 
 /** What a click on a toast does: its request's overview, else its action; then it goes. */
@@ -96,7 +97,7 @@ export function act(p: Pick<ToastProps, "action" | "overlay">): void {
   const ask = request(p);
 
   if (ask != null) {
-    writeNow(OPEN, { terminal: ask.address, at: Date.now() });
+    writeNow(OPEN, { terminal: ask.address, at: nowMs() });
     run("notifications.open");
   } else if (p.action?.name != null && p.action?.name !== "") run(p.action.name, argsOf(p.action));
 
@@ -135,7 +136,7 @@ export default class Toast {
 
     if (overlay == null || overlay === "") return;
 
-    store([...Arr.filter(listed(), (x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: Date.now() }]);
+    store([...Arr.filter(listed(), (x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: nowMs() }]);
   }
 
   /** The toast is going (timed out, clicked, dismissed): off the list. */

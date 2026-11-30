@@ -21,6 +21,7 @@ import type { MotionEasing } from "gpui-shell";
 import { exec, window as appWindow } from "herdr";
 import type { Status } from "herdr";
 import { Array as Arr, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
 
 /** A glow's flash: its opacity range, period and easing. */
 interface Glow {
@@ -67,8 +68,8 @@ const ASK_EVERY = 60_000;
 
 /** Asks the system whether it wants less motion (macOS, GNOME), at most once a minute. */
 function askReduced(): void {
-  if (Date.now() - asked < ASK_EVERY) return;
-  asked = Date.now();
+  if (nowMs() - asked < ASK_EVERY) return;
+  asked = nowMs();
   const mac = appWindow().platform === "macos";
   const ask = mac ? exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) : exec("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]);
 

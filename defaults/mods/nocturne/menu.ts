@@ -44,6 +44,7 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
@@ -436,7 +437,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
     return [
       item(t, "focus", "terminal", "Focus", "agent.focus", { terminal: address }),
-      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_AGENT_KEY, { address, at: Date.now() }) },
+      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_AGENT_KEY, { address, at: nowMs() }) },
       ...pinItems(t, { pane: null, terminal: address }),
       ...(mine != null ? moveItems(t, mine.pane) : []),
       ...(mine != null ? [{ rule: true } as const, item(t, "close", "x", alone ? "Close pane & tab" : "Close pane", "pane.close", { pane: mine.pane }, t.blocked)] : []),
@@ -445,7 +446,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
   if (p?.tab === "space") {
     const id = tg.id ?? "";
-    const edit = (kind: SpaceEdit) => () => writeNow(EDIT_SPACE_KEY, { id, kind, at: Date.now() });
+    const edit = (kind: SpaceEdit) => () => writeNow(EDIT_SPACE_KEY, { id, kind, at: nowMs() });
 
     // The dock (dock.ts) stays tied to no folder and isn't deleted by a slip:
     // no folder, worktree or delete rows (`herdr-app do space.close` still closes it).
@@ -534,7 +535,7 @@ function paneItems(t: Theme, tg: typeof MenuTargetSchema.Type): PopupItem[] {
   const pane = tg.pane ?? null;
 
   return [
-    ...(term != null ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_PANE_KEY, { terminal: term.address, at: Date.now() }) }] : []),
+    ...(term != null ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_PANE_KEY, { terminal: term.address, at: nowMs() }) }] : []),
     // Any pane can be pinned to the top of the sky: an agent's, a shell's, a web page, an editor.
     ...pinItems(t, { pane, terminal: term != null ? term.address : null }),
     // A web pane's shown tab, on its own (its other tabs: their menu in the pane's strip).
