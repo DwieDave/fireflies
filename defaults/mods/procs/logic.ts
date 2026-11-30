@@ -11,13 +11,14 @@
 // ps's decimals points (a German Mac prints 0,4).
 
 import type { ScrollWheelEvent } from "gpui-kit";
-import type { exec as Exec, ExecResult, PaneInfo, SpaceInfo, focused as Focused, run as Run } from "herdr";
-import type { Guarded } from "./guard.ts";
-import { arrayOf, isNumber, isString, nullable, object, oneOf } from "./guard.ts";
+import { Array as Arr, Effect, Option, Order, Schema, String as Str } from "effect";
+import { Exec } from "@fireflies/kit";
+import type { ExecError } from "@fireflies/kit";
+import type { PaneInfo, SpaceInfo, focused as Focused, run as Run } from "herdr";
 
 export const SEP = "@@procs@@";
 
-export const PROBE = [
+export const PROBE = Arr.join([
   "id -un",
   `echo '${SEP}'`,
   "LC_ALL=C ps -axo pid=,comm=",
@@ -26,7 +27,7 @@ export const PROBE = [
   `echo '${SEP}'`,
   "lsof -nP -iTCP -sTCP:LISTEN -F pcn 2>/dev/null",
   "true",
-].join("; ");
+], "; ");
 
 /** One process, as ps lists it: its name and arguments split off its command line by its
  *  executable, cpu in percent, resident memory in KiB, how long it has run in seconds. */
@@ -58,29 +59,51 @@ export interface Probe {
   readonly ports: readonly Port[];
 }
 
+/** A text that is there: not undefined, null or empty. */
+export const filled = (s: string | null | undefined): s is string => s !== undefined && s !== null && s !== "";
+
 /** `etime` ([[dd-]hh:]mm:ss) in seconds; null when it isn't one. */
 export function parseEtime(s: string): number | null {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(s.trim());
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(Str.trim(s));
 
-  if (!m) return null;
+  if (m === null) return null;
 
   return ((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4]);
 }
 
 /** A process's name: its executable's last path part (an app bundle's binary too). */
-export const baseName = (path: string): string => path.replace(/\/+$/, "").split("/").pop() || path;
+export const baseName = (path: string): string =>
+  Option.getOrElse(Option.filter(Arr.last(Str.split("/")(Str.replace(/\/+$/, "")(path))), Str.isNonEmpty), () => path);
 
 /** `ps -o pid=,comm=` lines: { pid: executable path }. */
 export function parseComm(text: string): Map<number, string> {
   const out = new Map<number, string>();
 
-  for (const line of text.split("\n")) {
+  for (const line of Str.split("\n")(text)) {
     const m = /^\s*(\d+)\s+(.*\S)\s*$/.exec(line);
 
     if (m?.[2] !== undefined) out.set(Number(m[1]), m[2]);
   }
 
   return out;
+}
+
+/** A number ps printed, a decimal comma read as a point; 0 when it isn't one. */
+const decimal = (text: string): number => {
+  const n = Number(Str.replace(",", ".")(text));
+
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** A command line's name and arguments: split by its executable when the line starts with it
+ *  (a path with spaces stays whole), else at its first space (a login shell's "-zsh" read as zsh). */
+function nameAndArgs(cmd: string, exe: string | undefined): Pick<Proc, "name" | "args"> {
+  if (filled(exe) && Str.startsWith(exe)(cmd)) return { name: baseName(exe), args: Str.trim(Str.slice(exe.length)(cmd)) };
+
+  const first = Str.split(/\s+/)(cmd)[0] ?? "";
+  const named = baseName(Str.replace(/^-/, "")(first));
+
+  return { name: named === "" ? baseName(exe ?? "") : named, args: Str.trim(Str.slice(first.length)(cmd)) };
 }
 
 /** `ps -axww -o pid=,ppid=,pgid=,user=,etime=,pcpu=,rss=,command=` lines, with
@@ -91,35 +114,23 @@ export function parseComm(text: string): Map<number, string> {
 export function parsePs(text: string, comm: ReadonlyMap<number, string> = new Map()): Proc[] {
   const out: Proc[] = [];
 
-  for (const line of text.split("\n")) {
+  for (const line of Str.split("\n")(text)) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+([\d.,]+)\s+(\d+)\s(.*)$/.exec(line);
 
-    if (!m) continue;
+    if (m === null) continue;
 
     const [, pidText = "", ppid = "", pgid = "", user = "", etime = "", pcpu = "", rss = "", command = ""] = m;
     const pid = Number(pidText);
-    const cmd = command.trim();
-    const exe = comm.get(pid);
-    let name: string;
-    let args: string;
+    const cmd = Str.trim(command);
+    const { name, args } = nameAndArgs(cmd, comm.get(pid));
 
-    if (exe && cmd.startsWith(exe)) {
-      name = baseName(exe);
-      args = cmd.slice(exe.length).trim();
-    } else {
-      const first = cmd.split(/\s+/)[0] ?? "";
-
-      // A login shell's argv[0] is "-zsh".
-      name = baseName(first.replace(/^-/, "")) || baseName(exe ?? "");
-      args = cmd.slice(first.length).trim();
-    }
-
-    out.push({ pid, ppid: Number(ppid), pgid: Number(pgid), user, secs: parseEtime(etime),
-      cpu: Number(pcpu.replace(",", ".")) || 0, rss: Number(rss), cmd, name, args });
+    out.push({ pid, ppid: Number(ppid), pgid: Number(pgid), user, secs: parseEtime(etime), cpu: decimal(pcpu), rss: Number(rss), cmd, name, args });
   }
 
   return out;
 }
+
+const PORT_ORDER = Order.combine(Order.mapInput(Order.Number, (p: Port) => p.port), Order.mapInput(Order.Number, (p: Port) => p.pid));
 
 /** `lsof -F pcn` (listening TCP): one { pid, name, port, hosts } per process
  *  and port, IPv4 and IPv6 together, sorted by port. */
@@ -128,9 +139,9 @@ export function parseLsof(text: string): Port[] {
   let pid: number | null = null;
   let name = "";
 
-  for (const line of text.split("\n")) {
+  for (const line of Str.split("\n")(text)) {
     const tag = line[0];
-    const v = line.slice(1);
+    const v = Str.slice(1)(line);
 
     if (tag === "p") {
       pid = Number(v);
@@ -139,38 +150,39 @@ export function parseLsof(text: string): Port[] {
     else if (tag === "n" && pid !== null) {
       const m = /^(.*):(\d+)$/.exec(v);
 
-      if (!m) continue;
+      if (m === null) continue;
 
       const port = Number(m[2]);
       const host = m[1] ?? "";
       const key = `${pid}:${port}`;
       const e = by.get(key) ?? { pid, name, port, hosts: [] };
 
-      if (!e.hosts.includes(host)) e.hosts.push(host);
+      if (!Arr.contains(e.hosts, host)) e.hosts.push(host);
 
       by.set(key, e);
     }
   }
 
-  return [...by.values()].sort((a, b) => a.port - b.port || a.pid - b.pid);
+  return Arr.sort(Arr.fromIterable(by.values()), PORT_ORDER);
 }
 
 /** The probe's output: { me, procs, ports }. */
 export function parseProbe(text: string): Probe {
-  const [me = "", comm = "", ps = "", lsof = ""] = text.split(`${SEP}\n`).map((s) => s.replace(new RegExp(`${SEP}\\s*$`), ""));
+  const tail = new RegExp(`${SEP}\\s*$`);
+  const [me = "", comm = "", ps = "", lsof = ""] = Arr.map(Str.split(`${SEP}\n`)(text), Str.replace(tail, ""));
 
-  return { me: me.trim(), procs: parsePs(ps, parseComm(comm)), ports: parseLsof(lsof) };
+  return { me: Str.trim(me), procs: parsePs(ps, parseComm(comm)), ports: parseLsof(lsof) };
 }
 
 /** Why a process can't be ended from here, or null: the app itself, the
  *  core that runs every terminal, a holder of terminals, launchd, another
  *  user's. `me`: Developer's user name. */
 export function guardOf(p: Proc | null | undefined, me: string | null | undefined): string | null {
-  if (!p) return null;
+  if (p === null || p === undefined) return null;
 
   if (p.pid <= 1) return "system";
 
-  if (me && p.user !== me) return "not yours";
+  if (filled(me) && p.user !== me) return "not yours";
 
   if (p.name === "herdr-core") return /^hold\b/.test(p.args) ? "holds terminals" : "runs every terminal";
 
@@ -187,19 +199,19 @@ export interface Index {
 
 /** byPid and kids (ppid -> pids, oldest first) of a process list. */
 export function index(procs: readonly Proc[]): Index {
-  const byPid = new Map(procs.map((p) => [p.pid, p]));
-  const kids = new Map<number, number[]>();
+  const byPid = new Map(Arr.map(procs, (p) => [p.pid, p] as const));
+  const found = new Map<number, number[]>();
 
   for (const p of procs) {
     if (p.ppid === p.pid || !byPid.has(p.ppid)) continue;
 
-    const list = kids.get(p.ppid);
+    const list = found.get(p.ppid);
 
-    if (list) list.push(p.pid);
-    else kids.set(p.ppid, [p.pid]);
+    if (list === undefined) found.set(p.ppid, [p.pid]);
+    else list.push(p.pid);
   }
 
-  for (const list of kids.values()) list.sort((a, b) => a - b);
+  const kids = new Map(Arr.map(Arr.fromIterable(found), ([pid, list]) => [pid, Arr.sort(list, Order.Number)] as const));
 
   return { byPid, kids };
 }
@@ -271,7 +283,7 @@ export type TreeNode = ProcNode | TermNode | TabNode | SpaceNode;
 function procNode(pid: number, ix: Index, seen = new Set<number>()): ProcNode {
   seen.add(pid);
 
-  return { key: `p:${pid}`, kind: "proc", pid, kids: (ix.kids.get(pid) ?? []).flatMap((c) => (seen.has(c) ? [] : [procNode(c, ix, seen)])) };
+  return { key: `p:${pid}`, kind: "proc", pid, kids: Arr.flatMap(ix.kids.get(pid) ?? [], (c) => (seen.has(c) ? [] : [procNode(c, ix, seen)])) };
 }
 
 /** Number of processes in a node and below it. */
@@ -283,26 +295,30 @@ export function count(node: TreeNode): number {
   return n;
 }
 
+const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(s));
+
 /** A terminal of herdr-core's listing (`terminals()`), the fields the deck reads: its
  *  address (another machine's has a "/" in it), its process, state, the name the sidebar
  *  gave it (label nocturne.name), its own name, argv, folder and status. */
-export const isTerminal = object({ address: isString }, {
-  pid: nullable(isNumber),
-  state: nullable(isString),
-  labels: nullable(object({}, { "nocturne.name": isString })),
-  name: nullable(isString),
-  argv: nullable(arrayOf(isString)),
-  cwd: nullable(isString),
-  status: nullable(isString),
+export const TerminalSchema = Schema.Struct({
+  address: Schema.String,
+  pid: maybe(Schema.Finite),
+  state: maybe(Schema.String),
+  labels: maybe(Schema.Struct({ "nocturne.name": Schema.optionalKey(Schema.String) })),
+  name: maybe(Schema.String),
+  argv: maybe(Schema.Array(Schema.String)),
+  cwd: maybe(Schema.String),
+  status: maybe(Schema.String),
 });
 
-export type Terminal = Guarded<typeof isTerminal>;
+export type Terminal = typeof TerminalSchema.Type;
 
 /** A live terminal on this machine (not another's, not finished). */
-export const isLocal = (t: Terminal): boolean => !t.address.includes("/") && t.state !== "finished";
+export const isLocal = (t: Terminal): boolean => !Str.includes("/")(t.address) && t.state !== "finished";
 
 /** A terminal's display name: the name given it, its agent's or program's, its title. */
-const termName = (t: Terminal, pane: PaneInfo | null): string => t.labels?.["nocturne.name"] || pane?.program?.name || t.name || pane?.title || t.argv?.[0] || "terminal";
+const termName = (t: Terminal, pane: PaneInfo | null): string =>
+  Option.getOrElse(Arr.findFirst([t.labels?.["nocturne.name"], pane?.program?.name, t.name, pane?.title, t.argv?.[0]], filled), () => "terminal");
 
 /** What the tree is built from: the probe, the app's terminals, panes and spaces, and whether
  *  it lists every process of Developer's (`all`) or this app's terminals. */
@@ -314,6 +330,22 @@ export interface TreeFrom {
   readonly spaces?: readonly SpaceInfo[];
   readonly all?: boolean;
   readonly ix?: Index;
+}
+
+/** By name, any case, then pid: keys made once (localeCompare in the sort cost a frame's whole budget). */
+const BY_NAME = Order.combine(Order.mapInput(Order.String, ([name]: readonly [string, number]) => name), Order.mapInput(Order.Number, ([, pid]: readonly [string, number]) => pid));
+
+/** Every process of Developer's as trees: each one whose parent isn't his (launchd's children, mostly) a root. */
+function allTree(procs: readonly Proc[], me: string, ix: Index): TreeNode[] {
+  const mine = Arr.filter(procs, (p) => me === "" || p.user === me);
+  const roots = Arr.filter(mine, (p) => {
+    const up = ix.byPid.get(p.ppid);
+
+    return up === undefined || up.pid === p.pid || (me !== "" && up.user !== me);
+  });
+  const keyed = Arr.map(roots, (p) => [Str.toLowerCase(p.name), p.pid] as const);
+
+  return Arr.map(Arr.sort(keyed, BY_NAME), ([, pid]) => procNode(pid, ix));
 }
 
 /**
@@ -330,26 +362,11 @@ export interface TreeFrom {
 export function buildTree(ctx: TreeFrom): TreeNode[] {
   const { procs = [], me = "", terminals = [], panes = [], spaces = [], all = false } = ctx;
   const ix = ctx.ix ?? index(procs);
-  const local = terminals.filter((t) => isLocal(t));
 
-  if (all) {
-    const mine = procs.filter((p) => !me || p.user === me);
+  if (all) return allTree(procs, me, ix);
 
-    const roots = mine.filter((p) => {
-      const up = ix.byPid.get(p.ppid);
-
-      return !up || up.pid === p.pid || (me && up.user !== me);
-    });
-
-    // By name, any case, then pid: keys made once (localeCompare in the sort cost a frame's whole budget).
-    const keyed = roots.map((p): [string, number] => [p.name.toLowerCase(), p.pid]);
-
-    keyed.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]));
-
-    return keyed.map(([, pid]) => procNode(pid, ix));
-  }
-
-  const byAddr = new Map(local.map((t) => [t.address, t]));
+  const local = Arr.filter(terminals, isLocal);
+  const byAddr = new Map(Arr.map(local, (t) => [t.address, t] as const));
   const used = new Set<string>();
 
   const termNode = (t: Terminal, pane: PaneInfo | null): TermNode => {
@@ -364,7 +381,7 @@ export function buildTree(ctx: TreeFrom): TreeNode[] {
   const out: SpaceNode[] = [];
 
   for (const s of spaces) {
-    if (s.machine) {
+    if (filled(s.machine)) {
       out.push({ key: `s:${s.id}`, kind: "space", name: s.name, machine: s.machine, folder: s.folder, kids: [] });
       continue;
     }
@@ -372,21 +389,21 @@ export function buildTree(ctx: TreeFrom): TreeNode[] {
     const tabs: TabNode[] = [];
 
     for (const tab of s.tabs) {
-      const terms = panes.flatMap((p) => {
-        const t = p.tab === tab.id && p.terminal && !used.has(p.terminal) ? byAddr.get(p.terminal) : undefined;
+      const terms = Arr.flatMap(panes, (p) => {
+        const t = p.tab === tab.id && p.terminal !== null && !used.has(p.terminal) ? byAddr.get(p.terminal) : undefined;
 
-        return t ? [termNode(t, p)] : [];
+        return t === undefined ? [] : [termNode(t, p)];
       });
 
-      if (terms.length) tabs.push({ key: `t:${tab.id}`, kind: "tab", n: tab.index, name: tab.name, kids: terms });
+      if (terms.length > 0) tabs.push({ key: `t:${tab.id}`, kind: "tab", n: tab.index, name: tab.name, kids: terms });
     }
 
-    if (tabs.length) out.push({ key: `s:${s.id}`, kind: "space", name: s.name, folder: s.folder, kids: tabs });
+    if (tabs.length > 0) out.push({ key: `s:${s.id}`, kind: "space", name: s.name, folder: s.folder, kids: tabs });
   }
 
-  const loose = local.flatMap((t) => (used.has(t.address) ? [] : [termNode(t, null)]));
+  const loose = Arr.flatMap(local, (t) => (used.has(t.address) ? [] : [termNode(t, null)]));
 
-  if (loose.length) out.push({ key: "s:~", kind: "space", name: "no pane", folder: null, kids: loose });
+  if (loose.length > 0) out.push({ key: "s:~", kind: "space", name: "no pane", folder: null, kids: loose });
 
   return out;
 }
@@ -396,10 +413,10 @@ function matches(node: TreeNode, q: string, byPid: Index["byPid"]): boolean {
   if (node.kind === "proc") {
     const p = byPid.get(node.pid);
 
-    return Boolean(p) && (`${p?.name} ${p?.args}`.toLowerCase().includes(q) || String(p?.pid).startsWith(q));
+    return p !== undefined && (Str.includes(q)(Str.toLowerCase(`${p.name} ${p.args}`)) || Str.startsWith(q)(String(p.pid)));
   }
 
-  return node.name.toLowerCase().includes(q) || (node.kind === "term" && node.address.toLowerCase() === q);
+  return Str.includes(q)(Str.toLowerCase(node.name)) || (node.kind === "term" && Str.toLowerCase(node.address) === q);
 }
 
 /** A row on screen: its node, how deep, and whether it's open (null: a leaf). */
@@ -418,6 +435,13 @@ export interface FlattenOptions {
   readonly byPid?: Index["byPid"];
 }
 
+/** Whether a row is open: a leaf has no say (null), a search opens every row, else not folded. */
+const openOf = (n: TreeNode, searching: boolean, folds: ReadonlyMap<string, boolean>): boolean | null => {
+  if (n.kids.length === 0) return null;
+
+  return searching || folds.get(n.key) !== true;
+};
+
 /**
  * The rows a tree leaves on screen: each { key, kind, depth, node, open }
  * (open: null for a leaf). `folds`: key -> true for a folded node (every
@@ -425,7 +449,8 @@ export interface FlattenOptions {
  * them, unfolded.
  */
 export function flatten(tree: readonly TreeNode[], { folds = new Map(), query = "", byPid = new Map() }: FlattenOptions = {}): Row[] {
-  const q = query.trim().toLowerCase();
+  const q = Str.toLowerCase(Str.trim(query));
+  const searching = q !== "";
   const rows: Row[] = [];
   const keep = new Map<TreeNode, boolean>();
 
@@ -440,20 +465,19 @@ export function flatten(tree: readonly TreeNode[], { folds = new Map(), query = 
     return k;
   };
 
-  if (q) tree.forEach(mark);
+  if (searching) for (const n of tree) mark(n);
 
   const walk = (n: TreeNode, depth: number): void => {
-    if (q && !keep.get(n)) return;
+    if (searching && keep.get(n) !== true) return;
 
-    const leaf = !n.kids.length;
-    const open = leaf ? null : q ? true : !folds.get(n.key);
+    const open = openOf(n, searching, folds);
 
     rows.push({ key: n.key, kind: n.kind, depth, node: n, open });
 
-    if (open) for (const c of n.kids) walk(c, depth + 1);
+    if (open === true) for (const c of n.kids) walk(c, depth + 1);
   };
 
-  tree.forEach((n) => walk(n, 0));
+  for (const n of tree) walk(n, 0);
 
   return rows;
 }
@@ -461,11 +485,11 @@ export function flatten(tree: readonly TreeNode[], { folds = new Map(), query = 
 /** Where the cursor goes after the rows changed: on the same key if it's
  *  still there (a process keeps its pid), else at the index it was on. */
 export function place(rows: readonly { readonly key: string }[], key: string | null, at: number | null): number {
-  const i = key === null ? -1 : rows.findIndex((r) => r.key === key);
+  const i = key === null ? Option.none() : Arr.findFirstIndex(rows, (r) => r.key === key);
 
-  if (i >= 0) return i;
+  if (Option.isSome(i)) return i.value;
 
-  return rows.length ? Math.max(0, Math.min(rows.length - 1, at ?? 0)) : -1;
+  return rows.length > 0 ? Math.max(0, Math.min(rows.length - 1, at ?? 0)) : -1;
 }
 
 /** What a kill reaches: the processes, and with `tree` what's under it too. */
@@ -480,7 +504,7 @@ export interface Reach extends Index {
 export function targets(pid: number, { tree = false, byPid, kids, me }: Reach): number[] {
   const root = byPid.get(pid);
 
-  if (!root || guardOf(root, me)) return [];
+  if (root === undefined || guardOf(root, me) !== null) return [];
 
   if (!tree) return [pid];
 
@@ -490,7 +514,7 @@ export function targets(pid: number, { tree = false, byPid, kids, me }: Reach): 
     for (const c of kids.get(q) ?? []) {
       const p = byPid.get(c);
 
-      if (!p || guardOf(p, me) || out.includes(c)) continue;
+      if (p === undefined || guardOf(p, me) !== null || Arr.contains(out, c)) continue;
 
       out.push(c);
       walk(c);
@@ -502,56 +526,42 @@ export function targets(pid: number, { tree = false, byPid, kids, me }: Reach): 
   return out;
 }
 
-/** herdr's exec, as the kill flow calls it (a fake in the tests). */
-export type Execute = typeof Exec;
+/** The pids `ps -o pid=,stat=` lists as running (a zombie counts as ended). */
+const running = (stdout: string): ReadonlySet<number> => new Set(Arr.flatMap(Str.split("\n")(stdout), (line) => {
+  const m = /^\s*(\d+)\s+(\S+)/.exec(line);
 
-/** Of `pids`, the ones still running (`ps -p`; a zombie counts as ended). */
-export async function alive(pids: readonly number[], exec: Execute): Promise<number[]> {
-  if (!pids.length) return [];
+  return m === null || Str.startsWith("Z")(m[2] ?? "") ? [] : [Number(m[1])];
+}));
 
-  const r = await exec("ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { timeout: 5000 }).catch(() => null);
-  const live = new Set<number>();
+/** Of `pids`, the ones still running (`ps -p`). A ps that can't run tells nothing: they all
+ *  count as still there, so the deck offers KILL rather than saying they ended. */
+export const alive = (pids: readonly number[]): Effect.Effect<number[], never, Exec> => {
+  if (pids.length === 0) return Effect.succeed([]);
 
-  for (const line of (r?.stdout ?? "").split("\n")) {
-    const m = /^\s*(\d+)\s+(\S+)/.exec(line);
+  return Exec.use((x) => x.run("ps", ["-o", "pid=,stat=", "-p", Arr.join(Arr.map(pids, String), ",")], { timeout: 5000 })).pipe(
+    Effect.map((r) => {
+      const live = running(r.stdout);
 
-    if (m && !m[2]?.startsWith("Z")) live.add(Number(m[1]));
-  }
+      return Arr.filter(pids, (p) => live.has(p));
+    }),
+    Effect.catchTag("ExecError", () => Effect.succeed([...pids])),
+  );
+};
 
-  return pids.filter((p) => live.has(p));
-}
+/** Sends `sig` (TERM, KILL) to `pids`; an `ExecError` when kill couldn't run. */
+export const signal = (pids: readonly number[], sig: "TERM" | "KILL"): Effect.Effect<void, ExecError, Exec> => {
+  if (pids.length === 0) return Effect.void;
 
-/** Sends `signal` (TERM, KILL) to `pids`. */
-export function signal(pids: readonly number[], sig: "TERM" | "KILL", exec: Execute): Promise<ExecResult | null> {
-  if (!pids.length) return Promise.resolve(null);
+  return Effect.asVoid(Exec.use((x) => x.run("kill", [`-${sig}`, ...Arr.map(pids, String)], { timeout: 5000 })));
+};
 
-  return exec("kill", [`-${sig}`, ...pids.map(String)], { timeout: 5000 }).catch(() => null);
-}
+/** TERM, a moment (`grace` ms on the copy's clock), and the ones that held on: the deck then offers KILL for those. */
+export const endGently = (pids: readonly number[], grace = 2000): Effect.Effect<number[], ExecError, Exec> => Effect.gen(function* () {
+  yield* signal(pids, "TERM");
+  yield* Effect.sleep(grace);
 
-/** How a gentle end runs: exec, the caller's timer, the grace (ms) before asking who's left. */
-export interface Gently {
-  readonly exec: Execute;
-  readonly wait: (ms: number) => Promise<void>;
-  readonly grace?: number;
-}
-
-/** TERM, a moment, and the ones that held on: the deck then offers KILL for those.
- *  `wait(ms)` is the caller's timer (cx.timer.after): the engine has no setTimeout
- *  (a stub that throws), so there is no default for it. */
-export async function endGently(pids: readonly number[], { exec, wait, grace = 2000 }: Gently): Promise<number[]> {
-  // A JavaScript caller may leave it out (the type can't stop that).
-  if (!isFunction(wait)) throw new TypeError("endGently needs wait(ms): the engine has no setTimeout, use cx.timer.after");
-
-  await signal(pids, "TERM", exec);
-  await wait(grace);
-
-  return alive(pids, exec);
-}
-
-/** The wait a caller passed is a function. */
-function isFunction(value: unknown): value is (ms: number) => Promise<void> {
-  return typeof value === "function";
-}
+  return yield* alive(pids);
+});
 
 /** The address a port opens and copies as. */
 export const address = (port: number): string => `http://localhost:${port}`;
@@ -560,7 +570,7 @@ export const address = (port: number): string => `http://localhost:${port}`;
 export function terminalOf(pid: number, byPid: Index["byPid"], termPids: ReadonlyMap<number, string>): string | null {
   const seen = new Set<number>();
 
-  for (let p = byPid.get(pid); p && !seen.has(p.pid); p = byPid.get(p.ppid)) {
+  for (let p = byPid.get(pid); p !== undefined && !seen.has(p.pid); p = byPid.get(p.ppid)) {
     seen.add(p.pid);
 
     const t = termPids.get(p.pid);
@@ -579,21 +589,24 @@ export interface Places {
 
 /** Where a terminal is: "2 api › t7", or "no pane · t7", or just its address. */
 export function whereIs(address: string, { panes = [], spaces = [] }: Places): string {
-  const pane = panes.find((p) => p.terminal === address);
+  const pane = Option.getOrUndefined(Arr.findFirst(panes, (p) => p.terminal === address));
 
-  if (!pane) return `no pane · ${address}`;
+  if (pane === undefined) return `no pane · ${address}`;
 
   for (const s of spaces) {
-    const tab = s.tabs.find((t) => t.id === pane.tab);
+    const tab = Option.getOrUndefined(Arr.findFirst(s.tabs, (t) => t.id === pane.tab));
 
-    if (tab) return `${spaces.length > 1 ? `${s.name} › ` : ""}${tab.index} ${tab.name} › ${address}`;
+    if (tab !== undefined) return `${spaces.length > 1 ? `${s.name} › ` : ""}${tab.index} ${tab.name} › ${address}`;
   }
 
   return address;
 }
 
 /** A web pane's props: its slot (browser.open's target). */
-const isSlotted = object({ slot: oneOf(isString, isNumber) });
+const isSlotted = Schema.is(Schema.Struct({ slot: Schema.Union([Schema.String, Schema.Finite]) }));
+
+/** browser.open's argument (the browser mod's command). */
+const BrowserOpen = Schema.fromJsonString(Schema.Struct({ url: Schema.String, slot: Schema.String }));
 
 /** Where a port opens: the app's panes, the focus, herdr's run. */
 export interface PortHost {
@@ -602,20 +615,25 @@ export interface PortHost {
   readonly run: typeof Run;
 }
 
+/** The focused one first. */
+const FOCUSED_FIRST = Order.mapInput(Order.flip(Order.Boolean), (w: { readonly focused: boolean }) => w.focused);
+
 /** Opens a port in a web pane: a new tab in the focused tab's web pane
  *  (browser.open with its slot) if there is one, else a web pane
  *  beside the focused pane, as a clicked link opens (app.open_url in app). */
 export function openPort(port: number, { panes = [], focused = null, run }: PortHost): null {
   const url = address(port);
-  const tab = focused?.tab ?? panes.find((p) => p.focused)?.tab ?? null;
+  const tab = focused?.tab ?? Option.getOrNull(Option.map(Arr.findFirst(panes, (p) => p.focused), (p) => p.tab));
+  const webs = Arr.flatMap(panes, (p) => (p.tab === tab && p.mod === "browser" && isSlotted(p.props) ? [{ focused: p.focused, slot: p.props.slot }] : []));
+  const web = Arr.head(Arr.sort(webs, FOCUSED_FIRST));
+  const asked = Option.flatMap(web, (w) => Schema.encodeOption(BrowserOpen)({ url, slot: String(w.slot) }));
 
-  const web = panes.flatMap((p) => (p.tab === tab && p.mod === "browser" && isSlotted(p.props) ? [{ focused: p.focused, slot: p.props.slot }] : []))
-    .sort((a, b) => Number(b.focused) - Number(a.focused))[0];
-
-  if (web) return run(`browser.open:${JSON.stringify({ url, slot: String(web.slot) })}`);
+  if (Option.isSome(asked)) return run(`browser.open:${asked.value}`);
 
   return run("app.open_url", { url, in: "app" });
 }
+
+const two = (n: number): string => Str.padStart(2, "0")(String(n));
 
 /** "1:12:04", "3:41", "2d 4h": how long a process has run. */
 export function uptime(secs: number | null): string {
@@ -626,9 +644,8 @@ export function uptime(secs: number | null): string {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = secs % 60;
-  const two = (n: number): string => String(n).padStart(2, "0");
 
-  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
 /** "412M", "1.9G", "88K": resident memory from KiB. */
@@ -643,7 +660,7 @@ export function memory(kib: number | null): string {
 }
 
 /** A command line for one row: newlines (an agent's brief) as ⏎, runs of space as one. */
-export const oneLine = (s: string): string => s.replace(/\\012|\n/g, " ⏎ ").replace(/\s+/g, " ").trim();
+export const oneLine = (s: string): string => Str.trim(Str.replace(/\s+/g, " ")(Str.replace(/\\012|\n/g, " ⏎ ")(s)));
 
 /** What a wheel event says of its move: lines (a mouse) or pixels (a trackpad). */
 export type Wheel = Pick<ScrollWheelEvent, "delta"> & Partial<Pick<ScrollWheelEvent, "delta_lines">>;
@@ -659,7 +676,9 @@ export function wheelDelta(e: Wheel, row: number, zoom = 1): number {
 
   if (Number.isFinite(lines) && lines !== 0) return -lines * row;
 
-  return -(Number(e.delta.y) || 0) / (Number(zoom) || 1);
+  const px = Number(e.delta.y);
+
+  return -(Number.isFinite(px) ? px : 0) / (zoom > 0 ? zoom : 1);
 }
 
 /** A scroll offset moved by `by`, kept within 0 and `max`. */
