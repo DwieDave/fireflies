@@ -4,14 +4,18 @@
 // top of the tooltip pane". Each graph's history, the line's points over a
 // history (empty, one reading, a full window, a gap), the strip's layout wide
 // and narrow at zoom 0.9 and 1.0, the short numbers a cell has room for.
-import { test, expect, mock } from "bun:test";
+import { test, expect } from "bun:test";
+import { newHost, standIn } from "./procs-host.ts";
 import { VITALS, emptyHistory, record, linePoints, areaOf, topOf, stripLayout, layoutWidth, compact, diskRate, cellText, vitalLine, CELL_MIN, STRIP_ROW, STRIP_BOTTOM } from "../defaults/mods/procs/vitals.ts";
 import { KEEP, parseSys, measure } from "../defaults/mods/procs/sys.ts";
 import { SYS, SYS_NONE } from "./fixtures/procs.ts";
 
-// state.ts reads herdr's home and props: stand-ins (mock.module is process-wide: this file runs alone).
-mock.module("herdr", () => ({ home: () => "/home/dev", props: () => ({}) }));
-const { W, STRIP_H, LIST_H, PORTS_H, H, HEAD, COLS, FOOT } = await import("../defaults/mods/procs/state.ts");
+// state.ts reads herdr's home and props: procs-host.ts' stand-in (mock.module is process-wide: this file runs alone).
+const host = newHost();
+
+standIn(host);
+
+const { W, STRIP_H, LIST_H, PORTS_H, H, HEAD, COLS, FOOT }: typeof import("../defaults/mods/procs/state.ts") = require("../defaults/mods/procs/state.ts");
 
 const first = measure(parseSys(SYS, 10000));
 const second = measure(parseSys(SYS.replace("12944968792", "12946968792"), 11000), parseSys(SYS, 10000));

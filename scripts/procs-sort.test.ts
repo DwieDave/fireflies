@@ -4,7 +4,10 @@
 // group by what's under it) and flat, the ports' columns, a click and the
 // keys' steps, the record kept in shared state.
 import { test, expect } from "bun:test";
-import { PROC_COLS, PORT_COLS, isSorts, clickSort, stepSort, turnSort, numeric, sortTree, flatTree, sortPorts, firstDir, arrow } from "../defaults/mods/procs/sort.ts";
+import { Schema } from "effect";
+import { PROC_COLS, PORT_COLS, SortsSchema, clickSort, stepSort, turnSort, numeric, sortTree, flatTree, sortPorts, firstDir, arrow } from "../defaults/mods/procs/sort.ts";
+
+const isSorts = Schema.is(SortsSchema);
 import { parsePs, parseComm, index, buildTree } from "../defaults/mods/procs/logic.ts";
 import { COMM, PS, TERMS, PANES, SPACES } from "./fixtures/procs.ts";
 

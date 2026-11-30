@@ -12,11 +12,11 @@
 // the mod with require.
 
 import { mock } from "bun:test";
-import { Effect, Layer, Queue } from "effect";
+import { Deferred, Effect, Layer, Queue } from "effect";
 import type { Schema } from "effect";
 import type { ExecResult } from "herdr";
-import { Commands, Notify } from "@fireflies/kit";
-import { execTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { Commands, Exec, ExecError, Notify } from "@fireflies/kit";
+import { hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
 import { COMM, LSOF, PANES, PS, SPACES, SYS, TERMS } from "./fixtures/procs.ts";
 import { layouts, make, theme } from "./draw-record.ts";
 
@@ -59,19 +59,63 @@ export interface Host {
   /** Every program run (through herdr or the deck's services): its argv. */
   readonly calls: string[][];
   readonly clip: string[];
+  /** A slow system reading: while set, the reading waits on it (the call is recorded at once). */
+  sysGate: Deferred.Deferred<void> | null;
+  /** The Databases mod is installed: the probe's last section says so. */
+  dbInstalled: boolean;
+  /** Programs that can't run here (the deck's Exec fails with an ExecError for them). */
+  readonly refuse: Set<string>;
 }
 
 export const newHost = (): Host => ({
   props: {}, layout: layouts.nocturne, layoutName: "nocturne", store: new Map(), terminals: TERMS, panes: PANES, spaces: SPACES,
   focused: { tab: "tB", pane: "p2", terminal: "t7" }, platform: "macos", zoom: 0.9, probeText: probe(), sysText: SYS,
-  alive: new Set(), stubborn: new Set(), other: () => NONE, opened: [], closed: [], runs: [], notes: [], calls: [], clip: [],
+  alive: new Set(), stubborn: new Set(), other: () => NONE, opened: [], closed: [], runs: [], notes: [], calls: [], clip: [], sysGate: null, dbInstalled: false, refuse: new Set(),
 });
 
-/** The fake machine's answer to a program (see the top). */
+/** Empties what a host recorded and puts its machine back (a test file's beforeEach). */
+export function resetHost(host: Host): void {
+  host.store.clear();
+  host.opened.length = 0;
+  host.closed.length = 0;
+  host.runs.length = 0;
+  host.notes.length = 0;
+  host.calls.length = 0;
+  host.clip.length = 0;
+  host.alive.clear();
+  host.stubborn.clear();
+  host.probeText = probe();
+  host.sysText = SYS;
+  host.sysGate = null;
+  host.dbInstalled = false;
+  host.refuse.clear();
+  host.other = () => NONE;
+}
+
+/** The fake machine's answer to a program (see the top), the call recorded. */
 export function machine(host: Host, command: string, args: readonly string[]): ExecResult {
   host.calls.push([command, ...args]);
 
-  if (command === "sh") return { code: 0, stdout: (args[1] ?? "").includes("nocturne-sys") ? host.sysText : host.probeText, stderr: "" };
+  return answer(host, command, args);
+}
+
+/** Whether a program run is the system reading (sys.ts SYS_PROBE). */
+const isSysReading = (command: string, args: readonly string[]) => command === "sh" && (args[1] ?? "").includes("nocturne-sys");
+
+/** The fake machine's answer to a program, not recorded. */
+function answer(host: Host, command: string, args: readonly string[]): ExecResult {
+  if (command === "sh") {
+    const script = args[1] ?? "";
+
+    if (script.includes("nocturne-sys")) return { code: 0, stdout: host.sysText, stderr: "" };
+
+    // The refresh's probe asks, last, whether the Databases mod is installed.
+    const db = host.dbInstalled && script.includes("'/home/dev/.config/herdr-app/mods/databases/mod.json'") ? `${SEP}\ndatabases\n` : "";
+
+    return { code: 0, stdout: host.probeText + db, stderr: "" };
+  }
+
+  if (command === "lsof") return { code: 0, stdout: `p${args[2]}\nfcwd\nn/w/from-lsof/${args[2]}\n`, stderr: "" };
 
   if (command === "kill") {
     const sig = args[0];
@@ -145,11 +189,23 @@ export function procsServices(host: Host) {
     run: (name, args) => Effect.sync(() => { host.runs.push([name, args ?? {}]); }),
     next: Queue.take(said),
   }));
-  const exec = execTest((command, args) => machine(host, command, args));
+  // Recorded when called; answered a turn later, as the app's exec (a slow reading waits on the gate).
+  const exec = Layer.succeed(Exec, Exec.of({
+    run: (command, args) => Effect.suspend(() => {
+      host.calls.push([command, ...args]);
+
+      if (host.refuse.has(command)) return Effect.fail(ExecError.make({ command, message: `${command}: not found` }));
+
+      const gate = host.sysGate;
+      const reply = Effect.sync(() => answer(host, command, args));
+
+      return gate !== null && isSysReading(command, args) ? Effect.andThen(Deferred.await(gate), reply) : Effect.andThen(Effect.yieldNow, reply);
+    }),
+  }));
   const hc = hcTest(() => NONE);
   const look = { spaces: () => host.spaces, panes: () => host.panes, focused: () => host.focused, terminals: () => host.terminals };
   const notify = Layer.succeed(Notify, Notify.of({ post: (note) => Effect.sync(() => { host.notes.push(note); }) }));
-  const layer = Layer.mergeAll(commands, exec.layer, hc.layer, sharedTest(host.store).layer, workspaceTest(look).layer, notify);
+  const layer = Layer.mergeAll(commands, exec, hc.layer, sharedTest(host.store).layer, workspaceTest(look).layer, notify);
 
   return { layer, say: (c: string) => Queue.offerUnsafe(said, c) };
 }
@@ -198,6 +254,11 @@ export function context(host: Host) {
 
   return { cx, seen, handle, advance };
 }
+
+/** A few turns of the fibers: what a test waited for with timeouts before. */
+export const flush = Effect.gen(function* () {
+  for (let i = 0; i < 12; i++) yield* Effect.yieldNow;
+});
 
 /** Until `done()` holds, yielding to the copies' fibers (at most 200 turns: then the test sees what is). */
 export const until = (done: () => boolean): Effect.Effect<void> => Effect.gen(function* () {

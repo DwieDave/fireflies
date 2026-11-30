@@ -247,6 +247,10 @@ test:
     bun test scripts/procs-sort.test.ts
     # Its pane (docs/mods-in-panes.md): drawn as a pane, esc / q, the pane's size and narrow columns, window → pane → window with the handover, the copy that acts, a restart's slot.
     bun test scripts/procs-pane.test.ts
+    # The process deck by layout: nocturne drawn as integrate drew it (nine states), main's plain look.
+    bun test scripts/procs-look.test.ts
+    # The process deck on its runtime: a probe, a kill and an lsof that can't run are said; close ends every run.
+    bun test scripts/procs-fx.test.ts
     # The new-space picker: its folders' sources and order, the filter, typed paths and tab, the name from the folder, every key, the space made or attached (stand-ins).
     bun test scripts/nocturne-newspace.test.ts
     # The sidebar's jar and walk: one firefly centered, air above the shelf, its insets; next / previous agent on through the shelf's tiles.
