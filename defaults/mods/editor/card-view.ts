@@ -204,7 +204,7 @@ export function cardView(ed: EditorPane, t: Theme, code: string): Element | null
 
 /** What the card holds: its problems, what it waits for or why there's nothing, and the
  *  server's answer (its parts: Markdown, code); scrolled by its own offset (keys, wheel). */
-function cardContent(ed: EditorPane, t: Theme, c: Card, code: string, lang: string): Element {
+export function cardContent(ed: EditorPane, t: Theme, c: Card, code: string, lang: string): Element {
 const parts = Arr.map(c.parts, (p, i) => {
   if ("code" in p) return codeBlock(ed, t, p, (p.lang !== null && p.lang !== "") ? (languageOf(p.lang) ?? lang) : lang, code);
 

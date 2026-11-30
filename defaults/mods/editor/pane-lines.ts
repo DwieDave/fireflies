@@ -184,19 +184,20 @@ export function conflictLine(ed: EditorPane, t: Theme): Element {
     .items_center()
     .child(div().absolute().inset_0().opacity(0.25).child(fill(t.ansi3, 1)))
     .child(div().relative().flex_1().min_w(0).truncate().text_color(t.ansi3).child("Changed on disk while you edited it."))
-    .child(
-      chip("conflict-reload", (cx) => {
-        ed.dirty = false;
-        setUnsaved(null);
-        ed.load(cx, null, false);
-      }).child("reload theirs"),
-    )
+    .child(chip("conflict-reload", (cx) => takeTheirs(ed, cx)).child("reload theirs"))
     .child(
       chip("conflict-keep", (cx) => {
         ed.conflict = false;
         keepMine(ed, cx);
       }).child("keep mine"),
     );
+}
+
+/** Taking theirs: my edits go, the file is read again. */
+export function takeTheirs(ed: EditorPane, cx: Context): void {
+  ed.dirty = false;
+  setUnsaved(null);
+  ed.load(cx, null, false);
 }
 
 /** Keeping my version: what's on disk now becomes what saving replaces. */

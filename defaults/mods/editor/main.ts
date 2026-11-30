@@ -131,6 +131,8 @@
 
 import { openTabs, runLoops, startFields, watchShared } from "./pane-start.ts";
 import { paneFrame } from "./pane-frame.ts";
+import { phoneEditor } from "./phone.ts";
+import { phone } from "@fireflies/look";
 import type { EditorView } from "@fireflies/editor-route";
 import type { Codec } from "@fireflies/kit";
 import type { Bound, ServerNote, SyntaxColors } from "./logic.ts";
@@ -624,7 +626,7 @@ export default class EditorPane extends TabFields {
   override render(cx: Context): Element {
     watchShared(this, cx);
 
-    return paneFrame(this, theme());
+    return phone() ? phoneEditor(this) : paneFrame(this, theme());
   }
 
   bar(t: Theme): Element {
