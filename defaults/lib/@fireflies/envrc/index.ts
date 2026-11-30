@@ -13,15 +13,16 @@
 //   wrap(argv, path, env)           argv that runs it there (`env` sets the variables)
 //
 // `exec` is herdr's (passed in, so tests fake it); the work runs on the kit's
-// `Exec` (imported here as `Programs`: `Exec` is the type of herdr's exec) (`probeIn`, `projectEnvIn`, `lookupIn`: what a mod on the kit calls).
+// `Exec` (imported here as `Programs`: `Exec` is the type of herdr's exec) (`probeIn`, `projectEnvIn`, `lookupIn`: what a mod on the kit calls;
+// its kept environments `keptEnvsIn(path)`, on the kit's `Files`).
 // A first load of a flake's shell can take minutes; it runs once per folder
 // while the editor stays usable, and is kept on disk (`cache`) keyed by the
 // files direnv watches, so the next app start has it at once without running
 // nix: it's refreshed behind the scenes then, and replaced when it changed.
 
 import { Array as Arr, Deferred, Effect, Option, Record as Rec, Schema, String as Str } from "effect";
-import { DecodeError, Exec as Programs, ExitError, execService, fileError } from "@fireflies/kit";
-import type { ExecError } from "@fireflies/kit";
+import { DecodeError, Exec as Programs, ExitError, Files, execService, fileError } from "@fireflies/kit";
+import type { ExecError, FileError, StaleFile } from "@fireflies/kit";
 import type * as Herdr from "herdr";
 
 /** herdr's exec (a test's stand-in). */
@@ -82,11 +83,39 @@ export function keptEnvText(dir: string, value: KeptEnv): string {
   return Option.getOrElse(writeKept({ dir, key: value.key, env: Rec.fromEntries(value.env) }), () => "");
 }
 
-/** The disk's environments by folder. */
+/** The disk's environments by folder, as effects: the kept one (none: nothing kept for
+ *  `dir`, another folder's, or a file of another shape), and writing one. `R`: what they run
+ *  on (the kit's `Files` for keptEnvsIn's). */
+export interface KeptEnvs<R = Files> {
+  readonly read: (dir: string) => Effect.Effect<Option.Option<KeptEnv>, FileError, R>;
+  readonly write: (dir: string, value: KeptEnv) => Effect.Effect<void, FileError | StaleFile, R>;
+}
+
+/** The kept environments in files through the kit's `Files`, one per folder at `path(dir)`
+ *  (the editor's: `<app home>/cache/editor/${cacheName(dir)}`). A write is made against the
+ *  text read just before it: another window's write in between is a `StaleFile`. */
+export function keptEnvsIn(path: (dir: string) => string): KeptEnvs {
+  return {
+    read: (dir) => Files.use((f) => Effect.map(f.read(path(dir)), (text) => Option.flatMap(text, (t) => Option.fromNullOr(keptEnv(t, dir))))),
+    write: (dir, value) => Files.use((f) => {
+      const at = path(dir);
+
+      return Effect.flatMap(f.read(at), (was) => f.write(at, keptEnvText(dir, value), Option.getOrNull(was)));
+    }),
+  };
+}
+
+/** The disk's environments by folder, as promises (code not on Effect yet: projectEnv). */
 export interface EnvCache {
   read(dir: string): Promise<KeptEnv | null>;
   write(dir: string, value: KeptEnv): Promise<void>;
 }
+
+/** A promise cache as effects (projectEnv's). */
+const fromPromises = (cache: EnvCache): KeptEnvs<never> => ({
+  read: (dir) => Effect.map(Effect.tryPromise({ try: () => cache.read(dir), catch: fileError(dir) }), Option.fromNullOr),
+  write: (dir, value) => Effect.tryPromise({ try: () => cache.write(dir, value), catch: fileError(dir) }),
+});
 
 /** Why a load failed: direnv exited non-zero, said something that isn't an environment, or couldn't run. */
 type LoadError = ExitError | DecodeError | ExecError;
@@ -180,10 +209,10 @@ export type ProjectEnv =
   | { readonly kind: "ready"; readonly dir: string; readonly env: EnvVars; readonly cached: boolean }
   | { readonly kind: "failed"; readonly dir: string; readonly note: string };
 
-/** What else projectEnv takes (below). */
-export interface ProjectEnvOptions {
+/** What else projectEnvIn takes (projectEnv below says each); `cache` runs on `R`. */
+export interface ProjectEnvOptions<R = never> {
   readonly loading?: (dir: string) => void;
-  readonly cache?: EnvCache | null;
+  readonly cache?: KeptEnvs<R> | null;
   readonly fresh?: boolean;
   readonly refreshed?: (env: EnvVars) => void;
 }
@@ -226,19 +255,17 @@ function same(a: EnvVars, b: EnvVars): boolean {
 }
 
 /** What the disk keeps for `dir`, none when there's no cache or its read failed (then direnv loads). */
-const keptOf = (cache: EnvCache | null, dir: string): Effect.Effect<Option.Option<KeptEnv>> =>
-  cache === null
-    ? Effect.succeedNone
-    : Effect.map(Effect.option(Effect.tryPromise({ try: () => cache.read(dir), catch: fileError(dir) })), Option.flatMap(Option.fromNullOr));
+const keptOf = <R>(cache: KeptEnvs<R> | null, dir: string): Effect.Effect<Option.Option<KeptEnv>, never, R> =>
+  cache === null ? Effect.succeedNone : Effect.map(Effect.option(cache.read(dir)), Option.flatten);
 
 /** Writes the disk's copy; a failed write only costs the next start a load. */
-const keep = (cache: EnvCache | null, dir: string, value: KeptEnv): Effect.Effect<void> =>
-  cache === null ? Effect.void : Effect.ignore(Effect.tryPromise({ try: () => cache.write(dir, value), catch: fileError(dir) }));
+const keep = <R>(cache: KeptEnvs<R> | null, dir: string, value: KeptEnv): Effect.Effect<void, never, R> =>
+  cache === null ? Effect.void : Effect.ignore(cache.write(dir, value));
 
 /** Behind a kept environment: what direnv says now (nix-direnv answers from its own cache
  *  in ~0.1 s); a change is kept, used from now on and said. A failure keeps the kept one: a
  *  real failure shows at the next uncached load. */
-const refresh = (dir: string, key: string, kept: EnvVars, options: ProjectEnvOptions) =>
+const refresh = <R>(dir: string, key: string, kept: EnvVars, options: ProjectEnvOptions<R>) =>
   Effect.ignore(Effect.flatMap(exportEnv(dir), (env) => {
     if (same(env, kept)) return Effect.void;
 
@@ -254,7 +281,7 @@ const refresh = (dir: string, key: string, kept: EnvVars, options: ProjectEnvOpt
 
 /** The load for `dir` under `key`: the one under way or done, the disk's (refreshed behind
  *  it), or a new one; and whether it came from the disk. */
-const loadFor = Effect.fnUntraced(function* (dir: string, key: string, options: ProjectEnvOptions) {
+const loadFor = Effect.fnUntraced(function* <R>(dir: string, key: string, options: ProjectEnvOptions<R>) {
   const was = loads.get(dir);
   const fresh = options.fresh === true;
 
@@ -281,8 +308,8 @@ const loadFor = Effect.fnUntraced(function* (dir: string, key: string, options: 
   return { load, cached: false };
 });
 
-/** What a folder's environment is for its language servers, on `Exec` (projectEnv). */
-export const projectEnvIn = Effect.fnUntraced(function* (folder: string, options: ProjectEnvOptions = {}) {
+/** What a folder's environment is for its language servers, on `Exec` and what the cache runs on (projectEnv). */
+export const projectEnvIn = Effect.fnUntraced(function* <R = never>(folder: string, options: ProjectEnvOptions<R> = {}) {
   const p = yield* probeIn(folder);
 
   if (p.dir === null || p.dir === "") return { kind: "none" } satisfies ProjectEnv;
@@ -321,8 +348,10 @@ export const projectEnvIn = Effect.fnUntraced(function* (folder: string, options
  *   fresh            skip what's kept (a cached shell whose server is gone: garbage-collected)
  *   refreshed(env)   the refresh behind a cached environment found it changed
  */
-export function projectEnv(exec: Exec, folder: string, options: ProjectEnvOptions = {}): Promise<ProjectEnv> {
-  return Effect.runPromise(Effect.provideService(projectEnvIn(folder, options), Programs, execService(exec)));
+export function projectEnv(exec: Exec, folder: string, options: Omit<ProjectEnvOptions, "cache"> & { readonly cache?: EnvCache | null } = {}): Promise<ProjectEnv> {
+  const cache = options.cache === undefined || options.cache === null ? null : fromPromises(options.cache);
+
+  return Effect.runPromise(Effect.provideService(projectEnvIn(folder, { ...options, cache }), Programs, execService(exec)));
 }
 
 /** The program's absolute path in `env`'s PATH (else the app's), or none; a lookup that
