@@ -198,7 +198,7 @@ the kit a `Files` layer of its own.
 | `home` | machine | 17: databases, editor, file-tree, finder, git, machine-add, markdown, menu, nocturne, pane, preview, procs, scripts, terminals-bar, terminals-pane, win98, worktree |
 | `appHome` | machine | 10: browser, databases, editor, file-tree, git, github, markdown, nocturne, preview, procs |
 | `checking` | window | — |
-| `device` | window | 18: agent-graph, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pip, preview, procs, scripts, usage |
+| `device` | window | 20: agent-graph, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, nocturne, notifications, pip, preview, procs, scripts, usage |
 | `readTextFile` | machine | 16: agent-graph, browser, changes, databases, editor, file-tree, files, finder, git, github, machine-add, markdown, nocturne, notifications, preview, usage |
 | `writeTextFile` | machine | 13: agent-graph, browser, databases, editor, file-tree, finder, git, github, markdown, nocturne, notifications, preview, usage |
 | `highlight` | window | 7: databases, editor, file-tree, finder, git, nocturne, preview |
@@ -224,10 +224,10 @@ the kit a `Files` layer of its own.
 | `setAgentOrder` | window | 2: agents, nocturne |
 | `terminals` | window | 19: agent-graph, agents, browser, databases, diff, equalize-panes, file-tree, finder, git, menu, nocturne, notifications, peek, picker, pip, procs, scripts, usage, win98 |
 | `focused` | window | 20: agent-graph, agents, browser, changes, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, markdown, nocturne, notifications, pip, procs, scripts, usage |
-| `layout` | window | 24: agent-graph, agents, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pane, pip, preview, procs, scripts, spaces, tabs, usage, win98, workspace-chrome |
+| `layout` | window | 26: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, nocturne, notifications, pane, pip, preview, procs, scripts, spaces, tabs, usage, win98, workspace-chrome |
 | `layouts` | window | 2: nocturne, win98 |
 | `commands` | window | 2: help, nocturne |
-| `window` | window | 28: agent-graph, agents, browser, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, machine-add, markdown, new-menu, nocturne, notifications, pip, preview, procs, scripts, spaces, tabs, terminals-bar, usage, win98, workspace-chrome, workspace-status |
+| `window` | window | 30: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, machine-add, markdown, menu, new-menu, nocturne, notifications, pip, preview, procs, scripts, spaces, tabs, terminals-bar, usage, win98, workspace-chrome, workspace-status |
 | `setWindowTitle` | window | — |
 | `setBadge` | window | — |
 | `placement` | window | 1: win98 |
@@ -237,13 +237,13 @@ the kit a `Files` layer of its own.
 | `updates` | desktop | 3: nocturne, win98, workspace-chrome |
 | `presentUpdateNotes` | desktop | 1: nocturne |
 | `feedbackIssue` | desktop | — |
-| `settings` | window | 23: agent-graph, browser, changes, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, markdown, nocturne, notifications, picker, pip, preview, procs, scripts, tabs, usage, win98 |
+| `settings` | window | 25: agent-graph, browser, changes, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, markdown, menu, nocturne, notifications, picker, pip, preview, procs, scripts, tabs, usage, win98 |
 | `keys` | window | 9: editor, equalize-panes, finder, help, menu, new-menu, nocturne, notifications, workspace-status |
 | `openOverlay` | window | 22: agents, browser, databases, diff, editor, file-tree, git, github, menu, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, tabs, terminals-bar, win98, worktree |
 | `closeOverlay` | window | 24: agents, browser, confirm, databases, diff, equalize-panes, finder, git, github, help, machine-add, menu, new-menu, nocturne, notifications, peek, picker, pip, procs, prompt, scripts, toast, win98, worktree |
 | `notify` | window | 12: agent-graph, browser, diff, editor, file-tree, github, markdown, nocturne, notifications, procs, scripts, usage |
 | `props` | window | 32: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, help, machine-add, markdown, menu, new-menu, nocturne, notifications, pane, peek, picker, pip, preview, procs, prompt, scripts, terminals-pane, toast, win98, workspace-chrome, worktree |
-| `shared` | window | 25: agent-graph, agents, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, tabs, usage, win98, workspace-chrome |
+| `shared` | window | 27: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, tabs, usage, win98, workspace-chrome |
 | `setShared` | window | 23: agent-graph, agents, browser, databases, diff, editor, file-tree, finder, git, github, markdown, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, usage, win98, workspace-chrome |
 | `nextCommand` | window | 19: agent-graph, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pip, preview, procs, scripts, usage, win98 |
 | `watchFolder` | machine | 16: agent-graph, browser, changes, databases, editor, file-tree, files, finder, git, github, markdown, nocturne, notifications, preview, spaces, usage |
@@ -258,7 +258,7 @@ the kit a `Files` layer of its own.
 | agents | `agents`, `closeOverlay`, `focused`, `layout`, `openOverlay`, `panes`, `props`, `run`, `setAgentOrder`, `setShared`, `shared`, `spaces`, `terminals`, `theme`, `window` | — | — | — |
 | browser | `appHome`, `closeOverlay`, `focused`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `notify`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme` | `Commands`, `Device`, `Exec`, `Files`, `Hc`, `Notify`, `Redraw`, `Shared`, `Workspace` | `keyhelp`, `look`, `menu-place` | `appHome`, `exec`, `hc`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | changes | `exec`, `focused`, `panes`, `readTextFile`, `settings`, `spaces`, `theme`, `watchFolder` | — | — | `exec`, `readTextFile`, `watchFolder` |
-| confirm | `closeOverlay`, `props`, `run`, `theme` | — | — | — |
+| confirm | `closeOverlay`, `props`, `run`, `theme` | — | `look` | — |
 | databases | `appHome`, `closeOverlay`, `focused`, `home`, `openOverlay`, `panes`, `pickFile`, `pickFolder`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme`, `window` | `Commands`, `Exec`, `Files`, `Hc`, `Shared`, `Workspace` | `dividers`, `envrc`, `form-keys`, `keyhelp`, `look`, `menu-place`, `tones`, `viewer` | `appHome`, `exec`, `hc`, `home`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `pickFile`, `pickFolder`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | diff | `closeOverlay`, `openOverlay`, `props`, `run`, `theme` | `Commands`, `Notify`, `Shared`, `Workspace` | `look` | — |
 | editor | `appHome`, `focused`, `highlight`, `home`, `keys`, `languageOf`, `lspNextMessage`, `lspNotify`, `lspRelease`, `lspRequest`, `lspStart`, `notify`, `panes`, `pickFile`, `props`, `run`, `setShared`, `setUnsaved`, `settings`, `shared`, `theme`, `window` | `Commands`, `Exec`, `Files` | `editor-route`, `envrc`, `form-keys`, `keyhelp`, `look`, `markdown`, `menu-place`, `scratch`, `tones`, `viewer` | `appHome`, `exec`, `home`, `lspNextMessage`, `lspNotify`, `lspRelease`, `lspRequest`, `lspStart`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `pickFile`, `readTextFile`, `watchFolder`, `writeTextFile` |
@@ -271,7 +271,7 @@ the kit a `Files` layer of its own.
 | help | `closeOverlay`, `commands`, `keys`, `props`, `theme` | — | — | — |
 | machine-add | `closeOverlay`, `exec`, `hc`, `home`, `props`, `readTextFile`, `run`, `spaces`, `theme`, `window` | — | `form-keys` | `exec`, `hc`, `home`, `readTextFile` |
 | markdown | `focused`, `home`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme`, `window` | `Commands`, `Exec`, `Files`, `Notify` | `editor-route`, `keyhelp`, `look`, `markdown` | `appHome`, `exec`, `home`, `readTextFile`, `watchFolder`, `writeTextFile` |
-| menu | `closeOverlay`, `exec`, `home`, `keys`, `openOverlay`, `panes`, `pickFolder`, `props`, `run`, `spaces`, `terminals`, `theme` | — | — | `exec`, `home`, `pickFolder` |
+| menu | `closeOverlay`, `exec`, `home`, `keys`, `openOverlay`, `panes`, `pickFolder`, `props`, `run`, `spaces`, `terminals`, `theme` | — | `look`, `menu-place` | `exec`, `home`, `pickFolder` |
 | new-menu | `closeOverlay`, `keys`, `knownAgents`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `shared`, `spaces`, `theme`, `window` | — | — | `knownAgents` |
 | nocturne | `agents`, `appHome`, `closeOverlay`, `commands`, `focused`, `home`, `keys`, `knownAgents`, `layout`, `layouts`, `machines`, `nativeView`, `nativeViewCapabilities`, `notify`, `openOverlay`, `panes`, `pickFolder`, `presentUpdateNotes`, `props`, `run`, `setAgentOrder`, `setShared`, `settings`, `shared`, `spaces`, `terminals`, `theme`, `updates`, `window` | `Commands`, `Device`, `Exec`, `Files`, `Hc`, `Notify`, `Redraw`, `Shared`, `Workspace` | `form-keys`, `keyhelp`, `look`, `menu-place`, `scratch`, `tones`, `toolground`, `usage-limits`, `viewer` | `appHome`, `exec`, `hc`, `home`, `knownAgents`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `pickFolder`, `presentUpdateNotes`, `readTextFile`, `updates`, `watchFolder`, `writeTextFile` |
 | notifications | `closeOverlay`, `keys`, `layout`, `openOverlay`, `props`, `run`, `setShared`, `settings`, `shared`, `theme`, `window` | `Commands`, `Device`, `Exec`, `Files`, `Hc`, `Notify`, `Redraw`, `Shared`, `Workspace` | `form-keys`, `keyhelp`, `look`, `menu-place`, `toolground` | `exec`, `hc`, `readTextFile`, `watchFolder`, `writeTextFile` |

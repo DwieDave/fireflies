@@ -6,7 +6,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DESKTOP } from "@fireflies/kit";
-import { context, seat, tree, use } from "./dialogs-host.ts";
+import type { DeviceInfo } from "@fireflies/kit";
+import { PHONE } from "@fireflies/kit/testing";
+import { callOf, context, seat, texts, tree, use } from "./dialogs-host.ts";
 import type { Host, InputState } from "./dialogs-host.ts";
 
 /** A dialog as the stand-in sees it: made, then init, then render. */
@@ -107,3 +109,42 @@ export async function desktopPins(host: Host, name: string, Mod: new () => Dialo
 
   return { now, pinned: JSON.parse(readFileSync(`${import.meta.dir}/${name}-touch.desktop.json`, "utf8")) };
 }
+
+/** `Mod` opened in `name`'s `state` on `device` in `look` (the phone by default), the host's records emptied: the dialog, its context and what it counted. */
+export async function openIn(host: Host, name: string, Mod: new () => Dialog, look: string, state: string, device: DeviceInfo = PHONE) {
+  const s = STATES[name]?.[state];
+
+  if (s === undefined) throw new Error(`no state ${name}:${state}`);
+
+  use(host, look, device);
+  seat(host);
+  host.props = s.props;
+  host.ran.length = 0;
+  host.closed.length = 0;
+  host.opened.length = 0;
+  // The look and the device are read once a turn: the dialog draws in a fresh one.
+  await Promise.resolve();
+
+  const { cx, seen } = context();
+  const d: any = new Mod();
+
+  d.init?.({}, cx);
+  s.before?.(d, cx);
+
+  return { d, cx, seen };
+}
+
+/** The left button's on_mouse_down handler of `el`. */
+export function mouseDown(el: unknown): (...a: unknown[]) => void {
+  const found = callOf(el, "on_mouse_down").find((a) => a[0] === "left")?.[1];
+
+  if (typeof found !== "function") throw new Error("no on_mouse_down(\"left\")");
+
+  return found as (...a: unknown[]) => void;
+}
+
+/** The words a tree shows. */
+export const words = (v: unknown): string[] => texts(v).filter((w) => w !== "");
+
+/** Every key a person might press: the ones a desktop dialog's handler acts on need a place on the phone. */
+export const CANDIDATES = ["up", "down", "left", "right", "enter", "escape", "tab", "space", "backspace", "home", "end", "pageup", "pagedown", "?", ..."abcdefghijklmnopqrstuvwxyz0123456789"];
