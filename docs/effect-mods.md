@@ -955,6 +955,23 @@ closed each:
 | The windows it notes for the toggles were written unchecked, the beat from `Date.now()` | `handOver` | `sharedKey`s on the readers' shapes, the beat from the runtime's Clock |
 | The hand-over waited on a `cx.timer.after(0)` | `init` | a run that yields once first (after `init`, as before) |
 
+**Wave 2: equalize-panes, done (2026-11-30).** The popup (main.ts,
+scopes.ts) in the Effect pass: its 21 findings fixed, its guard.ts gone. Its
+props through a Schema, the panes through `Workspace`, the command a row runs
+through `Commands`; nothing in it waits, so it has a runtime and no copy's
+handle: a render reads and a pick runs through `runtime.now`. Its tests
+(scripts/equalize-panes-view.test.ts on scripts/equalize-panes-host.ts) press
+its keys and point at its rows through the handlers its render hands gpui;
+nocturne's trees are the ones integrate drew (three panes, the cursor moved,
+a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
+
+| weakness | where | now |
+|---|---|---|
+| Its own copy of nocturne's `dither()` (zoom and Retina factor read again) beside `flat()` for the plain look | main.ts | the look library's `fill`, `rule` and `lit` |
+| What a row ran went straight to herdr's `run`: no test saw which command left, only the scopes' table | main.ts `pick` | `Commands.run`; the tests check the command and its arguments per key, enter and click |
+| The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
+| A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's
