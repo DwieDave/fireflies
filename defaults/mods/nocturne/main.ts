@@ -56,7 +56,9 @@ const ROLES: ReadonlyMap<string, new () => Role> = new Map<string, new () => Rol
 ]);
 
 /** The props that say a copy's role: its `role`, a dialog's `dialog`, a menu's `tab`, a notification's `title`. */
-const isRoleProps = object({}, { role: isString, dialog: isString, tab: isString, title: isString });
+const RolePropsSchema = Schema.Struct({ role: Schema.optionalKey(Schema.String), dialog: Schema.optionalKey(Schema.String), tab: Schema.optionalKey(Schema.String), title: Schema.optionalKey(Schema.String) });
+
+const isRoleProps = Schema.is(RolePropsSchema);
 
 export default class Nocturne extends View {
   role: Role | null = null;

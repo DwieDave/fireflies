@@ -24,24 +24,19 @@ import { here } from "./panels.ts";
 import { String as Str } from "effect";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
-const WINDOW = sharedKey("databases.window", nullable(object({ id: isString }, { beat: isNumber })));
+const WINDOW = sharedKey("databases.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
 const FRESH = 10000;
 
 /** Where a cluster keeps the password (the databases mod's kube.ts guard, copied: a place, never a value). */
-const isKubeSource = object({ from: literal("kubernetes"), context: isString, namespace: isString, name: isString, key: isString }, {
-  userKey: isString, databaseKey: isString, kubectl: isString,
-});
+const KubeSourceSchema = Schema.Struct({ from: Schema.Literal("kubernetes"), context: Schema.String, namespace: Schema.String, name: Schema.String, key: Schema.String, userKey: Schema.optionalKey(Schema.String), databaseKey: Schema.optionalKey(Schema.String), kubectl: Schema.optionalKey(Schema.String) });
 
 /** The port-forward a connection came from (the databases mod's kube.ts guard, copied: nothing secret). */
-const isKubeForward = object({ context: isString, namespace: isString, target: isString, remote: isNumber, local: isNumber }, { kubectl: isString });
+const KubeForwardSchema = Schema.Struct({ context: Schema.String, namespace: Schema.String, target: Schema.String, remote: Schema.Finite, local: Schema.Finite, kubectl: Schema.optionalKey(Schema.String) });
 
 /** A connection another mod sends (the databases mod's own guard, copied: no secret in it). */
-export const isConnectArgs = object({ kind: literal("postgres", "mysql", "sqlite", "libsql") }, {
-  name: isString, host: isString, port: isNumber, database: isString, user: isString, path: isString, url: isString, readonly: isBoolean, from: isString,
-  secret: isKubeSource, forward: isKubeForward, sslmode: isString, as: literal("pane", "tab", "window"),
-});
+export const ConnectArgsSchema = Schema.Struct({ kind: Schema.Literals(["postgres", "mysql", "sqlite", "libsql"]), name: Schema.optionalKey(Schema.String), host: Schema.optionalKey(Schema.String), port: Schema.optionalKey(Schema.Finite), database: Schema.optionalKey(Schema.String), user: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String), readonly: Schema.optionalKey(Schema.Boolean), from: Schema.optionalKey(Schema.String), secret: Schema.optionalKey(KubeSourceSchema), forward: Schema.optionalKey(KubeForwardSchema), sslmode: Schema.optionalKey(Schema.String), as: Schema.optionalKey(Schema.Literals(["pane", "tab", "window"])) });
 
-export type ConnectArgs = Guarded<typeof isConnectArgs>;
+export type ConnectArgs = typeof ConnectArgsSchema.Type;
 
 /** The open window's overlay id, or null. */
 export function databasesOpen(): string | null {
@@ -97,5 +92,5 @@ export function connectDatabases(args: ConnectArgs): void {
 export function connectArgsOf(value: string): ConnectArgs | null {
   const v = Str.trim(value);
 
-  return Str.startsWith("{")(v) ? parseJson(v, isConnectArgs) ?? null : null;
+  return Str.startsWith("{")(v) ? Option.getOrUndefined(decodeJsonOption(ConnectArgsSchema)(v)) ?? null : null;
 }

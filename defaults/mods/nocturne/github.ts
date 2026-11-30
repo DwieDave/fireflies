@@ -9,7 +9,7 @@ import { isNumber, isString, nullable, object, readShared, sharedKey, writeShare
 import { here } from "./panels.ts";
 
 /** The GitHub window's note that it's open: its overlay, renewed every few seconds (the github mod writes it too). */
-const WINDOW = sharedKey("github.window", nullable(object({ id: isString }, { beat: isNumber })));
+const WINDOW = sharedKey("github.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
 const FRESH = 10000;
 
 /** The open window's overlay id, or null. */

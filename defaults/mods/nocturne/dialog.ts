@@ -35,9 +35,11 @@ const cap = (s: string | undefined) => (s ?? "").replace(/^./, (c) => Str.toUppe
 
 /** The props Fireflies opens the dialogs with (the shipped dialogs' own): the command
  *  a dialog runs (the prompt adds { name } to its arguments). */
-const isDialogProps = object({}, { title: isString, value: isString, hint: isString, detail: isString, command: isStoredCommand, overlay: isString });
+const DialogPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), value: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String), detail: Schema.optionalKey(Schema.String), command: Schema.optionalKey(StoredCommandSchema), overlay: Schema.optionalKey(Schema.String) });
 
-type DialogProps = Guarded<typeof isDialogProps>;
+const isDialogProps = Schema.is(DialogPropsSchema);
+
+type DialogProps = typeof DialogPropsSchema.Type;
 
 /** This dialog's props, proven (else none). */
 const dialogProps = (): DialogProps => {

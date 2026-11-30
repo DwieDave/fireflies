@@ -29,12 +29,14 @@ export type PaneMod = "git" | "github" | "scripts" | "procs" | "databases";
 /** Where one opens. */
 export type As = "pane" | "tab" | "window";
 
-const isAs = literal("pane", "tab", "window");
+const AsSchema = Schema.Literals(["pane", "tab", "window"]);
+
+const isAs = Schema.is(AsSchema);
 
 /** A command's value: where, and optionally which folder on which machine. */
-const isAsk = object({ as: isAs }, { folder: nullable(isString), on: nullable(isString) });
+const AskSchema = Schema.Struct({ as: AsSchema, folder: Schema.optionalKey(Schema.NullOr(Schema.String)), on: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
-export type Ask = Guarded<typeof isAsk>;
+export type Ask = typeof AskSchema.Type;
 
 /** What each mod's tab is called. */
 const TAB_NAME = { git: "git", github: "github", scripts: "scripts", procs: "processes", databases: "databases" } as const satisfies { readonly [M in PaneMod]: string };
@@ -51,7 +53,7 @@ export function parseAsk(value: string): Ask | null {
 
   if (isAs(v)) return { as: v };
 
-  return Str.startsWith("{")(v) ? parseJson(v, isAsk) ?? null : null;
+  return Str.startsWith("{")(v) ? Option.getOrUndefined(decodeJsonOption(AskSchema)(v)) ?? null : null;
 }
 
 /** The props a pane or tab of `mod` opens with (databases: a connection sent to it, too). */

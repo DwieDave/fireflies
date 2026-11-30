@@ -152,10 +152,10 @@ export const GONE_AFTER = 15000;
 
 /** A mod pane's pin, as stored under PANES_KEY. `at` is written as a number;
  *  a number in a string reads as one too. */
-const isStoredRecord = object({ pane: isString }, { mod: nullable(isString), props: isRawJson, at: oneOf(isNumber, isString, isNull), tab: isString });
+const StoredRecordSchema = Schema.Struct({ pane: Schema.String, mod: Schema.optionalKey(Schema.NullOr(Schema.String)), props: Schema.optionalKey(Schema.Json), at: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.String, Schema.Null])), tab: Schema.optionalKey(Schema.String) });
 
 /** A pin as stored (written back the same way). */
-export type StoredRecord = Guarded<typeof isStoredRecord>;
+export type StoredRecord = typeof StoredRecordSchema.Type;
 
 /** A mod pane's pin: the pane, what it shows (its mod and props, to find it again if
  *  its id changed), when it was pinned, and a web tab when it pins that tab alone. */
@@ -168,7 +168,7 @@ export interface PaneRecord {
 }
 
 /** PANES_KEY, read entry by entry. */
-export const PANES = sharedListKey(PANES_KEY, isStoredRecord);
+export const PANES = sharedListKey(PANES_KEY, StoredRecordSchema);
 
 /** A stored pin as the jar reads it (other fields a record has stay with it). */
 function recordOf(r: StoredRecord): PaneRecord {
@@ -435,13 +435,13 @@ export function tidy(records: readonly PaneRecord[], panes: readonly PaneInfo[],
 /** shared() key: the whole tabs' pins, [{ tab, space, at }]. */
 export const TABS_KEY = "nocturne.pinned-tabs";
 
-const isStoredTab = object({ tab: isString }, { space: nullable(isString), at: oneOf(isNumber, isString, isNull) });
+const StoredTabSchema = Schema.Struct({ tab: Schema.String, space: Schema.optionalKey(Schema.NullOr(Schema.String)), at: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.String, Schema.Null])) });
 
 /** A whole tab's pin: its id, the space it was last seen in, when it was pinned. */
-export type TabRecord = Guarded<typeof isStoredTab>;
+export type TabRecord = typeof StoredTabSchema.Type;
 
 /** TABS_KEY, read entry by entry. */
-export const TABS = sharedListKey(TABS_KEY, isStoredTab);
+export const TABS = sharedListKey(TABS_KEY, StoredTabSchema);
 
 /** The whole tabs' pins as stored (shared(TABS_KEY), read with `read`), well formed only. */
 export function tabRecords(read: typeof shared): TabRecord[] {

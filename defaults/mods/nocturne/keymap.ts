@@ -262,14 +262,14 @@ function fromAbout(about: string | undefined): string | null {
 }
 
 /** A binding of a command with arguments, as a user's keys.json spells it: { command, args }. */
-const isCommandCall = object({}, { command: isString, args: isRawJson });
+const CommandCallSchema = Schema.Struct({ command: Schema.optionalKey(Schema.String), args: Schema.optionalKey(Schema.Json) });
 
 /** An action in plain words: shipped ones by hand, a user's by its command's own about, else its name. */
 export function keyLabel(action: string | null | undefined, commands: readonly CommandInfo[] = []): string {
   if (!isString(action)) return "";
 
   if (Str.startsWith("{")(action)) {
-    const o = parseJson(action, isCommandCall);
+    const o = Option.getOrUndefined(decodeJsonOption(CommandCallSchema)(action));
 
     return o != null ? keyLabel(o.command, commands) + (o.args ? ` ${JSON.stringify(o.args)}` : "") : action;
   }

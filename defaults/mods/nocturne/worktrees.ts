@@ -19,7 +19,9 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option } from "effect";
 
 /** A saved worktrees pane's props. */
-const isRoleProps = object({}, { role: isString });
+const RolePropsSchema = Schema.Struct({ role: Schema.optionalKey(Schema.String) });
+
+const isRoleProps = Schema.is(RolePropsSchema);
 
 export class WorktreesPanel {
   done = false;

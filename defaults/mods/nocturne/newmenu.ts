@@ -49,22 +49,21 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str } from "effect";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
-const isKnownAgent = object(
-  { key: isString, name: isString, run: arrayOf(isString), installed: isBoolean },
-  { icon: nullable(isString), tint: isBoolean, app: nullable(isString) },
-);
+const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
-type KnownAgent = Guarded<typeof isKnownAgent>;
+const isKnownAgent = Schema.is(KnownAgentSchema);
+
+type KnownAgent = typeof KnownAgentSchema.Type;
 
 // Shared with the shipped new-menu: the last agents each machine reported (by machine, "" for this one).
-const KNOWN = sharedMapKey("new-menu.agents", arrayOf(isKnownAgent));
+const KNOWN = sharedMapKey("new-menu.agents", Schema.Array(KnownAgentSchema));
 
 // Where new things land: "pane" or "tab".
-const DEST = sharedKey("nocturne.newDest", nullable(literal("pane", "tab")));
+const DEST = sharedKey("nocturne.newDest", Schema.NullOr(Schema.Literals(["pane", "tab"])));
 
 // The agents that aren't installed are shown (true) or hidden (else, the default).
 export const MISSING = "nocturne.newShowMissing";
-const MISSING_KEY = sharedKey(MISSING, nullable(isBoolean));
+const MISSING_KEY = sharedKey(MISSING, Schema.NullOr(Schema.Boolean));
 
 /** Where new things land. */
 type Dest = "pane" | "tab";
@@ -124,7 +123,7 @@ export function shortcut(name: string, section = "global"): string {
 
 // The open menu's overlay id, so cmd-n can close it again (null: none open).
 export const OPEN = "nocturne.newOpen";
-const OPEN_KEY = sharedKey(OPEN, nullable(isString));
+const OPEN_KEY = sharedKey(OPEN, Schema.NullOr(Schema.String));
 
 const destNow = (): Dest => (readShared(shared, DEST, null) === "tab" ? "tab" : "pane");
 const showMissing = () => readShared(shared, MISSING_KEY, null) === true;
@@ -287,7 +286,9 @@ export function newMenuHeight(): number {
 }
 
 /** The menu's overlay, from its props. */
-const isOverlayProps = object({ overlay: isString });
+const OverlayPropsSchema = Schema.Struct({ overlay: Schema.String });
+
+const isOverlayProps = Schema.is(OverlayPropsSchema);
 
 /** This copy's overlay id, if it has one. */
 const overlayNow = (): string | null => {

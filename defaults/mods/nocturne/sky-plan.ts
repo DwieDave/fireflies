@@ -169,7 +169,7 @@ export const RAIL_BELOW = 160;
 export const RAIL_RIDGE = 74;
 export const RAIL_GROUND_ONE = 4;
 export const RAIL_GROUND_MAX = 8;
-export const OPEN_WIDTH = sharedKey("nocturne.sidebar", isNumber);
+export const OPEN_WIDTH = sharedKey("nocturne.sidebar", Schema.Finite);
 export const OPEN_DEFAULT = 252;
 
 // How long a fold gets to land before its width is checked (ms).

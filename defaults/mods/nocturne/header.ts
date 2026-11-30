@@ -140,7 +140,9 @@ export function paneName(p: HeaderPane): string {
 }
 
 /** A viewer's props, as far as its name goes: its file or folder, and its slot. */
-const isViewerProps = object({}, { path: isString, slot: isString });
+const ViewerPropsSchema = Schema.Struct({ path: Schema.optionalKey(Schema.String), slot: Schema.optionalKey(Schema.String) });
+
+const isViewerProps = Schema.is(ViewerPropsSchema);
 
 /** A file viewer (Markdown, preview) goes by the file it shows (it notes that by
  *  slot in shared `<mod>.titles`); a files pane of its own by its folder. */
@@ -153,7 +155,7 @@ function viewerName(p: HeaderPane): string | null {
 
   const slot = pr.slot;
 
-  return (slot && readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, isString)).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
+  return (slot && readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, Schema.String)).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
 }
 
 const CHROME = (n: string) => `mods/workspace-chrome/${n}.svg`;
@@ -204,7 +206,7 @@ export function paneMenu(p: Pick<HeaderPane, "pane" | "terminal">, centered = fa
 }
 
 /** The header's naming ask (menu.ts NAME_PANE): which terminal, and when. */
-const NAME_ASK = sharedKey(NAME_PANE, nullable(object({ terminal: isString, at: isNumber })));
+const NAME_ASK = sharedKey(NAME_PANE, Schema.NullOr(Schema.Struct({ terminal: Schema.String, at: Schema.Finite })));
 
 /** Asks this pane's header to name its terminal in place (as the menu's Rename). */
 export function renamePane(p: Pick<HeaderPane, "terminal"> | null | undefined): void {
@@ -268,7 +270,9 @@ export function folder(cwd: string | null | undefined): string {
 }
 
 /** A header's props from the app: its pane (and terminal). */
-const isHeaderProps = object({}, { pane: isString });
+const HeaderPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String) });
+
+const isHeaderProps = Schema.is(HeaderPropsSchema);
 
 
 export default class Header {

@@ -13,7 +13,7 @@ import { spaceFolder } from "./kit.ts";
 import { Array as Arr, Option } from "effect";
 
 /** The git window's note that it's open: its overlay, renewed every few seconds (the git mod writes it too). */
-const WINDOW = sharedKey("git.window", nullable(object({ id: isString }, { beat: isNumber, folder: nullable(isString) })));
+const WINDOW = sharedKey("git.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite), folder: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
 const FRESH = 10000;
 
 /** The open git window's overlay id, or null. */

@@ -24,18 +24,18 @@ import type { DropAt, ToolButton } from "./kit.ts";
 import { Array as Arr, String as Str } from "effect";
 
 /** The deck's two tabs. */
-const isDeckTab = literal("procs", "ports");
+const DeckTabSchema = Schema.Literals(["procs", "ports"]);
 
-export type DeckTab = Guarded<typeof isDeckTab>;
+export type DeckTab = typeof DeckTabSchema.Type;
 
 export const DECK = "procs.deck";
 
 /** The open deck: { id, tab, beat }, and `want`: a tab the strip asks it to show (the procs mod reads it). */
-const DECK_KEY = sharedKey(DECK, nullable(object({ id: isString }, { tab: isDeckTab, beat: isNumber, want: isDeckTab })));
+const DECK_KEY = sharedKey(DECK, Schema.NullOr(Schema.Struct({ id: Schema.String, tab: Schema.optionalKey(DeckTabSchema), beat: Schema.optionalKey(Schema.Finite), want: Schema.optionalKey(DeckTabSchema) })));
 
 // { at, n }: listening ports in this app's terminals, from the deck or the strip.
 export const COUNT = "procs.count";
-const COUNT_KEY = sharedKey(COUNT, nullable(object({}, { at: isNumber, n: isNumber })));
+const COUNT_KEY = sharedKey(COUNT, Schema.NullOr(Schema.Struct({ at: Schema.optionalKey(Schema.Finite), n: Schema.optionalKey(Schema.Finite) })));
 export const DECK_W = 480;
 export const DECK_H = 560;
 const SEP = "@@procs@@";

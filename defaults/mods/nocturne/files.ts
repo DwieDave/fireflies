@@ -21,10 +21,12 @@ const WIDTH = 280;
 
 /** The pane the keyboard came from into the panel (file-tree reads it on esc). */
 export const FROM = "file-tree.from";
-const FROM_KEY = sharedKey(FROM, nullable(isString));
+const FROM_KEY = sharedKey(FROM, Schema.NullOr(Schema.String));
 
 /** A files pane's props, as far as telling the panel from a pane of its own goes. */
-const isFilesProps = object({}, { path: isString });
+const FilesPropsSchema = Schema.Struct({ path: Schema.optionalKey(Schema.String) });
+
+const isFilesProps = Schema.is(FilesPropsSchema);
 
 /** The files panel in the shown tab, if any (not a files pane of its own). */
 export function filesPane(): PaneInfo | null {

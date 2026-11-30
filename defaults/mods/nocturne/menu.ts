@@ -62,18 +62,18 @@ function item(t: Theme, id: string, glyph: string, name: string, command: string
 
 /** shared() key: { address, at } asks the sidebar to start naming that agent (its terminal: kit.ts NAME_LABEL). */
 export const NAME_AGENT = "nocturne.name-agent";
-export const NAME_AGENT_KEY = sharedKey(NAME_AGENT, object({ address: isString, at: isNumber }));
+export const NAME_AGENT_KEY = sharedKey(NAME_AGENT, Schema.Struct({ address: Schema.String, at: Schema.Finite }));
 
 /** shared() key: { terminal, at } asks that pane's header to start naming it. */
 export const NAME_PANE = "nocturne.name-pane";
-const NAME_PANE_KEY = sharedKey(NAME_PANE, object({ terminal: isString, at: isNumber }));
+const NAME_PANE_KEY = sharedKey(NAME_PANE, Schema.Struct({ terminal: Schema.String, at: Schema.Finite }));
 
 /** What the sidebar edits inline for a space. */
 export type SpaceEdit = "rename" | "folder" | "delete";
 
 /** shared() key: { id, kind: "rename" | "folder" | "delete", at } asks the sidebar to edit that space inline. */
 export const EDIT_SPACE = "nocturne.edit-space";
-export const EDIT_SPACE_KEY = sharedKey(EDIT_SPACE, object({ id: isString, kind: literal("rename", "folder", "delete"), at: isNumber }));
+export const EDIT_SPACE_KEY = sharedKey(EDIT_SPACE, Schema.Struct({ id: Schema.String, kind: Schema.Literals(["rename", "folder", "delete"]), at: Schema.Finite }));
 
 /** Up to this many places to move to in all, the "Move to" rows stay flat in
  *  the menu; past it they gather under one "Move to…" row (moveItems). */
@@ -317,12 +317,14 @@ export function newWorktree(id: string | undefined): void {
 }
 
 /** What a menu's rows are for: which menu, and what it was opened on. */
-const isMenuTarget = object({}, { id: isString, address: isString, space: nullable(isString), pane: nullable(isString), terminal: nullable(isString) });
+const MenuTargetSchema = Schema.Struct({ id: Schema.optionalKey(Schema.String), address: Schema.optionalKey(Schema.String), space: Schema.optionalKey(Schema.NullOr(Schema.String)), pane: Schema.optionalKey(Schema.NullOr(Schema.String)), terminal: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
 /** A menu's props: which (tab, pane, fly, space, git), on what (`target`), and its overlay. */
-const isMenuProps = object({}, { tab: literal("tab", "pane", "fly", "space", "git", "dock", "jartab", "tospace"), target: isMenuTarget, overlay: isString, role: isString });
+const MenuPropsSchema = Schema.Struct({ tab: Schema.optionalKey(Schema.Literals(["tab", "pane", "fly", "space", "git", "dock", "jartab", "tospace"])), target: Schema.optionalKey(MenuTargetSchema), overlay: Schema.optionalKey(Schema.String), role: Schema.optionalKey(Schema.String) });
 
-export type MenuProps = Guarded<typeof isMenuProps>;
+const isMenuProps = Schema.is(MenuPropsSchema);
+
+export type MenuProps = typeof MenuPropsSchema.Type;
 
 /** How a menu opens (openMenu). */
 export interface MenuOpening {
@@ -345,7 +347,7 @@ export function openMenu(menu: MenuProps, { width = 220, centered = false, at = 
 
 // The git mark's menu (its ▾, a right-click on it, the strip's keys): the open
 // one's overlay id, so a second press closes it rather than opening it again.
-const GIT_MENU_KEY = sharedKey("nocturne.git-menu", nullable(isString));
+const GIT_MENU_KEY = sharedKey("nocturne.git-menu", Schema.NullOr(Schema.String));
 
 /** The git mark's menu is open. */
 export const gitMenuOpen = (): boolean => Boolean(readShared(shared, GIT_MENU_KEY, null));
@@ -379,7 +381,9 @@ export function openKeys(title: string, lines: readonly HelpLine[]): string {
 }
 
 /** The keys dialog's props (openKeys). */
-const isKeysProps = object({}, { title: isString, lines: arrayOf(isHelpLine), overlay: isString });
+const KeysPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), lines: Schema.optionalKey(Schema.Array(/*?*/isHelpLine)), overlay: Schema.optionalKey(Schema.String) });
+
+const isKeysProps = Schema.is(KeysPropsSchema);
 
 /** The dialog openKeys opens: ? esc q close it. */
 export class KeysDialog {
@@ -518,7 +522,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
 /** A pane's menu ("pane": { pane, terminal }): rename, pin, dock, split, zoom,
  *  even out, park, right-clicks, send back, move, close. */
-function paneItems(t: Theme, tg: Guarded<typeof isMenuTarget>): PopupItem[] {
+function paneItems(t: Theme, tg: typeof MenuTargetSchema.Type): PopupItem[] {
   const all = Arr.filter(terminals(), (x) => isTerminal(x));
   const term = Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === tg.terminal));
   const parent = term?.parent != null && term?.parent !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === term.parent)) : undefined;
@@ -585,7 +589,9 @@ export default class Menu {
 }
 
 /** A popup's props carry its overlay id. */
-const isOverlayId = object({ overlay: isString });
+const OverlayIdSchema = Schema.Struct({ overlay: Schema.String });
+
+const isOverlayId = Schema.is(OverlayIdSchema);
 
 /** The tab menu's height. */
 export function menuHeight(p: MenuProps): number {

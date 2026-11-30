@@ -30,9 +30,9 @@ const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = ne
 
 /** The props a toast is opened with: the notification (Fireflies' notify()); its level is
  *  info, success, warning or error (another reads as info). */
-const isToastProps = object({}, {
-  title: isString, body: isString, level: isString, icon: isString, action: nullable(isStoredCommand), overlay: isString,
-});
+const ToastPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), body: Schema.optionalKey(Schema.String), level: Schema.optionalKey(Schema.String), icon: Schema.optionalKey(Schema.String), action: Schema.optionalKey(Schema.NullOr(StoredCommandSchema)), overlay: Schema.optionalKey(Schema.String) });
+
+const isToastProps = Schema.is(ToastPropsSchema);
 
 /** A toast's notification, as the mod reads it: its action a command. */
 export interface ToastProps {
@@ -45,7 +45,7 @@ export interface ToastProps {
 }
 
 /** A toast's props, read. */
-function toastOf(p: Guarded<typeof isToastProps>): ToastProps {
+function toastOf(p: typeof ToastPropsSchema.Type): ToastProps {
   const { action, ...rest } = p;
 
   return { ...rest, action: action != null ? commandOf(action) : null };
@@ -60,17 +60,17 @@ const toastProps = (): ToastProps => {
 
 // notifications' items and the request its overview opens on.
 /** An item of the notifications mod (its model.ts), as far as a toast reads it. */
-const isItem = object({ address: isString, type: isString }, { title: nullable(isString), line: nullable(isString) });
+const ItemSchema = Schema.Struct({ address: Schema.String, type: Schema.String, title: Schema.optionalKey(Schema.NullOr(Schema.String)), line: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
-type Item = Guarded<typeof isItem>;
+type Item = typeof ItemSchema.Type;
 
-const ITEMS = sharedListKey("notifications.items", isItem);
-const OPEN = sharedKey("notifications.open", object({ terminal: isString, at: isNumber }));
+const ITEMS = sharedListKey("notifications.items", ItemSchema);
+const OPEN = sharedKey("notifications.open", Schema.Struct({ terminal: Schema.String, at: Schema.Finite }));
 
 /** shared() key: the toasts on screen, [{ overlay, action, at }], newest last. */
 export const TOASTS = "nocturne.toasts";
 
-const isListed = object({ overlay: isString, at: isNumber }, { action: nullable(isStoredCommand) });
+const ListedSchema = Schema.Struct({ overlay: Schema.String, at: Schema.Finite, action: Schema.optionalKey(Schema.NullOr(StoredCommandSchema)) });
 
 /** A toast on screen: its overlay, its action, when it came. */
 interface Listed {
@@ -79,7 +79,7 @@ interface Listed {
   readonly at: number;
 }
 
-const TOASTS_KEY = sharedListKey(TOASTS, isListed);
+const TOASTS_KEY = sharedListKey(TOASTS, ListedSchema);
 
 // A toast that went without saying so (the app quit) is forgotten after this.
 const STALE = 10 * 60_000;

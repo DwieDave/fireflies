@@ -10,12 +10,12 @@ import { folderCandidates } from "./folders.ts";
 import { Array as Arr, Option } from "effect";
 
 /** The picker's two modes: files, or grep. */
-const isPickerMode = literal("files", "grep");
+const PickerModeSchema = Schema.Literals(["files", "grep"]);
 
-export type PickerMode = Guarded<typeof isPickerMode>;
+export type PickerMode = typeof PickerModeSchema.Type;
 
 /** shared(): the open picker, { id, mode }, or null. */
-const KEY = sharedKey("nocturne.picker-open", nullable(object({ id: isString, mode: isPickerMode })));
+const KEY = sharedKey("nocturne.picker-open", Schema.NullOr(Schema.Struct({ id: Schema.String, mode: PickerModeSchema })));
 
 /** Where the picker searches (pickerFolder). */
 export interface PickerFolder {

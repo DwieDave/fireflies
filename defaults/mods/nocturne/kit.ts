@@ -176,7 +176,7 @@ export function pinPane(p: PinTarget | null | undefined, on = !panePinnedNow(p))
 }
 
 /** The web tab each web pane shows (browser/publish.ts), by slot: { [slot]: tab id }. */
-export const SHOWN_TABS = sharedMapKey("browser.shown-tabs", isString);
+export const SHOWN_TABS = sharedMapKey("browser.shown-tabs", Schema.String);
 
 /** The web tab a web pane shows now (SHOWN_TABS, by its props' slot), or null:
  *  no slot, or its browser doesn't say. */
@@ -245,10 +245,12 @@ export function moveFocused(dir: number): void {
 export const WEB_SHOW = "browser.show";
 
 /** The browser's record of a tab to show (WEB_SHOW): the browser reads it. */
-const WEB_SHOW_KEY = sharedKey(WEB_SHOW, object({ slot: nullable(isString), tab: isString, at: isNumber }));
+const WEB_SHOW_KEY = sharedKey(WEB_SHOW, Schema.Struct({ slot: Schema.NullOr(Schema.String), tab: Schema.String, at: Schema.Finite }));
 
 /** A web pane's props, as far as a tab pin reads them: its slot. */
-const isWebProps = object({}, { slot: isString });
+const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String) });
+
+const isWebProps = Schema.is(WebPropsSchema);
 
 /** Goes to a pin of any kind (a jar item, pins.ts jarItems): in whatever tab
  *  and space it is; a parked pane comes back (pane.focus). A web tab's pin
@@ -428,7 +430,7 @@ export const tracked = <E extends Element>(el: E, handle: FocusHandle | null): E
 // it runs, an overlay that would open in the middle (or at the pointer) hangs
 // from the cursor's thing instead (keyedSpec), as a right click's opens at the
 // pointer.
-const CURSOR_BOX = sharedKey("nocturne.cursor-box", nullable(object({ x: isNumber, y: isNumber, w: isNumber, h: isNumber })));
+const CURSOR_BOX = sharedKey("nocturne.cursor-box", Schema.NullOr(Schema.Struct({ x: Schema.Finite, y: Schema.Finite, w: Schema.Finite, h: Schema.Finite })));
 
 let keyed = false;
 

@@ -20,7 +20,9 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option } from "effect";
 
 /** The bar's props: the terminal, whether it floats, its overlay, the float's views' names. */
-const isPeekProps = object({}, { terminal: isString, float: isBoolean, overlay: isString, views: arrayOf(isString) });
+const PeekPropsSchema = Schema.Struct({ terminal: Schema.optionalKey(Schema.String), float: Schema.optionalKey(Schema.Boolean), overlay: Schema.optionalKey(Schema.String), views: Schema.optionalKey(Schema.Array(Schema.String)) });
+
+const isPeekProps = Schema.is(PeekPropsSchema);
 
 /** The bar's props now, proven (else none). */
 const peekProps = () => {
@@ -30,7 +32,9 @@ const peekProps = () => {
 };
 
 /** A status word, as herdr-core spells the ones a pip shows. */
-const isStatus = literal("working", "blocked", "done", "idle");
+const StatusSchema = Schema.Literals(["working", "blocked", "done", "idle"]);
+
+const isStatus = Schema.is(StatusSchema);
 
 /** The terminals listed now, parsed. */
 const listed = () => Arr.filter(terminals(), (x) => isTerminal(x));

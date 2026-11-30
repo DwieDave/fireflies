@@ -27,20 +27,19 @@ import { Array as Arr, Option, String as Str } from "effect";
 
 /** What to do in the dock once it's there: move a pane in, or open a web page,
  *  a files pane (at `path`, its slot `slot`: how its pin finds it) or a shell there. */
-const isDockThen = oneOf(object({ kind: literal("move"), pane: isString }), object({ kind: literal("web") }, { slot: isString, url: isString }),
-  object({ kind: literal("files"), slot: isString, path: isString }), object({ kind: literal("shell") }));
+const DockThenSchema = Schema.Union([Schema.Struct({ kind: Schema.Literal("move"), pane: Schema.String }), Schema.Struct({ kind: Schema.Literal("web"), slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) }), Schema.Struct({ kind: Schema.Literal("files"), slot: Schema.String, path: Schema.String }), Schema.Struct({ kind: Schema.Literal("shell") })]);
 
-export type DockThen = Guarded<typeof isDockThen>;
+export type DockThen = typeof DockThenSchema.Type;
 
 /** The dock's record: { id } once made; { making: { at, before: [ids], next } } while it's made
  *  (next: what to do there once it's made; not `then`, which would make the record a thenable). */
-const isDockRecord = object({}, { id: nullable(isString), making: object({}, { at: isNumber, before: arrayOf(isString), next: nullable(isDockThen) }) });
+const DockRecordSchema = Schema.Struct({ id: Schema.optionalKey(Schema.NullOr(Schema.String)), making: Schema.optionalKey(Schema.Struct({ at: Schema.optionalKey(Schema.Finite), before: Schema.optionalKey(Schema.Array(Schema.String)), next: Schema.optionalKey(Schema.NullOr(DockThenSchema)) })) });
 
-export type DockRecord = Guarded<typeof isDockRecord>;
+export type DockRecord = typeof DockRecordSchema.Type;
 
 /** shared() key: the dock's record (DockRecord). */
 export const DOCK_KEY = "nocturne.dock-space";
-const DOCK = sharedKey(DOCK_KEY, nullable(isDockRecord));
+const DOCK = sharedKey(DOCK_KEY, Schema.NullOr(DockRecordSchema));
 
 export const DOCK_NAME = "dock";
 
@@ -168,7 +167,7 @@ export function adoptDock(): boolean {
 
 /** shared() key: a shell asked for in the dock, { at, before: [pane ids in the dock then] }. */
 export const SHELL_KEY = "nocturne.dock-shell";
-const SHELL = sharedKey(SHELL_KEY, nullable(object({ at: isNumber, before: arrayOf(isString) })));
+const SHELL = sharedKey(SHELL_KEY, Schema.NullOr(Schema.Struct({ at: Schema.Finite, before: Schema.Array(Schema.String) })));
 
 export type ShellAsk = { readonly at: number; readonly before: readonly string[] };
 

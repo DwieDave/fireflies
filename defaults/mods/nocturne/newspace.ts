@@ -44,11 +44,11 @@ import { Array as Arr, Option, String as Str } from "effect";
 
 /** shared() key: the folders spaces were made in or attached to here, newest first. */
 export const RECENT = "nocturne.recent-folders";
-const RECENT_KEY = sharedListKey(RECENT, isString);
+const RECENT_KEY = sharedListKey(RECENT, Schema.String);
 
 /** shared() key: the open picker, { id: its overlay, space: the one it attaches, or null }. */
 export const OPEN = "nocturne.newspace-open";
-const OPEN_KEY = sharedKey(OPEN, nullable(object({ id: isString }, { space: nullable(isString) })));
+const OPEN_KEY = sharedKey(OPEN, Schema.NullOr(Schema.Struct({ id: Schema.String, space: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
 
 // Wide enough for a name, its path and its tag, and the footer's words beside its keys.
 export const WIDTH = 520;
@@ -151,7 +151,9 @@ interface FolderView {
 }
 
 /** The picker's props: the space it attaches, where "here" is, its overlay. */
-const isPickerProps = object({}, { space: isString, here: nullable(isString), overlay: isString });
+const PickerPropsSchema = Schema.Struct({ space: Schema.optionalKey(Schema.String), here: Schema.optionalKey(Schema.NullOr(Schema.String)), overlay: Schema.optionalKey(Schema.String) });
+
+const isPickerProps = Schema.is(PickerPropsSchema);
 
 /** This picker's overlay id, if it has one. */
 const overlayNow = (): string | undefined => {

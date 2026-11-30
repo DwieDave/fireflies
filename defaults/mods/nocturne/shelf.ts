@@ -23,11 +23,13 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, String as Str } from "effect";
 
 /** A web pane's props, as far as its name goes: its slot and the address it opened on. */
-export const isWebProps = object({}, { slot: isString, url: isString });
+export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) });
+
+export const isWebProps = Schema.is(WebPropsSchema);
 
 /** The browser's page titles, by slot; its tabs' titles, by slot and tab. */
-export const TITLES = sharedMapKey("browser.titles", isString);
-export const TAB_TITLES = sharedMapKey("browser.tab-titles", isRawObject);
+export const TITLES = sharedMapKey("browser.titles", Schema.String);
+export const TAB_TITLES = sharedMapKey("browser.tab-titles", Schema.JsonObject);
 
 /** A web pane's name on the shelf: its page's title, if browser
  *  notes it by slot in shared `browser.titles` (as the viewers do
@@ -49,8 +51,8 @@ export function webName(p: { readonly props?: unknown } | null | undefined, tab:
 }
 
 /** The browser's favicons (browser/favicons.ts): the shown tab's by slot; every tab's by slot, then by tab. */
-export const PAGE_ICONS = sharedMapKey("browser.icons", isString);
-export const TAB_ICONS = sharedMapKey("browser.tab-icons", isRawObject);
+export const PAGE_ICONS = sharedMapKey("browser.icons", Schema.String);
+export const TAB_ICONS = sharedMapKey("browser.tab-icons", Schema.JsonObject);
 
 /** A web pane's favicon on the shelf, as image() takes it (a file in the browser's
  *  cache folder): its shown tab's, or one tab's (`tab`, a tab pin). Null: none known
@@ -72,7 +74,9 @@ export function webIcon(p: { readonly props?: unknown } | null | undefined, tab:
 const FILE_VIEWERS: ReadonlySet<string> = new Set(["editor", "markdown", "preview"]);
 
 /** A viewer's props, as far as its file goes. */
-const isFileProps = object({}, { slot: isString, path: isString });
+const FilePropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) });
+
+const isFileProps = Schema.is(FilePropsSchema);
 
 /** The file a viewer pane shows (its name will do: the mark goes by its
  *  extension), or null: not a viewer. */
@@ -80,7 +84,7 @@ export function shownFile(p: PaneInfo | null | undefined): string | null {
   if (p?.mod == null || p?.mod === "" || !FILE_VIEWERS.has(p.mod)) return null;
 
   const pr = isFileProps(p.props) ? p.props : {};
-  const title = pr.slot != null && pr.slot !== "" ? readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, isString)).get(pr.slot) : undefined;
+  const title = pr.slot != null && pr.slot !== "" ? readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, Schema.String)).get(pr.slot) : undefined;
 
   if (title?.startsWith("Scratchpad · ") === true) return "scratchpad.md";
 

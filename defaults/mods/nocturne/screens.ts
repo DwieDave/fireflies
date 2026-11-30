@@ -39,10 +39,10 @@ const ASK = "Read ~/.config/herdr-app/AGENTS.md, then tell me what you can chang
 
 /** shared() key: the update note's `dismissal` someone closed. */
 export const UPDATE_DISMISSED = "nocturne.update-dismissed";
-const DISMISSED = sharedKey(UPDATE_DISMISSED, nullable(isString));
+const DISMISSED = sharedKey(UPDATE_DISMISSED, Schema.NullOr(Schema.String));
 
 /** shared() key: the `dismissal` of the update note on show, for its key (dismissUpdate). */
-const UPDATE_SHOWN = sharedKey("nocturne.update-shown", nullable(isString));
+const UPDATE_SHOWN = sharedKey("nocturne.update-shown", Schema.NullOr(Schema.String));
 
 /** Whether an update note is on show (not closed yet). */
 export const updateShown = (): boolean => {
@@ -120,7 +120,9 @@ const para = (t: Theme, text: string) => div().text_size(12).line_height("19px")
 const eyebrow = (t: Theme, text: string) => div().text_size(10).text_color(t.muted).child(Str.toUpperCase(text));
 
 /** A screen's overlay, from its props. */
-const isOverlayProps = object({ overlay: isString });
+const OverlayPropsSchema = Schema.Struct({ overlay: Schema.String });
+
+const isOverlayProps = Schema.is(OverlayPropsSchema);
 
 /** Closes this screen's overlay. */
 const closeMe = (): void => {
@@ -134,12 +136,12 @@ const closeMe = (): void => {
 const PAGES = 3;
 
 /** A machine as `hc machine ls --json` lists it, as far as the welcome reads it. */
-const isMachine = object({ name: isString }, { state: nullable(isString), temporary: isBoolean });
+const MachineSchema = Schema.Struct({ name: Schema.String, state: Schema.optionalKey(Schema.NullOr(Schema.String)), temporary: Schema.optionalKey(Schema.Boolean) });
 
-type Machine = Guarded<typeof isMachine>;
+type Machine = typeof MachineSchema.Type;
 
 /** `hc machine ls --json`'s answer. */
-const isMachineList = object({}, { machines: arrayOf(isMachine) });
+const MachineListSchema = Schema.Struct({ machines: Schema.optionalKey(Schema.Array(MachineSchema)) });
 
 export class Welcome {
   page = 1;
@@ -162,7 +164,7 @@ export class Welcome {
 
     const load = (later: Context) => later.spawn(async (soon) => {
       const r = await hc(["machine", "ls", "--json"]).catch(() => null);
-      const list = r?.code === 0 ? parseJson(r.stdout, isMachineList) : undefined;
+      const list = r?.code === 0 ? Option.getOrUndefined(decodeJsonOption(MachineListSchema)(r.stdout)) : undefined;
 
       this.machines = (list?.machines ?? []).filter((m) => m.temporary !== true);
       soon.notify();
@@ -343,7 +345,7 @@ export class Welcome {
 }
 
 /** shared() key: how the welcome ended, as the shipped one records it. */
-const WELCOMED = sharedKey("frame.welcomed", literal("finished", "skipped"));
+const WELCOMED = sharedKey("frame.welcomed", Schema.Literals(["finished", "skipped"]));
 
 // ---- what's new --------------------------------------------------------------
 
@@ -353,22 +355,22 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 type ReleaseNote = ReturnType<typeof updates>["notes"][number];
 
 /** A picture in a note. */
-const isMedia = object({ path: isString, width: isNumber, height: isNumber });
+const MediaSchema = Schema.Struct({ path: Schema.String, width: Schema.Finite, height: Schema.Finite });
 
 /** A release's notes, as they come in the screen's props (a missing field reads as empty). */
-const isReleaseNote = object({ version: isString }, {
-  date: isString, items: arrayOf(object({}, { headline: isString, detail: isString, fixed: isBoolean, media: arrayOf(isMedia) })), spotlight: isBoolean,
-});
+const ReleaseNoteSchema = Schema.Struct({ version: Schema.String, date: Schema.optionalKey(Schema.String), items: Schema.optionalKey(Schema.Array(Schema.Struct({ headline: Schema.optionalKey(Schema.String), detail: Schema.optionalKey(Schema.String), fixed: Schema.optionalKey(Schema.Boolean), media: Schema.optionalKey(Schema.Array(MediaSchema)) }))), spotlight: Schema.optionalKey(Schema.Boolean) });
 
 /** A release's notes as handed over, every field there. */
-function noteOf(n: Guarded<typeof isReleaseNote>): ReleaseNote {
+function noteOf(n: typeof ReleaseNoteSchema.Type): ReleaseNote {
   const items = Arr.map((n.items ?? []), (i) => ({ headline: i.headline ?? "", detail: i.detail ?? "", fixed: i.fixed ?? false, media: [...(i.media ?? [])] }));
 
   return { version: n.version, date: n.date ?? "", items, spotlight: n.spotlight ?? false };
 }
 
 /** What's new's props: the releases to show. */
-const isNotesProps = object({}, { notes: arrayOf(isReleaseNote) });
+const NotesPropsSchema = Schema.Struct({ notes: Schema.optionalKey(Schema.Array(ReleaseNoteSchema)) });
+
+const isNotesProps = Schema.is(NotesPropsSchema);
 
 export class WhatsNew {
   notes: readonly ReleaseNote[] = [];
@@ -668,7 +670,9 @@ export class Keys {
 
 /** The update note's props from Fireflies (src/window.rs): its words, whether a restart is
  *  waiting, whether it's a success, and the key closing it is remembered by. */
-const isUpdateProps = object({}, { label: isString, restart: isBoolean, success: isBoolean, dismissal: isString });
+const UpdatePropsSchema = Schema.Struct({ label: Schema.optionalKey(Schema.String), restart: Schema.optionalKey(Schema.Boolean), success: Schema.optionalKey(Schema.Boolean), dismissal: Schema.optionalKey(Schema.String) });
+
+const isUpdateProps = Schema.is(UpdatePropsSchema);
 
 export class UpdateNote {
   render(): Element {

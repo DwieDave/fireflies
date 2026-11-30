@@ -28,11 +28,11 @@ export const SUDO_PROMPT = "password to activate (sudo): ";
 export const PROMPTS = "scripts.prompts";
 
 /** A run's small window: { id } (null while it opens), or { closed: true } (the scripts mod, on cancel). */
-const isPromptWindow = oneOf(object({ id: nullable(isString) }), object({ closed: literal(true) }));
+const PromptWindowSchema = Schema.Union([Schema.Struct({ id: Schema.NullOr(Schema.String) }), Schema.Struct({ closed: Schema.Literal(true) })]);
 
-type PromptWindow = Guarded<typeof isPromptWindow>;
+type PromptWindow = typeof PromptWindowSchema.Type;
 
-const PROMPTS_KEY = sharedMapKey(PROMPTS, isPromptWindow);
+const PROMPTS_KEY = sharedMapKey(PROMPTS, PromptWindowSchema);
 
 /** The small windows now, by run address. */
 const promptsNow = (): Map<string, PromptWindow> => new Map(readSharedMap(shared, PROMPTS_KEY));
@@ -70,7 +70,9 @@ export function promptOverlay(address: string, name: string | undefined): Overla
  *  it floats. Only these: a stricter field here (guards.ts isTerminal once
  *  took `status` as a string, and a script run has null) would refuse every
  *  run, and no window would open, without a word. */
-const isRun = object({ address: isString }, { labels: isLabels, floating: isBoolean });
+const RunSchema = Schema.Struct({ address: Schema.String, labels: Schema.optionalKey(LabelsSchema), floating: Schema.optionalKey(Schema.Boolean) });
+
+const isRun = Schema.is(RunSchema);
 
 let busy = false;
 

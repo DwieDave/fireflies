@@ -15,7 +15,7 @@ import { Array as Arr, Option } from "effect";
 
 /** shared() key: the sidebar's space rows, [{ id, depth }]. */
 export const SPACE_ROWS = "nocturne.space-rows";
-export const SPACE_ROWS_KEY = sharedListKey(SPACE_ROWS, object({ id: isString, depth: isNumber }));
+export const SPACE_ROWS_KEY = sharedListKey(SPACE_ROWS, Schema.Struct({ id: Schema.String, depth: Schema.Finite }));
 
 /** A sidebar row as published: a space and its indent. */
 export interface SpaceRowOf {

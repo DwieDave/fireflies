@@ -13,7 +13,9 @@ import { isString, object } from "./guard.ts";
 import { Array as Arr, Option, String as Str } from "effect";
 
 /** A mod pane's props, as far as its folder goes: the files pane's folder, a file's path. */
-const isFolderProps = object({}, { folder: isString, path: isString });
+const FolderPropsSchema = Schema.Struct({ folder: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) });
+
+const isFolderProps = Schema.is(FolderPropsSchema);
 
 /** The folder a mod pane shows: the files pane's folder, the editor's or
  *  preview's file's folder. Null for a terminal or a mod without one. */

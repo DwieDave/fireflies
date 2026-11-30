@@ -27,17 +27,17 @@ import { Array as Arr, String as Str } from "effect";
 export const DECK = "scripts.deck";
 
 /** The open deck's note: its overlay, renewed every second (the scripts mod writes it too). */
-const DECK_KEY = sharedKey(DECK, nullable(object({ id: isString }, { beat: isNumber })));
+const DECK_KEY = sharedKey(DECK, Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
 
 /** The failed runs a toast told about: address -> 1. */
-const TOLD = sharedMapKey("scripts.told", isNumber);
+const TOLD = sharedMapKey("scripts.told", Schema.Finite);
 
 // Ended runs as their terminals' records, by address (trackRuns).
 export const ENDED = "scripts.ended";
-const ENDED_KEY = sharedMapKey(ENDED, isTerminal);
+const ENDED_KEY = sharedMapKey(ENDED, TerminalSchema);
 
 // Runs being followed until they end: { address: when first seen }.
-const TRACK = sharedMapKey("scripts.track", isNumber);
+const TRACK = sharedMapKey("scripts.track", Schema.Finite);
 const CELLS = 8;
 export const DECK_W = 420;
 export const DECK_H = 470;
@@ -89,7 +89,7 @@ export async function trackRuns(): Promise<void> {
 
     for (const a of gone) {
       const r = await hc(["get", a, "--json"]).catch(() => null);
-      const rec = r?.code === 0 ? (parseJson(r.stdout, isTerminal) ?? null) : null;
+      const rec = r?.code === 0 ? (Option.getOrUndefined(decodeJsonOption(TerminalSchema)(r.stdout)) ?? null) : null;
 
       if (rec?.state === "live") {
         // Started a moment ago, not in terminals() yet; give up on it after a minute.

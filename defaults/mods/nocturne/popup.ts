@@ -61,7 +61,9 @@ interface Level {
 }
 
 /** The popup's overlay, from its props. */
-const isOverlayProps = object({ overlay: isString });
+const OverlayPropsSchema = Schema.Struct({ overlay: Schema.String });
+
+const isOverlayProps = Schema.is(OverlayPropsSchema);
 
 /** The title over a popup's items, and the hint at its right. */
 export interface PopupHead {

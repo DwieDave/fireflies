@@ -44,7 +44,7 @@ const ICONS: ReadonlyMap<string, string> = new Map([
 const chrome = (n: string): string => (Str.includes("/")(n) ? n : `mods/workspace-chrome/${n}.svg`);
 
 /** The layout key the shared `layout` record names (layout.clone's name). */
-const LAYOUT = sharedKey("layout", nullable(isString));
+const LAYOUT = sharedKey("layout", Schema.NullOr(Schema.String));
 
 /** A fuzzy match: its score and the matched letters' places. */
 interface Match {
@@ -94,7 +94,7 @@ function fuzzyFrom(q: string, t: string, length: number, from: number): Match | 
 
 function loadRecent(): string[] {
   try {
-    return [...(parseJson(localStorage.getItem("recent") ?? "[]", arrayOf(isString)) ?? [])];
+    return [...(Option.getOrUndefined(decodeJsonOption(Schema.Array(Schema.String))(localStorage.getItem("recent") ?? "[]")) ?? [])];
   } catch {
     return [];
   }
@@ -116,7 +116,9 @@ interface Top {
 }
 
 /** The palette's props: a search to start from (a mod that opens it), its overlay. */
-const isPaletteProps = object({}, { query: isString, overlay: isString });
+const PalettePropsSchema = Schema.Struct({ query: Schema.optionalKey(Schema.String), overlay: Schema.optionalKey(Schema.String) });
+
+const isPaletteProps = Schema.is(PalettePropsSchema);
 
 /** Where the rows go (Palette.measure): their tops, each group's count, whether the strip scrolls. */
 interface Measured {

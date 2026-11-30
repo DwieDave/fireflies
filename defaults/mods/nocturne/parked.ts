@@ -22,7 +22,9 @@ import { Array as Arr, Option } from "effect";
 
 
 /** A chip's props from the app: its pane. */
-const isChipProps = object({}, { pane: isString });
+const ChipPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String) });
+
+const isChipProps = Schema.is(ChipPropsSchema);
 
 export default class Parked {
   hovered = false;

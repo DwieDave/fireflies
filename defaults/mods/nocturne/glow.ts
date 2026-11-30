@@ -44,10 +44,12 @@ const TRAIL: TransitionPolicy = { duration: 180, easing: "ease-out" };
 const FADE = 360;
 
 /** The heart's shape: a + at rest, an x on a blink. */
-const isHeart = literal("+", "x");
+const HeartSchema = Schema.Literals(["+", "x"]);
+
+const isHeart = Schema.is(HeartSchema);
 
 /** A frame of the signal: [from ms, heart, its opacity, the halo's, the ring's size (px, 0: none) and opacity]. */
-export type Frame = readonly [number, Guarded<typeof isHeart>, number, number, number, number];
+export type Frame = readonly [number, typeof HeartSchema.Type, number, number, number, number];
 
 /** A frame, as the sky hands it on in the glow's props. */
 const isFrame = (value: unknown): value is Frame =>
@@ -127,12 +129,11 @@ export function nextGlow(was: GlowPlace | null | undefined, local: { readonly x:
 export const GONE_AFTER = FADE + 40;
 
 /** The glow's props (the sky's set_props): see drawGlow. */
-const isGlowProps = object({}, {
-  on: isBoolean, x: nullable(isNumber), y: nullable(isNumber), calm: isBoolean, gone: isBoolean, folded: isBoolean,
-  h: isNumber, lift: isNumber, ox: isNumber, oy: isNumber, frame: isFrame,
-});
+const GlowPropsSchema = Schema.Struct({ on: Schema.optionalKey(Schema.Boolean), x: Schema.optionalKey(Schema.NullOr(Schema.Finite)), y: Schema.optionalKey(Schema.NullOr(Schema.Finite)), calm: Schema.optionalKey(Schema.Boolean), gone: Schema.optionalKey(Schema.Boolean), folded: Schema.optionalKey(Schema.Boolean), h: Schema.optionalKey(Schema.Finite), lift: Schema.optionalKey(Schema.Finite), ox: Schema.optionalKey(Schema.Finite), oy: Schema.optionalKey(Schema.Finite), frame: Schema.optionalKey(/*?*/isFrame) });
 
-export type GlowProps = Guarded<typeof isGlowProps>;
+const isGlowProps = Schema.is(GlowPropsSchema);
+
+export type GlowProps = typeof GlowPropsSchema.Type;
 
 /** The glow, drawn: what the nested view renders for its props
  *  { on, x, y, calm, gone, folded, h, lift, ox?, oy?, frame? } (frame: the

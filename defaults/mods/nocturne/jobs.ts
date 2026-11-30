@@ -20,17 +20,17 @@ import { String as Str } from "effect";
 export const JOBS = "scripts.jobs";
 
 /** A job as the scripts mod queues it (scripts/runs.ts enqueue). */
-const isJob = object({}, { at: isNumber, name: isString, watch: isBoolean, steps: arrayOf(object({ hc: arrayOf(isString) }, { start: isBoolean })) });
+const JobSchema = Schema.Struct({ at: Schema.optionalKey(Schema.Finite), name: Schema.optionalKey(Schema.String), watch: Schema.optionalKey(Schema.Boolean), steps: Schema.optionalKey(Schema.Array(Schema.Struct({ hc: Schema.Array(Schema.String), start: Schema.optionalKey(Schema.Boolean) }))) });
 
-type Job = Guarded<typeof isJob>;
+type Job = typeof JobSchema.Type;
 
-const JOBS_KEY = sharedListKey(JOBS, isJob);
+const JOBS_KEY = sharedListKey(JOBS, JobSchema);
 
 /** Runs to follow: address -> when it was started (ms). */
-const TRACK = sharedMapKey("scripts.track", isNumber);
+const TRACK = sharedMapKey("scripts.track", Schema.Finite);
 
 /** `hc run --json`'s answer, as far as it's read: the new terminal's address. */
-const isStarted = object({ address: isString });
+const StartedSchema = Schema.Struct({ address: Schema.String });
 
 // A job left from before a restart is stale, not something to do now.
 const STALE = 60000;
@@ -77,7 +77,7 @@ async function runJob(job: Job): Promise<void> {
     }
 
     // Started; without an address in the answer, there's nothing to follow.
-    const address = parseJson(r.stdout, isStarted)?.address ?? null;
+    const address = Option.getOrUndefined(decodeJsonOption(StartedSchema)(r.stdout))?.address ?? null;
 
     if (address == null || address === "") continue;
 

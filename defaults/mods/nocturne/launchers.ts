@@ -33,16 +33,16 @@ import type { Guarded } from "./guard.ts";
 import type { Panel } from "./panels.ts";
 import { Array as Arr, String as Str } from "effect";
 
-const isLauncher = object({ title: isString }, { icon: isString, words: isString, window: isBoolean, pane: isBoolean, key: isString });
+const LauncherSchema = Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
-const isModJson = object({}, { launcher: isLauncher });
+const ModJsonSchema = Schema.Struct({ launcher: Schema.optionalKey(LauncherSchema) });
 
 /** A launcher as Nocturne keeps it: the mod's folder name and what its mod.json says. */
-const isKept = object({ mod: isString, title: isString }, { icon: isString, words: isString, window: isBoolean, pane: isBoolean, key: isString });
+const KeptSchema = Schema.Struct({ mod: Schema.String, title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
-export type Launcher = Guarded<typeof isKept>;
+export type Launcher = typeof KeptSchema.Type;
 
-export const LAUNCHERS = sharedKey("nocturne.launchers", arrayOf(isKept));
+export const LAUNCHERS = sharedKey("nocturne.launchers", Schema.Array(KeptSchema));
 
 /** The launchers last read. */
 export function launchers(): readonly Launcher[] {
@@ -60,7 +60,7 @@ export async function readLaunchers(): Promise<void> {
 
   for (const mod of Arr.filter(names, plainName).sort()) {
     const text = await herdr.readTextFile(`${dir}/${mod}/mod.json`).catch(() => null);
-    const l = text != null && text !== "" ? parseJson(text, isModJson)?.launcher : undefined;
+    const l = text != null && text !== "" ? Option.getOrUndefined(decodeJsonOption(ModJsonSchema)(text))?.launcher : undefined;
 
     if (l == null || (l.window !== true && l.pane !== true)) continue;
 

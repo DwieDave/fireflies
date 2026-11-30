@@ -22,7 +22,9 @@ const MARKDOWN = /\.(md|markdown|mdx)$/i;
 type PaneCommand = readonly [string, string, string, ((p: PaneInfo) => boolean)?];
 
 /** A pane's props, as far as Markdown goes: its file. */
-const isPathProps = object({}, { path: isString });
+const PathPropsSchema = Schema.Struct({ path: Schema.optionalKey(Schema.String) });
+
+const isPathProps = Schema.is(PathPropsSchema);
 
 /** The pane shows a Markdown file. */
 const onMarkdown = (p: PaneInfo): boolean => isPathProps(p.props) && MARKDOWN.test(p.props.path ?? "");

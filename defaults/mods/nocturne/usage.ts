@@ -31,7 +31,7 @@ import { PROVIDERS, provider, pickProvider, lastUsage, usageNote, refreshUsage, 
 import type { ProviderId, Usage, UsageServices, UsageWindow } from "@fireflies/usage-limits";
 import { edge } from "@fireflies/tones";
 
-const FOLDED = sharedKey("nocturne.usageFolded", isBoolean);
+const FOLDED = sharedKey("nocturne.usageFolded", Schema.Boolean);
 const TICK = "30 seconds";
 
 /** The first read, this long after the section first draws. */

@@ -17,7 +17,7 @@ import { Array as Arr, Option } from "effect";
 export const CURSOR = "nocturne.chrome";
 
 /** The strip's cursor outside it (CURSOR): which row ("head", "parked"), the bell or "+ new", on which pane, on which control. */
-export const CURSOR_KEY = sharedKey(CURSOR, nullable(object({ region: literal("head", "parked", "bell", "new") }, { pane: nullable(isString), item: nullable(isString) })));
+export const CURSOR_KEY = sharedKey(CURSOR, Schema.NullOr(Schema.Struct({ region: Schema.Literals(["head", "parked", "bell", "new"]), pane: Schema.optionalKey(Schema.NullOr(Schema.String)), item: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
 
 export type ChromeCursor = NonNullable<Guarded<typeof CURSOR_KEY.guard>>;
 
