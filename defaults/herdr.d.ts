@@ -23,6 +23,17 @@ export function appHome(): string;
 /** True while `herdr-app check` loads this mod: `init()` runs for real there
  *  (exec and writeTextFile included), so guard process side effects. */
 export function checking(): boolean;
+/** The device the window runs on, to size hit targets and margins by. `form`: the
+ *  desktop app, or a phone or tablet app embedding the mods. `pointer`: `"fine"` for a
+ *  mouse or trackpad, `"coarse"` for a finger (bigger targets, no hover). `insets`: the
+ *  edges of the mod's surface, in pixels, that a system bar or a rounded corner covers.
+ *  The desktop answers `{ form: "desktop", pointer: "fine", insets: 0 on every side }`.
+ *  Hosts older than it have no `device`: `import * as herdr` and check `herdr.device`. */
+export function device(): {
+  form: "desktop" | "phone" | "tablet";
+  pointer: "fine" | "coarse";
+  insets: { top: number; right: number; bottom: number; left: number };
+};
 
 /** Reads UTF-8 text (up to 1 MiB), or null if absent. Runs off the UI thread.
  *  `on`: from that machine (a space's `machine`). */

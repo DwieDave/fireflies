@@ -3381,6 +3381,8 @@ All of it is in `herdr.d.ts`. In short:
   locally and remotely. It rejects on timeout, if the program cannot start or the machine cannot be reached.
   `hc(args)` (`hc read <t>` gives a terminal's text),
   `home()`, `appHome()`, `playSound("done" | "blocked" | file)`.
+  `device()`: `{ form, pointer, insets }`, the desktop's `{ form: "desktop", pointer: "fine" }`
+  with 0 insets; a phone host answers `"phone"`, `"coarse"` and its safe-area insets.
   `knownAgents({ on })`: the agents people can start (programs.json's
   `run`), most picked first, each `installed` or not there (asked of the
   shell agents start in; a remote Unix machine's login/interactive shell when supported);
