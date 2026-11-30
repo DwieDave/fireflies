@@ -6,8 +6,9 @@
 // Elements record what they're asked to draw; herdr and gpui are
 // browser-host.ts' one stand-in.
 //
-// BR_RECORD=<file> writes the nocturne trees instead of comparing (to see what
-// changed: record before and after and diff them).
+// BR_MOD=<folder> BR_RECORD=<file> draws another copy of the mod (the one
+// before) and writes its nocturne trees instead of comparing (to see what
+// changed: record both and diff them).
 import { test, expect } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -32,8 +33,8 @@ const shape = (el: any): any => (el && typeof el === "object" && "nodes" in el
 function pane(url: string | null = "https://a.example/docs/x", props: Record<string, unknown> = {}) {
   app.panes = [{ pane: "p1", mod: "browser", props: { slot: "s1" }, tab: "t1", focused: true }];
   const p = { slot: "s1", ...(url !== null ? { url } : {}), ...props };
-  const copy = loadCopy({ props: p, copy: 1 });
-  copy.herdr.theme = () => theme;
+  app.theme = theme;
+  const copy = loadCopy({ props: p, copy: 1, ...(process.env.BR_MOD === undefined ? {} : { from: process.env.BR_MOD }) });
   const cx = context();
   const view: any = new copy.mod.default();
   view.init(p, cx);
@@ -91,4 +92,31 @@ test("nocturne: every state draws as before the plain look (the element trees re
   if (process.env.BR_RECORD !== undefined) { writeFileSync(process.env.BR_RECORD, JSON.stringify(now, null, 1)); writeFileSync(`${process.env.BR_RECORD}.hashes`, JSON.stringify(Object.fromEntries(Object.entries(now).map(([k, v]) => [k, hash(v)])), null, 1)); return; }
   const before: Record<string, string> = JSON.parse(readFileSync(RECORDED, "utf8"));
   for (const name of Object.keys(STATES)) expect([name, hash(now[name])]).toEqual([name, before[name]]);
+});
+
+/** Every element of a recorded tree. */
+const all = (tree: any): any[] => (tree !== null && typeof tree === "object" && "nodes" in tree ? [tree, ...tree.nodes.flatMap(all)] : []);
+const has = (tree: any, call: string, ...args: unknown[]) => all(tree).some((e) => e.calls.some(([k, a]: [string, unknown[]]) => k === call && JSON.stringify(a) === JSON.stringify(args)));
+
+test("main (herdr-app's default): no checker anywhere, rings and the address rounded, the menu a popover, no moon on a blank page", () => {
+  STATE_LOOK = "main";
+  const drawn: Record<string, any> = drawAll();
+  for (const [name, tree] of Object.entries(drawn)) expect([name, all(tree).filter((e) => e.paint).length]).toEqual([name, 0]);
+  // The bar's foot and the strip's horizon: a 1 px border line.
+  expect(has(drawn.page, "bg", theme.border)).toBe(true);
+  // A ring: rounded, in the accent.
+  expect(has(drawn.ringBack, "rounded", 5)).toBe(true);
+  // The tab menu: upstream's popover.
+  expect(has(drawn.menu, "bg", theme.popover) && has(drawn.menu, "rounded", 10)).toBe(true);
+  expect(has(drawn.menu, "rounded", 6)).toBe(true);
+  // A blank page: no moon.
+  expect(all(drawn.blank).some((e) => String(e.svg).includes("moon"))).toBe(false);
+});
+
+test("nocturne keeps its own: the dithered foot, the moon, the menu's edge-toned frame", () => {
+  STATE_LOOK = "nocturne";
+  const drawn: Record<string, any> = drawAll();
+  expect(all(drawn.page).some((e) => e.paint)).toBe(true);
+  expect(all(drawn.blank).some((e) => String(e.svg).includes("moon-8"))).toBe(true);
+  expect(has(drawn.menu, "rounded", 10)).toBe(false);
 });

@@ -55,6 +55,8 @@ export const app = {
   webEngine: "webkit" as "webkit" | "chromium",
   chromiumVideo: undefined as undefined | "fallback" | "ask" | "error",
   notes: [] as any[],
+  /** The theme every copy draws with (none set: no colours). */
+  theme: {} as Record<string, string>,
   /** The shown layout's tree (nocturne's: the dithered look; null: none). */
   layout: null as unknown,
   /** The test's clock and every copy's timers on it. */
@@ -110,10 +112,11 @@ const SRC = new URL("../defaults/mods/browser/", import.meta.url).pathname;
 
 /** A copy of the mod: `mod` every module's exports (main.ts's default the view), its native calls in `native`,
  *  `send(c)` a key command to it. Its services are given to its own fx.ts. */
-export function loadCopy(own: { props?: any; copy?: number } = {}) {
+export function loadCopy(own: { props?: any; copy?: number; from?: string } = {}) {
+  const src = own.from ?? SRC;
   const native: [string, string, any][] = [];
   const herdr = {
-    props: () => own.props ?? {}, theme: () => ({}), settings: () => ({ zoom: 1, web_engine: app.webEngine, chromium_video: app.chromiumVideo }),
+    props: () => own.props ?? {}, theme: () => app.theme, settings: () => ({ zoom: 1, web_engine: app.webEngine, chromium_video: app.chromiumVideo }),
     notify: (n: any) => { app.notes.push(n); return `n${app.notes.length}`; },
     nativeViewCapabilities: () => ({ kinds: app.chromium ? [{ kind: "web", actions: [] }, { kind: "chromium", actions: [] }] : [{ kind: "web", actions: [] }] }),
     shared: (k: string) => app.store[k] ?? null, setShared: (k: string, v: any) => { app.store[k] = v; return null; },
@@ -144,9 +147,9 @@ export function loadCopy(own: { props?: any; copy?: number } = {}) {
   (globalThis as any).window = { paint_path: () => { const el: any = new Element(); el.paint = true; return el; } };
 
   const copy = copier("mod-browser-", { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} });
-  const files = modFiles(SRC);
+  const files = modFiles(src);
 
-  for (const f of files) copy.write(join(SRC, f), join(copy.dir, f));
+  for (const f of files) copy.write(join(src, f), join(copy.dir, f));
 
   copy.standins();
 

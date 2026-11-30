@@ -18,7 +18,7 @@ import { keyOf, closeOwn } from "./props.ts";
 import type { TabMenu } from "./props.ts";
 import type Browser from "./main.ts";
 import { nowMs } from "./fx.ts";
-import { edge } from "@fireflies/tones";
+import { dithered, edge, frameBox, lit } from "@fireflies/look";
 
 // A tab to show once this pane is on screen (nocturne's goToPin): { slot, tab, at }.
 /** A slot as JSON names it: a string (a number reads as one), or none. */
@@ -173,11 +173,12 @@ export function renderMenu(view: Browser, t: Theme, menu: TabMenu): Element {
       })
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(() => pickRow(view, r))
-      .when(on, (el) => el.child(dither(edge(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+      .when(on, (el) => lit(t, el, true))
       .child(div().relative().flex_1().min_w(0).truncate().child(r.name));
   };
 
-  const root = v_flex().id("tab-menu").size_full().bg(t.background).border(1).border_color(edge(t)).py(4);
+  // Nocturne: the edge-toned frame; plain: upstream's popover (the menu is a window of its own, frameBox).
+  const root = dithered() ? v_flex().id("tab-menu").size_full().bg(t.background).border(1).border_color(edge(t)).py(4) : frameBox(t, v_flex().id("tab-menu").size_full()).p(4);
 
   return (view.handle !== null ? root.track_focus(view.handle) : root)
     .on_key_down((e, cx) => menuKey(view, e, cx))
