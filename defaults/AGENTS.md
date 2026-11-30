@@ -1040,12 +1040,20 @@ the highlighted line shows where it will land.
   (under the tabs): the file's folder, the problems'
   counts (the shown tab's name and unsaved `●` in the pane header) (click: the problems drawer), the language server, language and
   indent, line:col. Saving writes only over what was read: a file changed
-  outside while edited says so (reload theirs / keep mine), a clean one
-  reloads by itself, keeping its place: the line at the top (of the text,
+  outside while edited says so (reload theirs / keep mine), a refused write
+  says why in the bar, a clean one reloads by itself (another machine's file,
+  or one in a folder too big to watch, read again every 4 s), keeping its place: the line at the top (of the text,
   the preview and the rendered view), the caret and the selection stay on the
   text they were on, moved by lines added or removed above (cmd-r and
   "reload theirs" too). Closing an edited editor's pane or tab
-  asks first (`setUnsaved`). Keys while it has focus (keys.json
+  asks first (`setUnsaved`). In a layout without nocturne's dither (main,
+  herdr-app's default) it draws the plain look (docs/plain-look.md): flat
+  fills and 1 px lines in the border tone, the shown tab and a menu's row in
+  the theme's selected tone, rounded marks and chips, its menus and popups as
+  popovers, no moon on an empty page. It reads, watches, saves and talks to
+  its language servers on the mod's Effect runtime (docs/effect-mods.md):
+  closing the pane stops all of it (a scratchpad's waiting write is written
+  first). Keys while it has focus (keys.json
   `mod:editor`, macOS; no function keys): cmd-s save, cmd-f find
   (enter / shift-enter, Aa, esc), cmd-alt-f replace (cmd-enter: all), cmd-l go
   to line (`42`, `42:7`), cmd-k n / cmd-k p next / previous problem, cmd-k m

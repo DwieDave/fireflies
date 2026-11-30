@@ -279,7 +279,7 @@ export function insertImageBlock(ed: EditorPane, md: string, cx: Context): void 
   ed.changed(cx, d);
 }
 
-/** Copies the pictures of `srcs` where they can be drawn (once each: cacheImage names them by content). */
+/** Copies the pictures of `srcs` where they can be drawn (once each: imageCopy names them by content). */
 export function loadImageSrcs(ed: EditorPane, srcs: readonly string[], cx: Context): void {
   const d = ed.cur;
 

@@ -41,7 +41,7 @@
 // Image blocks: a line holding only images (live.ts "image") draws each
 // picture fitting the column and keeping its shape (at most IMAGE_H tall),
 // from a copy under the app's cache made once per picture (main.ts
-// loadImageSrcs, markdown.ts cacheImage; gpui decodes it once), so a key
+// loadImageSrcs, @fireflies/markdown's imageCopy; gpui decodes it once), so a key
 // costs nothing for them; a picture on the web is drawn by the Markdown view,
 // one that can't be found is a block saying so. A paste the block finds no
 // text in (a screenshot) goes to the pane (main.ts pasteImage, images.ts).

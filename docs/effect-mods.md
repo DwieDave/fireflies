@@ -984,6 +984,43 @@ showed, and what closed each:
 | gg's second press timed with `Date.now()` | `key` | the runtime's `Clock` |
 | The viewer's test evaluated its files' text with the imports dropped, with stand-ins for every import | scripts/markdown.test.ts | markdown-view.test.ts imports it for real on one stand-in |
 
+**Wave 1: editor, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/editor`): its 2,286 findings fixed
+(by hand and by codemods over the lint's own spans: Effect's `String` and
+`Array` for the native calls, ≈550 sites; explicit tests where a condition
+wasn't a boolean, ≈520 sites, each by the operand's type), its guard.ts and
+guards.ts gone. Its IO is on its runtime (fx.ts): files through the kit's
+`Files` (`read` with `on`, `write` over what was read, `watch`),
+programs through `Exec`, its commands through `Commands`, and the language
+servers as the mod's own `Lsp` service (lsp.ts: `start`, `request`,
+`notify`, `next`, `release`; herdr's promise calls wrapped at the edge with
+`Effect.tryPromise`). Each pane attaches in `init`; its reads (keyed per
+file: a newer one takes over), watches and polls, saves, formats, hover asks,
+the servers' starts and messages, its waits and the command loop are runs on
+it, ended by `close()` (a scratchpad's waiting write flushed first). The
+kept direnv environments are envrc's `keptEnvsIn`, the scratchpad's save
+scratch's `AutosaveFx`. Its tests run on scripts/editor-host.ts (the kit's
+`filesTest` with other machines and unwatchable folders and a write held on
+a `Deferred`; `Exec`, `Commands` and `Lsp` whose answers are values or
+effects; the pane's timers on a clock the test moves), with no async bodies,
+promises or sleeps; scripts/editor-look.test.ts holds its look. What a read of
+it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| Every server answer (hover, definition, diagnostics, progress, capabilities) was read by hand through guards.ts: a reply of another shape could throw inside a draw or a key | lsp-client, lsp-replies, logic | `request(method, schema)` decodes each answer per method (`HoverSchema`, `LocationsSchema`, `PublishedDiagnosticsSchema` entry by entry through `listOf`, `ProgressParamsSchema`, `ServerCapsSchema`); another shape is "nothing here" |
+| A question a newer one replaced was told from a failure by matching the error's words in each caller | card, lsp-client | lsp.ts makes it a tagged `LspCancelled` once, at the edge; a refusal is `LspFailed` with the server's words |
+| The server's message loop and the command loop were `cx.spawn` promises that never ended | lsp-client, pane-start | runs on the pane's runtime (one listener per server for every tab), interrupted by `close()` (test: one listener, the server released when the pane goes) |
+| Waits (the card's leave and focus checks, a goto laid out, the kept scroll, a change sent after typing, the progress redraw) were `cx.timer.after` callbacks guarded by counters | card, card-view, find, file-io, lsp-client | keyed runs: a newer one interrupts the older, all end with the pane |
+| A folder that couldn't be watched ended the watch: the tab went stale for good | file-io `watch` | `Files.watch`'s `FileError` falls back to the poll another machine's file has |
+| A save that failed was told apart by the error's words ("changed outside") | file-io `save` | `StaleFile` (the conflict line: reload theirs or keep mine) and `FileError` (its reason in the bar) are tags, told by `Predicate.isTagged` |
+| The kept environments and the scratchpad's autosave were promise objects over the app's calls and a cx's timer | lsp-client, pane-tabs | envrc's `keptEnvsIn`, scratch's `AutosaveFx`; a scratchpad's waiting write flushed in `close()` before its runs end |
+| The clipboard's picture was `exec(osascript…).catch(() => null)` | images | `readClipboardImage` over `Exec`: a tool that fails or can't run is "no picture" (test per system) |
+| Props, the shared slot maps (`editor.titles`, `editor.paths`), the kept tabs, a moved file's note and the hand-over between panes were read with guards and written unchecked | pane-kit, tabs, pane-tabs | `PanePropsSchema`, the kit's `sharedKey` over `mapOf`, `KeptTabsNoteSchema`, `MovedNoteSchema`, `HandoverSchema` (written through `encodeOption`) |
+| Times and new slots from `Date.now()` and `Math.random()` | pane-tabs, images, lsp-client | the runtime's `Clock` and `Random` (`nowMs`, the kit's `localTime` for a picture's name) |
+| The rendered view copied the rest of the text for every search from a place | rendered-*, strings.ts | `indexFrom` searches on from the place (a cached global regex's `lastIndex`) |
+| Thirteen test files each built their own herdr, waited on counted microtasks and real `setTimeout` sleeps | scripts/editor-*.test.ts | one stand-in (editor-host.ts), `Deferred`s for a late answer or a slow write, the host's clock |
+
 **Wave 1: browser, done (2026-11-30).** The whole mod in the Effect pass
 (`effect_sources` names `defaults/mods/browser`): its 523 findings fixed (by
 hand and by a codemod over the lint's own spans, its boolean rewrites checked

@@ -469,7 +469,37 @@ scratch apps are off.
 | `review.ts:reviewPanel` | veil ×1, fill ×1, box ×1 | `veil()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `review.ts:reviewRow` | glyph ×1 | `glyph(text, plain)` |
 
-#### editor (16109 lines of its own, 35 functions)
+#### editor (16109 lines of its own, 35 functions): done
+
+Done on 2026-11-30: every row below. pane-kit.ts lost its own `dither()`:
+every checker is `fill()` (the rendered view's too, through its host), so
+the bands under the lit block, a callout, a missing picture and the drop zone
+are flat tints in plain at the opacity they had. The bars' edges are
+`rule()`, the inline rules `hairline()` (the add line's, at 50%, and a
+Markdown rule keep nocturne's own and draw a 1 px `t.border` line in
+plain), the problems drawer's and the tab menu's chosen row `lit()` (the
+menu's, at 60%, keeps nocturne's band), the shown tab `t.selected` in plain.
+The marks and chips (unsaved, the problems' squares, the save's square, the
+ask, conflict, find and level chips, a task's box, the add button, the drop
+zone) are `boxed()`, the lifted tab's plate `menuBox()`, the tab menu
+`menuBox()` with a popover shadow in plain (nocturne's dithered shadow
+stays), the leader's keys and the Markdown commands' list `frameBox()`.
+The moon on an empty page and an unreadable file is `icon("moon-8", null)`
+(none in plain), the scratchpad's mark `icon("scratchpad", "notebook-pen")`,
+find's ‹ › `glyph()` (chevrons in plain), the LINKS and PROBLEMS names
+`heading()` in plain, the card's waiting pip `dot()`, a list item's
+indent a level `pick(7, 6)` (the rendered view's clicks count it the same
+way: rendered-keys.ts `indentStep`). Not drawn, so unchanged:
+`vim-ops.ts:applyOperator` (the detector's "title" is vim's `gU`),
+`md-pane.ts:renderedHost`'s "title" (a shifted key's letter, a command's
+name in the bar's note, the empty page's words), the drop stake `tabStake`
+(an accent bar, no checker). Nocturne's element tree
+is unchanged in 44 states (scripts/editor-look.test.ts records them,
+editor-look.nocturne.json holds their hashes from before the look: an
+element's calls compared as a set, its children in order); the same test
+proves main's: no checker of 1-2 px and no Nocturne art in any of them, the
+shown tab and the menu's row in the selected tone, the menu a rounded
+popover. The shots are owed while scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
