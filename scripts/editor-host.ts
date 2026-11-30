@@ -60,6 +60,8 @@ export interface EditorHost {
   readonly notes: [string, any][];
   readonly requests: [string, any, string | null][];
   readonly released: number[];
+  /** Notifications and releases in the order they came: [method, the document's uri] or ["release", id]. */
+  readonly lspLog: [string, unknown][];
   /** Every program run, run(name, args), overlay opened and closed, unsaved note, toast. */
   readonly execs: string[][];
   readonly ran: [string, unknown][];
@@ -78,20 +80,22 @@ export const newHost = (): EditorHost => ({
   files: new Map(), machines: new Map(), unwatchable: new Set(),
   exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
   languageOf: (p) => LANGS.find(([re]) => re.test(p))?.[1] ?? null, highlight: () => [],
-  notes: [], requests: [], released: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
+  notes: [], requests: [], released: [], lspLog: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
 export function resetHost(host: EditorHost): void {
   const fresh = newHost();
 
-  for (const k of ["props", "shared", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "keys", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
+  for (const k of Object.keys(host.shared)) delete host.shared[k];
+
+  for (const k of ["props", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "keys", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
 
   for (const m of [host.files, host.machines]) m.clear();
 
   host.unwatchable.clear();
 
-  for (const list of [host.notes, host.requests, host.released, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
+  for (const list of [host.notes, host.requests, host.released, host.lspLog, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
 }
 
 /** The pane's command queue: what `run("editor.<c>")` sends it. */
@@ -149,8 +153,8 @@ export function editorHerdr(host: EditorHost, theme: unknown): Record<string, an
     watchFolder: () => Effect.runPromise(Effect.never),
     nextCommand: () => Effect.runPromise(Queue.take(commandQueue)),
     pickFile: () => Effect.runPromise(Effect.sync(() => host.pickFile())),
-    lspNotify: (_id: number, method: string, params: unknown) => { host.notes.push([method, params]); return null; },
-    lspRelease: (id: number) => { host.released.push(id); return null; },
+    lspNotify: (_id: number, method: string, params: any) => { host.notes.push([method, params]); host.lspLog.push([method, params?.textDocument?.uri]); return null; },
+    lspRelease: (id: number) => { host.released.push(id); host.lspLog.push(["release", id]); return null; },
     nativeView: { new: () => ({}) }, nativeViewCall: () => null, nextNativeViewEvent: () => Effect.runPromise(Effect.never),
   };
 }
@@ -179,9 +183,9 @@ export function editorServices(host: EditorHost, lsp: typeof LspModule) {
 
       return replied(host.lspAnswer(method, params, key));
     }),
-    notify: (_id, method, params) => Effect.sync(() => { host.notes.push([method, params]); }),
+    notify: (_id, method, params: any) => Effect.sync(() => { host.notes.push([method, params]); host.lspLog.push([method, params?.textDocument?.uri]); }),
     next: (id) => Queue.take(messagesOf(id)),
-    release: (id) => Effect.sync(() => { host.released.push(id); }),
+    release: (id) => Effect.sync(() => { host.released.push(id); host.lspLog.push(["release", id]); }),
   }));
 
   return { layer: Layer.mergeAll(disk.layer, exec, commands, servers), changed: disk.changed };

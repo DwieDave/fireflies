@@ -3,6 +3,7 @@
 // only entries newer than its start, only its own machine's. herdr and gpui
 // stand-ins (mock.module is process-wide: this file runs alone).
 import { test, expect, mock, beforeEach } from "bun:test";
+import { editorHerdr, editorServices, hostContext, newHost, resetHost } from "./editor-host.ts";
 
 class El {
   kids: any[] = [];
@@ -22,26 +23,11 @@ class El {
 }
 const texts = (e: any): string[] => typeof e === "string" ? [e] : e instanceof Object && "kids" in e ? e.kids.flatMap(texts) : [];
 const theme: any = new Proxy({}, { get: () => "#808080" });
-const opened: any[] = [];
-let sharedNow: Record<string, any> = {};
-const lsp: any[] = [];
-const unsaved: any[] = [];
+// ---- herdr and the pane's services: editor-host.ts' stand-ins
+const host = newHost();
+mock.module("herdr", () => editorHerdr(host, theme));
 const storage: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = String(v); } };
-const closed: any[] = [];
-let propsNow: any = {};
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), agents: () => [], appHome: () => "/tmp/app",
-  closeOverlay: (id: any) => { closed.push(id); }, commands: () => [], exec: async () => ({ code: 1, stdout: "", stderr: "" }), focused: () => null,
-  hc: async () => ({ code: 1, stdout: "" }), home: () => "/home/a", keys: () => [], knownAgents: async () => [], layout: () => ({}),
-  layouts: () => ["nocturne"], nextCommand: () => new Promise(() => {}), notify: () => {}, openOverlay: (o: any) => { opened.push(o); return "o1"; },
-  panes: () => [], pickFolder: async () => null, presentUpdateNotes: () => {}, props: () => propsNow, run: () => null, setAgentOrder: () => {},
-  setShared: (k: string, v: any) => { sharedNow[k] = v; }, shared: (k: string) => sharedNow[k] ?? null, spaces: () => [], terminals: () => [], theme: () => theme, updates: () => ({ notes: [] }),
-  findFiles: async () => [], readTextFile: async () => null, writeTextFile: async () => {}, watchFolder: () => {},
-  languageOf: (p: string) => (/\.rs$/.test(p) ? "rust" : /\.md$/.test(p) ? "markdown" : null), highlight: () => [], lspStart: () => null, lspRequest: async () => null, lspNotify: (id: number, method: string, params: any) => { lsp.push([method, params?.textDocument?.uri]); return null; }, lspNextMessage: () => new Promise(() => {}), lspRelease: (id: number) => { lsp.push(["release", id]); return null; }, setUnsaved: (note: any) => { unsaved.push(note); return null; },
-  nativeView: { new: () => new El() }, nativeViewCall: () => null, nextNativeViewEvent: () => new Promise(() => {}),
-};
-mock.module("herdr", () => herdr);
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 mock.module("gpui-base", () => ({
@@ -58,13 +44,25 @@ mock.module("gpui-base", () => ({
 
 const { CHANGES, follow, changeFor, newestId } = await import("@fireflies/markdown/follow");
 const { default: Editor } = await import("../defaults/mods/editor/main.ts");
+const { default: Markdown } = await import("../defaults/mods/markdown/main.ts");
+const { copiesOf } = await import("./mod-source.ts");
+const { useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+const { cx: hostCx } = hostContext();
+const sharedNow = host.shared;
+const lsp = host.lspLog;
+const unsaved = host.unsaved;
 
-beforeEach(() => { sharedNow = {}; lsp.length = 0; unsaved.length = 0; for (const k of Object.keys(storage)) delete storage[k]; });
+beforeEach(() => {
+  resetHost(host);
+  host.settings = { zoom: 1, editor: {} };
+  for (const k of Object.keys(storage)) delete storage[k];
+});
 
-const cx = (): any => ({ notify() {}, stop_propagation() {}, spawn() {}, timer: { after() {}, every() {} }, focus_handle: () => ({ focus() {}, is_focused: () => false }) });
+const cx = (): any => hostCx;
 let nextId = 0;
 const record = (from: string, to: string | null, on: string | null = null) => {
-  const list = [...(sharedNow[CHANGES] ?? []), { id: ++nextId, from, to, on, at: Date.now() }];
+  const list = [...((sharedNow[CHANGES] as any[]) ?? []), { id: ++nextId, from, to, on, at: nextId }];
   sharedNow[CHANGES] = list.slice(-50);
 };
 
@@ -151,8 +149,7 @@ test("a persisted old entry is ignored at start; another machine's entry is igno
   expect(e.seenChange).toBe(newestId(sharedNow[CHANGES] ?? []));
 });
 
-test("the Markdown viewer follows a move too, its scroll and its back history with it", async () => {
-  const { default: Markdown } = await import("../defaults/mods/markdown/main.ts");
+test("the Markdown viewer follows a move too, its scroll and its back history with it", () => {
   const m: any = Object.create(Markdown.prototype);
   const opened: any[] = [];
   Object.assign(m, { path: "/w/docs/a.md", on: null, history: [{ path: "/w/docs/index.md", scrollY: 40 }], seenChange: newestId(sharedNow[CHANGES] ?? []),
@@ -167,8 +164,7 @@ test("the Markdown viewer follows a move too, its scroll and its back history wi
   expect(m.path).toBe("/w/guide/a.md");
 });
 
-test("the editor and the Markdown viewer import @fireflies/markdown/follow: neither carries a copy", async () => {
-  const { copiesOf } = await import("./mod-source.ts");
+test("the editor and the Markdown viewer import @fireflies/markdown/follow: neither carries a copy", () => {
   expect(copiesOf("follow.ts")).toEqual([]);
 });
 
