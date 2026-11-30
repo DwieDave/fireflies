@@ -199,7 +199,7 @@ test("file-tree opens Markdown as a tab of the editor to read (its preview) on a
   view.key({ key: "p", modifiers: {} }, cx);
   expect(commands.at(-1)).toEqual(["markdown.open", { path: "/repo/docs/My Plan.md", pane: "p1" }]);
   view.on = "box";
-  view.openFile("docs/My Plan.md", cx);
+  view.openFile("docs/My Plan.md");
   expect(commands.at(-1)).toEqual(["markdown.open", { path: "/repo/docs/My Plan.md", pane: "p1", on: "box" }]);
 });
 

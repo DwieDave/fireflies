@@ -1900,19 +1900,24 @@ test("opened without a folder (mod.open, pane.split {mod}): the shown space's fo
   world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
   world.panes = [];
   world.focused = null;
+  // The app's props for each copy: none.
+  world.props = {};
   const v: any = new Files();
   v.init.call(v, {}, cx);
   expect([v.root, v.on]).toEqual(["/proj", null]);
   world.spaces = [{ active: true, attached: true, folder: "/srv/app", machine: "box", tabs: [{ id: "t1", active: true }] }];
+  world.props = { slot: "x" };
   const remote: any = new Files();
   remote.init.call(remote, { slot: "x" }, cx);
   expect([remote.root, remote.on]).toEqual(["/srv/app", "box"]);
   world.spaces = [];
+  world.props = {};
   const bare: any = new Files();
   bare.init.call(bare, {}, cx);
   expect(bare.root).toBe("/home/me");
   // A folder given wins.
   world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
+  world.props = { folder: "/given", on: null };
   const given: any = new Files();
   given.init.call(given, { folder: "/given", on: null }, cx);
   expect(given.root).toBe("/given");
