@@ -14,7 +14,7 @@
 
 import { Effect, Layer, Option, Queue } from "effect";
 import type { ExecResult } from "herdr";
-import { Commands, Exec } from "@fireflies/kit";
+import { Commands, Exec, Files } from "@fireflies/kit";
 import { filesTest } from "@fireflies/kit/testing";
 // Types only: lsp.ts reads herdr, so a test imports it after its stand-in (editorServices takes it).
 import type * as LspModule from "../defaults/mods/editor/lsp.ts";
@@ -62,6 +62,8 @@ export interface EditorHost {
   readonly released: number[];
   /** Notifications and releases in the order they came: [method, the document's uri] or ["release", id]. */
   readonly lspLog: [string, unknown][];
+  /** Every write to disk: [path, text]. */
+  readonly writes: [string, string][];
   /** Every program run, run(name, args), overlay opened and closed, unsaved note, toast. */
   readonly execs: string[][];
   readonly ran: [string, unknown][];
@@ -80,7 +82,7 @@ export const newHost = (): EditorHost => ({
   files: new Map(), machines: new Map(), unwatchable: new Set(),
   exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
   languageOf: (p) => LANGS.find(([re]) => re.test(p))?.[1] ?? null, highlight: () => [],
-  notes: [], requests: [], released: [], lspLog: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
+  notes: [], requests: [], released: [], lspLog: [], writes: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
@@ -95,7 +97,7 @@ export function resetHost(host: EditorHost): void {
 
   host.unwatchable.clear();
 
-  for (const list of [host.notes, host.requests, host.released, host.lspLog, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
+  for (const list of [host.notes, host.requests, host.released, host.lspLog, host.writes, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
 }
 
 /** The pane's command queue: what `run("editor.<c>")` sends it. */
@@ -162,6 +164,15 @@ export function editorHerdr(host: EditorHost, theme: unknown): Record<string, an
 /** The pane's services for a test, over `host` (`lsp`: editor/lsp.ts, imported after the herdr stand-in). */
 export function editorServices(host: EditorHost, lsp: typeof LspModule) {
   const disk = filesTest(host.files, new Set(), { machines: host.machines, unwatchable: host.unwatchable });
+  // The disk's writes recorded as they land.
+  const files = Layer.provide(Layer.effect(Files, Effect.gen(function* () {
+    const f = yield* Files;
+
+    return Files.of({
+      ...f,
+      write: (path: string, text: string, expected: string | null) => Effect.tap(f.write(path, text, expected), () => Effect.sync(() => { host.writes.push([path, text]); })),
+    });
+  })), disk.layer);
 
   const exec = Layer.succeed(Exec, Exec.of({
     run: (command, args, options) => Effect.suspend(() => {
@@ -188,7 +199,7 @@ export function editorServices(host: EditorHost, lsp: typeof LspModule) {
     release: (id) => Effect.sync(() => { host.released.push(id); host.lspLog.push(["release", id]); }),
   }));
 
-  return { layer: Layer.mergeAll(disk.layer, exec, commands, servers), changed: disk.changed };
+  return { layer: Layer.mergeAll(files, exec, commands, servers), changed: disk.changed };
 }
 
 interface Timer {
@@ -254,6 +265,16 @@ export function hostContext(extra: Record<string, unknown> = {}) {
 
   return { cx, advance, drain, reset, waiting, clock: () => now };
 }
+
+/** The host's disk as a record (`files[path]`, `files[path] = text`, `delete files[path]`), for tests written against one. */
+export const filesView = (host: EditorHost): Record<string, string> => new Proxy({} as Record<string, string>, {
+  get: (_t, k: string) => host.files.get(k),
+  set: (_t, k: string, v: string) => { host.files.set(k, v); return true; },
+  deleteProperty: (_t, k: string) => host.files.delete(k),
+  has: (_t, k: string) => host.files.has(k),
+  ownKeys: () => [...host.files.keys()],
+  getOwnPropertyDescriptor: (_t, k: string) => (host.files.has(k) ? { value: host.files.get(k), enumerable: true, configurable: true, writable: true } : undefined),
+});
 
 /** A file on disk is `text` from now on (for a test that writes it). */
 export const onDisk = (host: EditorHost, path: string, text: string | null): void => {
