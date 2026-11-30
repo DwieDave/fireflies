@@ -2867,7 +2867,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   multi-line field types cmd-enter as a new line and fires `submit` with
   `secondary`: listen for that to submit from it.
 - `"launcher"` in `mod.json` puts a mod Nocturne doesn't ship (one installed from
-  its own repository) into "+ new" and the palette, nothing in Nocturne naming it:
+  its own repository) into "+ new" and the palette, nothing in Nocturne naming it
+  (a launcher in another shape is left out, and a toast says so once, with where it differs):
   `"launcher": { "title": "Kubernetes", "icon": "icon.svg", "words": "k8s pods",
   "window": true, "pane": true, "key": "k" }`. `key`: its tile's letter in
   "+ new" (one letter or digit; Nocturne's own tiles' letters, q and 1-9 stay
