@@ -11,13 +11,13 @@ should be combined and any conflicts resolved." (`claude-opus-5-6` is not a
 model the CLI accepts, tried 2026-11-30: the fireflies run on
 `claude-opus-5-5` at high effort, with code mode.)
 
-## State at about 14:40, 2026-11-30
+## State after procs, 2026-11-30
 
-integrate c7748557 was green on the whole bar (131 lines); 5bf8e13e (the editor off the old
-promise APIs) merged after it, run integrate-test-1130-n.log. Working: fx-editor (t2d7: the
-editor's tests, look, docs), fx-wave2 (t2d9: procs, the last guard.ts), effect-kit (t2d5: kit
-request 4, a debug-level logger for the editor's language-server timeline; then it removes the
-old promise EnvCache/projectEnv/lookup/envrcDir and Autosave). Nothing is shipped: main is at ddfacf69.
+integrate f741973c is green on the whole bar (133 lines; integrate-test-1130-p.log): every mod's
+code is on Effect, no mod has a guard.ts, the old promise EnvCache/projectEnv/Autosave are gone.
+One firefly works: fx-editor (t2d7): the editor's tests onto one stand-in, its plain look, docs.
+effect-kit (t2d5), fx-panes (t2d6), fx-nocturne (t2d8), fx-wave2 (t2d9) and fx-k8s (t2db) have
+finished their lists and are idle. Nothing is shipped: main is at ddfacf69.
 
 ## The goal
 
@@ -35,11 +35,11 @@ space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
 
 | firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
 | --- | --- | --- | --- | --- |
-| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). envrc's KeptEnvs and scratch's AutosaveFx (for fx-editor), m on the board (9ded164e). Left: the rest of github's look; the rest of github's look (2ab21df3). Left: remove the old promise EnvCache/projectEnv/Autosave once the editor is off them |
+| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). envrc's KeptEnvs and scratch's AutosaveFx (for fx-editor), m on the board (9ded164e). Left: the rest of github's look; the rest of github's look (2ab21df3), the debug logger (f9518f18), the old promise APIs removed (027ab9e0). Done; idle for kit requests |
 | fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | done: file-tree (eeff5ad3, fixes e34a604b, 0efffeb0), browser (f3c953e5); the firefly has stopped |
 | fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder, markdown (da8d5588), the editor's code and its move off the old promise APIs (5bf8e13e). Left: the editor's tests onto one stand-in, its plain look, docs |
 | fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | done: the conversion (1bb96c03), the plain look (b9bc2baa); the firefly has stopped |
-| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | diff, equalize-panes, pip, scripts (2523f511); left: procs; win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
+| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | done: diff, equalize-panes, pip, scripts, procs (1813dc50); the firefly has stopped; win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
 | fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | done: 71113b1, fast-forwarded into its local main on 2026-11-30, not pushed (built against integrate 75230270's kit) |
 
 Choices the orchestrator made for Developer, which he may overrule: browser
