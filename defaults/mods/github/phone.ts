@@ -14,13 +14,14 @@ import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { theme } from "herdr";
 import type { Theme } from "herdr";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Match, String as Str } from "effect";
 import { actionBar, chipRow, density, heldMenu, hintLine, pressRoot, sheetHead } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import { Presses } from "@fireflies/menu-place";
 import type { Repo } from "./gh.ts";
 import { empty, toneColor, unzoomSize } from "./kit.ts";
-import type { Tone } from "./model.ts";
+import type { LogLine, Tone } from "./model.ts";
+import type { NoteTone } from "./kit.ts";
 import { TABS } from "./window-chrome.ts";
 import { item, screenOf } from "./phone-acts.ts";
 import type { Screen } from "./phone-acts.ts";
@@ -62,6 +63,21 @@ export interface Page {
   readonly bar: readonly Element[];
   readonly more: readonly HeldItem[];
 }
+
+/** A log line's color by its kind: errors in the blocked tone, warnings in the working one. */
+export const lineColor = (t: Theme, kind: LogLine["kind"]): Color => Match.value(kind).pipe(
+  Match.when("error", () => t.blocked),
+  Match.when("warning", () => t.working),
+  Match.when("group", () => t.foreground),
+  Match.orElse(() => t.muted),
+);
+
+/** The window's note's color by how it went. */
+const noteColor = (t: Theme, tone: NoteTone): Color => Match.value(tone).pipe(
+  Match.when("failed", () => t.blocked),
+  Match.when("done", () => t.done),
+  Match.orElse(() => t.working),
+);
 
 /** A row's mark and its color. */
 export interface ToneMark {
@@ -120,7 +136,7 @@ function pageOf(v: GitHub, t: Theme, d: Density, s: Screen): Page {
 function noteLine(v: GitHub, t: Theme, d: Density): Element | null {
   const n = v.note;
 
-  if (n !== null) return hintLine(t, d, n.text).text_color(n.tone === "failed" ? t.blocked : n.tone === "done" ? t.done : t.working);
+  if (n !== null) return hintLine(t, d, n.text).text_color(noteColor(t, n.tone));
 
   const said = v.stale !== "" ? `couldn't update · ${v.readWord()}` : v.busy && v.loud ? "updating…" : v.readWord();
 

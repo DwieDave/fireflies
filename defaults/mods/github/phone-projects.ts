@@ -11,7 +11,7 @@ import type { Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import { Input, h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
-import { Array as Arr } from "effect";
+import { Array as Arr, String as Str } from "effect";
 import { barButton, chipRow, field, groupHead, hintLine, pressable, touchRow } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import { markdown } from "@fireflies/markdown";
@@ -93,7 +93,7 @@ function cardRow(v: GitHub, t: Theme, d: Density, b: Board, lay: Layout, it: Ite
   const sub = Arr.join(Arr.filter([label(it), ...Arr.map(c.assignees, (a) => a.login), ...Arr.map(c.labels, (l) => l.name)], (s) => s !== ""), " · ");
 
   return pressable(touchRow(t, d, {
-    id, mark: KIND_MARK[c.kind], markColor: c.kind === "pr" ? t.accent : t.muted, title: c.title, sub, trail: c.state === null || c.state === "OPEN" || c.state === "DRAFT" ? null : c.state.toLowerCase(), trailColor: t.dim,
+    id, mark: KIND_MARK[c.kind], markColor: c.kind === "pr" ? t.accent : t.muted, title: c.title, sub, trail: c.state === null || c.state === "OPEN" || c.state === "DRAFT" ? null : Str.toLowerCase(c.state), trailColor: t.dim,
     lit: it.id === v.projects.sel,
   }), v.touch.presses, id, {
     tap: () => openCard(v, it, col),

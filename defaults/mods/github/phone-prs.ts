@@ -24,7 +24,7 @@ import { FILTER_WORD } from "./prs.ts";
 import { readCheckLog } from "./actions-reads.ts";
 import { checkActs, fullLog, item, prActs, rerunFailed } from "./phone-acts.ts";
 import type { Page } from "./phone.ts";
-import { hold, listOf, nothing, tabChips, toneMark, whereOf } from "./phone.ts";
+import { hold, lineColor, listOf, nothing, tabChips, toneMark, whereOf } from "./phone.ts";
 import type { default as GitHub } from "./main.ts";
 
 /** How many of the failing step's lines a folded-out check shows. */
@@ -98,9 +98,8 @@ function failure(v: GitHub, t: Theme, c: CheckRow, i: number): Element {
   const head = Option.match(step, { onNone: () => "the log", onSome: (s) => `step ${s.number} · ${s.name}` });
   const raw = Option.match(step, { onNone: () => [], onSome: (s) => log.get(s.number) ?? [] });
   const lines = Arr.takeRight(Arr.filter(Arr.getSomes(Arr.map(raw, (r) => Option.fromNullOr(logLine(r)))), (l) => l.kind !== "group" && Str.trim(l.text) !== ""), FAIL_LINES);
-  const tone = (k: string) => (k === "error" ? t.blocked : k === "warning" ? t.working : t.muted);
 
-  return box.child(said(head)).children(Arr.map(lines, (l) => div().whitespace_nowrap().overflow_hidden().text_color(tone(l.kind)).child(l.text)));
+  return box.child(said(head)).children(Arr.map(lines, (l) => div().whitespace_nowrap().overflow_hidden().text_color(lineColor(t, l.kind)).child(l.text)));
 }
 
 /** A check as a row: its square, name, how long (or running); a failing one lit and unfolded. */

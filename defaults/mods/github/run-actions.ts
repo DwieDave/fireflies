@@ -46,7 +46,7 @@ export function runAction(tab: Actions, what: RunAction, r: Run | null = tab.run
 
   if (r === null || repo === null) return;
 
-  const t = `#${r.run_number ?? ""} ${r.name ?? ""}`;
+  const t = r.run_number === null || r.run_number === undefined ? r.name ?? "the run" : `#${r.run_number} ${r.name ?? ""}`;
 
   const expect = (live: boolean) => () => {
     if (live) tab.jobs.delete(r.id);

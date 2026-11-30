@@ -19,7 +19,7 @@ import { TONE_WORD, toneColor } from "./kit.ts";
 import { runAction } from "./run-actions.ts";
 import { item, jobActs, runActs } from "./phone-acts.ts";
 import type { Page } from "./phone.ts";
-import { hold, listOf, nothing, tabChips, toneMark, whereOf } from "./phone.ts";
+import { hold, lineColor, listOf, nothing, tabChips, toneMark, whereOf } from "./phone.ts";
 import type { default as GitHub } from "./main.ts";
 
 /** A log longer than this shows its last lines (the rest: the browser). */
@@ -35,7 +35,7 @@ function took(v: GitHub, x: { readonly status?: string | null | undefined; reado
 /** A run as a row: tap its jobs, hold its menu. */
 function runRow(v: GitHub, t: Theme, d: Density, r: Run, i: number): Element {
   const id = `ghp-run-${r.id}`, to = tone(r.status, r.conclusion);
-  const sub = Arr.join(Arr.filter([`${r.name ?? ""} #${r.run_number ?? ""}`, r.head_branch ?? "", r.event ?? "", ago(r.created_at, v.now())], (s) => Str.trim(s) !== ""), " · ");
+  const sub = Arr.join(Arr.filter([`${r.name ?? ""} #${r.run_number ?? ""}`, r.head_branch ?? "", r.event ?? "", ago(r.run_started_at ?? r.created_at, v.now())], (s) => Str.trim(s) !== ""), " · ");
 
   return pressable(touchRow(t, d, {
     id, ...toneMark(t, to), title: r.display_title ?? r.name ?? "run", sub, trail: took(v, r, r.run_started_at ?? r.created_at, r.status === "completed" ? r.updated_at : null),
@@ -103,7 +103,7 @@ export function runPage(v: GitHub, t: Theme, d: Density): Page {
 
   const jobs = a.jobsOf(r) === null ? null : Arr.flatten(a.columns());
   const live = r.status === "in_progress" || r.status === "queued";
-  const sub = Arr.join(Arr.filter([r.head_branch ?? "", r.event ?? "", ago(r.created_at, v.now())], (s) => s !== ""), " · ");
+  const sub = Arr.join(Arr.filter([r.head_branch ?? "", r.event ?? "", ago(r.run_started_at ?? r.created_at, v.now())], (s) => s !== ""), " · ");
 
   const body = jobs === null ? [nothing(t, "Reading its jobs…", null, 3)]
     : [listOf("ghp-list", [...Arr.map(jobs, (j) => jobRow(v, t, d, j)), hintLine(t, d, "tap: its steps · hold: more")])];
@@ -158,11 +158,10 @@ export function jobPage(v: GitHub, t: Theme, d: Density): Page {
 function logLines(v: GitHub, t: Theme): Element[] {
   const a = v.actions, all = a.logView().lines;
   const shown = Arr.takeRight(all, LOG_MAX);
-  const color = (k: string) => (k === "error" ? t.blocked : k === "warning" ? t.working : k === "group" ? t.foreground : t.muted);
 
   const line = (l: (typeof all)[number]) => {
     const g = l.group;
-    const text = div().whitespace_nowrap().text_color(color(l.kind)).child(g === undefined || g.size === 0 ? l.text : `${g.open ? "▾" : "▸"} ${l.text}`);
+    const text = div().whitespace_nowrap().text_color(lineColor(t, l.kind)).child(g === undefined || g.size === 0 ? l.text : `${g.open ? "▾" : "▸"} ${l.text}`);
 
     if (g === undefined || g.size === 0) return text;
 
