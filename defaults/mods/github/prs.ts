@@ -27,7 +27,9 @@ import { ROW, CHECK_ROW, prRow, prHead, saidCard, checkRow } from "./pr-draw.ts"
 import { edge } from "@fireflies/tones";
 
 const FILTERS: readonly PrFilter[] = ["all", "mine", "review"];
-const FILTER_WORD = { all: "open", mine: "mine", review: "to review" } as const satisfies { readonly [K in PrFilter]: string };
+
+/** A filter in words. */
+export const FILTER_WORD = { all: "open", mine: "mine", review: "to review" } as const satisfies { readonly [K in PrFilter]: string };
 
 // While the selected PR's checks still run, its view is read this often.
 const CHECKS_LIVE = 8000;
@@ -432,32 +434,46 @@ export default class Prs {
     cx.notify();
   }
 
-  composeKey(composer: TextareaState, k: string, e: KeyEvent, cx: Context): boolean | "typing" {
+  composeKey(_composer: TextareaState, k: string, e: KeyEvent, cx: Context): boolean | "typing" {
     if (k === "escape") {
-      composer.release();
-      this.composer = null;
-      this.app.focusSelf();
+      this.cancelComment();
 
       return true;
     }
 
     if (k === "enter" && (e.modifiers.platform || e.modifiers.control)) {
-      const body = Str.trim(composer.value()), p = this.current(), repo = this.app.repo;
-
-      if (body === "" || p === null || repo === null) return true;
-
-      composer.release();
-      this.composer = null;
-      this.app.focusSelf();
-      this.app.act(Gh.ghRun(repo, ["pr", "comment", String(p.number), "--body", body]), `Commented on #${p.number}.`, cx, () => {
-        this.details.delete(p.number);
-        this.scroll(1e9);
-      });
+      this.postComment(cx);
 
       return true;
     }
 
     return "typing"; // the textarea's own: don't let the window act on it
+  }
+
+  /** esc (a phone's cancel): the comment goes. */
+  cancelComment(): void {
+    this.composer?.release();
+    this.composer = null;
+    this.app.focusSelf();
+  }
+
+  /** cmd-enter (a phone's post): the comment is posted, unless it's empty. */
+  postComment(cx: Context): void {
+    const composer = this.composer;
+
+    if (composer === null) return;
+
+    const body = Str.trim(composer.value()), p = this.current(), repo = this.app.repo;
+
+    if (body === "" || p === null || repo === null) return;
+
+    composer.release();
+    this.composer = null;
+    this.app.focusSelf();
+    this.app.act(Gh.ghRun(repo, ["pr", "comment", String(p.number), "--body", body]), `Commented on #${p.number}.`, cx, () => {
+      this.details.delete(p.number);
+      this.scroll(1e9);
+    });
   }
 
   hints(): Hint[] {

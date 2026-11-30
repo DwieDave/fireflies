@@ -89,6 +89,8 @@ test:
     # The GitHub window's lists keep their cursor in view (runs, steps, log, PRs, checks, the picker) at zoom 0.9 and 1, and the job graph's default height, with herdr and gpui stand-ins.
     bun test scripts/github-scroll.test.ts
     bun test scripts/github-look.test.ts    # the look by layout: nocturne pinned to integrate's trees, plain cards (its own process: stands in for gpui)
+    # The GitHub window on a phone: the desktop's trees pinned, the sheet at 393x852, every key's place (its own process: stands in for herdr and gpui)
+    bun test scripts/github-touch.test.ts
     # The Actions log's groups fold as on GitHub (enter / space / z and a click on a title open and fold them, GitHub's line numbers), with herdr and gpui stand-ins.
     bun test scripts/github-log-fold.test.ts
     # The GitHub window as a normal pane: no frame or ✕, esc stays, narrow tabs, moved window -> pane -> window, two copies, a restart's props.

@@ -133,6 +133,17 @@ On Actions, a finished job's log is split into its steps (`gh run view --job
 with its output under it. In the log, enter / space opens or folds the first
 group from the top of the view, `z` every group of the step, and a click on
 a title that one; line numbers count the folded lines, as GitHub's do.
+On a phone the GitHub window is a sheet (`"forms": ["desktop", "phone"]`;
+docs/touch-mods.md): the tabs as chips; pull requests, runs and a board's
+cards as rows of 56; a tap goes one level in (a pull request's checks ·
+files · review, a run's jobs, a job's steps, a step's log, a card), ‹ back
+out, a hold opens the row's menu (the right-click menu's entries and the
+row's keys), ⋯ the screen's own. A failing check unfolds to its failing
+step's last lines (its run's jobs and log read on the window's tick);
+"full log" opens that log on Actions, "re-run failed" asks first. A board's
+columns are chips; a hold moves a card to another column (it lands on top).
+Asks, menus, a comment, a draft or a value are sheets at the foot; a form
+takes the whole sheet with review and send in the bar.
 The window also lives in a normal pane, beside terminals: props `{slot,
 folder, on?}` (`slot` unique: the pane finds itself and keeps its tab and
 each tab's selection across restarts). In a pane it has no frame or ✕, esc
