@@ -633,7 +633,21 @@ Window row. The shots are owed while scratch apps are off.
 | `overview.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `overview.ts:screenTail` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 
-#### browser (2966 lines of its own, 9 functions)
+#### browser (2966 lines of its own, 9 functions): done
+
+Done on 2026-11-30: dither.ts is `fill()` now; the bar's foot and the
+strip's horizon are `rule()`; every tab-ring, the address field's edit frame
+and the Chromium chip through `boxed()` (rounded in plain); hovers in the
+theme's hover tone and rounded in plain (`pick`); the tab menu's chosen row
+`lit()` and, in plain, the menu `frameBox()` (it is a window of its own:
+upstream's popover; nocturne keeps its edge-toned frame); the drag's lift
+plate `boxed()` on the popover tone; a blank page's moon `icon("moon-8",
+null)`. The progress line and the shown tab's line stay fills (flat in
+plain). `strip.ts:stake` (the drop marker) is accent bars, the same in
+both looks, as the app's own strip draws it. Nocturne's element tree is
+unchanged in 17 states (recorded before the look: scripts/browser-look.test.ts
+and its .nocturne.json); the same test proves main's. The shots are owed while
+scratch apps are off (and a native web view never shows in one).
 
 | file: function | draws | becomes |
 | --- | --- | --- |
