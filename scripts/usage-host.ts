@@ -38,8 +38,8 @@ export const use = (host: Host, name: string) => {
   host.layoutName = `${name}-${looks}`;
 };
 
-/** herdr, gpui-kit and gpui-base as stand-ins over `host` (once per test file). */
-export function standIn(host: Host) {
+/** herdr, gpui-kit and gpui-base as stand-ins over `host` (once per test file); `extra`: more of herdr (a device). */
+export function standIn(host: Host, extra: Record<string, unknown> = {}) {
   mock.module("herdr", () => ({
     theme: () => theme,
     layout: () => host.layout,
@@ -56,6 +56,7 @@ export function standIn(host: Host) {
     agents: () => [],
     keys: () => [],
     home: () => "/h",
+    ...extra,
   }));
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
   mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex") }));
