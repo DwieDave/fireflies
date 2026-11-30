@@ -154,7 +154,7 @@ function surface(Cls: any, keep: string[], fields: Record<string, any>) {
 
 const agents = await import("../defaults/mods/agent-graph/main.ts");
 test("agents: ? lists every key; the bar ends with ? keys, the list open too", () => {
-  const keys = taken(() => { const a = surface(agents.default, ["key"], { help: false, open: new Set(), layout: [], zoom: 1, step: (_k: string, cx: any) => cx.stop_propagation(), target: () => ({ pane: "p" }), feedScroll: { scroll_to_item() {}, scroll_to_bottom() {} }, view: { width: 600, height: 400 }, pan: null, drag: null, selected: null, detail: null, follow: true, detailH: null, paneH: 600, graphH: null, rootY: 0, gAt: 0 }); return (e, cx) => a.key(e, cx); });
+  const keys = taken(() => { const a = surface(agents.default, ["key"], { help: false, menu: null, open: new Set(), layout: [], zoom: 1, step: () => {}, target: () => ({ pane: "p" }), feedScroll: { scroll_to_item() {}, scroll_to_bottom() {} }, view: { width: 600, height: 400 }, pan: null, drag: null, selected: null, detail: null, follow: true, detailH: null, paneH: 600, graphH: null, rootY: 0, gAt: 0 }); return (e, cx) => a.key(e, cx); });
   expect(keys).toContain("H");
   expect(unnamed(agents.KEYS, keys)).toEqual([]);
   const a: any = Object.create(agents.default.prototype);
@@ -273,7 +273,7 @@ test("script runner: ? lists every key; every bar ends with the keys entry, cmd-
 const overview = await import("../defaults/mods/notifications/overview.ts");
 test("notifications overview: ? lists every key", () => {
   const it = { id: "a", type: "permission", answerable: true, request: { options: [{ n: 1 }, { n: 2 }] } };
-  const keys = taken(() => { const o = surface(overview.default, ["key"], { but: null, keysShown: false, cursor: 0, list: () => [it], current: () => it }); return (e, cx) => o.key(e, cx); });
+  const keys = taken(() => { const o = surface(overview.default, ["key", "openMenu", "entryAnchor", "closeBut"], { but: null, menu: null, placed: new Map(), origin: null, input: null, handle: null, keysShown: false, cursor: 0, list: () => [it], current: () => it }); return (e, cx) => o.key(e, cx); });
   expect(unnamed(overview.KEYS, keys)).toEqual([]);
 });
 
