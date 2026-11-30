@@ -194,6 +194,21 @@ pub fn ensure(key: &str, gpui_view: *mut c_void, props: &Value) -> Result<u64, S
         }
         return Ok(generation);
     }
+    // A Chromium view (or the inspector of one) before Chromium has started:
+    // the start runs on a later turn, after this frame shows the mod's
+    // placeholder; the view is made when the mod draws again (crate::chromium::defer).
+    #[cfg(feature = "chromium")]
+    {
+        let of_chromium = match (&spec.kind, &spec.source) {
+            (Kind::Chromium, _) => true,
+            (Kind::Inspector, Source::Inspect(of)) => VIEWS.with(|v| v.try_borrow().is_ok_and(|v| matches!(v.get(of).map(|e| &e.renderer), Some(Renderer::Chromium(_))))),
+            _ => false,
+        };
+        if of_chromium && crate::chromium::defer(key) {
+            dispose(key);
+            return Ok(0);
+        }
+    }
     dispose(key);
     // SAFETY: the pointer comes from raw-window-handle for a live GPUI window,
     // on the main thread; we only take a weak reference to it.
@@ -1357,7 +1372,7 @@ pub fn debug() -> Value {
             .collect()
     });
     #[cfg(feature = "chromium")]
-    let chromium = json!({ "present": crate::chromium::present(), "started": crate::chromium::started(), "appProtocol": crate::chromium::app_protocol(), "home": crate::chromium::home(), "install": crate::cef_install::status() });
+    let chromium = json!({ "present": crate::chromium::present(), "started": crate::chromium::started(), "appProtocol": crate::chromium::app_protocol(), "home": crate::chromium::home(), "place": crate::chromium::place().map(|p| json!({ "bundle": p.bundle, "frameworks": p.frameworks, "bundled": p.bundled })), "sandbox": crate::chromium::sandbox_state(), "startup": crate::chromium::startup_timings(), "install": crate::cef_install::status() });
     #[cfg(not(feature = "chromium"))]
     let chromium = Value::Null;
     json!({ "interface": crate::INTERFACE, "views": views, "count": views.len(), "monitor": MONITOR.with(|m| m.borrow().is_some()), "events": LOG.with(|l| l.borrow().clone()), "chromium": chromium })

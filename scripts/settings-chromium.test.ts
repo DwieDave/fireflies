@@ -81,6 +81,28 @@ test("web: installed, it shows its size and removes; the engine rows are live", 
   expect(shown(s)).toContain("Restart Fireflies to finish removing it.");
 });
 
+test("web: inside the app it has nothing to download or remove", () => {
+  state.chromium = { ...state.chromium, installed: true, bundled: true, version: "156.0.8078.96", engineBytes: 0, dataBytes: 12e6, sandbox: { on: true, why: null } };
+  const s = web();
+  const text = shown(s);
+  expect(text).toContain("Chromium 156.0.8078.96 · inside Fireflies, its pages sandboxed.");
+  expect(text).not.toContain("MB on disk");
+  const ids = s.order.map((c: any) => c.id);
+  expect(ids).not.toContain("st-cr-remove");
+  expect(ids).not.toContain("st-cr-enable");
+  expect(ids).toContain("st-engine-chromium");
+});
+
+test("web: a Chromium that runs without its sandbox says why", () => {
+  const why = "its framework is outside the app";
+  state.chromium = { ...state.chromium, installed: true, version: "156.0.8078.96", engineBytes: 327e6, dataBytes: 12e6, started: true, sandbox: { on: false, why } };
+  expect(shown(web())).toContain(`Runs without its sandbox: ${why}.`);
+  state.chromium = { ...state.chromium, bundled: true, engineBytes: 0, sandbox: { on: false, why: "FIREFLIES_CHROMIUM_NO_SANDBOX is set" } };
+  const text = shown(web());
+  expect(text).toContain("inside Fireflies. Runs without its sandbox: FIREFLIES_CHROMIUM_NO_SANDBOX is set.");
+  expect(text).not.toContain("its pages sandboxed");
+});
+
 test("web: not offered (another platform's build) says so and offers nothing", () => {
   state.chromium = { available: false };
   const s = web();

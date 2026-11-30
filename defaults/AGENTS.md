@@ -2477,7 +2477,9 @@ The main ones:
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
   `layout.clone {name, as?}` (duplicate, then switch; default `<name>-copy`).
-- Chromium for web panes (macOS, this fork): not part of the app until the person enables it in
+- Chromium for web panes (macOS, this fork): inside the app when it was built or installed with it
+  (`Fireflies.app/Contents/Frameworks`: `nativeViewCapabilities().chromium.bundled`, installed,
+  nothing to download), else not part of the app until the person enables it in
   Settings → Web, which runs `chromium.install`: it downloads the pinned CEF build (about 135 MB)
   into `<app home>/chromium`, checks it against the hash the app pins, and unpacks the framework
   (about 330 MB on disk); a cut or cancelled download (`chromium.cancel`) resumes on the next
@@ -2494,9 +2496,19 @@ The main ones:
   media element's own; `nosource`, a source with nothing playable in it; `drm`, a refused
   DRM request: all `sure`; `probe`, it asked for H.264 or AAC, heard no, then a play
   started and nothing played for 8 s: likely). The browser follows `chromium_video`.
-  Building with Chromium: the app's `chromium` cargo feature (off by default; it needs the
-  pinned CEF archive's headers as `CEF_PATH`, cmake and ninja), and the
-  `fireflies-cef-helper` executable beside the app's own.
+  Chromium starts with the run's first Chromium view, on a later turn than the frame that asked
+  for it (so the mod's children under the view show first): that view gets `chromium.starting`,
+  then `chromium.started { ok, error }` and is made when its mod draws again. With `web_engine`
+  `"chromium"` it starts by itself a few seconds after the app. A new Chromium page stays
+  see-through until it has painted (the mod's children show under it), then fades in.
+  Its pages run in CEF's sandbox only when Chromium is inside the app; the downloaded one runs
+  without it (docs/security.md). `nativeViewCapabilities().chromium.sandbox` says which once it
+  runs (`{ on, why }`, null before), as does the app's log; `FIREFLIES_CHROMIUM_NO_SANDBOX=1`
+  turns it off. Building with Chromium: the app's `chromium` cargo feature (off by default; it
+  needs the pinned CEF archive's headers as `CEF_PATH`, cmake and ninja), and the
+  `fireflies-cef-helper` executable beside the app's own; `fireflies-cef-helper
+  --fireflies-bundle <App.app> <Chromium Embedded Framework.framework> [bundle id]` puts the
+  framework and helper apps into an app (what `scripts/install-fork-macos` runs).
 - Native views (this fork, interface native-view/0): `native.debug` (every native view's frame,
   visibility, focus, content state and recent events), `native.call {key, action, args?}`
   (one whitelisted action, key `<copy>:<id>`). A web view takes a `zoom` prop
@@ -3233,13 +3245,12 @@ the same state, reads and actions; no second copy of a mod.
   `barButton`, `field`, `hintLine`, `heldMenu`, `footSheet`, and `pressable` /
   `pressRoot` for a row's tap, hold and sideways swipe. Keep your desktop draw
   as it is and branch on `phone()` to the phone's.
-- What a finger sends: `pressable` reads left-button `on_mouse_down` /
-  `on_mouse_move` / `on_mouse_up` and `cx.timer` (tap, hold, swipe), and
-  also GPUI's gesture arena (docs/ios-submodule.md, Touch): a tap as a down
-  and an up, a swipe from the `on_scroll_wheel` touch phases (a vertical one
-  is left to the list). A hold needs the mouse events until the arena's long
-  press reaches mods, so a phone mod's surface (its rows hold) is handed mouse
-  events by the host for now.
+- What a finger sends: `pressable` reads both kinds of host. GPUI's gesture
+  arena (docs/ios-submodule.md, Touch): a tap as a down and an up at once, a
+  swipe from the `on_scroll_wheel` touch phases (a vertical one is left to the
+  list), a hold from `on_long_press` (its "started"). Mouse events: left-button
+  `on_mouse_down` / `on_mouse_move` / `on_mouse_up`, the hold on a 450 ms
+  `cx.timer`. Whichever hold comes first opens the menu, never two.
 - Nothing may need a hover, a right-click or a key on a phone: every action a
   key reaches gets a drawn control there, in one of three places: the action
   bar at the foot (the screen's main acts), the row's hold menu (what the
@@ -3260,7 +3271,8 @@ Chained builders with GPUI's snake_case names: `div()`, `h_flex()`,
 `.overflow_y_scrollbar()`; `.child("text")`, `.text_size(n)`, `.font_semibold()`,
 `.truncate()`, `.text_color(c)`; `.bg(c)`, `.border(1)`, `.border_color(c)`,
 `.rounded(n)`; `.id("unique")` then `.on_click(...)`, `.on_mouse_down("right", ...)`,
-`.hover((s) => s.bg(c))`, `.on_scroll_wheel(...)`, `.on_pinch(...)` (a trackpad pinch: `delta` 0.1 is ten percent larger, `local_position`); keyboard: `this.h = cx.focus_handle()`
+`.hover((s) => s.bg(c))`, `.on_scroll_wheel(...)`, `.on_pinch(...)` (a trackpad pinch: `delta` 0.1 is ten percent larger, `local_position`),
+`.on_long_press((e, cx) => …)` (touch only: a finger resting on the element; `e.touch_phase` `"started"` is the hold, `e.position`, `e.start_position`; it claims the touch, so its release is no click; a swipe comes as `.on_scroll_wheel` with `touch_phase`); keyboard: `this.h = cx.focus_handle()`
 in init, `.track_focus(this.h).on_key_down((e, cx) => …)`, `this.h.focus()`.
 `ScrollHandle` from `gpui-base` scrolls a plain `overflow_*_scroll()` or
 `overflow_*_scrollbar()` area from code. Create `this.scroll = ScrollHandle.new()`

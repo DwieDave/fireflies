@@ -90,13 +90,14 @@ a hold opens its menu (`heldMenu`); a sideways swipe, only where the
 concept gives one (git's stage and discard), runs the common act. A
 destructive act asks first, as on the desktop.
 
-What a finger sends (docs/ios-submodule.md, Touch): with mouse events from
-the host (down, moves with the left button held, up) tap, hold and swipe all
-work; under GPUI's gesture arena a tap (a down and an up at once) and a
-swipe (the scroll phases, `Presses.wheel`) work, and a hold doesn't until
-gpui-shell hands mods the arena's long press. Until then a phone mod's
-surface is handed mouse events by the host. A vertical scroll phase is left
-to the list.
+What a finger sends (docs/ios-submodule.md, Touch): the phone host feeds
+GPUI's gesture arena, which sends a tap as a down and an up at once, a swipe
+as `on_scroll_wheel` touch phases (`Presses.wheel`; a vertical one is left
+to the list) and a hold as `on_long_press` ("started", GPUI's 500 ms;
+`Presses.longPress`). `pressable` also reads mouse events for a host that
+sends them (down, moves with the left button held, up; the hold on its own
+450 ms timer). Whichever hold comes first opens the menu; the other opens no
+second one.
 
 ### 5. Every action gets a place
 
@@ -173,8 +174,8 @@ finger-driven tablet, the one-column layout to a phone).
 4. Only the bar pads for `insets.bottom`, the sides for left/right; the top
    inset is the app's sheet's.
 5. A mod.json without `forms` is desktop-only.
-6. Hold 450 ms (iOS's long press is 500), drift 10 px, a swipe acts past
-   72 px and slides at most 112.
+6. Under the arena a hold is GPUI's long press (500 ms); on the mouse path
+   450 ms; drift 10 px, a swipe acts past 72 px and slides at most 112.
 7. git's chips: the concept's four, then the window's other tabs.
 8. git: on a Staged row a swipe left unstages.
 9. git: no +/− line counts (the window reads no numstat).

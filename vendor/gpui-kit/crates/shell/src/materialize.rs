@@ -381,6 +381,8 @@ struct Behavior {
     on_scroll_wheel: Option<CallbackId>,
     /// A trackpad pinch over this element, on platforms that report one.
     on_pinch: Option<CallbackId>,
+    /// HERDR: a long press that began on this element, on touch platforms.
+    on_long_press: Option<CallbackId>,
     /// Handlers for named actions, one entry per action listened for.
     ///
     /// A list because an element that responds to actions usually responds to
@@ -583,6 +585,7 @@ impl Behavior {
             || self.on_mouse_down_out.is_some()
             || self.on_scroll_wheel.is_some()
             || self.on_pinch.is_some()
+            || self.on_long_press.is_some()
             || self.on_hover.is_some()
     }
 
@@ -612,6 +615,7 @@ impl Behavior {
             || self.on_mouse_down_out.is_some()
             || self.on_scroll_wheel.is_some()
             || self.on_pinch.is_some()
+            || self.on_long_press.is_some()
             || !self.on_action.is_empty()
             || self.key_context.is_some()
     }
@@ -1893,6 +1897,16 @@ where
                 runtime.dispatch_pinch(callback, event, bounds.get(), window, cx);
             });
         }
+        if let Some(callback) = behavior.on_long_press {
+            let runtime = Rc::downgrade(runtime);
+            let bounds = Rc::clone(&bounds);
+            element = element.on_long_press(move |event, window, cx| {
+                let Some(runtime) = runtime.upgrade() else {
+                    return;
+                };
+                runtime.dispatch_long_press(callback, event, bounds.get(), window, cx);
+            });
+        }
         if let Some(callback) = behavior.on_scroll_wheel {
             let runtime = Rc::downgrade(runtime);
             let bounds = Rc::clone(&bounds);
@@ -2063,6 +2077,7 @@ fn warn_unhonoured_input(component: &Component, behavior: &Behavior) {
         ("on_mouse_down_out", behavior.on_mouse_down_out.is_some()),
         ("on_scroll_wheel", behavior.on_scroll_wheel.is_some()),
         ("on_pinch", behavior.on_pinch.is_some()),
+        ("on_long_press", behavior.on_long_press.is_some()),
         ("on_action", !behavior.on_action.is_empty()),
         ("key_context", behavior.key_context.is_some()),
     ];
@@ -2189,6 +2204,7 @@ fn flex_element(
         && behavior.on_mouse_down_out.is_none()
         && behavior.on_scroll_wheel.is_none()
         && behavior.on_pinch.is_none()
+        && behavior.on_long_press.is_none()
         && behavior.on_action.is_empty()
         && behavior.key_context.is_none()
         && !behavior.scroll_x
@@ -2780,6 +2796,7 @@ pub(in crate::materialize) fn resolve_ops(
                 "on_drop" => behavior.on_drop = Some(*id),
                 "on_scroll_wheel" => behavior.on_scroll_wheel = Some(*id),
                 "on_pinch" => behavior.on_pinch = Some(*id),
+                "on_long_press" => behavior.on_long_press = Some(*id),
                 "on_resize" => behavior.on_resize = Some(*id),
                 "on_size_change" => behavior.on_size_change = Some(*id),
                 "on_bounds_change" => behavior.on_bounds_change = Some(*id),
