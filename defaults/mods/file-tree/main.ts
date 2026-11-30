@@ -150,6 +150,8 @@ import type { Size } from "@fireflies/viewer";
 import { newLook, DIVIDER } from "./split-size.ts";
 import type { ViewerProps } from "@fireflies/viewer";
 import { databasesInstalled } from "@fireflies/viewer";
+import { phone } from "@fireflies/look";
+import { phoneFiles } from "./phone.ts";
 
 /** A folder as the app names one: a path, not empty. */
 const readFolder = Schema.decodeUnknownOption(Schema.NonEmptyString);
@@ -706,6 +708,8 @@ export default class Files extends View {
   }
 
   override render(cx: Context): Element {
+    if (phone()) return phoneFiles(this);
+
     const t = theme();
     const rows = this.shown();
 
