@@ -1315,7 +1315,14 @@ the highlighted line shows where it will land.
   already there); so do `files.open {path, in?, pane?, on?}` (`in: "tab"`: a tab
   of its own; `"system"`: the system's file manager) and the palette's "Files
   pane of this folder". It works as the panel (files open beside it) and closes
-  with `q` / `esc`. A file's row (the tree, the filter's hits, a folder's look)
+  with `q` / `esc`. Opened with no folder (`mod.open {name: "file-tree"}`,
+  `pane.split {mod: "file-tree"}`) it lists the shown space's folder and machine
+  by the kit's one rule (`hereOf`: the space's own folder, else the focused
+  terminal's, else a terminal's in the shown tab, else the space's), else home.
+  In a plain layout (main, herdr-app's default) it draws upstream's look: no
+  checker, the keyboard's row in the theme's selected tone, no FILES of its own
+  (main's pane header names it), the branch a tag, the hint line's keys as
+  chips, its menu a popover; nocturne's look is as it was. A file's row (the tree, the filter's hits, a folder's look)
   and the preview split's bar show its type mark, as the editor's tabs do;
   folders keep the folder mark. In every files pane a click on a file selects it (the
   keyboard goes there, the preview split follows) and opens nothing; a double

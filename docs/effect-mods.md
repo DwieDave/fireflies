@@ -892,6 +892,37 @@ the kit's test layers). What a read of it showed, and what closed each:
 | A pane's slot from `Date.now()` and `Math.random()`; a history entry's age read the clock itself | opening.ts, menus.ts | the runtime's Clock and Random; one clock read per menu |
 | JSON written with `JSON.stringify` (a label, a request body, the tabs, an export) | kube.ts, hrana.ts, queries.ts, export.ts, grid.ts | through Schema (`encodeEffect` where it runs in an effect) |
 
+**Wave 1: file-tree, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/file-tree`): its 1,000 findings fixed,
+its guard.ts gone, every shape a Schema (props, filters, the cut, the
+preview split's shares, the changes record, the titles and paths through the
+kit's `mapOf` / `listOf`). Its listings, git's marks, the file operations,
+the trash probe and nvim's `--remote` run through `Exec`; the folder watch
+is the kit's `Files.watch` stream; the app's file index is the mod's own
+`TreeApp` (fx.ts, `Effect.tryPromise` at the edge); "is Databases installed"
+is @fireflies/viewer's `databasesInstalled` on the mod's `Files`. Each copy
+attaches in `init`: the reads, the watch (one key: rooted elsewhere, the new
+watch replaces the old), the search (one key: latest wins), the poll, the
+command loop and every UI wait (focus's retries, the selection's rest, a
+line's 8 s, the copied note, a drag's unfold and edge scroll) are runs on it,
+ended by `close`. Opened without a folder it lists the shown space's (the
+kit's `hereOf`). Its tests run on scripts/file-tree-host.ts (the mod copied
+and loaded synchronously, its services through fx.ts `useServices`, timers on
+the test's clock, commands on a Queue; no async bodies). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+| --- | --- | --- |
+| Nothing ended with the pane: the 15 / 30 s poll (`cx.timer.every`), the folder watch, the command loop and every read went on after it closed (it had no `close`) | main.ts, tree.ts | runs on the copy's runtime; `close()` interrupts them all (file-tree.test.ts: after close, a change and a minute of the clock run nothing) |
+| Rerooted, the old folder's watch went on until its next change, then read the tree again for nothing | tree.ts | the watch is one keyed run: the new root's replaces it at once |
+| git that couldn't run (`.catch(() => null)` on four reads) looked the same as "not a repository" | tree.ts | `ExecError` caught by tag where git is optional (no marks, the tree as listed); a folder that can't be listed says its own line ("Cannot list this folder", or sh's) |
+| A trash probe that couldn't run was kept as "no trash" for the pane's life: every later delete said permanently | file-ops.ts | not kept: the next delete asks again (file-tree.test.ts "a trash probe that couldn't run…") |
+| The search's index calls were counted by hand (`seq`) and its re-ask while indexing was a timer that could outlive the query | search.ts | one keyed run (latest wins, the earlier one interrupted), the re-ask a sleep inside it |
+| Each line said, each copy and each focus try queued a timer of its own, checked by a stamp when it fired | main.ts, opening.ts, search.ts, look.ts, drag.ts | keyed runs: the next replaces the one before (the selection's rest, the line's clear, the copied note, the unfold, the edge scroll) |
+| "Is Databases installed" was a promise over the app's own Files, outside the mod's services | main.ts | `databasesInstalled` on the mod's `Files` (a test gives the file) |
+| `Date.now()` (clicks, gg, a line's stamp, the changes record, the preview pane's ask), `Math.random()` (a web pane's slot), `JSON.stringify` (nocturne.reveal's and browser.open's argument) | input.ts, main.ts, routing.ts, file-ops.ts, search.ts, opening.ts, logic.ts | the runtime's Clock and Random (fx.ts `nowMs`, `newSlot`); the arguments through Schema |
+| Opened with no folder (`mod.open`, `pane.split {mod}`) it listed home | main.ts | the shown space's folder and machine (`hereOf`), else home |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings
