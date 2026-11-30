@@ -90,7 +90,7 @@ test("the probe's sections parse back", () => {
   expect(cmds(p)).toEqual(["bun run a", "./scripts/x"]);
 });
 
-test("the probe runs in sh and finds this repo's scripts", async () => {
+test("the probe runs in sh and finds this repo's scripts", () => {
   const r = Bun.spawnSync(["sh", "-c", PROBE], { cwd: `${import.meta.dir}/..` });
   expect(r.exitCode).toBe(0);
   const found = detect(parseProbe(r.stdout.toString()));
