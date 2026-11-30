@@ -151,7 +151,9 @@ field names like `priority:P1`, `sprint:@current`, `estimate:>2`, words).
 it back), `e` edits fields, `a` adds a draft, `i` makes a draft an issue,
 `x` archives, `enter` docks the card's detail, `o` opens it on GitHub, `-`
 folds a column, `z` a swimlane, `w` sets a column's limit; a right-click on a
-card selects it and opens those actions as a menu at the pointer. Edits show at once
+card selects it and opens those actions as a menu at the pointer, `.` opens it
+beside the selected card (under it, at its left edge; in the middle when the
+card is scrolled out of sight). Edits show at once
 and roll back if GitHub refuses them. GitHub's API keeps no column limits or
 hidden columns, so limits and folds are Fireflies', per project, in shared state
 `github.boards`. Reading needs gh's `read:project` scope and editing
@@ -850,7 +852,8 @@ the highlighted line shows where it will land.
   The Markdown viewer (`markdown`) is a pane of its own for whoever
   opens it on purpose: `markdown.open {path, anchor?, in?, pane?, on?}` from a
   mod or an agent, the files pane's `p`, another machine's file.
-  The viewer re-reads the file when it changes on disk, keeping its scroll;
+  The viewer re-reads the file when it changes on disk, keeping its scroll
+  (another machine's file, or one in a folder too big to watch, every 4 s);
   web links in it follow `links`, relative `.md` links open in the same viewer
   (‹ back), `#anchors` scroll, local images are drawn. Besides GitHub's
   Markdown (tables, task lists, strikethrough, autolinks) it draws, as every
@@ -865,7 +868,8 @@ the highlighted line shows where it will land.
   Obsidian's others, `> [!note]- Title`, MkDocs' `!!! note "Title"`);
   footnotes (`[^1]` as numbered links, the notes gathered at the end, ↩ back);
   front matter as a YAML block. Ticking a task box writes `[x]` into the file
-  (local files). A formula or diagram that can't be drawn shows its source and
+  (local files; written only over what was read: changed meanwhile, the file
+  shows as it is now, the tick not made). A formula or diagram that can't be drawn shows its source and
   why. Its bar: raw / rendered,
   edit (the viewer closes and the editor opens in its place with the preview
   split on, or as a tab of the tab's editor; another machine's file: $EDITOR in
@@ -1315,7 +1319,14 @@ the highlighted line shows where it will land.
   already there); so do `files.open {path, in?, pane?, on?}` (`in: "tab"`: a tab
   of its own; `"system"`: the system's file manager) and the palette's "Files
   pane of this folder". It works as the panel (files open beside it) and closes
-  with `q` / `esc`. A file's row (the tree, the filter's hits, a folder's look)
+  with `q` / `esc`. Opened with no folder (`mod.open {name: "file-tree"}`,
+  `pane.split {mod: "file-tree"}`) it lists the shown space's folder and machine
+  by the kit's one rule (`hereOf`: the space's own folder, else the focused
+  terminal's, else a terminal's in the shown tab, else the space's), else home.
+  In a plain layout (main, herdr-app's default) it draws upstream's look: no
+  checker, the keyboard's row in the theme's selected tone, no FILES of its own
+  (main's pane header names it), the branch a tag, the hint line's keys as
+  chips, its menu a popover; nocturne's look is as it was. A file's row (the tree, the filter's hits, a folder's look)
   and the preview split's bar show its type mark, as the editor's tabs do;
   folders keep the folder mark. In every files pane a click on a file selects it (the
   keyboard goes there, the preview split follows) and opens nothing; a double
@@ -1437,7 +1448,10 @@ the highlighted line shows where it will land.
   right names its key); the same key again closes it. ↑↓ or ctrl-p / ctrl-n
   pick, pgup / pgdn page, enter opens in the editor (grep: at the line),
   ctrl-r regex, ctrl-t fuzzy lines, esc closes. The hint bar lists every key.
-  A `query` prop starts the box with text. Tab is the base's focus key: a mod
+  A `query` prop starts the box with text. Opened without a folder
+  (`mod.open {"name": "finder"}`, in any layout) it searches the shown space's
+  folder by the same rule as the script runner. A file it can't preview says
+  why (gone, or the app's reason). Tab is the base's focus key: a mod
   that wants it binds it to an action in its own `key_context` (`cx.bind_keys`),
   as the picker does; an `on_key_down` alone never hears it. Bind once: a mod's
   bindings stay bound when keys.json is edited and reloaded.

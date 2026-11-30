@@ -1,109 +1,52 @@
 import { test, expect } from "bun:test";
-import { readFile } from "node:fs/promises";
-import { asJs, guard, importMod, keyhelpWith } from "./mod-source.ts";
+import { readFileSync } from "node:fs";
+import { asJs, guard } from "./mod-source.ts";
+import * as folders from "../defaults/mods/nocturne/folders.ts";
+import { Element, loadFileTree, run, walk } from "./file-tree-host.ts";
 import * as Effect from "effect";
+import * as Kit from "@fireflies/kit";
 
-// file-tree with stand-ins for the app's modules (as preview.test.ts):
-// they record the commands it runs and what it shares.
-class Element {
-  calls: [string, any[]][] = [];
-  nodes: any[] = [];
-  constructor(public kind = "div", public arg?: any) {
-    return new Proxy(this, {
-      get: (target, key: string, proxy) => key in target ? (target as any)[key] : (...args: any[]) => {
-        if (key === "child") target.nodes.push(args[0]);
-        else if (key === "children") target.nodes.push(...args[0]);
-        else if (key === "when") { if (args[0]) args[1](proxy); }
-        else target.calls.push([key, args]);
-        return proxy;
-      },
-    });
-  }
-}
-const walk = (el: any): any[] => (el && typeof el === "object" && "nodes" in el ? [el, ...el.nodes.flatMap(walk)] : []);
-const commands: [string, any][] = [];
-/** The list's scroll position (px down) and the rows it was asked to show. */
-const scrollTop = { y: 0 };
-const scrolled: number[] = [];
-const noExec = async (..._a: any[]) => ({ code: 1, stdout: "", stderr: "" });
-const world: { props: any; panes: any[]; spaces: any[]; shared: Record<string, any>; settings: any; focused: any; platform: string; find: (root: string, q: string) => Promise<any>; exec: (cmd: string, args: string[], o?: any) => Promise<any> } = {
-  props: {}, panes: [], spaces: [], shared: {}, settings: { zoom: 1 }, focused: null, platform: "linux", find: async () => ({ files: [], scanning: false }), exec: noExec,
-};
-const herdr = {
-  props: () => world.props, theme: () => ({ background: "#080808", foreground: "#c6c6c6", ansi0: "#323437", ansi3: "#e3c78a", ansi4: "#80a0ff", ansi8: "#949494", accent: "#80a0ff", muted: "#949494", dim: "#5F6D6D" }),
-  settings: () => world.settings, exec: (cmd: string, args: string[], o?: any) => world.exec(cmd, args, o),
-  run: (name: string, args: any) => { commands.push([name, args]); return null; },
-  panes: () => world.panes, spaces: () => world.spaces, terminals: () => [] as any[], focused: () => world.focused,
-  shared: (k: string) => world.shared[k] ?? null, setShared: (k: string, v: any) => { world.shared[k] = v; return null; },
-  findFiles: (root: string, q: string) => world.find(root, q),
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  home: () => "/home/me", appHome: () => "/home/me/.config/herdr-app", appWindow: () => ({ platform: world.platform }),
-};
-const kit = {
-  View: class {}, div: () => new Element(), svg: (p: string) => new Element("svg", p),
-  PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) },
-};
-// As GPUI: focus() takes only on an input drawn in the last frame (Input.new),
-// and only then does its "focus" event come.
-const input = () => {
-  let v = ""; const on: Record<string, any> = {};
-  const state: any = { selected: null, drawn: false, focused: false, on: (e: string, f: any) => { on[e] = f; }, value: () => v, set_value: (x: string) => { v = x; state.selected = null; }, set_selected_range: (r: any) => { state.selected = r; }, focus() { if (state.drawn && !state.focused) { state.focused = true; on.focus?.({}, cx); } }, fire: (e: string) => on[e]?.({}, cx) };
-  return state;
-};
-const base = {
-  h_flex: () => new Element(), v_flex: () => new Element(), v_virtual_list: () => new Element(), Scrollbar: { vertical: () => new Element() },
-  VirtualListScrollHandle: { new: () => ({ scroll_to_item(i: number) { scrolled.push(i); }, offset: () => ({ x: 0, y: -scrollTop.y }) }) }, InputState: { new: input }, Input: { new: (s: any) => { if (s) s.drawn = true; return new Element("input"); } },
-};
+// file-tree on its one stand-in (file-tree-host.ts): the mod as the app
+// loads it, herdr and gpui answering from `world`, its services (programs,
+// the index, shared state, commands) from the same, its timers on a clock the
+// test moves. What it runs and shares is recorded there.
+const t = loadFileTree();
+const world = t.h;
+const { cx, kit, base, herdr, scrolled, scrollTop, settle, flush } = t;
+const commands = world.commands;
+const clipboard = world.clipboard;
+const noExec = () => ({ code: 1, stdout: "", stderr: "" });
 
-async function load(path: string, extra: Record<string, unknown> = {}): Promise<any> {
-  const source = asJs(path, await readFile(new URL(`../defaults/mods/${path}`, import.meta.url), "utf8"));
+/** A mod file (another mod's: nocturne's) evaluated with its imports dropped and the stand-ins in its scope. */
+function load(path: string, extra: Record<string, unknown> = {}): any {
+  const source = asJs(path, readFileSync(new URL(`../defaults/mods/${path}`, import.meta.url), "utf8"));
   const names: string[] = [];
   const body = source
     .replace(/^import .*;\n/gm, "")
     .replace(/^export default class (\w+)/m, (_m, n) => { names.push(`default: ${n}`); return `class ${n}`; })
     .replace(/^export (async function|function|const|class) (\w+)/gm, (_m, kind, n) => { names.push(n); return `${kind} ${n}`; });
   // The Effect modules a mod file imports by these names (its imports are dropped above).
-  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal, Schema: Effect.Schema, ...(await (async () => { const k = await import("@fireflies/kit"); return { decodeJsonOption: k.decodeJsonOption, sharedKey: k.sharedKey, readShared: k.readShared, writeShared: k.writeShared, readNow: (key: any, fallback: unknown) => k.readShared(herdr.shared, key, fallback), writeNow: (key: any, value: unknown) => k.writeShared(herdr.setShared, key, value), randomId: () => "r1", nowMs: () => Date.now() }; })()) };
+  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal, Schema: Effect.Schema, decodeJsonOption: Kit.decodeJsonOption, sharedKey: Kit.sharedKey, readShared: Kit.readShared, writeShared: Kit.writeShared, readNow: (key: any, fallback: unknown) => Kit.readShared(herdr.shared, key, fallback), writeNow: (key: any, value: unknown) => Kit.writeShared(herdr.setShared, key, value), randomId: () => "r1", nowMs: () => Date.now() };
   // nocturne/files.ts reads its shared keys with the kit's (after guard.ts's names, which a loaded file of another mod may still use).
   const scope: Record<string, unknown> = { ...guard, ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }
 
 // The pure parts (logic.ts and the modules it was split into), as the pane imports them.
-const logic = Object.assign({}, ...(await Promise.all(["logic", "ops", "fit", "split-size"].map((m) => importMod(`file-tree/${m}.ts`, { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} })))));
-const keyhelp = await keyhelpWith({ ...kit, ...base, ...herdr });
-const route = await import("@fireflies/editor-route");
-const fileIcons = await import("../defaults/lib/@fireflies/viewer/file-icons.ts");
-// The pane itself is imported for real (its modules as the app loads them),
-// with the stand-ins above for the app's modules and none for the viewer.
-(globalThis as any).window = { paint_path: () => new Element() };
-const { default: Loaded } = await importMod("file-tree/main.ts", { herdr: { ...herdr, window: herdr.appWindow }, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} }, { "./viewer.ts": { default: class {} } });
+const logic = Object.assign({}, ...["logic", "ops", "fit", "split-size"].map((m) => t.require(`${m}.ts`)));
+const fileIcons = t.require("__lib/@fireflies/viewer/file-icons.ts");
+const { default: Loaded } = t.require("main.ts");
 /** A key event as GPUI sends it, every modifier there (the tests write only the ones held). */
 const full = (e: any) => ({ ...e, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...e.modifiers } });
 class Files extends Loaded { key(e: any, cx: any) { return super.key(full(e), cx); } }
 const { keyColumn, filterDefaults, parseIgnored, isIgnored, isHidden, lists, fuzzy, grouped, nvimLaunch, menuItems, marks } = logic;
 
-const later: ((cx: any) => void)[] = [];
-const cx: any = {
-  notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {}, is_focused: () => true }),
-  spawn: (f: (cx: any) => Promise<void>) => { const p = f(cx); pending.push(p); return p; },
-  timer: { every() {}, after: (_ms: number, f: any) => later.push(f) },
-  write_to_clipboard: (s: string) => { clipboard.push(s); },
-  // A nested view (the preview split's viewer): a handle that takes its props.
-  new: () => ({ set_props() {}, release: () => true }),
-};
-const pending: Promise<void>[] = [];
-const clipboard: string[] = [];
-const settle = async () => { while (pending.length) await pending.shift(); };
-
-/** A pane on /repo with its folders listed (no exec): `entries` by folder. */
+/** A pane on /repo with its folders listed (nothing read): `entries` by folder. */
 function pane(p: any = {}, entries: Record<string, [string, boolean][]> = {}) {
   const view: any = new Files();
-  view.loadFolder = async () => {};
   view.refresh = () => {};
   world.props = p;
   view.init.call(view, p, cx);
-  pending.length = 0; // its command loop never ends
   for (const [k, list] of Object.entries(entries)) view.entries.set(k, list.map(([name, dir]) => ({ name, dir })));
   return view;
 }
@@ -222,24 +165,23 @@ test("a pane nobody toggled stores no choice and opens with the new defaults; a 
   expect(pane({ path: "/repo", slot: "s2" }).filters).toEqual({ hidden: false, ignored: false });
 });
 
-test("/ filters through the index: hits under folders, enter opens beside the pane, a folder shows in the tree", async () => {
+test("/ filters through the index: hits under folders, enter opens beside the pane, a folder shows in the tree", () => run(function* () {
   world.spaces = [{ active: true, tabs: [{ id: "t1", active: true }] }];
   world.panes = [{ pane: "p1", tab: "t1", terminal: "x" }, { pane: "pf", tab: "t1", mod: "file-tree", props: { path: "/repo", slot: "s1" } }];
   world.shared = {};
   const asked: string[] = [];
-  world.find = async (root, q) => { asked.push(`${root}:${q}`); return { files: [{ path: "src/main.rs", ranges: [[4, 8]], git: null }, { path: ".github/main.yml", ranges: [[8, 12]] }], scanning: false }; };
+  world.find = (root, q) => { asked.push(`${root}:${q}`); return { files: [{ path: "src/main.rs", ranges: [[4, 8]], git: null }, { path: ".github/main.yml", ranges: [[8, 12]] }], scanning: false }; };
   const view = pane({ path: "/repo", slot: "s1" }, TREE);
   view.filters = { hidden: false, ignored: true };
-  later.length = 0;
   view.key({ key: "/", key_char: "/", modifiers: {} }, cx);
   view.render();
-  for (const f of later.splice(0)) f(cx);
+  yield* flush;
   expect(view.typing).toBe(true);
   // Typing j goes to the filter, not the tree.
   view.key({ key: "j" }, cx);
   view.input.set_value("main");
   view.input.fire("change");
-  await settle();
+  yield* settle;
   expect(asked).toEqual(["/repo:main"]);
   expect(view.shown().map((r: any) => r.path)).toEqual(["src", "src/main.rs"]);
   expect(view.sel).toBe("src/main.rs");
@@ -251,14 +193,14 @@ test("/ filters through the index: hits under folders, enter opens beside the pa
   expect(view.query).toBe("");
   expect(view.shown().map((r: any) => r.path)).toEqual(["src", "target", "README.md"]);
   // Enter on a hit's folder shows it in the tree.
-  view.query = "main"; view.search(cx); await settle();
+  view.query = "main"; view.search(cx); yield* settle;
   view.typing = false;
   view.sel = "src";
   view.key({ key: "enter" }, cx);
   expect(view.query).toBe("");
   expect(view.folders.has("src")).toBe(true);
   expect(view.want).toBe("src");
-});
+}));
 
 // What GPUI's macOS keystroke carries for / and ?: on a US layout / is its
 // own key and ? is shift-/; on a German one / is shift-7 and ? shift-ß. A
@@ -277,11 +219,10 @@ const QUESTION = {
 };
 
 for (const [layout, slash] of Object.entries(SLASH)) {
-  test(`/ (${layout}) draws the filter, gives it the keyboard on the next frame, and typing goes to it`, () => {
+  test(`/ (${layout}) draws the filter, gives it the keyboard on the next frame, and typing goes to it`, () => run(function* () {
     world.panes = [{ pane: "pf", tab: "t1", mod: "file-tree", props: { path: "/repo", slot: "s1" } }];
     world.shared = {};
     const view = pane({ path: "/repo", slot: "s1" }, TREE);
-    later.length = 0;
     view.render();
     expect(view.input.drawn).toBe(false);
     let stopped = 0;
@@ -290,7 +231,7 @@ for (const [layout, slash] of Object.entries(SLASH)) {
     // Not drawn yet, so not focused yet: the old way (focus at once) never took.
     expect([view.finding, view.typing, view.input.focused]).toEqual([true, false, false]);
     view.render();
-    for (const f of later.splice(0)) f(cx);
+    yield* flush;
     expect([view.input.focused, view.typing]).toEqual([true, true]);
     // Letters, digits and a German ö go on to the input: the pane doesn't stop them.
     stopped = 0;
@@ -302,23 +243,22 @@ for (const [layout, slash] of Object.entries(SLASH)) {
     // esc clears and ends it; the input is no longer drawn.
     view.key({ key: "escape", modifiers: {} }, kcx);
     expect([view.query, view.finding]).toEqual(["", false]);
-  });
+  }));
 }
 
-test("a click on the filter line draws the input and focuses it, in the panel and in a pane of its own, with the preview split on", () => {
+test("a click on the filter line draws the input and focuses it, in the panel and in a pane of its own, with the preview split on", () => run(function* () {
   for (const props of [{ slot: "s1" }, { path: "/repo", slot: "s2" }]) {
     world.panes = [{ pane: "pf", tab: "t1", mod: "file-tree", props }];
     world.shared = props.path ? { "file-tree.look": { s2: { on: true } } } : {};
     const view = pane(props, TREE);
-    later.length = 0;
     const find = walk(view.render(cx)).find((e: any) => e.calls.some(([k, a]: [string, any]) => k === "id" && a?.[0] === "nf-find"));
     const down = find.calls.find(([k]: [string]) => k === "on_mouse_down");
     down[1][1]({}, cx);
     view.render(cx);
-    for (const f of later.splice(0)) f(cx);
+    yield* flush;
     expect([view.input.focused, view.typing]).toEqual([true, true]);
   }
-});
+}));
 
 for (const [layout, q] of Object.entries(QUESTION)) {
   test(`? (${layout}) opens and closes the keys overview, not the filter`, () => {
@@ -330,19 +270,19 @@ for (const [layout, q] of Object.entries(QUESTION)) {
   });
 }
 
-test("where the index can't go (another machine), the search covers the folders listed so far", async () => {
-  world.find = async () => { throw new Error("not here"); };
+test("where the index can't go (another machine), the search covers the folders listed so far", () => run(function* () {
+  world.find = () => { throw new Error("not here"); };
   const view = pane({ folder: "/repo", on: "box" }, TREE);
   view.query = "mrs";
   view.search(cx);
-  await settle();
+  yield* settle;
   expect(view.shown().map((r: any) => r.path)).toEqual(["src", "src/main.rs"]);
   expect(view.note).toContain("listed so far");
   // Home has no index either: the same fallback.
   const local = pane({ folder: "/home/me" }, TREE);
-  local.query = "readme"; local.search(cx); await settle();
+  local.query = "readme"; local.search(cx); yield* settle;
   expect(local.shown().map((r: any) => r.path)).toEqual(["README.md"]);
-});
+}));
 
 test("v opens Neovim beside; o a folder in a new files pane; y copies; q and esc close only a pane of its own", () => {
   world.spaces = [{ active: true, tabs: [{ id: "t1", active: true }] }];
@@ -432,41 +372,40 @@ test("the header shows both filters, the search hint and a close button in a pan
   expect(walk(panel.render()).filter((e: any) => e.kind === "svg").map((e: any) => e.arg)).not.toContain("mods/workspace-chrome/x.svg");
 });
 
-test("the panel toggle leaves files panes of their own alone", async () => {
-  const src = await readFile(new URL("../defaults/mods/nocturne/files.ts", import.meta.url), "utf8");
+test("the panel toggle leaves files panes of their own alone", () => {
+  const src = readFileSync(new URL("../defaults/mods/nocturne/files.ts", import.meta.url), "utf8");
   expect(src).toContain('p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && (p.props.path ?? "") !== "")');
 });
 
 // ---- the keyboard, the folders visited, narrow widths
 
-test("a copy opened as the focused pane takes the keyboard, with a row picked; pane.go and cmd-e's take-panel give it too", () => {
+test("a copy opened as the focused pane takes the keyboard, with a row picked; pane.go and cmd-e's take-panel give it too", () => run(function* () {
   world.spaces = [{ active: true, tabs: [{ id: "t1", active: true }] }];
   world.panes = [{ pane: "p1", tab: "t1", terminal: "x" }, { pane: "pp", tab: "t1", mod: "file-tree", props: { folder: "/repo", slot: "s9" } }];
   world.focused = { pane: "pp" };
   let focusedHandle = 0;
   const own = { ...cx, focus_handle: () => ({ focus() { focusedHandle++; }, is_focused: () => false }) };
-  later.length = 0;
   const view: any = new Files();
-  view.loadFolder = async () => {}; view.refresh = () => {};
+  view.refresh = () => {};
   world.props = { folder: "/repo", slot: "s9" };
   view.init.call(view, world.props, own);
   for (const [k, list] of Object.entries(TREE)) view.entries.set(k, list.map(([name, dir]) => ({ name, dir })));
-  for (const f of later.splice(0)) f(own);
+  yield* flush;
   expect(focusedHandle).toBe(3);
   expect(view.sel).toBe("src");
   // Not the focused pane (a restart with the keyboard elsewhere): it leaves the keyboard be.
   world.focused = { pane: "p1" };
   focusedHandle = 0;
   const other: any = new Files();
-  other.loadFolder = async () => {}; other.refresh = () => {};
+  other.refresh = () => {};
   other.init.call(other, world.props, own);
-  for (const f of later.splice(0)) f(own);
+  yield* flush;
   expect(focusedHandle).toBe(0);
   world.focused = null;
-});
+}));
 
-test("cmd-e: opens the panel, moves the keyboard into an open one, closes it from inside, back where it came from", async () => {
-  const files = await load("nocturne/files.ts", await import("../defaults/mods/nocturne/folders.ts"));
+test("cmd-e: opens the panel, moves the keyboard into an open one, closes it from inside, back where it came from", () => {
+  const files = load("nocturne/files.ts", folders);
   world.spaces = [{ active: true, tabs: [{ id: "t1", active: true }], folder: "/repo" }];
   world.panes = [{ pane: "p1", tab: "t1", terminal: "x", cwd: "/repo" }];
   world.focused = { pane: "p1", cwd: "/repo" };
@@ -643,65 +582,60 @@ test("? shows the keys over the files (? keys the filter line's last item), ? or
 
 // ---- file operations: real ones, in a folder made for each test
 
-import { mkdtemp, mkdir, writeFile, rm, chmod, stat, readdir } from "node:fs/promises";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
+import { spawnReply } from "./file-tree-host.ts";
 
-const exists = (p: string) => stat(p).then(() => true, () => false);
-const execs: { cmd: string; args: string[]; on: any }[] = [];
+const exists = (p: string) => existsSync(p);
+/** The programs the pane ran (file-tree-host.ts records each). */
+const execs = world.execs;
 
 /** A temp folder: `root` (the tree), `Trash` and `bin/trash`, a stand-in for
- *  macOS's (the probe names it): it moves what it's given into `Trash`. */
-async function sandbox(trash = true) {
-  const dir = await mkdtemp(pjoin(tmpdir(), "nf-ops-"));
+ *  macOS's (the probe names it): it moves what it's given into `Trash`. Programs run for real. */
+function sandbox(trash = true) {
+  const dir = mkdtempSync(pjoin(tmpdir(), "nf-ops-"));
   const root = pjoin(dir, "root");
-  await mkdir(pjoin(root, "src", "sub"), { recursive: true });
-  await mkdir(pjoin(root, "docs"));
-  await mkdir(pjoin(dir, "Trash"));
-  await mkdir(pjoin(dir, "bin"));
-  await writeFile(pjoin(root, "src", "main.rs"), "fn main() {}\n");
-  await writeFile(pjoin(root, "src", "sub", "deep.rs"), "deep\n");
-  await writeFile(pjoin(root, "docs", "guide.txt"), "guide\n");
-  await writeFile(pjoin(root, "README.md"), "# readme\n");
+  mkdirSync(pjoin(root, "src", "sub"), { recursive: true });
+  mkdirSync(pjoin(root, "docs"));
+  mkdirSync(pjoin(dir, "Trash"));
+  mkdirSync(pjoin(dir, "bin"));
+  writeFileSync(pjoin(root, "src", "main.rs"), "fn main() {}\n");
+  writeFileSync(pjoin(root, "src", "sub", "deep.rs"), "deep\n");
+  writeFileSync(pjoin(root, "docs", "guide.txt"), "guide\n");
+  writeFileSync(pjoin(root, "README.md"), "# readme\n");
   const tool = pjoin(dir, "bin", "trash");
-  await writeFile(tool, `#!/bin/sh\nfor p in "$@"; do mv "$p" "${pjoin(dir, "Trash")}/" || exit 1; done\n`);
-  await chmod(tool, 0o755);
-  world.exec = async (cmd, args = [], o = {}) => {
-    execs.push({ cmd, args, on: o.on ?? null });
+  writeFileSync(tool, `#!/bin/sh\nfor p in "$@"; do mv "$p" "${pjoin(dir, "Trash")}/" || exit 1; done\n`);
+  chmodSync(tool, 0o755);
+  world.exec = (cmd, args = [], o = {}) => {
     if (args[2] === "files-trash-probe") return { code: 0, stdout: trash ? `${tool}\n` : "\n", stderr: "" };
-    const p = Bun.spawn([cmd, ...args], { cwd: o.cwd ?? dir, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-    const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-    return { code, stdout, stderr };
+    return spawnReply(cmd, args, { cwd: o.cwd ?? dir });
   };
   execs.length = 0;
-  return { dir, root, trashDir: pjoin(dir, "Trash"), done: async () => { await chmod(dir, 0o755).catch(() => {}); await rm(dir, { recursive: true, force: true }); world.exec = noExec; } };
+  return { dir, root, trashDir: pjoin(dir, "Trash"), done: () => { chmodSync(dir, 0o755); rmSync(dir, { recursive: true, force: true }); world.exec = noExec; } };
 }
 
-/** A pane on `root` that lists the real folder (the folder watch left out). */
-async function realPane(root: string, extra: any = {}) {
+/** A pane on `root` that lists the real folder (the folder watch left out), once it's read. */
+function* realPane(root: string, extra: any = {}) {
   world.spaces = [{ active: true, tabs: [{ id: "t1", active: true }] }];
   world.panes = [{ pane: "p1", tab: "t1", terminal: "x" }, { pane: "pf", tab: "t1", mod: "file-tree", props: { path: root, slot: "s1", ...extra } }];
   world.shared = {};
   world.props = { path: root, slot: "s1", ...extra };
   const view: any = new Files();
-  view.refresh = () => {};
-  view.init.call(view, world.props, cx);
-  pending.length = 0;
-  delete view.refresh;
   view.watch = () => {};
-  view.refresh(cx);
-  await settle();
+  view.init.call(view, world.props, cx);
+  yield* settle;
   view.render();
   return view;
 }
 const paths = (view: any) => view.shown().map((r: any) => r.path);
 const row = (view: any, p: string) => view.shown().find((r: any) => r.path === p);
 /** Types a name into the open input and presses enter; the tree listed again and drawn. */
-async function name(view: any, text: string) {
+function* name(view: any, text: string) {
   view.nameInput.set_value(text);
   view.nameInput.fire("change");
   view.nameInput.fire("submit");
-  await settle();
+  yield* settle;
   view.render();
 }
 const words = (el: any): string[] => typeof el === "string" ? [el] : el && typeof el === "object" && "nodes" in el ? el.nodes.flatMap(words) : [];
@@ -886,14 +820,14 @@ test("an empty folder offers its first file: + new file starts the name row in t
   expect(byId(view.render(), "nf-empty-add")).toBeUndefined();
 });
 
-test("a: a new file in the selected folder, parents made for slashes, opened as enter would; from the menu beside a file", async () => {
-  const box = await sandbox();
+test("a: a new file in the selected folder, parents made for slashes, opened as enter would; from the menu beside a file", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     expect(paths(view)).toEqual(["docs", "src", "README.md"]);
     view.sel = "src";
     view.key({ key: "a" }, cx);
-    await settle();
+    yield* settle;
     expect(view.draft).toMatchObject({ kind: "file", dir: "src", after: "src" });
     // The input row sits first in the unfolded folder.
     const drawn = view.withDraft(view.shown()).map((r: any) => r.draft ? "<input>" : r.path);
@@ -904,15 +838,15 @@ test("a: a new file in the selected folder, parents made for slashes, opened as 
     view.key({ key: "j" }, cx);
     view.key({ key: "q" }, cx);
     expect(commands).toEqual([]);
-    await name(view, "new file.rs");
-    expect(await exists(pjoin(box.root, "src", "new file.rs"))).toBe(true);
+    yield* name(view, "new file.rs");
+    expect(exists(pjoin(box.root, "src", "new file.rs"))).toBe(true);
     expect(view.draft).toBeNull();
     expect(view.sel).toBe("src/new file.rs");
     expect(commands).toEqual([["editor.open", { path: `${box.root}/src/new file.rs`, pane: "pf" }]]);
     // Slashes make the folders on the way; a new Markdown file opens to be written (its text, the preview beside).
     view.key({ key: "a" }, cx);
-    await name(view, "notes/2026/plan.md");
-    expect(await exists(pjoin(box.root, "src", "notes", "2026", "plan.md"))).toBe(true);
+    yield* name(view, "notes/2026/plan.md");
+    expect(exists(pjoin(box.root, "src", "notes", "2026", "plan.md"))).toBe(true);
     expect(view.folders.has("src/notes/2026")).toBe(true);
     expect(view.sel).toBe("src/notes/2026/plan.md");
     expect(commands.at(-1)).toEqual(["editor.open", { path: `${box.root}/src/notes/2026/plan.md`, pane: "pf" }]);
@@ -922,37 +856,37 @@ test("a: a new file in the selected folder, parents made for slashes, opened as 
     expect(view.menu.items.find((x: any) => x.act === "new-file")).toMatchObject({ key: "a", label: "New file beside it" });
     view.key({ key: "a" }, cx);
     expect(view.draft).toMatchObject({ kind: "file", dir: "", after: "README.md" });
-    await name(view, "-dash 'q' \"ü\".txt");
-    expect(await exists(pjoin(box.root, "-dash 'q' \"ü\".txt"))).toBe(true);
+    yield* name(view, "-dash 'q' \"ü\".txt");
+    expect(exists(pjoin(box.root, "-dash 'q' \"ü\".txt"))).toBe(true);
     expect(view.sel).toBe("-dash 'q' \"ü\".txt");
     // esc gives up: nothing made, the keyboard back on the tree.
     view.key({ key: "a" }, cx);
     view.nameInput.set_value("never.txt");
     view.key({ key: "escape" }, cx);
     expect(view.draft).toBeNull();
-    expect(await exists(pjoin(box.root, "never.txt"))).toBe(false);
-  } finally { await box.done(); }
-});
+    expect(exists(pjoin(box.root, "never.txt"))).toBe(false);
+  } finally { box.done(); }
+}));
 
-test("A: a new folder beside the selected file; from the menu in a folder and on the empty space (the root); a / ending a makes one too", async () => {
-  const box = await sandbox();
+test("A: a new folder beside the selected file; from the menu in a folder and on the empty space (the root); a / ending a makes one too", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
-    view.toggle("src", cx); await settle(); view.render();
+    const view = yield* realPane(box.root);
+    view.toggle("src", cx); yield* settle; view.render();
     view.sel = "src/main.rs";
     view.key({ key: "a", modifiers: { shift: true } }, cx);
     expect(view.draft).toMatchObject({ kind: "folder", dir: "src" });
-    await name(view, "lib");
-    expect((await stat(pjoin(box.root, "src", "lib"))).isDirectory()).toBe(true);
+    yield* name(view, "lib");
+    expect((statSync(pjoin(box.root, "src", "lib"))).isDirectory()).toBe(true);
     expect(view.sel).toBe("src/lib");
     // The menu on a folder that's folded: it unfolds, the folder goes in it.
     view.openMenu(row(view, "docs"), cx);
     expect(view.menu.items.find((x: any) => x.act === "new-folder")).toMatchObject({ key: "A", label: "New folder in it" });
     view.key({ key: "A" }, cx);
-    await settle();
+    yield* settle;
     expect(view.folders.has("docs")).toBe(true);
-    await name(view, "img");
-    expect((await stat(pjoin(box.root, "docs", "img"))).isDirectory()).toBe(true);
+    yield* name(view, "img");
+    expect((statSync(pjoin(box.root, "docs", "img"))).isDirectory()).toBe(true);
     expect(view.sel).toBe("docs/img");
     // The empty space's menu: new file and new folder in the root.
     view.openMenu({ path: "", name: box.root, dir: true }, cx);
@@ -962,65 +896,65 @@ test("A: a new folder beside the selected file; from the menu in a folder and on
     view.act("new-folder", view.menu.row, cx);
     view.menu = null;
     expect(view.draft).toMatchObject({ kind: "folder", dir: "" });
-    await name(view, "-out");
-    expect((await stat(pjoin(box.root, "-out"))).isDirectory()).toBe(true);
+    yield* name(view, "-out");
+    expect((statSync(pjoin(box.root, "-out"))).isDirectory()).toBe(true);
     // a with a trailing /: a folder.
     view.sel = null;
     view.key({ key: "a" }, cx);
-    await name(view, "made/");
-    expect((await stat(pjoin(box.root, "made"))).isDirectory()).toBe(true);
+    yield* name(view, "made/");
+    expect((statSync(pjoin(box.root, "made"))).isDirectory()).toBe(true);
     expect(view.sel).toBe("made");
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("R: the name in the input, the stem selected; enter renames, the folder stays unfolded; a path moves it", async () => {
-  const box = await sandbox();
+test("R: the name in the input, the stem selected; enter renames, the folder stays unfolded; a path moves it", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
-    view.toggle("src", cx); view.toggle("src/sub", cx); await settle(); view.render();
+    const view = yield* realPane(box.root);
+    view.toggle("src", cx); view.toggle("src/sub", cx); yield* settle; view.render();
     view.sel = "src/main.rs";
     view.key({ key: "R" }, cx);
     expect(view.draft).toMatchObject({ kind: "rename", path: "src/main.rs" });
     expect(view.nameInput.value()).toBe("main.rs");
     expect(view.nameInput.selected).toEqual({ start: 0, end: 4 });
     expect(words(view.render())).toEqual(expect.arrayContaining(["Rename “main.rs”: a path moves it", "rename"]));
-    await name(view, "lib.rs");
-    expect(await readdir(pjoin(box.root, "src"))).toEqual(expect.arrayContaining(["lib.rs"]));
-    expect(await exists(pjoin(box.root, "src", "main.rs"))).toBe(false);
+    yield* name(view, "lib.rs");
+    expect(readdirSync(pjoin(box.root, "src"))).toEqual(expect.arrayContaining(["lib.rs"]));
+    expect(exists(pjoin(box.root, "src", "main.rs"))).toBe(false);
     expect(view.sel).toBe("src/lib.rs");
     // A folder from the menu (r with shift there too): unfolded folders under it stay unfolded.
     view.openMenu(row(view, "src"), cx);
     view.key({ key: "r", modifiers: { shift: true } }, cx);
     expect(view.nameInput.selected).toEqual({ start: 0, end: 3 });
-    await name(view, "source");
-    expect(await exists(pjoin(box.root, "source", "sub", "deep.rs"))).toBe(true);
+    yield* name(view, "source");
+    expect(exists(pjoin(box.root, "source", "sub", "deep.rs"))).toBe(true);
     expect([view.folders.has("source"), view.folders.has("source/sub"), view.folders.has("src")]).toEqual([true, true, false]);
     expect(view.sel).toBe("source");
     expect(paths(view)).toContain("source/sub/deep.rs");
     // A path in the name moves it: up a folder, and into a folder (a trailing /) keeping its name.
     view.sel = "source/lib.rs";
     view.key({ key: "R" }, cx);
-    await name(view, "../top.rs");
-    expect(await exists(pjoin(box.root, "top.rs"))).toBe(true);
+    yield* name(view, "../top.rs");
+    expect(exists(pjoin(box.root, "top.rs"))).toBe(true);
     expect(view.sel).toBe("top.rs");
     view.key({ key: "R" }, cx);
-    await name(view, "docs/");
-    expect(await exists(pjoin(box.root, "docs", "top.rs"))).toBe(true);
+    yield* name(view, "docs/");
+    expect(exists(pjoin(box.root, "docs", "top.rs"))).toBe(true);
     expect(view.sel).toBe("docs/top.rs");
     expect(view.folders.has("docs")).toBe(true);
     // The same name: nothing runs.
     execs.length = 0;
     view.key({ key: "R" }, cx);
-    await name(view, "top.rs");
+    yield* name(view, "top.rs");
     expect(view.draft).toBeNull();
     expect(execs.filter((e) => e.args[2] === "files-op")).toEqual([]);
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("x and P: cut a file, paste it in a folder; a folder by the menu; the cut row is marked, the cut used up", async () => {
-  const box = await sandbox();
+test("x and P: cut a file, paste it in a folder; a folder by the menu; the cut row is marked, the cut used up", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.sel = "README.md";
     view.key({ key: "x" }, cx);
     expect(world.shared["file-tree.cut"]).toEqual({ on: null, items: [{ abs: `${box.root}/README.md`, dir: false, name: "README.md" }] });
@@ -1028,21 +962,21 @@ test("x and P: cut a file, paste it in a folder; a folder by the menu; the cut r
     expect(words(view.row(herdr.theme(), row(view, "README.md"), true))).toEqual(["README.md", "cut"]);
     view.sel = "docs";
     view.key({ key: "p", modifiers: { shift: true } }, cx);
-    await settle(); view.render();
-    expect(await exists(pjoin(box.root, "docs", "README.md"))).toBe(true);
-    expect(await exists(pjoin(box.root, "README.md"))).toBe(false);
+    yield* settle; view.render();
+    expect(exists(pjoin(box.root, "docs", "README.md"))).toBe(true);
+    expect(exists(pjoin(box.root, "README.md"))).toBe(false);
     expect(view.sel).toBe("docs/README.md");
     expect(view.folders.has("docs")).toBe(true);
     expect(world.shared["file-tree.cut"]).toBeNull();
     // A folder, by the menu: cut, then paste beside a file in another folder (into that folder).
     view.openMenu(row(view, "docs"), cx);
     view.key({ key: "x" }, cx);
-    view.toggle("src", cx); await settle(); view.render();
+    view.toggle("src", cx); yield* settle; view.render();
     view.openMenu(row(view, "src/main.rs"), cx);
     expect(view.menu.items.find((x: any) => x.act === "paste")).toMatchObject({ key: "P", label: "Paste beside it" });
     view.key({ key: "P" }, cx);
-    await settle(); view.render();
-    expect(await exists(pjoin(box.root, "src", "docs", "guide.txt"))).toBe(true);
+    yield* settle; view.render();
+    expect(exists(pjoin(box.root, "src", "docs", "guide.txt"))).toBe(true);
     expect(view.sel).toBe("src/docs");
     // Nothing cut: P says so.
     view.key({ key: "P" }, cx);
@@ -1052,100 +986,100 @@ test("x and P: cut a file, paste it in a folder; a folder by the menu; the cut r
     view.key({ key: "x" }, cx);
     view.key({ key: "x" }, cx);
     expect(world.shared["file-tree.cut"]).toBeNull();
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("d: asks first, naming the item; y moves it to the Trash and the selection takes the next row; anything else keeps it", async () => {
-  const box = await sandbox();
+test("d: asks first, naming the item; y moves it to the Trash and the selection takes the next row; anything else keeps it", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.sel = "docs";
     view.key({ key: "d" }, cx);
-    await settle();
+    yield* settle;
     expect(view.ask).toMatchObject({ path: "docs", dir: true });
     expect(words(view.render())).toEqual(expect.arrayContaining(["Move “docs/” and everything in it to the Trash?", "y", "move to the Trash", "esc", "keep it"]));
     // Anything else cancels, and goes no further (j doesn't move).
     view.key({ key: "j" }, cx);
     expect(view.ask).toBeNull();
     expect(view.sel).toBe("docs");
-    expect(await exists(pjoin(box.root, "docs"))).toBe(true);
-    view.key({ key: "d" }, cx); await settle();
+    expect(exists(pjoin(box.root, "docs"))).toBe(true);
+    view.key({ key: "d" }, cx); yield* settle;
     view.key({ key: "y" }, cx);
-    await settle(); view.render();
-    expect(await exists(pjoin(box.root, "docs"))).toBe(false);
-    expect(await exists(pjoin(box.trashDir, "docs", "guide.txt"))).toBe(true);
+    yield* settle; view.render();
+    expect(exists(pjoin(box.root, "docs"))).toBe(false);
+    expect(exists(pjoin(box.trashDir, "docs", "guide.txt"))).toBe(true);
     expect(view.sel).toBe("src");
     expect(view.msg.text).toBe("Moved “docs” to the Trash");
     // A file by the menu, enter confirms; the last row: the one before takes the selection.
     view.openMenu(row(view, "README.md"), cx);
     view.key({ key: "d" }, cx);
-    await settle();
+    yield* settle;
     expect(words(view.render())).toContain("Move “README.md” to the Trash?");
     view.key({ key: "enter" }, cx);
-    await settle(); view.render();
-    expect(await exists(pjoin(box.trashDir, "README.md"))).toBe(true);
+    yield* settle; view.render();
+    expect(exists(pjoin(box.trashDir, "README.md"))).toBe(true);
     expect(view.sel).toBe("src");
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("d where the machine has no trash: the question says permanently, and it's gone", async () => {
-  const box = await sandbox(false);
+test("d where the machine has no trash: the question says permanently, and it's gone", () => run(function* () {
+  const box = sandbox(false);
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.sel = "src";
-    view.key({ key: "d" }, cx); await settle();
+    view.key({ key: "d" }, cx); yield* settle;
     expect(words(view.render())).toEqual(expect.arrayContaining(["Delete “src/” and everything in it permanently?", "delete"]));
-    view.key({ key: "y" }, cx); await settle(); view.render();
-    expect(await exists(pjoin(box.root, "src"))).toBe(false);
-    expect(await readdir(box.trashDir)).toEqual([]);
+    view.key({ key: "y" }, cx); yield* settle; view.render();
+    expect(exists(pjoin(box.root, "src"))).toBe(false);
+    expect(readdirSync(box.trashDir)).toEqual([]);
     expect(view.msg.text).toBe("Deleted “src”");
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("refused: an existing target (nothing overwritten), the root, a folder into itself", async () => {
-  const box = await sandbox();
+test("refused: an existing target (nothing overwritten), the root, a folder into itself", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     // A new file over an existing one: said, the input stays open, the file untouched.
     view.sel = "README.md";
     view.key({ key: "a" }, cx);
-    await name(view, "README.md");
+    yield* name(view, "README.md");
     expect(view.msg.text).toBe("“README.md” already exists");
     expect(view.draft).not.toBeNull();
     expect(words(view.render())).toContain("“README.md” already exists");
     view.key({ key: "escape" }, cx);
     view.key({ key: "A" }, cx);
-    await name(view, "src");
+    yield* name(view, "src");
     expect(view.msg.text).toBe("“src” already exists");
     view.key({ key: "escape" }, cx);
     // A rename onto an existing file.
     view.sel = "README.md";
     view.key({ key: "R" }, cx);
-    await name(view, "docs/guide.txt");
+    yield* name(view, "docs/guide.txt");
     expect(view.msg.text).toBe("“guide.txt” already exists");
-    expect(await Bun.file(pjoin(box.root, "docs", "guide.txt")).text()).toBe("guide\n");
-    expect(await exists(pjoin(box.root, "README.md"))).toBe(true);
+    expect(readFileSync(pjoin(box.root, "docs", "guide.txt"), "utf8")).toBe("guide\n");
+    expect(exists(pjoin(box.root, "README.md"))).toBe(true);
     view.key({ key: "escape" }, cx);
     // A paste where the name is taken.
-    await writeFile(pjoin(box.root, "docs", "README.md"), "other\n");
+    writeFileSync(pjoin(box.root, "docs", "README.md"), "other\n");
     view.sel = "README.md";
     view.key({ key: "x" }, cx);
     view.sel = "docs";
     view.key({ key: "P" }, cx);
-    await settle();
+    yield* settle;
     expect(view.msg.text).toBe("“README.md” already exists");
-    expect(await Bun.file(pjoin(box.root, "docs", "README.md")).text()).toBe("other\n");
-    expect(await Bun.file(pjoin(box.root, "README.md")).text()).toBe("# readme\n");
+    expect(readFileSync(pjoin(box.root, "docs", "README.md"), "utf8")).toBe("other\n");
+    expect(readFileSync(pjoin(box.root, "README.md"), "utf8")).toBe("# readme\n");
     // The root: no row, or the empty space's menu.
     view.sel = null;
     for (const k of ["R", "x", "d"]) {
       view.key({ key: k }, cx);
-      await settle();
+      yield* settle;
       expect(view.msg.text).toMatch(/root can't be (renamed|moved|deleted)/);
       expect(view.draft ?? view.ask).toBeNull();
     }
     // A folder into itself: pasted into its own subfolder, or renamed into it.
-    view.toggle("src", cx); await settle(); view.render();
+    view.toggle("src", cx); yield* settle; view.render();
     view.sel = "src";
     view.key({ key: "x" }, cx);
     view.sel = "src/sub";
@@ -1153,67 +1087,67 @@ test("refused: an existing target (nothing overwritten), the root, a folder into
     expect(view.msg.text).toBe("A folder can't go into itself");
     view.sel = "src";
     view.key({ key: "R" }, cx);
-    await name(view, "src/sub/");
+    yield* name(view, "src/sub/");
     expect(view.msg.text).toBe("A folder can't go into itself");
-    expect(await exists(pjoin(box.root, "src", "sub", "deep.rs"))).toBe(true);
-  } finally { await box.done(); }
-});
+    expect(exists(pjoin(box.root, "src", "sub", "deep.rs"))).toBe(true);
+  } finally { box.done(); }
+}));
 
-test("a failed command shows its error and the tree as the disk has it: no permission, a vanished file", async () => {
-  const box = await sandbox();
+test("a failed command shows its error and the tree as the disk has it: no permission, a vanished file", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
-    view.toggle("docs", cx); await settle(); view.render();
-    await chmod(pjoin(box.root, "docs"), 0o555);
+    const view = yield* realPane(box.root);
+    view.toggle("docs", cx); yield* settle; view.render();
+    chmodSync(pjoin(box.root, "docs"), 0o555);
     view.sel = "docs/guide.txt";
     view.key({ key: "R" }, cx);
-    await name(view, "renamed.txt");
+    yield* name(view, "renamed.txt");
     expect(view.msg.text).toContain("Permission denied");
     expect(view.msg.error).toBe(true);
     expect(view.draft).not.toBeNull();
-    expect(await exists(pjoin(box.root, "docs", "guide.txt"))).toBe(true);
+    expect(exists(pjoin(box.root, "docs", "guide.txt"))).toBe(true);
     view.key({ key: "escape" }, cx);
     view.key({ key: "a" }, cx);
-    await name(view, "new.txt");
+    yield* name(view, "new.txt");
     expect(view.msg.text).toContain("Permission denied");
     view.key({ key: "escape" }, cx);
     // The stand-in trash fails too.
-    view.key({ key: "d" }, cx); await settle();
-    view.key({ key: "y" }, cx); await settle(); view.render();
+    view.key({ key: "d" }, cx); yield* settle;
+    view.key({ key: "y" }, cx); yield* settle; view.render();
     expect(view.msg.error).toBe(true);
-    expect(await exists(pjoin(box.root, "docs", "guide.txt"))).toBe(true);
+    expect(exists(pjoin(box.root, "docs", "guide.txt"))).toBe(true);
     expect(paths(view)).toContain("docs/guide.txt");
-    await chmod(pjoin(box.root, "docs"), 0o755);
+    chmodSync(pjoin(box.root, "docs"), 0o755);
     // Gone behind the tree's back: said, and the tree drops it.
-    await rm(pjoin(box.root, "README.md"));
+    rmSync(pjoin(box.root, "README.md"));
     view.sel = "README.md";
     view.key({ key: "R" }, cx);
-    await name(view, "x.md");
+    yield* name(view, "x.md");
     expect(view.msg.text).toBe("“x.md” isn't there anymore");
     expect(paths(view)).not.toContain("README.md");
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("on another machine: every operation runs there, ~ isn't this Mac's home", async () => {
-  const box = await sandbox();
+test("on another machine: every operation runs there, ~ isn't this Mac's home", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root, { on: "box" });
+    const view = yield* realPane(box.root, { on: "box" });
     view.sel = "src";
     view.key({ key: "a" }, cx);
-    await name(view, "remote.txt");
+    yield* name(view, "remote.txt");
     view.sel = "src/remote.txt";
     view.key({ key: "R" }, cx);
-    await name(view, "moved.txt");
+    yield* name(view, "moved.txt");
     view.key({ key: "x" }, cx);
     view.sel = "docs";
-    view.key({ key: "P" }, cx); await settle(); view.render();
+    view.key({ key: "P" }, cx); yield* settle; view.render();
     expect(view.sel).toBe("docs/moved.txt");
-    view.key({ key: "d" }, cx); await settle();
-    view.key({ key: "y" }, cx); await settle();
+    view.key({ key: "d" }, cx); yield* settle;
+    view.key({ key: "y" }, cx); yield* settle;
     const ops = execs.filter((e) => e.args[2] === "files-op" || e.args[2] === "files-trash-probe");
     expect(ops.map((e) => e.args[3] ?? "probe")).toEqual(["file", "move", "move", "probe", "delete"]);
     expect(ops.every((e) => e.on === "box")).toBe(true);
-    expect(await exists(pjoin(box.trashDir, "moved.txt"))).toBe(true);
+    expect(exists(pjoin(box.trashDir, "moved.txt"))).toBe(true);
     // A cut made here doesn't paste on this Mac's panes.
     expect(world.shared["file-tree.cut"]).toBeNull();
     view.sel = "README.md";
@@ -1224,10 +1158,10 @@ test("on another machine: every operation runs there, ~ isn't this Mac's home", 
     expect(view.msg.text).toBe("It was cut on another machine");
     view.on = "box";
     view.key({ key: "a" }, cx);
-    await name(view, "~/x");
+    yield* name(view, "~/x");
     expect(view.msg.text).toContain("~");
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
 test("? lists the new keys, each fitting the 280 px panel", () => {
   const { KEYS, CH } = logic;
@@ -1236,31 +1170,31 @@ test("? lists the new keys, each fitting the 280 px panel", () => {
   for (const [k, w] of KEYS) expect(20 + (k.length + w.length) * CH + 4).toBeLessThanOrEqual(280);
 });
 
-test("from the search's hits: a rename ends the search and shows the result in the tree; a delete looks the hits up again", async () => {
-  const box = await sandbox();
+test("from the search's hits: a rename ends the search and shows the result in the tree; a delete looks the hits up again", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
-    world.find = async () => ({ files: [{ path: "src/main.rs", ranges: [[4, 8]] }, { path: "docs/guide.txt", ranges: [[5, 9]] }], scanning: false });
-    view.query = "i"; view.search(cx); await settle();
+    const view = yield* realPane(box.root);
+    world.find = () => ({ files: [{ path: "src/main.rs", ranges: [[4, 8]] }, { path: "docs/guide.txt", ranges: [[5, 9]] }], scanning: false });
+    view.query = "i"; view.search(cx); yield* settle;
     expect(paths(view)).toEqual(["src", "src/main.rs", "docs", "docs/guide.txt"]);
     view.typing = false;
     view.sel = "src/main.rs";
     view.key({ key: "R" }, cx);
-    await name(view, "lib.rs");
+    yield* name(view, "lib.rs");
     expect(view.query).toBe("");
     expect(view.sel).toBe("src/lib.rs");
     expect(view.folders.has("src")).toBe(true);
     let asked = 0;
-    world.find = async () => { asked++; return { files: [{ path: "docs/guide.txt", ranges: [[5, 9]] }], scanning: false }; };
-    view.query = "i"; view.search(cx); await settle();
+    world.find = () => { asked++; return { files: [{ path: "docs/guide.txt", ranges: [[5, 9]] }], scanning: false }; };
+    view.query = "i"; view.search(cx); yield* settle;
     view.typing = false;
     view.sel = "docs/guide.txt";
-    view.key({ key: "d" }, cx); await settle();
-    view.key({ key: "y" }, cx); await settle();
+    view.key({ key: "d" }, cx); yield* settle;
+    view.key({ key: "y" }, cx); yield* settle;
     expect(asked).toBe(2);
-    expect(await exists(pjoin(box.root, "docs", "guide.txt"))).toBe(false);
-  } finally { await box.done(); world.find = async () => ({ files: [], scanning: false }); }
-});
+    expect(exists(pjoin(box.root, "docs", "guide.txt"))).toBe(false);
+  } finally { box.done(); world.find = () => ({ files: [], scanning: false }); }
+}));
 
 // ---- several rows: marks, actions on a set, drag and drop, the changes record
 
@@ -1370,48 +1304,48 @@ test("t marks and steps, V marks a range while moving, shift-↑↓ mark while m
   expect(logic.KEYS.map(([k]: [string]) => k)).toEqual(expect.arrayContaining(["t", "V", "⇧↑ ⇧↓"]));
 });
 
-test("a set: one question names the count and the first names; a marked folder covers what's in it; each row is tried and what failed is listed", async () => {
-  const box = await sandbox();
+test("a set: one question names the count and the first names; a marked folder covers what's in it; each row is tried and what failed is listed", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.folders.add("src"); view.folders.add("docs");
-    view.refresh(cx); await settle(); view.render(cx);
+    view.refresh(cx); yield* settle; view.render(cx);
     // src, src/main.rs (inside it) and README.md.
     for (const p of ["src", "src/main.rs", "README.md"]) view.marked.add(p);
     view.sel = "README.md";
     view.key({ key: "d" }, cx);
-    await settle();
+    yield* settle;
     expect(view.ask.set.map((x: any) => x.path)).toEqual(["src", "README.md"]);
     expect(words(view.render(cx)).join(" ")).toContain("Move 2 items (“src/”, “README.md”) to the Trash?");
     view.key({ key: "y" }, cx);
-    await settle();
-    expect([await exists(pjoin(box.trashDir, "src")), await exists(pjoin(box.trashDir, "README.md")), await exists(pjoin(box.trashDir, "main.rs"))]).toEqual([true, true, false]);
+    yield* settle;
+    expect([exists(pjoin(box.trashDir, "src")), exists(pjoin(box.trashDir, "README.md")), exists(pjoin(box.trashDir, "main.rs"))]).toEqual([true, true, false]);
     expect(view.msg.text).toBe("Moved 2 items to the Trash");
     expect(changes()).toEqual([[pjoin(box.root, "src"), null], [pjoin(box.root, "README.md"), null]]);
     expect(view.marked.size).toBe(0);
     // A row that fails: docs can't be written, so its guide stays; the other goes, the reason is listed.
-    await writeFile(pjoin(box.root, "a.txt"), "a\n");
-    view.refresh(cx); await settle(); view.render(cx);
-    await chmod(pjoin(box.root, "docs"), 0o555);
+    writeFileSync(pjoin(box.root, "a.txt"), "a\n");
+    view.refresh(cx); yield* settle; view.render(cx);
+    chmodSync(pjoin(box.root, "docs"), 0o555);
     view.marked = new Set(["docs/guide.txt", "a.txt"]);
     view.sel = "a.txt";
-    view.key({ key: "d" }, cx); await settle();
-    view.key({ key: "enter" }, cx); await settle();
-    await chmod(pjoin(box.root, "docs"), 0o755);
-    expect([await exists(pjoin(box.root, "docs", "guide.txt")), await exists(pjoin(box.root, "a.txt"))]).toEqual([true, false]);
+    view.key({ key: "d" }, cx); yield* settle;
+    view.key({ key: "enter" }, cx); yield* settle;
+    chmodSync(pjoin(box.root, "docs"), 0o755);
+    expect([exists(pjoin(box.root, "docs", "guide.txt")), exists(pjoin(box.root, "a.txt"))]).toEqual([true, false]);
     expect(view.msg.text).toMatch(/^Moved 1 item to the Trash; 1 failed: “guide.txt”: /);
     expect(view.msg.error).toBe(true);
     // The record: the earlier two, then a.txt alone (no entry for the failed one).
     expect(changes().map(([f]: [string]) => logic.base(f))).toEqual(["src", "README.md", "a.txt"]);
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("a set: x cuts all of them, P moves them into the folder; y copies every path; the menu on a marked row acts on the set", async () => {
-  const box = await sandbox();
+test("a set: x cuts all of them, P moves them into the folder; y copies every path; the menu on a marked row acts on the set", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.folders.add("docs");
-    view.refresh(cx); await settle(); view.render(cx);
+    view.refresh(cx); yield* settle; view.render(cx);
     view.marked = new Set(["docs/guide.txt", "README.md"]);
     view.sel = "README.md";
     clipboard.length = 0;
@@ -1426,8 +1360,8 @@ test("a set: x cuts all of them, P moves them into the folder; y copies every pa
     view.unmark();
     view.sel = "src";
     view.key({ key: "P", modifiers: { shift: true } }, cx);
-    await settle();
-    expect([await exists(pjoin(box.root, "src", "guide.txt")), await exists(pjoin(box.root, "src", "README.md"))]).toEqual([true, true]);
+    yield* settle;
+    expect([exists(pjoin(box.root, "src", "guide.txt")), exists(pjoin(box.root, "src", "README.md"))]).toEqual([true, true]);
     expect(view.msg.text).toBe(`Moved 2 items to ${pjoin(box.root, "src")}`);
     expect(world.shared["file-tree.cut"]).toBeNull();
     expect(changes()).toEqual([
@@ -1435,28 +1369,28 @@ test("a set: x cuts all of them, P moves them into the folder; y copies every pa
       [pjoin(box.root, "README.md"), pjoin(box.root, "src", "README.md")],
     ]);
     // A set that partly can't move: the one whose name is taken there stays, the other goes.
-    await writeFile(pjoin(box.root, "docs", "main.rs"), "other\n");
-    await writeFile(pjoin(box.root, "x.txt"), "x\n");
-    view.refresh(cx); await settle(); view.render(cx);
+    writeFileSync(pjoin(box.root, "docs", "main.rs"), "other\n");
+    writeFileSync(pjoin(box.root, "x.txt"), "x\n");
+    view.refresh(cx); yield* settle; view.render(cx);
     view.moveSet([pjoin(box.root, "src", "main.rs"), pjoin(box.root, "x.txt")], pjoin(box.root, "docs"), cx);
-    await settle();
+    yield* settle;
     expect(view.msg.text).toBe(`Moved 1 item to ${pjoin(box.root, "docs")}; 1 failed: “main.rs”: already exists`);
-    expect(await Bun.file(pjoin(box.root, "docs", "main.rs")).text()).toBe("other\n");
-  } finally { await box.done(); }
-});
+    expect(readFileSync(pjoin(box.root, "docs", "main.rs"), "utf8")).toBe("other\n");
+  } finally { box.done(); }
+}));
 
-test("the changes record: a rename, a folder's move, a delete; at most 50, ids growing", async () => {
-  const box = await sandbox();
+test("the changes record: a rename, a folder's move, a delete; at most 50, ids growing", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.sel = "README.md";
     view.key({ key: "R", modifiers: { shift: true } }, cx);
-    await name(view, "READ.md");
+    yield* name(view, "READ.md");
     view.sel = "docs";
     view.key({ key: "x" }, cx);
     view.sel = "src";
     view.key({ key: "P", modifiers: { shift: true } }, cx);
-    await settle(); view.render(cx);
+    yield* settle; view.render(cx);
     const list = world.shared["nocturne.files.changes"];
     expect(list.map((c: any) => [c.from, c.to, c.on])).toEqual([
       [pjoin(box.root, "README.md"), pjoin(box.root, "READ.md"), null],
@@ -1465,28 +1399,27 @@ test("the changes record: a rename, a folder's move, a delete; at most 50, ids g
     expect(list[1].id).toBe(list[0].id + 1);
     expect(typeof list[0].at).toBe("number");
     // A failed rename leaves no entry.
-    await writeFile(pjoin(box.root, "taken.md"), "t\n");
-    view.refresh(cx); await settle(); view.render(cx);
+    writeFileSync(pjoin(box.root, "taken.md"), "t\n");
+    view.refresh(cx); yield* settle; view.render(cx);
     view.sel = "READ.md";
     view.key({ key: "R", modifiers: { shift: true } }, cx);
-    await name(view, "taken.md");
+    yield* name(view, "taken.md");
     expect(world.shared["nocturne.files.changes"].length).toBe(2);
     view.endDraft(cx);
     // Capped at 50, newest last.
     const many = logic.withChanges(list, Array.from({ length: 60 }, (_, i) => ({ from: `/a${i}`, to: null })), "box", 1);
     expect([many.length, many.at(-1).from, many.at(-1).id - many[0].id, many.at(-1).on]).toEqual([50, "/a59", 49, "box"]);
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
-test("drag and drop: a row onto a folder, a set onto the root; refused drops stay put; esc, leaving and a still press don't move anything", async () => {
-  const box = await sandbox();
+test("drag and drop: a row onto a folder, a set onto the root; refused drops stay put; esc, leaving and a still press don't move anything", () => run(function* () {
+  const box = sandbox();
   try {
-    const view = await realPane(box.root);
+    const view = yield* realPane(box.root);
     view.folders.add("src");
-    view.refresh(cx); await settle(); view.render(cx);
+    view.refresh(cx); yield* settle; view.render(cx);
     const m = mouse(view);
     // README.md onto docs (closed): docs lights; after a rest it unfolds.
-    later.length = 0;
     m.down("README.md");
     const readme = view.listed.findIndex((r: any) => r.path === "README.md");
     m.move({ y: logic.TREE_TOP + readme * logic.ROW_H + 11 + 2 }); // a couple of px: still a press
@@ -1494,25 +1427,25 @@ test("drag and drop: a row onto a folder, a set onto the root; refused drops sta
     m.move("docs");
     expect([view.drag.into, view.drag.ok]).toEqual(["docs", true]);
     expect(words(view.render(cx)).join(" ")).toContain("Drop: “README.md” into docs/");
-    for (const f of later.splice(0)) f(cx);
+    yield* flush;
     expect(view.folders.has("docs")).toBe(true);
     m.up("docs");
-    await settle();
-    expect(await exists(pjoin(box.root, "docs", "README.md"))).toBe(true);
+    yield* settle;
+    expect(exists(pjoin(box.root, "docs", "README.md"))).toBe(true);
     expect(changes().at(-1)).toEqual([pjoin(box.root, "README.md"), pjoin(box.root, "docs", "README.md")]);
-    view.refresh(cx); await settle(); view.render(cx);
+    view.refresh(cx); yield* settle; view.render(cx);
     // A set (pressed on one of them) onto the empty space below the rows: the root.
     view.marked = new Set(["docs/guide.txt", "src/main.rs"]);
     m.down("src/main.rs");
     m.move({ y: 480 });
     expect([view.drag.paths, view.drag.into, view.drag.ok]).toEqual([["docs/guide.txt", "src/main.rs"], "", true]);
     m.up();
-    await settle();
-    expect([await exists(pjoin(box.root, "guide.txt")), await exists(pjoin(box.root, "main.rs"))]).toEqual([true, true]);
-    view.refresh(cx); await settle(); view.render(cx);
+    yield* settle;
+    expect([exists(pjoin(box.root, "guide.txt")), exists(pjoin(box.root, "main.rs"))]).toEqual([true, true]);
+    view.refresh(cx); yield* settle; view.render(cx);
     // A set partly in the target: the label and the hint count what moves; the one there stays.
-    await writeFile(pjoin(box.root, "src", "keep.rs"), "k\n");
-    view.refresh(cx); await settle(); view.render(cx);
+    writeFileSync(pjoin(box.root, "src", "keep.rs"), "k\n");
+    view.refresh(cx); yield* settle; view.render(cx);
     view.marked = new Set(["guide.txt", "main.rs", "src/keep.rs"]);
     m.down("guide.txt");
     m.move("src");
@@ -1521,13 +1454,13 @@ test("drag and drop: a row onto a folder, a set onto the root; refused drops sta
     expect(drawn).toContain("Drop: 2 items into src/ (1 already there)");
     expect(drawn).toContain("2 items");
     m.up("src");
-    await settle();
-    expect([await exists(pjoin(box.root, "src", "guide.txt")), await exists(pjoin(box.root, "src", "main.rs")), await exists(pjoin(box.root, "src", "keep.rs"))]).toEqual([true, true, true]);
+    yield* settle;
+    expect([exists(pjoin(box.root, "src", "guide.txt")), exists(pjoin(box.root, "src", "main.rs")), exists(pjoin(box.root, "src", "keep.rs"))]).toEqual([true, true, true]);
     expect(view.msg.text).toBe(`Moved 2 items to ${pjoin(box.root, "src")}`);
     // Back to the root for what follows.
     view.moveSet([pjoin(box.root, "src", "guide.txt"), pjoin(box.root, "src", "main.rs")], box.root, cx);
-    await settle();
-    view.refresh(cx); await settle(); view.render(cx);
+    yield* settle;
+    view.refresh(cx); yield* settle; view.render(cx);
     // Refused: src into its own subfolder, src onto itself, docs where it already is; nothing moves.
     m.down("src");
     m.move("src/sub");
@@ -1539,8 +1472,8 @@ test("drag and drop: a row onto a folder, a set onto the root; refused drops sta
     m.move({ y: 480 });
     expect(view.drag.why).toBe("It's already there");
     m.up();
-    await settle();
-    expect(await exists(pjoin(box.root, "src", "sub"))).toBe(true);
+    yield* settle;
+    expect(exists(pjoin(box.root, "src", "sub"))).toBe(true);
     // A file row isn't a target; esc cancels; leaving the pane cancels.
     m.down("guide.txt");
     m.move("main.rs");
@@ -1552,8 +1485,8 @@ test("drag and drop: a row onto a folder, a set onto the root; refused drops sta
     m.down("guide.txt"); m.move("docs"); m.leave();
     expect(view.drag).toBeNull();
     m.up();
-    await settle();
-    expect(await exists(pjoin(box.root, "guide.txt"))).toBe(true);
+    yield* settle;
+    expect(exists(pjoin(box.root, "guide.txt"))).toBe(true);
     // A press that doesn't move stays a click, and a double click still opens.
     commands.length = 0;
     m.click("guide.txt");
@@ -1561,19 +1494,19 @@ test("drag and drop: a row onto a folder, a set onto the root; refused drops sta
     m.click("guide.txt");
     expect(commands.map(([c]) => c)).toEqual(["editor.open"]);
     // Near the bottom edge of a long list it scrolls a row at a time while the drag stays.
-    for (let i = 0; i < 30; i++) await writeFile(pjoin(box.root, `f${i}.txt`), "");
-    view.refresh(cx); await settle(); view.render(cx);
+    for (let i = 0; i < 30; i++) writeFileSync(pjoin(box.root, `f${i}.txt`), "");
+    view.refresh(cx); yield* settle; view.render(cx);
     scrolled.length = 0;
     view.size = { width: 400, height: 300 };
     m.down("docs");
     m.move({ y: 300 - 5 });
     expect(scrolled).toEqual([Math.floor((300 - (logic.TREE_TOP - 4)) / logic.ROW_H) - 1]);
-    // While it stays there, the next step scrolls on.
-    for (const f of later.splice(0)) f(cx);
+    // While it stays there, the next step (90 ms on) scrolls on.
+    yield* t.advance(90);
     expect(scrolled.length).toBe(2);
     view.key({ key: "escape" }, cx);
-  } finally { await box.done(); }
-});
+  } finally { box.done(); }
+}));
 
 test("a scrolled list maps the pointer to the row under it", () => {
   const view = pane({ path: "/repo", slot: "s1" }, TREE);
@@ -1657,7 +1590,7 @@ test("the filter line: one line while the filter keeps its placeholder; narrower
   expect([TREE_TOP, treeTop(2)]).toEqual([treeTop(1), treeTop(1) + LENS_ROW]);
 });
 
-test("the narrow panel draws the filter on its own row at full width; a click anywhere on it starts the filter; typing, esc, tab into the list and the chips' ring work", () => {
+test("the narrow panel draws the filter on its own row at full width; a click anywhere on it starts the filter; typing, esc, tab into the list and the chips' ring work", () => run(function* () {
   world.panes = [{ pane: "pf", tab: "t1", mod: "file-tree", props: { slot: "s1" } }];
   world.shared = {};
   const view = pane({ slot: "s1" }, TREE);
@@ -1672,10 +1605,9 @@ test("the narrow panel draws the filter on its own row at full width; a click an
   expect(rowIds).not.toContain("nf-hidden");
   expect(JSON.stringify(walk(findRow).map((e: any) => e.nodes.filter((n: any) => typeof n === "string")).flat())).toContain("filter files");
   // A click on the row (not only the field): the input is drawn and focused.
-  later.length = 0;
   findRow.calls.find(([k]: [string]) => k === "on_mouse_down")[1][1]({}, cx);
   view.render();
-  for (const f of later.splice(0)) f(cx);
+  yield* flush;
   expect([view.input.focused, view.typing]).toEqual([true, true]);
   // Typing filters; the row then says esc clears; esc clears.
   view.input.set_value("main"); view.input.fire("change");
@@ -1699,7 +1631,7 @@ test("the narrow panel draws the filter on its own row at full width; a click an
   el = view.render();
   expect(ids(el)).not.toContain("nf-lens-find");
   expect(view.hitAt({ x: 40, y: logic.TREE_TOP + 5 })).toEqual({ row: view.listed[0] });
-});
+}));
 
 // ---- file type marks (file-icons.ts, shared with the editor's tabs)
 
@@ -1728,16 +1660,16 @@ test("the tree's rows show a file's type mark in place of the generic file mark;
   expect(svgs(drawn)).toContain("mods/files/folder.svg");
 });
 
-test("the search's hits show their type marks too", async () => {
-  world.find = async () => ({ files: [{ path: "src/main.rs", ranges: [[4, 8]], git: null }, { path: "docs/a.pdf", ranges: [[5, 6]], git: null }], scanning: false });
+test("the search's hits show their type marks too", () => run(function* () {
+  world.find = () => ({ files: [{ path: "src/main.rs", ranges: [[4, 8]], git: null }, { path: "docs/a.pdf", ranges: [[5, 6]], git: null }], scanning: false });
   const view = pane({ path: "/repo", slot: "s1" }, TREE);
-  view.query = "a"; view.search(cx); await settle();
+  view.query = "a"; view.search(cx); yield* settle;
   const drawn = drawnRows(view);
   expect(markAt(drawn, "nf-icon-src/main.rs").src).toBe("mods/file-tree/icons/code.svg");
   expect(markAt(drawn, "nf-icon-docs/a.pdf").src).toBe("mods/file-tree/icons/pdf.svg");
   expect(svgs(drawn)).not.toContain("mods/files/file.svg");
-  world.find = async () => ({ files: [], scanning: false });
-});
+  world.find = () => ({ files: [], scanning: false });
+}));
 
 test("a folder's look lists its files with their type marks", () => {
   const view = pane({ path: "/repo", slot: "s1" }, TREE);
@@ -1875,3 +1807,125 @@ test("a row on another machine: copy path names the machine, relative path works
   expect(clipboard.at(-1)).toBe("src/main.rs");
   world.platform = "linux";
 });
+
+
+// ---- the copy's runtime (fx.ts): its reads, watch, timers and loops are runs it ends on close
+
+/** A pane on /w whose programs answer from `answer` (the listing: LIST's kind\0name\0 pairs), read once. */
+function* readPane(answer: (cmd: string, args: string[]) => any) {
+  // The panes before it close: their loops and timers would take its commands and run its programs.
+  yield* t.closeAll;
+  world.exec = answer;
+  world.props = { path: "/w", slot: "rt" };
+  world.panes = [{ pane: "pr", tab: "t1", mod: "file-tree", props: world.props }];
+  const view: any = new Files();
+  view.init.call(view, world.props, cx);
+  yield* settle;
+  return view;
+}
+const listing = (cmd: string, args: string[]) => (cmd === "sh" && args[2] === "files" ? { code: 0, stdout: args[3] === "/w" ? "d\0src\0f\0a.txt\0" : "f\0b.rs\0", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+
+test("a change under the root reads the tree again; closing the pane ends its watch, timers and command loop", () => run(function* () {
+  const view = yield* readPane(listing);
+  expect(view.shown().map((r: any) => r.path)).toEqual(["src", "a.txt"]);
+  expect(view.watched).toBe("/w");
+  world.exec = (cmd: string, args: string[]) => (cmd === "sh" && args[2] === "files" ? { code: 0, stdout: "d\0src\0f\0a.txt\0f\0new.md\0", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+  yield* t.changed("/w", ["/w/new.md"]);
+  yield* settle;
+  expect(view.shown().map((r: any) => r.path)).toEqual(["src", "a.txt", "new.md"]);
+  expect(view.fx.running()).toBeGreaterThan(0);
+  yield* t.close(view);
+  expect(view.fx.running()).toBe(0);
+  // Nothing of it runs on: a change, the poll's time.
+  const before = world.execs.length;
+  yield* t.changed("/w", ["/w/a.txt"]);
+  yield* t.advance(60_000);
+  expect(world.execs.length).toBe(before);
+  world.exec = noExec;
+}));
+
+test("a key command reaches the pane through its loop: keys and look toggle, focus takes the keyboard", () => run(function* () {
+  const view = yield* readPane(listing);
+  yield* t.command("file-tree.keys");
+  yield* settle;
+  expect(view.keysShown).toBe(true);
+  yield* t.command("file-tree.look");
+  yield* settle;
+  expect(view.lookState.on).toBe(true);
+  view.sel = null;
+  yield* t.command("file-tree.focus");
+  yield* settle;
+  expect(view.sel).toBe("src");
+  world.exec = noExec;
+}));
+
+test("a folder that can't be listed says why; git missing leaves the tree without marks", () => run(function* () {
+  const view = yield* readPane((cmd, args) => (cmd === "git" ? (() => { throw new Error("git: not found"); })() : cmd === "sh" && args[2] === "files" ? { code: 1, stdout: "", stderr: "" } : { code: 1, stdout: "", stderr: "" }));
+  expect(view.error).toBe("Cannot list this folder");
+  const ok = yield* readPane((cmd, args) => (cmd === "git" ? (() => { throw new Error("git: not found"); })() : listing(cmd, args)));
+  expect([ok.error, ok.marks.size, ok.branch]).toEqual([null, 0, null]);
+  expect(ok.shown().map((r: any) => r.path)).toEqual(["src", "a.txt"]);
+  const denied = yield* readPane((cmd, args) => (cmd === "sh" && args[2] === "files" ? { code: 1, stdout: "", stderr: "ls: /w: Permission denied\n" } : { code: 1, stdout: "", stderr: "" }));
+  expect(denied.error).toBe("ls: /w: Permission denied");
+  world.exec = noExec;
+}));
+
+test("the Databases mod is offered for a database file once its mod.json is there", () => run(function* () {
+  const db = "/home/me/.config/herdr-app/mods/databases/mod.json";
+  world.files.delete(db);
+  expect((yield* readPane(listing)).dbMod).toBe(false);
+  world.files.set(db, "{}");
+  expect((yield* readPane(listing)).dbMod).toBe(true);
+  world.files.delete(db);
+  world.exec = noExec;
+}));
+
+test("a trash probe that couldn't run asks permanently this time and probes again the next", () => run(function* () {
+  let probes = 0;
+  const view = yield* readPane((cmd, args) => {
+    if (args[2] === "files-trash-probe") { probes++; if (probes === 1) throw new Error("sh: cannot run"); return { code: 0, stdout: "/usr/bin/trash\n", stderr: "" }; }
+    return listing(cmd, args);
+  });
+  view.sel = "a.txt";
+  view.key({ key: "d" }, cx);
+  yield* settle;
+  expect(view.ask).toMatchObject({ path: "a.txt", trash: "" });
+  view.ask = null;
+  view.key({ key: "d" }, cx);
+  yield* settle;
+  expect(view.ask).toMatchObject({ path: "a.txt", trash: "/usr/bin/trash" });
+  expect(probes).toBe(2);
+  view.ask = null;
+  world.exec = noExec;
+}));
+
+test("opened without a folder (mod.open, pane.split {mod}): the shown space's folder and machine; with none, home", () => run(function* () {
+  yield* t.closeAll;
+  world.exec = listing;
+  world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
+  world.panes = [];
+  world.focused = null;
+  // The app's props for each copy: none.
+  world.props = {};
+  const v: any = new Files();
+  v.init.call(v, {}, cx);
+  expect([v.root, v.on]).toEqual(["/proj", null]);
+  world.spaces = [{ active: true, attached: true, folder: "/srv/app", machine: "box", tabs: [{ id: "t1", active: true }] }];
+  world.props = { slot: "x" };
+  const remote: any = new Files();
+  remote.init.call(remote, { slot: "x" }, cx);
+  expect([remote.root, remote.on]).toEqual(["/srv/app", "box"]);
+  world.spaces = [];
+  world.props = {};
+  const bare: any = new Files();
+  bare.init.call(bare, {}, cx);
+  expect(bare.root).toBe("/home/me");
+  // A folder given wins.
+  world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
+  world.props = { folder: "/given", on: null };
+  const given: any = new Files();
+  given.init.call(given, { folder: "/given", on: null }, cx);
+  expect(given.root).toBe("/given");
+  yield* t.closeAll;
+  world.exec = noExec;
+}));

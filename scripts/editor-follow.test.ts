@@ -156,14 +156,14 @@ test("the Markdown viewer follows a move too, its scroll and its back history wi
   const m: any = Object.create(Markdown.prototype);
   const opened: any[] = [];
   Object.assign(m, { path: "/w/docs/a.md", on: null, history: [{ path: "/w/docs/index.md", scrollY: 40 }], seenChange: newestId(sharedNow[CHANGES] ?? []),
-    open(path: string, _cx: any, anchor: any, keep: boolean) { opened.push([path, keep]); this.path = path; } });
+    open(path: string, _anchor: any, keep: boolean) { opened.push([path, keep]); this.path = path; } });
   record("/w/docs", "/w/guide");
-  m.followChanges(cx());
+  m.followChanges();
   expect(opened).toEqual([["/w/guide/a.md", true]]);
   expect(m.history).toEqual([{ path: "/w/guide/index.md", scrollY: 40 }]);
   // Another machine's move: nothing.
   record("/w/guide/a.md", "/w/x.md", "box");
-  m.followChanges(cx());
+  m.followChanges();
   expect(m.path).toBe("/w/guide/a.md");
 });
 

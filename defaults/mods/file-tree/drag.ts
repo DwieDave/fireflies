@@ -2,7 +2,9 @@
 // the row under the pointer, the target folder, unfolding and scrolling while
 // dragging, the drop as one set of moves, the ghost under the pointer.
 
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { redraw } from "@fireflies/kit";
+import { dithered, pick } from "@fireflies/look";
 import { div, svg } from "gpui-kit";
 import type { Context, Element, MouseButtonEvent } from "gpui-kit";
 import type { Theme } from "herdr";
@@ -34,7 +36,7 @@ export function markedRows(v: Files): Row[] {
 export function setOf(v: Files, row: Row | null): Row[] {
   const marked = markedRows(v);
 
-  if (marked.length === 0 || (row?.path && !v.marked.has(row.path) && row.path !== v.sel)) return row?.path !== undefined && row?.path !== "" ? [row] : [];
+  if (marked.length === 0 || (row !== null && row.path !== "" && !v.marked.has(row.path) && row.path !== v.sel)) return row !== null && row.path !== "" ? [row] : [];
 
   const keep = new Set(topLevel(Arr.map(marked, (r) => r.path)));
 
@@ -77,17 +79,17 @@ export function unmark(v: Files): void {
 
 /** Moves the set (absolute paths) into `into`, each tried; what failed is
  *  said afterwards with its reason. Nothing is overwritten. */
-export function moveSet(v: Files, paths: readonly string[], into: string, cx: Context): void {
+export function moveSet(v: Files, paths: readonly string[], into: string): void {
   const items = Arr.filter(topLevel(paths), (p) => parent(p) !== into);
   const why = dropRefusal(topLevel(paths), into);
 
   if (why !== null && why !== "") {
-    v.say(why, cx);
+    v.say(why);
 
     return;
   }
 
-  runSet(v, Arr.map(items, (abs) => ({ abs, args: ["move", abs, join(into, base(abs))], to: join(into, base(abs)) })), cx, (n) => `Moved ${n} ${n === 1 ? "item" : "items"} to ${tilde(into)}`);
+  runSet(v, Arr.map(items, (abs) => ({ abs, args: ["move", abs, join(into, base(abs))], to: join(into, base(abs)) })), (n) => `Moved ${n} ${n === 1 ? "item" : "items"} to ${tilde(into)}`);
 }
 
 /** Where the rows are in the pane (px): under the header, left of a preview at the right, above one at the bottom. */
@@ -158,15 +160,15 @@ export function dragMove(v: Files, at: At, cx: Context): void {
   }
 
   d.at = at;
-  aim(v, d, v.hitAt(at), cx);
-  edgeScroll(v, at, cx);
+  aim(v, d, v.hitAt(at));
+  edgeScroll(v, at);
   cx.notify();
 }
 
 /** The drop target under the pointer: a folder row, or the root below the
  *  rows; lit when the drop is allowed (dropRefusal). A closed folder
  *  unfolds after resting UNFOLD ms under it. */
-export function aim(v: Files, d: Drag, hit: Hit | null, cx: Context): void {
+export function aim(v: Files, d: Drag, hit: Hit | null): void {
   const row = hit !== null && "row" in hit ? hit.row : null;
   const into = hit !== null && "root" in hit ? "" : row?.dir === true ? row.path : null;
 
@@ -187,17 +189,15 @@ export function aim(v: Files, d: Drag, hit: Hit | null, cx: Context): void {
   d.moving = Arr.filter(d.paths, (p) => dirOf(p) !== into);
 
   if (into !== "" && row !== null && row.head !== true && !v.folders.has(into)) {
-    cx.timer.after(UNFOLD, (cx) => {
-      if (v.drag?.into === into && !v.folders.has(into)) {
-        v.toggle(into, cx);
-        cx.notify();
-      }
-    });
+    // Aiming elsewhere meanwhile replaces this wait.
+    v.fx?.run(Effect.andThen(Effect.sleep(UNFOLD), Effect.sync(() => {
+      if (v.drag?.into === into && !v.folders.has(into)) v.toggle(into, null);
+    })), { key: "unfold" });
   }
 }
 
 /** Near the rows' top or bottom edge, the list scrolls a row at a time while the drag stays there. */
-export function edgeScroll(v: Files, at: At, cx: Context): void {
+export function edgeScroll(v: Files, at: At): void {
   const box = treeBox(v);
   const dir = at.y < box.top + EDGE ? -1 : at.y > box.bottom - EDGE ? 1 : 0;
 
@@ -207,10 +207,11 @@ export function edgeScroll(v: Files, at: At, cx: Context): void {
 
   if (dir === 0) return;
 
-  const step = (cx: Context): void => {
+  /** One row further, while the drag stays at this edge: false once it left. */
+  const step = Effect.sync(() => {
     const d = v.drag;
 
-    if (d === null || v.edging !== dir) return;
+    if (d === null || v.edging !== dir) return false;
 
     const first = Math.floor(scrolled(v) / ROW_H);
     const shown = Math.max(1, Math.floor((box.bottom - box.top) / ROW_H) - 1);
@@ -218,16 +219,21 @@ export function edgeScroll(v: Files, at: At, cx: Context): void {
 
     if (to >= 0 && to < v.listed.length) v.scroll?.scroll_to_item(to);
 
-    aim(v, d, v.hitAt(d.at), cx);
-    cx.notify();
-    cx.timer.after(90, step);
-  };
+    aim(v, d, v.hitAt(d.at));
 
-  step(cx);
+    return true;
+  });
+
+  v.fx?.run(Effect.gen(function* () {
+    while (yield* step) {
+      yield* redraw;
+      yield* Effect.sleep(90);
+    }
+  }), { key: "edge" });
 }
 
 /** The release: an allowed drop moves the dragged rows into the target; anything else cancels. */
-export function dragEnd(v: Files, cx: Context): boolean {
+export function dragEnd(v: Files): boolean {
   const d = v.drag;
 
   v.press = null;
@@ -244,8 +250,8 @@ export function dragEnd(v: Files, cx: Context): boolean {
   if (only !== undefined) {
     const src = absOf(v, only);
 
-    moveEntry(v, src, join(into, base(src)), only, cx, "Moved to");
-  } else v.moveSet(Arr.map(d.paths, (p) => absOf(v, p)), into, cx);
+    moveEntry(v, src, join(into, base(src)), only, "Moved to");
+  } else v.moveSet(Arr.map(d.paths, (p) => absOf(v, p)), into);
 
   return true;
 }
@@ -259,33 +265,36 @@ export function cancelDrag(v: Files): void {
 
 /** Runs the set's operations one by one: what worked is recorded and
  *  forgotten in the tree; failures are listed once all are tried. */
-export function runSet(v: Files, ops: readonly SetOp[], cx: Context, said: (n: number) => string): void {
-  cx.spawn(async (cx) => {
+export function runSet(v: Files, ops: readonly SetOp[], said: (n: number) => string): void {
+  v.fx?.run(Effect.gen(function* () {
     const done: SetOp[] = [];
     const failed: string[] = [];
 
     for (const op of ops) {
-      const r = await runOp(v, op.args);
+      const r = yield* runOp(v, op.args);
 
       if (r.code === 0) done.push(op);
-      else failed.push(`“${base(op.abs)}”: ${Str.replace(/^“[^”]*” /, "")(why(v, r, base(op.abs)))}`);
+      else failed.push(`“${base(op.abs)}”: ${Str.replace(/^“[^”]*” /, "")(why(r, base(op.abs)))}`);
     }
 
     recordChanges(v, Arr.map(done, (op) => ({ from: op.abs, to: op.to })));
 
-    for (const op of done) forget(v, relTo(v.root, op.abs), op.to !== null && op.to !== "" ? relTo(v.root, op.to) || null : null, op.abs);
+    for (const op of done) {
+      const to = op.to !== null && op.to !== "" ? relTo(v.root, op.to) : null;
+
+      forget(v, relTo(v.root, op.abs), to !== null && to !== "" ? to : null, op.abs);
+    }
 
     v.unmark();
 
     const ok = said(done.length);
 
-    v.say(failed.length !== 0 ? `${ok}; ${failed.length} failed: ${Arr.join(failed, " · ")}` : ok, cx, { error: failed.length > 0 });
+    v.say(failed.length !== 0 ? `${ok}; ${failed.length} failed: ${Arr.join(failed, " · ")}` : ok, { error: failed.length > 0 });
 
-    if ((Str.trim(v.query)) !== "") v.search(cx);
+    if ((Str.trim(v.query)) !== "") v.search(null);
 
-    v.refresh(cx);
-    cx.notify();
-  });
+    v.refresh();
+  }));
 }
 
 /** What a drag carries, as said: the name, or how many (over a target: how many it would move). */
@@ -304,7 +313,8 @@ export function ghost(v: Files, t: Theme, d: Drag): Element {
   const y = d.at.y + 10;
 
   return h_flex().id("nf-ghost").absolute().left(x).top(y).max_w(200).h(20).px(8).gap(6).items_center().text_size(11)
-    .bg(t.background).border_1().border_color(d.ok ? t.accent : t.muted)
+    .bg(pick(t.background, t.popover)).border_1().border_color(d.ok ? t.accent : t.muted)
+    .when(!dithered(), (el) => el.rounded(6))
     .child(svg(`mods/files/${n === 1 && (rowAt(v, first)?.dir) !== true ? "file" : "folder"}.svg`).relative().size(11).flex_none().text_color(d.ok ? t.accent : t.dim))
     .child(div().min_w(0).truncate().text_color(d.ok ? t.foreground : t.muted).child(n === 1 ? base(first) : `${n} items`));
 }
@@ -356,7 +366,7 @@ export function withPointer(v: Files, el: Element): Element {
       .on_mouse_up("left", (_e, cx) => {
         const ended = endDivider(v);
 
-        if (dragEnd(v, cx) || ended) cx.notify();
+        if (dragEnd(v) || ended) cx.notify();
       })
       .on_hover((over, cx) => {
         if (over) return;

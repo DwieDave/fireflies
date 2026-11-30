@@ -147,8 +147,8 @@ export function pickerPanel(v: GitHub, t: Theme): Element {
       .child(div().truncate().text_color(i === p.at ? t.foreground : t.muted).child(r.label))
       .when(Boolean(r.sub), (el) => el.child(div().truncate().text_size(10).text_color(t.dim).child(r.sub ?? "")))));
 
-  // A right-click's: at the press (flipped near the body's edges: menu-place.ts), narrower; else
-  // in the middle.
+  // A right-click's at the press, a key's beside the row or card it was opened for (flipped near
+  // the body's edges: menu-place.ts), narrower; else in the middle.
   const near = p.near ?? null;
   const w = near === null ? 560 : 380;
   const h = Math.min(420, 14 + 8 + Arr.reduce(p.rows, 0, (n, r) => n + rowHeight(r)));

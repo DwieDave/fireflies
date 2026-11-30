@@ -49,7 +49,7 @@ Files several of you append to, and how they merge: the justfile's `effect_sourc
 
 ## Reporting, mod by mod
 
-When a mod is finished: `git merge integrate`, resolve as above, run the whole bar again, commit, then send your line to <orchestrator> and carry on with the next mod while it is merged. Your bar, on top of the rules below: `cargo test --locked --test mods_typescript` (the Effect lint and the size limits as cargo runs them; export the zig PATH and MACOSX_DEPLOYMENT_TARGET first), because two files slipped past the bun-only bar last week.
+When a mod is finished: `git merge integrate`, resolve as above, run the whole bar again, commit, then send your line to <orchestrator> and carry on with the next mod while it is merged. Your bar, on top of the rules below: `cargo test --locked --test mods_typescript` (the Effect lint and the size limits as cargo runs them; export the zig PATH and MACOSX_DEPLOYMENT_TARGET first), because two files slipped past the bun-only bar last week; and `cargo test --locked --bin herdr-app render_tests` with `TMPDIR=/private/tmp/claude-501/t/` (after `mkdir -p`), because a converted mod that runs a program during its first draw meets "unexpected exec" in shipped_initial_descriptions (finder did, 2026-11-30). Prefer no program run in the first draw; if a probe must stay, its answer goes beside the others near src/mods/render_tests.rs:300 (test code only, flagged as a core change in your report).
 
 ## Done means, per mod
 

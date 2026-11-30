@@ -201,12 +201,16 @@ test("git: ? opens the keys overview, ? or esc closes it (its rows run as a menu
 test("picture in picture: ? opens the overview in a popup (the video is native), ? or esc closes it", async () => {
   const m = await import("../defaults/mods/pip/main.ts");
   opened.length = 0;
-  const v: any = surface(m.default, ["command", "openKeys"], { menu: null });
+  // Copies as the app makes them: their actions run on their runtime.
+  const made = () => ({ focus_handle: () => ({ focus() {}, is_focused: () => false }), notify() {}, stop_propagation() {}, timer: { after: () => ({ cancel() {} }), every() {} } });
+  const v: any = new m.default();
+  v.init(undefined, made());
   v.command("keys");
   expect(opened.at(-1)).toMatchObject({ mod: "pip", kind: "popup", props: { keys: true } });
   // As the app opens it: its props carry the overlay's id, which closing it names.
   propsNow = { keys: true, overlay: "o-keys" };
-  const k: any = surface(m.default, ["renderKeys"], { handle: { focus() {} } });
+  const k: any = new m.default();
+  k.init(undefined, made());
   const root = k.renderKeys(theme);
   expect(texts(root)[0]).toBe("KEYS");
   for (const e of [QUESTION, ESC]) {

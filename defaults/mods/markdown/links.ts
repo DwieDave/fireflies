@@ -3,6 +3,8 @@
 // imports: scripts/markdown.test.ts checks them.
 
 import type { Block } from "@fireflies/markdown";
+import { Array as Arr, Option, String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 /** A link as read: its text and where it goes. */
 export interface TextLink {
@@ -18,21 +20,21 @@ const DEF = /^ {0,3}\[([^\]]+)\]:[ \t]*<?([^\s>]+)>?/;
 
 // One pass, earliest match first: an image (skipped), [text](url "title"),
 // [text][ref] / [text][], <scheme:...>, a bare web address, [ref].
-const LINK = new RegExp([
+const LINK = new RegExp(Arr.join([
   /!\[[^\]]*\]\([^)]*\)/.source,
   /\[((?:[^\]\\]|\\.)+)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/.source,
   /\[((?:[^\]\\]|\\.)+)\]\[([^\]]*)\]/.source,
   /<((?:https?|mailto|ftp):[^>\s]+)>/.source,
   /\b((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,;:!?'"*_~])/.source,
   /\[((?:[^\]\\]|\\.)+)\]/.source,
-].join("|"), "gi");
+], "|"), "gi");
 
 /** Link text as read: marks and escapes dropped. */
-const plain = (s: string): string => s.replace(/\\(.)/g, "$1").replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
+const plain = (s: string): string => Str.trim(Str.replace(/\s+/g, " ")(Str.replace(/[*_`~]/g, "")(Str.replace(/\\(.)/g, "$1")(s))));
 
 /** `[{ text, href }]` in the order they read; code (fenced and `inline`) holds none. */
 export function linksOf(text: string): TextLink[] {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const lines = Str.split(Str.replace(/\r\n?/g, "\n")(text), "\n");
   const defs = new Map<string, string>();
   const prose: string[] = [];
   let fence: string | null = null;
@@ -57,32 +59,33 @@ export function linksOf(text: string): TextLink[] {
     const target = d?.[2];
 
     if (name !== undefined && target !== undefined) {
-      const key = name.toLowerCase();
+      const key = Str.toLowerCase(name);
 
       if (!defs.has(key)) defs.set(key, target);
 
       continue;
     }
 
-    prose.push(line.replace(/(`+)[\s\S]*?\1/g, (m) => " ".repeat(m.length)));
+    prose.push(replaceWith(/(`+)[\s\S]*?\1/g, (m) => Str.repeat(m[0].length)(" "))(line));
   }
 
   const out: TextLink[] = [];
 
-  for (const m of prose.join("\n").matchAll(LINK)) {
+  for (const m of Str.matchAll(LINK)(Arr.join(prose, "\n"))) {
     const [, inline, url, refText, ref, auto, bare, short] = m;
 
     if (inline !== undefined && url !== undefined) out.push({ text: plain(inline), href: url });
     else if (refText !== undefined) {
-      const href = defs.get((ref || refText).toLowerCase());
+      // [text][] names itself.
+      const href = defs.get(Str.toLowerCase(ref === undefined || ref === "" ? refText : ref));
 
-      if (href) out.push({ text: plain(refText), href });
+      if (href !== undefined && href !== "") out.push({ text: plain(refText), href });
     } else if (auto !== undefined) out.push({ text: auto, href: auto });
     else if (bare !== undefined) out.push({ text: bare, href: /^www\./i.test(bare) ? `https://${bare}` : bare });
     else if (short !== undefined) {
-      const href = defs.get(short.toLowerCase());
+      const href = defs.get(Str.toLowerCase(short));
 
-      if (href) out.push({ text: plain(short), href });
+      if (href !== undefined && href !== "") out.push({ text: plain(short), href });
     }
   }
 
@@ -96,9 +99,9 @@ function textOf(p: Block): string {
     case "callout":
       return p.text;
     case "tasks":
-      return p.items.map((x) => x.text).join("\n");
+      return Arr.join(Arr.map(p.items, (x) => x.text), "\n");
     case "footnotes":
-      return p.notes.map((x) => x.text).join("\n");
+      return Arr.join(Arr.map(p.notes, (x) => x.text), "\n");
     case "images":
       return "";
   }
@@ -108,9 +111,9 @@ function textOf(p: Block): string {
  *  block's index: `{ text, href, part, image? }`. A line of images gives one
  *  entry per image. */
 export function documentLinks(parts: readonly Block[]): DocLink[] {
-  return parts.flatMap((p, part): DocLink[] => (p.kind === "images"
-    ? p.images.map((img) => ({ text: img.alt || img.src, href: img.src, part, image: true }))
-    : linksOf(textOf(p)).map((l) => ({ ...l, part }))));
+  return Arr.flatMap(parts, (p, part): DocLink[] => (p.kind === "images"
+    ? Arr.map(p.images, (img) => ({ text: img.alt || img.src, href: img.src, part, image: true }))
+    : Arr.map(linksOf(textOf(p)), (l) => ({ ...l, part }))));
 }
 
 /** The index of the last item of `list` that `test` holds for, else -1. */
@@ -128,10 +131,10 @@ export function lastIndex<T>(list: readonly T[], test: (item: T) => boolean): nu
  *  in or after block `from`; going up, the last one in or before it), `dir`
  *  ±1, wrapping round. */
 export function nextLink(links: readonly DocLink[], at: number | null, dir: number, from = 0): number | null {
-  if (!links.length) return null;
+  if (links.length === 0) return null;
 
   if (at === null || at < 0 || at >= links.length) {
-    const i = dir > 0 ? links.findIndex((l) => l.part >= from) : lastIndex(links, (l) => l.part <= from);
+    const i = dir > 0 ? Option.getOrElse(Arr.findFirstIndex(links, (l) => l.part >= from), () => -1) : lastIndex(links, (l) => l.part <= from);
 
     if (i >= 0) return i;
 
@@ -144,15 +147,22 @@ export function nextLink(links: readonly DocLink[], at: number | null, dir: numb
 /** A block's heading anchor, when it starts with a heading. */
 export const anchorOf = (p: Block | undefined): string | undefined => (p?.kind === "md" ? p.anchor : undefined);
 
+/** A block that starts with a heading (an anchor to scroll to). */
+const isHeading = (p: Block | undefined): boolean => {
+  const a = anchorOf(p);
+
+  return a !== undefined && a !== "";
+};
+
 /** The heading block after (dir 1) or before (-1) block `at`, or null. */
 export function nextHeading(parts: readonly Block[], at: number, dir: number): number | null {
   if (dir > 0) {
-    for (let i = at + 1; i < parts.length; i++) if (anchorOf(parts[i])) return i;
+    for (let i = at + 1; i < parts.length; i++) if (isHeading(parts[i])) return i;
 
     return null;
   }
 
-  for (let i = at - 1; i >= 0; i--) if (anchorOf(parts[i])) return i;
+  for (let i = at - 1; i >= 0; i--) if (isHeading(parts[i])) return i;
 
   return null;
 }
