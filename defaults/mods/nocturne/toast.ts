@@ -18,22 +18,24 @@ import { div, svg, image } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
-import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
-import { isBoolean, isNumber, isString, nullable, object, readSharedList, sharedKey, sharedListKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { argsOf, commandOf, isStoredCommand, storedCommand } from "./guards.ts";
-import type { Command } from "./guards.ts";
+import { props, closeOverlay, run, theme, setShared } from "herdr";
 import { ART, dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { sharedKey, listOf } from "@fireflies/kit";
+import { StoredCommandSchema, commandOf, storedCommand, argsOf } from "./schemas.ts";
+import type { Command } from "./schemas.ts";
+import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 // The level's theme color: the same words the fireflies use for status.
 const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = new Map([["error", "blocked"], ["warning", "working"], ["success", "done"], ["info", "accent"]]);
 
 /** The props a toast is opened with: the notification (Fireflies' notify()); its level is
  *  info, success, warning or error (another reads as info). */
-const isToastProps = object({}, {
-  title: isString, body: isString, level: isString, icon: isString, action: nullable(isStoredCommand), overlay: isString, fitHeight: isBoolean,
-});
+const ToastPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), body: Schema.optionalKey(Schema.String), level: Schema.optionalKey(Schema.String), icon: Schema.optionalKey(Schema.String), action: Schema.optionalKey(Schema.NullOr(StoredCommandSchema)), overlay: Schema.optionalKey(Schema.String), fitHeight: Schema.optionalKey(Schema.Boolean) });
+
+const isToastProps = Schema.is(ToastPropsSchema);
 
 /** A toast's notification, as the mod reads it: its action a command. */
 export interface ToastProps {
@@ -48,10 +50,10 @@ export interface ToastProps {
 }
 
 /** A toast's props, read. */
-function toastOf(p: Guarded<typeof isToastProps>): ToastProps {
+function toastOf(p: typeof ToastPropsSchema.Type): ToastProps {
   const { action, ...rest } = p;
 
-  return { ...rest, action: action ? commandOf(action) : null };
+  return { ...rest, action: action != null ? commandOf(action) : null };
 }
 
 /** This toast's props, proven (else none). */
@@ -63,17 +65,17 @@ const toastProps = (): ToastProps => {
 
 // notifications' items and the request its overview opens on.
 /** An item of the notifications mod (its model.ts), as far as a toast reads it. */
-const isItem = object({ address: isString, type: isString }, { title: nullable(isString), line: nullable(isString) });
+const ItemSchema = Schema.Struct({ address: Schema.String, type: Schema.String, title: Schema.optionalKey(Schema.NullOr(Schema.String)), line: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
-type Item = Guarded<typeof isItem>;
+type Item = typeof ItemSchema.Type;
 
-const ITEMS = sharedListKey("notifications.items", isItem);
-const OPEN = sharedKey("notifications.open", object({ terminal: isString, at: isNumber }));
+const ITEMS = sharedKey("notifications.items", listOf(ItemSchema));
+const OPEN = sharedKey("notifications.open", Schema.Struct({ terminal: Schema.String, at: Schema.Finite }));
 
 /** shared() key: the toasts on screen, [{ overlay, action, at }], newest last. */
 export const TOASTS = "nocturne.toasts";
 
-const isListed = object({ overlay: isString, at: isNumber }, { action: nullable(isStoredCommand) });
+const ListedSchema = Schema.Struct({ overlay: Schema.String, at: Schema.Finite, action: Schema.optionalKey(Schema.NullOr(StoredCommandSchema)) });
 
 /** A toast on screen: its overlay, its action, when it came. */
 interface Listed {
@@ -82,24 +84,24 @@ interface Listed {
   readonly at: number;
 }
 
-const TOASTS_KEY = sharedListKey(TOASTS, isListed);
+const TOASTS_KEY = sharedKey(TOASTS, listOf(ListedSchema));
 
 // A toast that went without saying so (the app quit) is forgotten after this.
 const STALE = 10 * 60_000;
 
-const listed = (): Listed[] => readSharedList(shared, TOASTS_KEY).flatMap((x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action ? commandOf(x.action) : null }] : []));
-const store = (list: readonly Listed[]) => setShared(TOASTS, list.map((x) => ({ overlay: x.overlay, action: x.action ? storedCommand(x.action) : null, at: x.at })));
+const listed = (): Listed[] => Arr.flatMap(readNow(TOASTS_KEY, []), (x) => (nowMs() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
+const store = (list: readonly Listed[]) => setShared(TOASTS, Arr.map(list, (x) => ({ overlay: x.overlay, action: x.action != null ? storedCommand(x.action) : null, at: x.at })));
 
 /** What a click on a toast does: its request's overview, else its action; then it goes. */
 export function act(p: Pick<ToastProps, "action" | "overlay">): void {
   const ask = request(p);
 
-  if (ask) {
-    writeShared(setShared, OPEN, { terminal: ask.address, at: Date.now() });
+  if (ask != null) {
+    writeNow(OPEN, { terminal: ask.address, at: nowMs() });
     run("notifications.open");
-  } else if (p.action?.name) run(p.action.name, argsOf(p.action));
+  } else if (p.action?.name != null && p.action?.name !== "") run(p.action.name, argsOf(p.action));
 
-  if (p.overlay) closeOverlay(p.overlay);
+  if (p.overlay != null && p.overlay !== "") closeOverlay(p.overlay);
 }
 
 /** nocturne.toast (run the newest toast's action) and nocturne.toast-close /
@@ -107,9 +109,9 @@ export function act(p: Pick<ToastProps, "action" | "overlay">): void {
 export function toastKey(command: string): boolean {
   const last = listed().at(-1);
 
-  if (!last) return false;
+  if (last == null) return false;
 
-  store(listed().filter((x) => x.overlay !== last.overlay));
+  store(Arr.filter(listed(), (x) => x.overlay !== last.overlay));
 
   if (command === "toast") act(last);
   else closeOverlay(last.overlay);
@@ -125,23 +127,23 @@ function request(p: Pick<ToastProps, "action">): Item | null {
 
   const terminal = action.args?.get("terminal");
 
-  return readSharedList(shared, ITEMS).find((x) => x.address === terminal && x.type !== "other") ?? null;
+  return Option.getOrNull(Arr.findFirst(readNow(ITEMS, []), (x) => x.address === terminal && x.type !== "other"));
 }
 
 export default class Toast {
   init(raw: Props | undefined): void {
     const overlay = isToastProps(raw) ? raw.overlay : undefined;
 
-    if (!overlay) return;
+    if (overlay == null || overlay === "") return;
 
-    store([...listed().filter((x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: Date.now() }]);
+    store([...Arr.filter(listed(), (x) => x.overlay !== overlay), { overlay, action: isToastProps(raw) ? toastOf(raw).action : null, at: nowMs() }]);
   }
 
   /** The toast is going (timed out, clicked, dismissed): off the list. */
   closing(): void {
     const id = toastProps().overlay;
 
-    if (listed().some((x) => x.overlay === id)) store(listed().filter((x) => x.overlay !== id));
+    if (Arr.some(listed(), (x) => x.overlay === id)) store(Arr.filter(listed(), (x) => x.overlay !== id));
   }
 
   render(): Element {
@@ -151,7 +153,7 @@ export default class Toast {
     const color = t[COLOR.get(p.level ?? "") ?? "accent"];
     const urgent = p.level === "error" || p.level === "warning";
 
-    const mark = p.icon
+    const mark = p.icon != null && p.icon !== ""
       ? image(p.icon).size(16).flex_none()
       : svg(`${ART}/pip.svg`).size(8).flex_none().text_color(color)
         .when(urgent, (el) => el.loop("opacity", { from: 0.25, to: 1, period: p.level === "error" ? 700 : 1400, easing: "linear" }));
@@ -159,7 +161,7 @@ export default class Toast {
     const line = ask?.line ?? p.body;
     // Sized to its text (fitHeight): every line shows; else one line each, cut off.
     const fit = p.fitHeight === true;
-    const text = (value: string) => (fit ? div().child(value) : div().truncate().child(value.split("\n", 1)[0] ?? ""));
+    const text = (value: string) => (fit ? div().child(value) : div().truncate().child(Str.split(value, "\n")[0]));
 
     return h_flex().id("nocturne-toast").relative().bg(t.background).border(1).border_color(edge(t))
       .when(fit, (el) => el.w_full().min_h(70).flex_none().pl(6))

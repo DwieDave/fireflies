@@ -17,21 +17,22 @@
 import { div, svg } from "gpui-kit";
 import type { AsyncContext, ClickEvent, Color, Context, Element, MouseButtonEvent, Size } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { spaces, panes, run, shared, setShared } from "herdr";
+import { spaces, panes, run } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
-import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, String as Str, Schema } from "effect";
 import { localTime, redraw } from "@fireflies/kit";
 import type { ViewFx } from "@fireflies/kit";
 import { toast } from "@fireflies/kit/live";
-import { isBoolean, readShared, sharedKey, writeShared } from "./guard.ts";
 import { ART, dither, eyebrow, navRow, navRing } from "./kit.ts";
 import type { Nav } from "./nav.ts";
 import { runtime } from "./fx.ts";
 import { PROVIDERS, provider, pickProvider, lastUsage, usageNote, refreshUsage, windowName } from "@fireflies/usage-limits";
 import type { ProviderId, Usage, UsageServices, UsageWindow } from "@fireflies/usage-limits";
 import { edge } from "@fireflies/tones";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
-const FOLDED = sharedKey("nocturne.usageFolded", isBoolean);
+const FOLDED = sharedKey("nocturne.usageFolded", Schema.Boolean);
 const TICK = "30 seconds";
 
 /** The first read, this long after the section first draws. */
@@ -138,7 +139,7 @@ export class UsageSection {
   }
 
   get folded(): boolean {
-    return readShared(shared, FOLDED, false);
+    return readNow(FOLDED, false);
   }
 
   /** The path: what's used in the tone of how close the limit is, and the plus where the clock is. */
@@ -257,7 +258,7 @@ export class UsageSection {
     const note = runtime.now(usageNote());
     const who = runtime.now(provider);
     const folded = this.folded;
-    const fold = () => writeShared(setShared, FOLDED, !folded);
+    const fold = () => writeNow(FOLDED, !folded);
     const foldOn = nav?.("usage-fold", "usage", { go: fold }) ?? false;
     const nums = d === null ? "" : Arr.join(Arr.flatMap([d.session, d.week], (w) => (w === null ? [] : [`${left(w)}%`])), " · ");
 

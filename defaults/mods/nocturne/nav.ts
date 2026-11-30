@@ -8,17 +8,20 @@
 // (move, moveSection, moveRow) and acts on the verb itself.
 
 import type { Context, KeyEvent } from "gpui-kit";
-import { arrayOf, isBoolean, isNumber, isString, literal, nullable, object, sharedKey } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
 
 /** shared() key: where the tab strip's cursor is when it's outside the strip,
  *  so that copy draws the ring: { region: "head" | "parked" | "bell" | "new", pane?, item }. */
 export const CURSOR = "nocturne.chrome";
 
 /** The strip's cursor outside it (CURSOR): which row ("head", "parked"), the bell or "+ new", on which pane, on which control. */
-export const CURSOR_KEY = sharedKey(CURSOR, nullable(object({ region: literal("head", "parked", "bell", "new") }, { pane: nullable(isString), item: nullable(isString) })));
+export const CURSOR_KEY = sharedKey(CURSOR, Schema.NullOr(Schema.Struct({ region: Schema.Literals(["head", "parked", "bell", "new"]), pane: Schema.optionalKey(Schema.NullOr(Schema.String)), item: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
 
-export type ChromeCursor = NonNullable<Guarded<typeof CURSOR_KEY.guard>>;
+export type ChromeCursor = NonNullable<typeof CURSOR_KEY.schema.Type>;
+
+/** The same cursor (the strip writes CURSOR only when it moved). */
+export const sameCursor = Schema.toEquivalence(CURSOR_KEY.schema);
 
 /** A block of the layout tree (layout()), as far as Nocturne reads it. */
 export interface LayoutNode {
@@ -30,20 +33,26 @@ export interface LayoutNode {
 }
 
 /** layout()'s tree: every node with the fields above right where they're there. */
-export function isLayoutNode(value: unknown): value is LayoutNode {
-  return object({}, { id: isString, hidden: isBoolean, content: object({}, { mod: isString, props: object({}, { role: isString }) }), size: object({}, { px: isNumber }), children: arrayOf(isLayoutNode) })(value);
-}
+export const LayoutNodeSchema: Schema.Codec<LayoutNode> = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  content: Schema.optionalKey(Schema.Struct({ mod: Schema.optionalKey(Schema.String), props: Schema.optionalKey(Schema.Struct({ role: Schema.optionalKey(Schema.String) })) })),
+  size: Schema.optionalKey(Schema.Struct({ px: Schema.optionalKey(Schema.Finite) })),
+  children: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<LayoutNode> => LayoutNodeSchema))),
+});
+
+export const isLayoutNode = Schema.is(LayoutNodeSchema);
 
 /** The layout block showing nocturne with `role` (sky, tabs), from layout(). */
 export function blockOf(node: LayoutNode | null | undefined, role: string): string | null {
-  if (!node) return null;
+  if (node == null) return null;
 
   if (node.content?.mod === "nocturne" && node.content.props?.role === role) return node.id ?? null;
 
   for (const c of node.children ?? []) {
     const f = blockOf(c, role);
 
-    if (f) return f;
+    if (f != null && f !== "") return f;
   }
 
   return null;
@@ -51,11 +60,11 @@ export function blockOf(node: LayoutNode | null | undefined, role: string): stri
 
 /** A shown layout block in `node` (layout()) shows `mod`. */
 export function hasMod(node: LayoutNode | null | undefined, mod: string): boolean {
-  if (!node || node.hidden) return false;
+  if (node == null || node.hidden === true) return false;
 
   if (node.content?.mod === mod) return true;
 
-  return (node.children ?? []).some((c) => hasMod(c, mod));
+  return Arr.some((node.children ?? []), (c) => hasMod(c, mod));
 }
 
 /** What a key does in the chrome. */
@@ -84,7 +93,7 @@ const COMMON: readonly (readonly [string, Verb])[] = [
 
 /** The sidebar's own verbs on top of COMMON (h / ← lead nowhere there: the sidebar is the leftmost block). */
 export const SIDEBAR_KEYS: Keymap = new Map([
-  ...COMMON.filter(([k]) => k !== "left" && k !== "h"),
+  ...Arr.filter(COMMON, ([k]) => k !== "left" && k !== "h"),
   ["n", "new"], ["f", "folder"], ["d", "delete"], ["t", "tab"], ["w", "worktree"], ["p", "pin"], ["J", "pin-down"], ["K", "pin-up"],
 ]);
 
@@ -111,10 +120,10 @@ export interface NavActs {
 export type Nav = (id: string, sec: string, acts?: NavActs) => boolean;
 
 /** A ? list's line: [keys, what]. */
-export type HelpLine = readonly [string, string];
+export type HelpLine = typeof HelpLineSchema.Type;
 
 /** A ? list's line, as handed on in a dialog's props. */
-export const isHelpLine = (value: unknown): value is HelpLine => Array.isArray(value) && value.length === 2 && isString(value[0]) && isString(value[1]);
+export const HelpLineSchema = Schema.Tuple([Schema.String, Schema.String]);
 
 // The ? lists: [keys, what] per line, every key its keymap takes, ? keys last.
 // The keys dialog (screens.ts, keymap.ts) shows them too.
@@ -170,21 +179,21 @@ export function keyVerb(e: Pick<KeyEvent, "key" | "key_char" | "modifiers">, key
 
   if (m.control || m.platform || m.alt) return null;
 
-  const typed = e.key_char && e.key_char.length === 1 && e.key_char !== " " ? e.key_char : null;
+  const typed = e.key_char != null && e.key_char !== "" && e.key_char.length === 1 && e.key_char !== " " ? e.key_char : null;
   const key = e.key;
   // Named keys first (shift-tab, shift-f10), then what the key types (?, J, .).
   const named = m.shift ? `shift-${key}` : key;
   const byName = keymap.get(named);
 
-  if (byName && (named.length > 1 || !typed)) return byName;
+  if (byName != null && (named.length > 1 || typed == null || typed === "")) return byName;
 
-  const byChar = typed ? keymap.get(typed) : undefined;
+  const byChar = typed != null && typed !== "" ? keymap.get(typed) : undefined;
 
-  if (byChar) return byChar;
+  if (byChar != null) return byChar;
 
   const plain = m.shift ? undefined : keymap.get(key);
 
-  if (plain) return plain;
+  if (plain != null) return plain;
 
   return (typed && DIGITS.get(typed)) || null;
 }
@@ -196,26 +205,26 @@ interface Item {
 
 /** The id `d` steps from `cursor` in `items` ([{ id }]), held at the ends. Unknown cursor: the first. */
 export function move(items: readonly Item[], cursor: string | null, d: number): string | null {
-  const i = items.findIndex((x) => x.id === cursor);
+  const i = Option.getOrElse(Arr.findFirstIndex(items, (x) => x.id === cursor), () => -1);
 
   return items[i < 0 ? 0 : Math.max(0, Math.min(items.length - 1, i + d))]?.id ?? null;
 }
 
 /** Tab / shift-tab: the first item of the next / previous section (`sec`), wrapping. */
 export function moveSection(items: readonly (Item & { readonly sec: string })[], cursor: string | null, d: number): string | null {
-  if (!items.length) return null;
+  if (items.length === 0) return null;
 
-  const secs = [...new Set(items.map((x) => x.sec))];
-  const at = items.find((x) => x.id === cursor)?.sec;
+  const secs = [...new Set(Arr.map(items, (x) => x.sec))];
+  const at = Option.getOrUndefined(Arr.findFirst(items, (x) => x.id === cursor))?.sec;
   const i = at === undefined ? -1 : secs.indexOf(at);
   const next = secs[i < 0 ? 0 : (i + d + secs.length) % secs.length];
 
-  return items.find((x) => x.sec === next)?.id ?? null;
+  return Option.getOrUndefined(Arr.findFirst(items, (x) => x.sec === next))?.id ?? null;
 }
 
 /** The cursor kept on a live item: the same id, else the nearest by index, else the first. */
 export function keep(items: readonly Item[], cursor: string | null, lastIndex = 0): string | null {
-  if (items.some((x) => x.id === cursor)) return cursor;
+  if (Arr.some(items, (x) => x.id === cursor)) return cursor;
 
   return items[Math.max(0, Math.min(items.length - 1, lastIndex))]?.id ?? null;
 }

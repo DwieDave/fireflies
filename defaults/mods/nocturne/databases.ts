@@ -17,36 +17,36 @@
 // "sslmode" how it asks for TLS (libpq's names: "disable" … "verify-full"; the databases mod
 // refuses another).
 
-import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
-import { isBoolean, isNumber, isString, literal, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
+import { openOverlay, closeOverlay, run } from "herdr";
 import { here } from "./panels.ts";
+import { String as Str, Schema, Option } from "effect";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
-const WINDOW = sharedKey("databases.window", nullable(object({ id: isString }, { beat: isNumber })));
+const WINDOW = sharedKey("databases.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
 const FRESH = 10000;
 
 /** Where a cluster keeps the password (the databases mod's kube.ts guard, copied: a place, never a value). */
-const isKubeSource = object({ from: literal("kubernetes"), context: isString, namespace: isString, name: isString, key: isString }, {
-  userKey: isString, databaseKey: isString, kubectl: isString,
-});
+const KubeSourceSchema = Schema.Struct({ from: Schema.Literal("kubernetes"), context: Schema.String, namespace: Schema.String, name: Schema.String, key: Schema.String, userKey: Schema.optionalKey(Schema.String), databaseKey: Schema.optionalKey(Schema.String), kubectl: Schema.optionalKey(Schema.String) });
 
 /** The port-forward a connection came from (the databases mod's kube.ts guard, copied: nothing secret). */
-const isKubeForward = object({ context: isString, namespace: isString, target: isString, remote: isNumber, local: isNumber }, { kubectl: isString });
+const KubeForwardSchema = Schema.Struct({ context: Schema.String, namespace: Schema.String, target: Schema.String, remote: Schema.Finite, local: Schema.Finite, kubectl: Schema.optionalKey(Schema.String) });
 
 /** A connection another mod sends (the databases mod's own guard, copied: no secret in it). */
-export const isConnectArgs = object({ kind: literal("postgres", "mysql", "sqlite", "libsql") }, {
-  name: isString, host: isString, port: isNumber, database: isString, user: isString, path: isString, url: isString, readonly: isBoolean, from: isString,
-  secret: isKubeSource, forward: isKubeForward, sslmode: isString, as: literal("pane", "tab", "window"),
-});
+export const ConnectArgsSchema = Schema.Struct({ kind: Schema.Literals(["postgres", "mysql", "sqlite", "libsql"]), name: Schema.optionalKey(Schema.String), host: Schema.optionalKey(Schema.String), port: Schema.optionalKey(Schema.Finite), database: Schema.optionalKey(Schema.String), user: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String), readonly: Schema.optionalKey(Schema.Boolean), from: Schema.optionalKey(Schema.String), secret: Schema.optionalKey(KubeSourceSchema), forward: Schema.optionalKey(KubeForwardSchema), sslmode: Schema.optionalKey(Schema.String), as: Schema.optionalKey(Schema.Literals(["pane", "tab", "window"])) });
 
-export type ConnectArgs = Guarded<typeof isConnectArgs>;
+export type ConnectArgs = typeof ConnectArgsSchema.Type;
+
+/** A connection as JSON, for databases.connect. */
+const encodeConnect = Schema.encodeOption(Schema.fromJsonString(ConnectArgsSchema));
 
 /** The open window's overlay id, or null. */
 export function databasesOpen(): string | null {
-  const w = readShared(shared, WINDOW, null);
+  const w = readNow(WINDOW, null);
 
-  return w?.id && Date.now() - (w.beat ?? 0) < FRESH ? w.id : null;
+  return w?.id != null && w?.id !== "" && nowMs() - (w.beat ?? 0) < FRESH ? w.id : null;
 }
 
 /** The window's props: the shown space's folder and machine, and a connection to open. */
@@ -55,7 +55,7 @@ type DbProps = { folder: string | null; on: string | null; connect?: Omit<Connec
 function openWindow(props: DbProps): void {
   const id = openOverlay({ mod: "databases", kind: "window", key: "databases", frame: "none", scrim: true, width: 0.88, height: 0.88, resizable: { min: [520, 360] }, props });
 
-  writeShared(setShared, WINDOW, { id, beat: Date.now() });
+  writeNow(WINDOW, { id, beat: nowMs() });
 }
 
 /** The props a window opens with now (an attached space's folder, else the focused pane's). */
@@ -69,9 +69,9 @@ function place(): DbProps {
 export function toggleDatabases(): void {
   const open = databasesOpen();
 
-  if (open) {
+  if (open != null && open !== "") {
     closeOverlay(open);
-    writeShared(setShared, WINDOW, null);
+    writeNow(WINDOW, null);
 
     return;
   }
@@ -81,20 +81,20 @@ export function toggleDatabases(): void {
 
 /** The window, opened (an open one stays). */
 export function openDatabases(): void {
-  if (!databasesOpen()) openWindow(place());
+  if ((databasesOpen() ?? "") === "") openWindow(place());
 }
 
 /** A connection sent to the window: an open one takes it, else one opens on it. */
 export function connectDatabases(args: ConnectArgs): void {
   const { as: _as, ...connect } = args;
 
-  if (databasesOpen()) run(`databases.connect:${JSON.stringify(connect)}`);
+  if ((databasesOpen() ?? "") !== "") Option.map(encodeConnect(connect), (json) => run(`databases.connect:${json}`));
   else openWindow({ ...place(), connect });
 }
 
 /** `nocturne.databases:{…}` with a kind: the connection (where `as` says, else the window); else null. */
 export function connectArgsOf(value: string): ConnectArgs | null {
-  const v = value.trim();
+  const v = Str.trim(value);
 
-  return v.startsWith("{") ? parseJson(v, isConnectArgs) ?? null : null;
+  return Str.startsWith("{")(v) ? Option.getOrUndefined(decodeJsonOption(ConnectArgsSchema)(v)) ?? null : null;
 }

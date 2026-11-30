@@ -5,8 +5,6 @@
 // keyboard's ways into the chrome, the picture in picture player.
 
 import { run, shared, setShared, agents, panes, spaces } from "herdr";
-import { writeShared } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { focusedPane, panePinnedNow, pinPane, pinKey, movePin, jar, dockPane, dockWeb, dockShell, dockFiles, dockable, shownTab, tabPinnedNow, pinTab } from "./kit.ts";
 import type { PinTarget } from "./kit.ts";
 import { onShelf } from "./pins.ts";
@@ -21,31 +19,34 @@ import { NAME_PANE, EDIT_SPACE_KEY, openToSpace } from "./menu.ts";
 import { TOASTS, toastKey } from "./toast.ts";
 import { updateShown, dismissUpdate } from "./screens.ts";
 import type { Entry, EntryArgs } from "./palette-entries.ts";
+import { Array as Arr, Option, String as Str, Match } from "effect";
+import { writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
 
 // The scratchpad is a panel too (panels.ts): its pick runs nocturne.scratchpad(-tab), opened by the sidebar's copy.
 const BIND: ReadonlyMap<string, string> = new Map([["files", "nocturne.files"], ["git", "nocturne.git"], ["diff", "nocturne.diff"], ["worktrees", "nocturne.worktrees"], ["github", "nocturne.github"], ["scratchpad", "nocturne.scratchpad"], ["databases", "nocturne.databases"]]);
 const BIND_TAB: ReadonlyMap<string, string> = new Map([["scratchpad", "nocturne.scratchpad-tab"]]);
 
 /** An entry with its key bound to `bind` when there is one. */
-const bound = (e: Entry, bind: string | undefined): Entry => (bind ? { ...e, bind } : e);
+const bound = (e: Entry, bind: string | undefined): Entry => (bind != null && bind !== "" ? { ...e, bind } : e);
 
 /** Nocturne's panels as palette entries: `go` runs them; `bind` is their key in keys.json's layout section. */
 function panelEntries(): Entry[] {
   const out: Entry[] = [];
 
   for (const p of panels()) {
-    const where = p.fixed === "float" ? "floating over the tab" : p.fixed === "edge" ? "down the right edge" : "beside the focused pane";
+    const where = Match.value(p.fixed).pipe(Match.when("float", () => "floating over the tab"), Match.when("edge", () => "down the right edge"), Match.orElse(() => "beside the focused pane"));
 
     // The script runner's window entry is toolEntries' "Run a script…"; the processes' "Processes and ports…".
     if (p.id !== "scripts" && p.id !== "procs") {
       out.push(bound({ name: "nocturne", args: { panel: p.id }, group: "Open", icon: p.icon,
-        title: p.open?.() ? `Close ${p.name.toLowerCase()}` : p.name, words: `open ${p.words} ${where}`, go: () => p.pane() }, BIND.get(p.id)));
+        title: p.open?.() === true ? `Close ${Str.toLowerCase(p.name)}` : p.name, words: `open ${p.words} ${where}`, go: () => p.pane() }, BIND.get(p.id)));
     }
 
     const beside = p.beside;
 
     // Git, GitHub, Scripts, Processes: a normal pane beside the focused one (inpane.ts).
-    if (beside) {
+    if (beside != null) {
       out.push({ name: "nocturne", args: { panel: p.id, in: "pane" }, group: "Open", icon: p.icon,
         title: `${p.name} in a pane`, words: `open ${p.words} pane split beside`, go: () => beside() });
     }
@@ -65,12 +66,12 @@ function panelEntries(): Entry[] {
 function folderEntries(h: Here): Entry[] {
   const out: Entry[] = [];
 
-  if (h.folder) {
+  if (h.folder != null && h.folder !== "") {
     const at: EntryArgs = { path: h.folder };
 
-    if (h.pane) at.pane = h.pane;
+    if (h.pane != null && h.pane !== "") at.pane = h.pane;
 
-    if (h.on) at.on = h.on;
+    if (h.on != null && h.on !== "") at.on = h.on;
 
     const inTab: EntryArgs = { ...at, in: "tab" };
 
@@ -80,7 +81,7 @@ function folderEntries(h: Here): Entry[] {
       title: "Files of this folder in a new tab", words: "files tree explorer folder browse tab", go: () => run("files.open", inTab) });
   }
 
-  if (h.folder) {
+  if (h.folder != null && h.folder !== "") {
     out.push({ name: "nocturne.github-pr", args: {}, group: "Open", icon: "git-branch", bind: "nocturne.github-pr",
       title: "GitHub: new pull request…", words: "github pr pull request create open new gh branch push", go: () => run("nocturne.github-pr") });
     out.push({ name: "nocturne.github-run", args: {}, group: "Open", icon: "terminal", bind: "nocturne.github-run",
@@ -105,7 +106,7 @@ function toolEntries(): Entry[] {
   out.push({ name: "nocturne", args: { procs: "ports" }, group: "Open", icon: "terminal", bind: "nocturne.ports",
     title: "Listening ports…", words: "ports listening localhost server dev open browser copy address kill lsof", go: () => toggleProcs({ centered: true, tab: "ports" }) });
 
-  if (lastFailed()) {
+  if ((lastFailed() ?? "") !== "") {
     out.push({ name: "nocturne.scripts-failed", args: {}, group: "Open", icon: "terminal",
       title: "Show the last failed script", words: "scripts runner failed error exit output log", go: () => toggleDeck({ centered: true, focus: "runs", show: lastFailed() }) });
   }
@@ -122,7 +123,7 @@ function agentAndSpaceEntries(h: Here): Entry[] {
   const out: Entry[] = [];
   const machine = h.space?.machine ?? "";
 
-  for (const a of lastKnownAgents(machine).filter((x) => x.installed && x.run.length)) {
+  for (const a of Arr.filter(lastKnownAgents(machine), (x) => x.installed && x.run.length !== 0)) {
     out.push({ name: "terminal.open", args: { agent: a.key }, group: "Agent", icon: "terminal",
       title: `Start ${a.name}`, words: `agent new start launch run beside pane ${a.key}`, go: () => terminalPane(a.run) });
     out.push({ name: "tab.new", args: { agent: a.key }, group: "Agent", icon: "terminal",
@@ -131,11 +132,11 @@ function agentAndSpaceEntries(h: Here): Entry[] {
 
   const space = h.space;
 
-  if (space) {
+  if (space != null) {
     out.push({ name: "nocturne", args: { worktree: "new" }, group: "Space", icon: "git-branch", title: "New worktree…",
       words: "git branch checkout folder space worktree add", go: () => openWorktrees({ space: space.id, action: "new" }) });
     out.push({ name: "nocturne", args: { space: "folder" }, group: "Space", icon: "folder", title: "Change this space's folder…",
-      words: "space folder directory attach repo cwd", go: () => writeShared(setShared, EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: Date.now() }) });
+      words: "space folder directory attach repo cwd", go: () => writeNow(EDIT_SPACE_KEY, { id: space.id, kind: "folder", at: nowMs() }) });
   }
 
   return out;
@@ -146,7 +147,7 @@ function agentAndSpaceEntries(h: Here): Entry[] {
 function gitAndGridEntries(): Entry[] {
   const out: Entry[] = [];
 
-  if (gitOpen()) {
+  if ((gitOpen() ?? "") !== "") {
     out.push({ name: "git.open-pane", args: {}, group: "Open", icon: "panel-right", bind: "git.open-pane",
       title: "Git: open the diff as a pane", words: "git diff pane split beside review patch commit stash", go: () => run("git.open-pane") });
     out.push({ name: "git.open-pane-tab", args: {}, group: "Open", icon: "square", bind: "git.open-pane-tab",
@@ -164,10 +165,10 @@ function gitAndGridEntries(): Entry[] {
 function pinEntries(target: PinTarget | null): Entry[] {
   const out: Entry[] = [];
 
-  if (target) {
+  if (target != null) {
     const on = panePinnedNow(target);
     const key = pinKey(target);
-    const what = target.terminal && agents().some((a) => a.address === target.terminal) ? "agent" : "pane";
+    const what = target.terminal != null && target.terminal !== "" && Arr.some(agents(), (a) => a.address === target.terminal) ? "agent" : "pane";
     const group = what === "agent" ? "Agent" : "Pane";
 
     out.push({ name: "nocturne", args: { pin: true }, group, icon: on ? "pin-off" : "pin", bind: "nocturne.pin",
@@ -176,9 +177,9 @@ function pinEntries(target: PinTarget | null): Entry[] {
     // Its place in the jar, while it has a neighbor to swap with.
     // A firefly moves up and down in the jar, a pane's tile left and right on its shelf.
     const all = on ? jar() : [];
-    const it = all.find((x) => x.key === key);
-    const kin = it ? all.filter((x) => onShelf(x) === onShelf(it)) : [];
-    const i = it ? kin.indexOf(it) : -1;
+    const it = Option.getOrUndefined(Arr.findFirst(all, (x) => x.key === key));
+    const kin = it != null ? Arr.filter(all, (x) => onShelf(x) === onShelf(it)) : [];
+    const i = it != null ? kin.indexOf(it) : -1;
     const [up, down] = what === "agent" ? ["up in the jar", "down in the jar"] : ["left on the shelf", "right on the shelf"];
 
     if (i > 0) {
@@ -200,14 +201,14 @@ function pinEntries(target: PinTarget | null): Entry[] {
 function tabEntries(): Entry[] {
   const tab = shownTab();
 
-  if (!tab) return [];
+  if (tab == null || tab === "") return [];
 
   const on = tabPinnedNow(tab);
 
   const out: Entry[] = [{ name: "nocturne.pin-tab", args: {}, group: "Tab", icon: on ? "pin-off" : "pin", bind: "nocturne.pin-tab",
     title: on ? "Unpin this tab from the jar" : "Pin this tab to the jar", words: "pin unpin tab whole jar shelf sidebar keep tile", go: () => pinTab(tab, !on) }];
 
-  if (tabMove(tab, spaces())?.to.length) {
+  if ((tabMove(tab, spaces())?.to.length ?? 0) !== 0) {
     out.push({ name: "nocturne.tab-to-space", args: {}, group: "Tab", icon: "layers", bind: "nocturne.tab-to-space",
       title: "Move tab to space…", words: "move tab whole space another send transfer worktree repo", go: () => openToSpace(tab) });
   }
@@ -236,7 +237,7 @@ function dockAndNoteEntries(target: PinTarget | null): Entry[] {
   out.push({ name: "nocturne.dock-files", args: {}, group: "Open", icon: "files", bind: "nocturne.dock-files", title: "New files pane in the dock",
     words: "dock files folder tree home default space no folder shelf pin keep", go: () => dockFiles() });
 
-  const docked = target?.pane ? panes().find((p) => p.pane === target.pane) : undefined;
+  const docked = target?.pane != null && target?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.pane === target.pane)) : undefined;
 
   if (dockable(docked)) {
     out.push({ name: "nocturne.dock", args: {}, group: "Pane", icon: "archive", bind: "nocturne.dock", title: "Move this pane to the dock",
@@ -246,7 +247,7 @@ function dockAndNoteEntries(target: PinTarget | null): Entry[] {
   // The newest toast on screen (toast.ts): run what it offers, or dismiss it.
   const toasts = shared(TOASTS);
 
-  if (isList(toasts) && toasts.length) {
+  if (Arr.isArray(toasts) && toasts.length !== 0) {
     out.push({ name: "nocturne.toast", args: {}, group: "App", icon: "check", title: "Do what the toast offers",
       words: "toast notification act open click newest", go: () => toastKey("toast") });
     out.push({ name: "nocturne.toast-close", args: {}, group: "App", icon: "x", title: "Dismiss the toast",
@@ -279,11 +280,11 @@ function keyboardEntries(h: Here): Entry[] {
   for (const [cmd, title, words] of chromeKeys) out.push({ name: `nocturne.${cmd}`, args: {}, group: "Window", icon: "square", title, words, go: () => run(`nocturne.${cmd}`) });
 
   // The focused terminal: its name in the pane header (menu.ts NAME_PANE).
-  if (h.terminal) {
+  if (h.terminal != null && h.terminal !== "") {
     const term = h.terminal;
 
     out.push({ name: "nocturne", args: { rename: "pane" }, group: "Pane", icon: "square-pen", title: "Rename this pane",
-      words: "name title terminal label pane header", go: () => setShared(NAME_PANE, { terminal: term, at: Date.now() }) });
+      words: "name title terminal label pane header", go: () => setShared(NAME_PANE, { terminal: term, at: nowMs() }) });
   }
 
   return out;
@@ -293,7 +294,7 @@ function keyboardEntries(h: Here): Entry[] {
 function pipEntries(): Entry[] {
   const out: Entry[] = [];
   const pipWindow = Boolean(shared("pip.player"));
-  const pipPane = panes().some((p) => p.mod === "pip");
+  const pipPane = Arr.some(panes(), (p) => p.mod === "pip");
 
   if (pipWindow || pipPane) {
     const pip: readonly (readonly [string, string, string, string])[] = [

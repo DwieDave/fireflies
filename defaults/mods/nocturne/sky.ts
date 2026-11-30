@@ -44,13 +44,12 @@
 //            the panes, esc / q to the pane it came from.
 
 import { div, svg } from "gpui-kit";
-import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size } from "gpui-kit";
+import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, run, hc, theme, setAgentOrder, nextCommand, shared, setShared, settings, layout, focused } from "herdr";
+import { spaces, panes, run, theme, setAgentOrder, setShared, settings, layout, focused } from "herdr";
 import type { AgentInfo, SpaceInfo, Status, Theme } from "herdr";
-import { readShared, writeShared } from "./guard.ts";
-import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, dockWeb, dockShell, dockFiles, pinDockShell, dockFocused, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
+import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, pinDockShell, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
 import { tidy, tidyTabs, onShelf, storedRecords, PANES_KEY, TABS_KEY, GONE_AFTER as PIN_GONE } from "./pins.ts";
 import type { JarItem } from "./pins.ts";
 import { walkStops, walkAt, walkNext } from "./walk.ts";
@@ -62,34 +61,28 @@ import { shownAgents, withMachineBar } from "./machines.ts";
 import type { MachineView } from "./machines.ts";
 import { SIDEBAR_HELP, blockOf, isLayoutNode } from "./nav.ts";
 import type { NavActs } from "./nav.ts";
-import { toggleGit, openWorktrees } from "./git.ts";
 import { UsageSection } from "./usage.ts";
-import { focusFiles, pathCommand } from "./files.ts";
-import { togglePicker } from "./picker.ts";
-import { copyScratchpadPath, openScratchpad } from "./scratchpad.ts";
-import { toggleGithub, githubForm } from "./github.ts";
-import { toggleDeck, lastFailed, grantAppManagement } from "./scripts.ts";
-import { databasesCommand, openAsCommand } from "./inpane.ts";
-import { toggleProcs } from "./procs.ts";
-import { openNewMenu, OPEN as NEW_OPEN } from "./newmenu.ts";
-import { openSpacePicker } from "./newspace.ts";
-import { gridify } from "./gridify.ts";
-import { toastKey } from "./toast.ts";
-import { dismissUpdate } from "./screens.ts";
+import { OPEN as NEW_OPEN } from "./newmenu.ts";
 import { calm } from "./flight.ts";
 import { Fireglow, nextGlow, GONE_AFTER } from "./glow.ts";
 import type { GlowPlace, GlowProps } from "./glow.ts";
 import { bindTab, tabActions } from "@fireflies/form-keys";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str, Effect } from "effect";
 
 export { GLOW_SQUARE };
 
 import { stop, clock, moonPhase, REDRAW_ON_SHOW, CHECK, REDRAW_DELAY, railWidth, RAIL_BELOW, OPEN_WIDTH, OPEN_DEFAULT, SETTLE, SECTION_RANK } from "./sky-plan.ts";
 import type { Clock, NavEntry, Landing, GlowSky, RailTops } from "./sky-plan.ts";
-import { placeCursor, toggleKeys, sidebarKey, railActs, jarCommand } from "./sky-keys.ts";
+import { placeCursor, toggleKeys, sidebarKey, railActs } from "./sky-keys.ts";
 import { noteLandings, glint, stamp, meadowView } from "./meadow.ts";
 import { pinLit, pinName, pinWhere } from "./shelf.ts";
 import { railView } from "./rail.ts";
+import { readNow, writeNow } from "./draw.ts";
+import type { Fx } from "./fx.ts";
+import { attach, every, nowMs } from "./fx.ts";
+import { skyCommand } from "./sky-commands.ts";
+import { Commands, Hc } from "@fireflies/kit";
 
 /** After a draw, the dock's (dock.ts) open asks: a dock being made that has
  *  appeared gets its id, then what was asked of it; a shell asked for there is
@@ -109,6 +102,9 @@ function dockTasks(cx: Context): void {
 }
 
 export default class Sky {
+  /** The copy's handle on the runtime (fx.ts): what this sky runs ends with it. */
+  fx: Fx | null = null;
+
   spaces = new Spaces();
   handle: FocusHandle | null = null;
   cursor: string | null = null;
@@ -149,11 +145,12 @@ export default class Sky {
   shownTabs = new Set<string>();
   tabSpace = new Map<string, SpaceInfo>();
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     // No "+ new" menu outlives a restart or a layout switch: forget one.
     setShared(NEW_OPEN, null);
     this.spaces = new Spaces();
-    this.spaces.init(cx);
+    this.spaces.init(cx, fx);
 
     // The keyboard (nav.ts): the cursor's control, where it was in the list,
     // the controls as last drawn ({ id, sec, go?, menu?, ... }).
@@ -194,67 +191,23 @@ export default class Sky {
     // update note; nocturne.update-close closes the update note (screens.ts).
     // A saved file doesn't restart this loop: changes to it need the layout
     // shown again (another layout and back) or the app restarted.
-    cx.spawn(async (later) => {
-      for (;;) {
-        const c = (await nextCommand()).replace(/^nocturne\./, "");
-
-        if (c === "focus") this.takeKeys();
-        else if (c === "sidebar") toggleKeys(this);
-        else if (c === "next") this.spaces.step(1);
-        else if (c === "prev") this.spaces.step(-1);
-        else if (c === "fold") this.fold(later);
-        // nocturne.git:pane / :tab / :window or :{"as", folder?, on?} (github, scripts too): inpane.ts.
-        else if (databasesCommand(c)) { /* a connection sent to the Databases window, or it opened */ }
-        else if (pathCommand(c, later)) { /* nocturne.copy-path / nocturne.reveal (files.ts) */ }
-        else if (openAsCommand(c)) { /* opened */ }
-        else if (c === "git" || c === "lazygit") toggleGit();
-        else if (c === "diff") toggleGit({ review: true });
-        else if (c === "worktrees") openWorktrees();
-        else if (c === "files") focusFiles();
-        else if (c === "picker") togglePicker("files");
-        else if (c === "grep") togglePicker("grep");
-        else if (c === "scratchpad" || c === "scratchpad-tab") openScratchpad(c === "scratchpad-tab");
-        else if (c === "scratchpad-copy-path") copyScratchpadPath(later);
-        else if (c === "github") toggleGithub();
-        else if (c === "github-pr") githubForm("pr");
-        else if (c === "github-run") githubForm("run");
-        else if (c === "scripts") toggleDeck({ centered: true });
-        else if (c === "scripts-again") toggleDeck({ centered: true, again: true });
-        else if (c === "scripts-failed") toggleDeck({ centered: true, focus: "runs", show: lastFailed() });
-        else if (c === "scripts-grant") grantAppManagement();
-        else if (c === "procs") toggleProcs({ centered: true });
-        else if (c === "ports") toggleProcs({ centered: true, tab: "ports" });
-        else if (c === "gridify") gridify(later);
-        else if (c === "new") openNewMenu({ centered: true });
-        else if (c === "space-new") openSpacePicker();
-        else if (jarCommand(c)) { /* pinned, moved in the jar, or the tab sent to a space */ }
-        else if (c === "dock") dockFocused();
-        else if (c === "dock-web") dockWeb();
-        else if (c === "dock-shell") dockShell();
-        else if (c === "dock-files") dockFiles();
-        else if (c === "agent-next") this.walk(1);
-        else if (c === "agent-prev") this.walk(-1);
-        // With no toast on show, closing one closes the update note.
-        else if (c === "toast" || c === "toast-close" || c === "toast-dismiss") {
-          if (!toastKey(c) && c !== "toast") dismissUpdate();
-        } else if (c === "update-close") dismissUpdate();
-
-        later.notify();
-      }
-    });
+    fx.run(Effect.forever(Effect.flatMap(Commands.use((x) => x.next), (c) => Effect.sync(() => {
+      this.command(Str.replace(/^nocturne\./, "")(c), cx);
+      cx.notify();
+    }))), { redraw: false });
     this.size = { width: 248, height: 800 };
     this.want = null;
-    cx.timer.every(SETTLE, (later) => this.settle(later));
+    fx.run(every(SETTLE, () => this.settle(cx)), { redraw: false });
     this.field = { width: 248, height: 300 };
     this.naming = null;
 
     const input = InputState.new({ placeholder: "name" });
 
     this.nameInput = input;
-    input.on("submit", (_e, later) => this.name(input.value().trim(), later));
+    input.on("submit", (_e, later) => this.name(Str.trim(input.value()), later));
     // A firefly's menu (another copy of this mod) asks for naming through
     // shared(NAME_AGENT); a request from before this sky was made is old.
-    this.nameAsked = readShared(shared, NAME_AGENT_KEY, null)?.at ?? null;
+    this.nameAsked = readNow(NAME_AGENT_KEY, null)?.at ?? null;
     this.clock = clock();
     // The pointer's own firefly (glow.ts): a nested view, so following the
     // pointer rebuilds only it.
@@ -266,14 +219,19 @@ export default class Sky {
     this.railTops = {};
     this.glowAt = null;
     this.glowSky = {};
-    cx.timer.every(5000, (later) => {
+    fx.run(every(5000, () => {
       const c = clock();
 
       if (c.time !== this.clock.time) {
         this.clock = c;
-        later.notify();
+        cx.notify();
       }
-    });
+    }), { redraw: false });
+  }
+
+  /** One of the sidebar's commands (nocturne.<c>: sky-commands.ts). */
+  command(c: string, cx: AsyncContext): void {
+    skyCommand(this, c, cx);
   }
 
   /** nocturne.agent-next / agent-prev (walk.ts): the next / previous stop in
@@ -281,14 +239,14 @@ export default class Sky {
    *  wrapping. A tile is gone to the way a click on it goes (kit.ts goToPin). */
   walk(dir: number): void {
     const { pinned, all } = sortedAgents();
-    const inJar = new Set(pinned.map((a) => a.address));
+    const inJar = new Set(Arr.map(pinned, (a) => a.address));
     // Under the jar as meadow.ts and rail.ts draw them: the awake ones, then those at rest.
-    const free = all.filter((a) => !inJar.has(a.address));
-    const rest = [...free.filter((a) => !atRest(a)), ...free.filter(atRest)].map((a) => a.address);
-    const stops = walkStops([...inJar], jarNow().filter(onShelf), rest);
+    const free = Arr.filter(all, (a) => !inJar.has(a.address));
+    const rest = Arr.map([...Arr.filter(free, (a) => !atRest(a)), ...Arr.filter(free, atRest)], (a) => a.address);
+    const stops = walkStops([...inJar], Arr.filter(jarNow(), onShelf), rest);
     const to = walkNext(stops, walkAt(stops, focused(), this.walkedTo), dir);
 
-    if (!to) return;
+    if (to == null) return;
 
     this.walkedTo = to.key;
 
@@ -304,15 +262,15 @@ export default class Sky {
   /** Starts naming the agent a firefly menu asked about, once per request
    *  (from a task, never a render: see render). */
   answerNaming(list: readonly AgentInfo[], cx: Context): void {
-    const ask = readShared(shared, NAME_AGENT_KEY, null);
+    const ask = readNow(NAME_AGENT_KEY, null);
 
-    if (!ask || ask.at === this.nameAsked) return;
+    if (ask == null || ask.at === this.nameAsked) return;
 
     this.nameAsked = ask.at;
 
-    const a = list.find((x) => x.address === ask.address);
+    const a = Option.getOrUndefined(Arr.findFirst(list, (x) => x.address === ask.address));
 
-    if (!a || this.folded) return;
+    if (a == null || this.folded) return;
 
     this.naming = a.address;
     this.nameInput?.set_value(givenName(a.address) ?? "");
@@ -326,7 +284,7 @@ export default class Sky {
   pointer(local: Point | null | undefined, cx: Context): void {
     const at = nextGlow(this.glowAt, local, settings().zoom, calm());
 
-    if (!at) return;
+    if (at == null) return;
 
     this.glowAt = at;
     this.showGlow(at);
@@ -342,7 +300,7 @@ export default class Sky {
   showGlow(at: GlowProps): void {
     this.glow?.set_props({ ...this.glowSky, ...at });
 
-    if (this.glowSky.folded) this.glowList?.set_props({ ...this.glowSky, ...at, ox: 0, oy: this.railTop });
+    if (this.glowSky.folded === true) this.glowList?.set_props({ ...this.glowSky, ...at, ox: 0, oy: this.railTop });
   }
 
   /** Where the rail's space list starts: under its top padding, the clock and the » key. */
@@ -384,26 +342,26 @@ export default class Sky {
     const folded = this.folded;
 
     // Remember the open width only from a settled, open sidebar.
-    if (!folded && this.want == null && this.size.width >= RAIL_BELOW) writeShared(setShared, OPEN_WIDTH, Math.round(this.size.width));
+    if (!folded && this.want == null && this.size.width >= RAIL_BELOW) writeNow(OPEN_WIDTH, Math.round(this.size.width));
 
     this.want = !folded;
-    this.foldAt = Date.now();
+    this.foldAt = nowMs();
     this.reasked = false;
     this.askFold();
     cx.notify();
   }
 
   askFold(): void {
-    const open = Math.max(RAIL_BELOW + 40, readShared(shared, OPEN_WIDTH, 0) || OPEN_DEFAULT);
+    const open = Math.max(RAIL_BELOW + 40, readNow(OPEN_WIDTH, 0) || OPEN_DEFAULT);
 
-    run("layout.resize", { id: "sidebar", px: this.want ? railWidth() : open });
+    run("layout.resize", { id: "sidebar", px: this.want === true ? railWidth() : open });
   }
 
   /** Every SETTLE ms while a fold is landing: ask again if the width is wrong, then let the width rule. */
   settle(cx: Context): void {
     if (this.want == null) return;
 
-    const age = Date.now() - this.foldAt;
+    const age = nowMs() - this.foldAt;
 
     if (age < SETTLE) return;
 
@@ -411,7 +369,7 @@ export default class Sky {
 
     if (!there && !this.reasked) {
       this.reasked = true;
-      this.foldAt = Date.now();
+      this.foldAt = nowMs();
       this.askFold();
 
       return;
@@ -452,7 +410,7 @@ export default class Sky {
     this.naming = null;
     cx.notify();
 
-    if (terminal) nameTerminal(terminal, value);
+    if (terminal != null && terminal !== "") this.fx?.run(nameTerminal(terminal, value));
 
     this.refocus();
   }
@@ -503,18 +461,18 @@ export default class Sky {
   }
 
   header(t: Theme, list: readonly AgentInfo[]): Element {
-    const n = (s: Status) => list.filter((a) => a.status === s).length;
+    const n = (s: Status) => Arr.filter(list, (a) => a.status === s).length;
     const blocked = n("blocked");
     const working = n("working");
     const done = n("done");
     const rest = list.length - blocked - working;
     const lines: (readonly [Color, string, boolean])[] = [];
 
-    if (blocked) lines.push([t.blocked, `${blocked} ${WORD.blocked}`, false]);
+    if (blocked !== 0) lines.push([t.blocked, `${blocked} ${WORD.blocked}`, false]);
 
-    if (working) lines.push([t.working, `${working} working`, false]);
+    if (working !== 0) lines.push([t.working, `${working} working`, false]);
 
-    if (done) lines.push([t.done, `${done} done`, true]);
+    if (done !== 0) lines.push([t.done, `${done} done`, true]);
 
     // The moon and the hour side by side, like a night almanac: the time is
     // the one large figure, the date and the herd sit under it in small type.
@@ -523,14 +481,14 @@ export default class Sky {
       .child(svg(`${ART}/moon-${moonPhase(list)}.svg`).w(88).h(88).flex_none().text_color(t.ansi7))
       .child(v_flex().min_w(0).gap(2)
         .child(div().text_size(22).text_color(t.foreground).child(this.clock.time))
-        .child(div().truncate().text_size(11).text_color(t.muted).child(this.clock.date.toUpperCase()))
+        .child(div().truncate().text_size(11).text_color(t.muted).child(Str.toUpperCase(this.clock.date)))
         .child(div().h(6))
-        .child(list.length
+        .child(list.length !== 0
           ? h_flex().items_baseline().gap(5).min_w(0)
             .child(div().flex_none().text_size(11).text_color(t.foreground).child(`${rest}/${list.length}`))
             .child(div().truncate().text_size(11).text_color(t.muted).child("at rest"))
           : div().truncate().text_size(11).text_color(t.muted).child("no agents"))
-        .children(lines.map(([c, s, check], i) => h_flex().id(`sum-${i}`).min_w(0).gap(4).items_center()
+        .children(Arr.map(lines, ([c, s, check], i) => h_flex().id(`sum-${i}`).min_w(0).gap(4).items_center()
           .when(check, (el) => el.child(svg(CHECK).size(10).flex_none().text_color(c)))
           .child(div().truncate().text_size(11).text_color(c).child(s)))));
   }
@@ -541,18 +499,18 @@ export default class Sky {
     const recs = paneRecordsNow();
     const tabs = tabRecordsNow();
 
-    if (!recs.length && !tabs.length) return;
+    if (recs.length === 0 && tabs.length === 0) return;
 
-    const out = recs.length ? tidy(recs, panes(), this.missing, Date.now()) : null;
+    const out = recs.length !== 0 ? tidy(recs, panes(), this.missing, nowMs()) : null;
 
-    if (out) cx.timer.after(0, () => setShared(PANES_KEY, storedRecords(out)));
+    if (out != null) cx.timer.after(0, () => setShared(PANES_KEY, storedRecords(out)));
 
     // Whole tabs' pins (pins.ts tidyTabs): one that moved space notes it, one closed goes.
-    const outTabs = tabs.length ? tidyTabs(tabs, spaces(), this.missingTabs, Date.now()) : null;
+    const outTabs = tabs.length !== 0 ? tidyTabs(tabs, spaces(), this.missingTabs, nowMs()) : null;
 
-    if (outTabs) cx.timer.after(0, () => setShared(TABS_KEY, outTabs));
+    if (outTabs != null) cx.timer.after(0, () => setShared(TABS_KEY, outTabs));
 
-    if ((this.missing.size || this.missingTabs.size) && !this.tidyLater) {
+    if ((this.missing.size !== 0 || this.missingTabs.size !== 0) && !this.tidyLater) {
       this.tidyLater = true;
       cx.timer.after(PIN_GONE + 200, (later) => {
         this.tidyLater = false;
@@ -562,9 +520,9 @@ export default class Sky {
   }
 
   redraw(cx: Context, sp: readonly SpaceInfo[]): void {
-    const tab = sp.find((s) => s.active)?.tabs.find((c) => c.active)?.id;
+    const tab = Option.getOrUndefined(Arr.findFirst(Option.getOrUndefined(Arr.findFirst(sp, (s) => s.active))?.tabs ?? [], (c) => c.active))?.id;
 
-    if (!REDRAW_ON_SHOW || !tab || tab === this.shownTab) return;
+    if (!REDRAW_ON_SHOW || tab == null || tab === "" || tab === this.shownTab) return;
 
     const first = this.shownTab === undefined;
 
@@ -574,15 +532,14 @@ export default class Sky {
 
     // Also redraw the window itself once things settle.
     cx.timer.after(REDRAW_DELAY, (later) => later.notify());
-    cx.timer.after(REDRAW_DELAY, () => {
-      if (this.shownTab !== tab) return; // switched on again meanwhile
+    this.fx?.run(Effect.andThen(Effect.sleep(REDRAW_DELAY), Effect.suspend(() => {
+      if (this.shownTab !== tab) return Effect.void; // switched on again meanwhile
 
-      for (const p of panes()) {
-        if (p.tab === tab && p.terminal && p.app === "claude-code" && p.status !== "blocked") {
-          hc(["keys", p.terminal, "x", "backspace"]).catch(() => {});
-        }
-      }
-    });
+      const nudged = Arr.filter(panes(), (p) => p.tab === tab && p.terminal != null && p.terminal !== "" && p.app === "claude-code" && p.status !== "blocked");
+
+      // A nudge a terminal didn't take leaves its old frame: nothing to say.
+      return Effect.forEach(nudged, (p) => Effect.catchTag(Hc.use((x) => x.run(["keys", p.terminal ?? "", "x", "backspace"])), "ExecError", () => Effect.void), { concurrency: 1, discard: true });
+    })), { redraw: false });
   }
 
   /** The sidebar's keys (sky-keys.ts sidebarKey). */
@@ -634,9 +591,9 @@ export default class Sky {
 
     this.machines = mv;
     // Pinned panes that aren't agents, for the jar's shelf (pins.ts onShelf).
-    const kept = jarNow().filter(onShelf);
+    const kept = Arr.filter(jarNow(), onShelf);
 
-    setAgentOrder(list.map((a) => a.address));
+    setAgentOrder(Arr.map(list, (a) => a.address));
     stamp(this);
     this.tidyPins(cx);
 
@@ -644,16 +601,16 @@ export default class Sky {
 
     glint(this, [...jarred, ...kept], cx);
 
-    this.shownSpace = sp.find((s) => s.active)?.id ?? null;
-    this.shownTabs = new Set(sp.filter((s) => s.active).flatMap((s) => s.tabs.filter((c) => c.active).map((c) => c.id)));
-    this.tabSpace = new Map(sp.flatMap((s) => s.tabs.map((c): readonly [string, SpaceInfo] => [c.id, s])));
+    this.shownSpace = Option.getOrUndefined(Arr.findFirst(sp, (s) => s.active))?.id ?? null;
+    this.shownTabs = new Set(Arr.flatMap(Arr.filter(sp, (s) => s.active), (s: SpaceInfo) => Arr.map(Arr.filter(s.tabs, (c) => c.active), (c) => c.id)));
+    this.tabSpace = new Map(Arr.flatMap(sp, (s) => Arr.map(s.tabs, (c): readonly [string, SpaceInfo] => [c.id, s])));
     this.redraw(cx, sp);
 
     // A menu's ask (rename an agent, edit or delete a space) is answered just
     // after this render, from a task: answering starts a field, focuses it
     // and draws again (cx.notify), which a render can't do (GPUI refuses it,
     // and the sidebar showed "could not be re-rendered" for a frame).
-    if (this.asked(readShared(shared, NAME_AGENT_KEY, null), this.nameAsked) || this.asked(readShared(shared, EDIT_SPACE_KEY, null), this.spaces.editAsked)) {
+    if (this.asked(readNow(NAME_AGENT_KEY, null), this.nameAsked) || this.asked(readNow(EDIT_SPACE_KEY, null), this.spaces.editAsked)) {
       cx.timer.after(0, (later) => {
         this.answerNaming(list, later);
         this.spaces.answer(this.folded, later);
@@ -679,9 +636,9 @@ export default class Sky {
     this.glowSky = { folded: this.folded, h: Math.round(this.size.height / zoom), lift: this.folded ? this.usage.railHeight : this.usage.height + (on ? 20 : 0) };
 
     const g = this.glowAt;
-    const key = JSON.stringify([this.glowSky, this.railTop]);
+    const key = `${String(this.glowSky.folded)}|${this.glowSky.h ?? ""}|${this.glowSky.lift ?? ""}|${this.railTop}`;
 
-    if (g?.on && (g.calm !== calm() || this.glowKey !== key)) {
+    if (g?.on === true && (g.calm !== calm() || this.glowKey !== key)) {
       const next = { ...g, calm: calm() };
 
       this.glowAt = next;
@@ -697,7 +654,7 @@ export default class Sky {
     const ordered = (el: Element) => {
       const rank = (x: NavEntry) => SECTION_RANK.get(x.sec) ?? 0;
 
-      this.navList = this.navList.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map(({ x }) => x);
+      this.navList = Arr.map(Arr.map(this.navList, (x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i), ({ x }) => x);
 
       if (on && placeCursor(this)) cx.timer.after(0, (later) => later.notify());
 
@@ -705,7 +662,7 @@ export default class Sky {
     };
 
     const glow = this.glow;
-    const withGlow = (el: Element) => (glow ? el.child(glow) : el);
+    const withGlow = (el: Element) => (glow != null ? el.child(glow) : el);
 
     if (this.folded) {
       return ordered(withGlow(sky

@@ -1062,6 +1062,45 @@ a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
 | The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
 | A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
 
+**Wave 1: nocturne, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/nocturne`): its 2,822 findings fixed,
+guard.ts and guards.ts gone (schemas.ts holds its shapes: the terminal
+listing, labels, stored commands, a mod's titles), every shared key through
+the kit's `sharedKey`, `listOf` and `mapOf`, no async code left. Each copy
+attaches to the mod's runtime in main.ts (fx.ts `attach`) and hands its
+role the handle (`init(props, cx, fx)`): the sidebar's command loop
+(sky-commands.ts), its settle tick and clock, the strip's git poll, script
+jobs, run tracking and sudo prompt watch, the header's poll, the spaces'
+repo scan, the welcome's machines and the keys screen's commands are runs on
+it, ended by `close()`. An act that must finish after the copy that asked
+closes (a label written from a menu, the jar's order, a toast's action, the
+launchers' read) runs on the mod's runtime (`act`). Every render is one
+draw (draw.ts `freshDraw` in main.ts): the terminal listing read and
+decoded once, each shared key decoded at most once, so no decode sits in a
+per-row path; scripts/nocturne-draw-cost.test.ts counts one draw's reads and
+decodes with 14 agents and with 28 and holds them equal. Nocturne's look is
+unchanged: its element tree, recorded in 24 states (sidebar, rail, strip,
+headers, every menu, toasts, the palette and its full entry list, the
+dialogs and screens), is byte-identical to integrate's. What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| The sidebar's command loop, settle tick and clock, the strip's five timers, the header's poll, the spaces' repo scan and the screens' loops were `cx.spawn` / `cx.timer.every`, running on after the copy closed | sky.ts, tabs.ts, header.ts, spaces.ts, screens.ts | runs on the copy's runtime (main.ts attaches one per copy), ended by `close()` |
+| Every read of outside data a hand-made guard (guard.ts, guards.ts) | every file | Schema (schemas.ts; the kit's `sharedKey`, `listOf`, `mapOf`, `decodeJsonOption`) |
+| Decoding every read through Schema would have put a decode in every row and sort comparison (the 2026-11-16 budget failure) | the sky, the strip, headers | draw.ts: the listing decoded in one call, each shared key once per draw; a test counts them |
+| A launcher's mod.json in another shape dropped the launcher without a word; a mods folder that couldn't be listed emptied the list | launchers.ts | said once per mod (a toast saying where it differed); an unreadable folder leaves the list as it was |
+| Label writes (pin, name, jar order, stamps), `hc read` / `hc get`, git status, `machine ls`, the reveal and the reduced-motion ask swallowed every failure (`.catch(() => {})`) | kit.ts, meadow.ts, scripts.ts, prompt.ts, screens.ts, files.ts, flight.ts | a user's act says its failure in a toast (`act`); a poll that asks again catches `ExecError` by tag, its reason beside it |
+| Jobs, run tracking, the sudo watch, the port count and gridify kept "busy" booleans that stayed true if a promise never settled | jobs.ts, scripts.ts, prompt.ts, procs.ts, gridify.ts | a `Semaphore` (`withPermitsIfAvailable`), released however the run ends |
+| An app call that throws (`editor.open`, the clipboard, the app's folder, the folder picker, the agents a machine knows) inside `try {} catch {}` | scratchpad.ts, newspace.ts, newmenu.ts | `HostError` (fx.ts `host`, `pickFolder`, `knownAgents`), caught by tag and said |
+| `Date.now()`, `Math.random()` and `new Date` in about 70 places | every file | `nowMs` and `randomId` on the runtime's Clock and Random; the sky's clock through `localTime` |
+| Values compared and quoted as `JSON.stringify` text (the strip's cursor, the launchers, the space rows, a key's label, `browser.show`, `databases.connect`) | tabs.ts, launchers.ts, spaces.ts, keymap.ts, kit.ts, databases.ts | Schema equivalence and encode |
+| The 2026-11-16 mechanical rewrite turned `naming && input` into `naming != null && …` (a boolean is never null): the name field would have shown under every firefly | meadow.ts | fixed before it shipped; every comparison of a boolean or non-nullable value with null checked (type-aware, none else) |
+
+Left: most of nocturne's tests keep their own herdr stand-ins (the draw-cost
+test is on scripts/nocturne-host.ts, the one to move them to); the plain look
+(docs/plain-look.md, nocturne's rows) is its own step.
+
 **Wave 2: win98, left as it is (2026-11-30).** Fireflies 98 is a stock
 JavaScript mod (about 3.7k lines of .js run in the engine: the taskbar, the
 dialogs, Mines, Solitaire, Clippy), and docs/mods-typescript.md keeps the stock
