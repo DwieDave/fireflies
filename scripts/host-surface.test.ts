@@ -1,0 +1,58 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DOC, KINDS, code, declared, herdrCalls, kitUses, render, surface, withTable } from "./host-surface.ts";
+
+const root = join(import.meta.dir, "..");
+const dts = readFileSync(join(root, "defaults/herdr.d.ts"), "utf8");
+const functions = new Set(declared(dts));
+
+describe("the host surface", () => {
+  test("every function herdr.d.ts declares has a kind, and every kind is a declared function", () => {
+    expect(declared(dts).filter((f) => KINDS[f] === undefined)).toEqual([]);
+    expect(Object.keys(KINDS).filter((f) => !functions.has(f))).toEqual([]);
+    expect(KINDS.device).toBe("window");
+    expect(KINDS.exec).toBe("machine");
+    expect(KINDS.lspStart).toBe("desktop");
+  });
+
+  test(`${DOC} holds the current table (else: bun scripts/host-surface.ts)`, () => {
+    const doc = readFileSync(join(root, DOC), "utf8");
+    expect(doc).toBe(withTable(doc, render(surface(root))));
+  });
+
+  test("counts named and namespace calls, not types, aliases by their herdr name", () => {
+    const source = [
+      'import { exec, window as appWindow, type Theme } from "herdr";',
+      'import type { settings } from "herdr";',
+      'import * as h from "herdr";',
+      'h.panes(); const ok = "device" in h; h?.notify({});',
+      "h.nope();",
+    ].join("\n");
+    expect([...herdrCalls(source, functions)].sort()).toEqual(["device", "exec", "notify", "panes", "window"]);
+  });
+
+  test("an import written in a comment counts for nothing", () => {
+    const source = code('// import { exec } from "herdr";\n/* import * as h from "herdr"; h.panes() */\nconst url = "https://example.org";');
+    expect(herdrCalls(source, functions).size).toBe(0);
+    expect(source).toContain("https://example.org");
+  });
+
+  test("kit services: named ones, a Live layer's service, Live for all, toast for Notify", () => {
+    const services = new Map([["Exec", 0], ["Files", 0], ["Notify", 0], ["Shared", 0]]);
+    expect([...kitUses('import type { Exec, ModRuntime } from "@fireflies/kit";', services)]).toEqual(["Exec"]);
+    expect([...kitUses('import { FilesLive, toast } from "@fireflies/kit/live";', services)].sort()).toEqual(["Files", "Notify"]);
+    expect([...kitUses('import { Live } from "@fireflies/kit/live";', services)].sort()).toEqual(["Exec", "Files", "Notify", "Shared"]);
+  });
+
+  test("a mod reaches what its kit services and libraries call", () => {
+    const s = surface(root);
+    const git = s.mods.find((m) => m.name === "git")!;
+    expect(git.services.has("Exec")).toBe(true);
+    expect(git.reaches.has("exec")).toBe(true);
+    expect(git.reaches.has("readTextFile")).toBe(true);
+    const preview = s.mods.find((m) => m.name === "preview")!;
+    expect(preview.libraries.has("viewer")).toBe(true);
+    expect(preview.reaches.has("nativeView")).toBe(true);
+  });
+});
