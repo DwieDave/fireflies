@@ -8,12 +8,9 @@
 
 import type { Color } from "gpui-kit";
 import type { EditorLanguage, Settings, Theme, keys } from "herdr";
-import type { Guarded } from "./guard.ts";
-import { isNumber, isString, object, oneOf, parseJson } from "./guard.ts";
-import type { Json, JsonObject } from "./guards.ts";
-import { isJson, isJsonObject } from "./guards.ts";
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect";
+import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
 import { replaceWith } from "@fireflies/kit";
+import { decodeJsonOption } from "@fireflies/kit";
 
 /** A language server to try: its argv and the settings it gets. */
 export interface ServerSpec {
@@ -437,9 +434,22 @@ export interface EnvNote {
 }
 
 /** What a server answers it can do (lspStart's capabilities): how it takes changes. */
-export const isServerCaps = object({}, { textDocumentSync: oneOf(isNumber, object({}, { change: isNumber })) });
+/** What a server says it can do that the editor reads: how it takes changes (a kind, or { change }). */
+export const ServerCapsSchema = Schema.Struct({ textDocumentSync: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Struct({ change: Schema.optionalKey(Schema.Finite) })])) });
 
-export type ServerCaps = Guarded<typeof isServerCaps>;
+export type ServerCaps = typeof ServerCapsSchema.Type;
+
+/** The capabilities from a server's initialize answer (another shape: none read). */
+export const readServerCaps = Schema.decodeUnknownOption(ServerCapsSchema);
+
+/** Any value JSON can hold (a server's settings, a key's arguments). */
+export type Json = Schema.Json;
+
+export type JsonObject = Schema.JsonObject;
+
+export const isJson: (value: unknown) => value is Json = Schema.is(Schema.Json);
+
+export const isJsonObject: (value: unknown) => value is JsonObject = Schema.is(Schema.JsonObject);
 
 /** A tab's language server (main.ts startServer): none (and why), its environment
  *  loading, starting, ready (its herdr session `id`), or stopped. */
@@ -608,7 +618,7 @@ export function changeBetween(from: string, to: string): RangedChange | null {
 export function incremental(caps: ServerCaps | null | undefined): boolean {
   const sync = caps?.textDocumentSync;
 
-  return (isNumber(sync) ? sync : sync?.change) === 2;
+  return (Predicate.isNumber(sync) ? sync : sync?.change) === 2;
 }
 
 /** A hover's Markdown for the card: headings (rust-analyzer's "# Examples",
@@ -653,7 +663,9 @@ export interface Bound {
 }
 
 /** An object binding's action text: `{"command", "args"}`. */
-const isObjectBinding = object({ command: isString }, { args: isJsonObject });
+const ObjectBindingSchema = Schema.Struct({ command: Schema.String, args: Schema.optionalKey(Schema.JsonObject) });
+
+const readObjectBinding = decodeJsonOption(ObjectBindingSchema);
 
 /**
  * The app's single-chord keys that apply where an editor sits, by chord:
@@ -683,9 +695,9 @@ export function appBindings(list: readonly KeyBinding[] | null | undefined, mod:
         continue;
       }
 
-      const o = parseJson(b.action, isObjectBinding);
+      const o = Option.getOrUndefined(readObjectBinding(b.action));
 
-      if (o?.command !== undefined && o?.command !== "") out.set(chord, o.args === undefined ? { command: o.command } : { command: o.command, args: o.args });
+      if (o !== undefined && o.command !== "") out.set(chord, o.args === undefined ? { command: o.command } : { command: o.command, args: o.args });
     }
   }
 

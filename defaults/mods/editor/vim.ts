@@ -25,14 +25,13 @@
 
 import type { KeyEvent } from "gpui-kit";
 import type { EditorPosition } from "gpui-base";
-import { isString } from "./guard.ts";
 import { Buffer, cmp, maxPos, minPos } from "./vim-buffer.ts";
 import { exKey } from "./vim-ex.ts";
 import { normalCommand } from "./vim-normal.ts";
 import { textObject } from "./vim-objects.ts";
 import { isVisual, modeOf, parse, parseVisual } from "./vim-parse.ts";
 import { visualCommand, visualSelections } from "./vim-visual.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Predicate, String as Str } from "effect";
 import { matchText } from "./strings.ts";
 
 /** Positions are { line, col }: zero-based, columns in JS string units. */
@@ -248,7 +247,7 @@ export function token(e: KeyEvent): string | null {
 
   if ((named !== undefined && named !== "") && k !== "space") return named;
 
-  if (isString(e.key_char) && e.key_char !== "") return e.key_char;
+  if (Predicate.isString(e.key_char) && e.key_char !== "") return e.key_char;
 
   if (k === "space") return " ";
 
@@ -312,7 +311,7 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   if (vim.mode === "insert" || vim.mode === "replace") return insertKey(vim, key, doc, out);
 
   // Text to insert only comes while inserting (a replay's).
-  if (!isString(key)) return out;
+  if (!Predicate.isString(key)) return out;
 
   // In visual modes the editor's caret sits at the selection's end, not on
   // vim's head: the head is vim's own.
@@ -537,7 +536,7 @@ function insertKey(vim: Vim, key: Key, doc: Doc, out: FeedResult): FeedResult {
   if (vim.replaying) {
     const b = new Buffer(doc.text, doc.cursor);
 
-    if (!isString(key)) b.cursor = b.replace(b.cursor, b.cursor, key.insert);
+    if (!Predicate.isString(key)) b.cursor = b.replace(b.cursor, b.cursor, key.insert);
     else if (key === "<cr>") b.cursor = b.replace(b.cursor, b.cursor, "\n" + matchText(/^\s*/, b.line(b.cursor.line)));
     else if (key === "<bs>") {
       const pr = b.prev(b.cursor);
@@ -558,7 +557,7 @@ function insertKey(vim: Vim, key: Key, doc: Doc, out: FeedResult): FeedResult {
     return out;
   }
 
-  if (vim.mode === "replace" && isString(key) && [...key].length === 1) {
+  if (vim.mode === "replace" && Predicate.isString(key) && [...key].length === 1) {
     // Overtype: the editor would insert; replace the next character instead.
     const b = new Buffer(doc.text, doc.cursor);
 
@@ -598,7 +597,7 @@ export function stopRecording(vim: Vim): string | null {
 
   vim.recording = null;
 
-  const text = Arr.join(Arr.map(r.keys, (k) => (isString(k) ? k : k.insert)), "");
+  const text = Arr.join(Arr.map(r.keys, (k) => (Predicate.isString(k) ? k : k.insert)), "");
   const prev = r.append ? (vim.registers.get(r.reg)?.text ?? "") : "";
 
   vim.registers.set(r.reg, { text: prev + text, linewise: false });

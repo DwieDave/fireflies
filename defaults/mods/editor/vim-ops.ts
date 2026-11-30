@@ -2,14 +2,13 @@
 // "0-"9, "-, "_, "+), an operator applied to a span (d c y > < g~ gu gU),
 // a put, insert mode entered, `.` set up to replay the last change.
 
-import { isString, literal } from "./guard.ts";
 import type { FeedResult, Key, Mode, Pos, Register, Vim } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { maxPos, minPos } from "./vim-buffer.ts";
 import type { Motion } from "./vim-motions.ts";
 import type { Outcome } from "./vim-normal.ts";
 import type { Span } from "./vim-objects.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Predicate, Schema, String as Str } from "effect";
 import { matchText } from "./strings.ts";
 
 // ---- the machine
@@ -88,9 +87,11 @@ export function deleteLines(b: Buffer, s: number, e: number): Pos {
 }
 
 /** An operator: delete, change, yank, indent, outdent, case. */
-export const isOperator = literal("d", "c", "y", ">", "<", "g~", "gu", "gU", "~");
+const OperatorSchema = Schema.Literals(["d", "c", "y", ">", "<", "g~", "gu", "gU", "~"]);
 
-export type Operator = "d" | "c" | "y" | ">" | "<" | "g~" | "gu" | "gU" | "~";
+export const isOperator = Schema.is(OperatorSchema);
+
+export type Operator = typeof OperatorSchema.Type;
 
 export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: string | null, out: FeedResult): void {
   const textOf = (): string => (r.linewise === true ? b.text({ line: r.start.line, col: 0 }, { line: r.end.line, col: b.len(r.end.line) }) + "\n" : b.text(r.start, r.end));
@@ -237,7 +238,7 @@ export function repeat(vim: Vim, out: FeedResult, count: number | null): Outcome
 }
 
 function stripCount(keys: readonly Key[], count: number): Key[] {
-  const text = (k: Key | undefined): string => (isString(k) ? k : "");
+  const text = (k: Key | undefined): string => (Predicate.isString(k) ? k : "");
   let i = 0;
 
   if (keys[0] === '"') i = 2;

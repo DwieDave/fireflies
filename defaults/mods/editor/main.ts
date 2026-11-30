@@ -132,7 +132,7 @@
 import { openTabs, runLoops, startFields, watchShared } from "./pane-start.ts";
 import { paneFrame } from "./pane-frame.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import type { Guard } from "./guard.ts";
+import type { Codec } from "@fireflies/kit";
 import type { Bound, ServerNote, SyntaxColors } from "./logic.ts";
 import type { Problem, ProgressParams } from "./lsp-replies.ts";
 import type { Picture } from "./rendered.ts";
@@ -145,7 +145,7 @@ import type { Props } from "gpui-shell";
 import type { Theme } from "herdr";
 import { props, theme } from "herdr";
 import type { Answer, Card, Doc, Go, LspExtra, PaneProps, ViewerPropsNow } from "./pane-kit.ts";
-import { isPaneProps, serverId } from "./pane-kit.ts";
+import { readPaneProps, serverId } from "./pane-kit.ts";
 import { cardLinksView, cardView, textTop } from "./card-view.ts";
 import { cardState, closeCard, followLink, onHover, serverNoteOf, showCard } from "./card.ts";
 import { lookHints, lookKeyDown, openLooked } from "./drawn-tabs.ts";
@@ -165,6 +165,7 @@ import { TabFields } from "./tab-fields.ts";
 import type { Effect } from "effect";
 import type { EditorFx, EditorServices } from "./fx.ts";
 import type { Lsp, LspCancelled, LspFailed } from "./lsp.ts";
+import { Option } from "effect";
 
 
 /** The tab menu: its tab, the marked entry, the entries. */
@@ -314,7 +315,7 @@ export default class EditorPane extends TabFields {
 
   override init(p: Props | undefined, cx: AsyncContext): void {
     const raw = props() ?? p;
-    const pr: PaneProps = isPaneProps(raw) ? raw : {};
+    const pr: PaneProps = Option.getOrElse(readPaneProps(raw), () => ({}));
 
     startFields(this, pr, cx);
     openTabs(this, pr, cx);
@@ -478,8 +479,8 @@ export default class EditorPane extends TabFields {
 
   /** A question about a place (the caret by default). `key`: a newer question
    *  with the same key cancels this one at the server (herdr's lspRequest). */
-  request<T>(method: string, guard: Guard<T>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> {
-    return request(this, method, guard, extra, line, col, key);
+  request<T, I>(method: string, schema: Codec<T, I>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> {
+    return request(this, method, schema, extra, line, col, key);
   }
 
   /** Go to the definition at the caret, now (a run of the pane). */

@@ -9,16 +9,14 @@
 
 import type { KeyEvent } from "gpui-kit";
 import type { EditorPosition, EditorState } from "gpui-base";
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isNumber, isString, nullable, object, sharedKey } from "./guard.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { HANDOVER, isEditorView } from "@fireflies/editor-route";
-import { isList } from "./guards.ts";
+import { EditorViewSchema, HANDOVER } from "@fireflies/editor-route";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { ICON_SIZE } from "@fireflies/viewer/file-icons";
 import { kindOf } from "@fireflies/viewer/kinds";
 import { basename, dirname } from "./logic.ts";
-import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { Array as Arr, Option, Predicate, Schema, String as Str } from "effect";
+import { decodeJsonOption, sharedKey } from "@fireflies/kit";
 
 /** Where a file goes among the tabs: its index, and whether it's a new tab. */
 export interface Placed {
@@ -62,7 +60,7 @@ export function restoreTabs(kept: KeptTabsNote | null | undefined, path: string 
   if (moved?.from === first && (moved.to !== undefined && moved.to !== "")) first = moved.to;
 
   // The paths one by one: a name that isn't a file's is left out.
-  const list = Arr.filter((kept?.paths ?? []), (p): p is string => isString(p) && p !== "");
+  const list = Arr.filter(kept?.paths ?? [], (p): p is string => Predicate.isString(p) && p !== "");
 
   if (list.length === 0) return { paths: [first], active: 0 };
 
@@ -81,14 +79,20 @@ export interface KeptTabs {
 
 /** localStorage `tabs` as read back (this mod wrote it, maybe an older version): its
  *  paths are read one by one (restoreTabs). */
-export const isKeptTabsNote = object({}, { paths: isList, active: isNumber });
+export const KeptTabsNoteSchema = Schema.Struct({ paths: Schema.optionalKey(Schema.Array(Schema.Unknown)), active: Schema.optionalKey(Schema.Finite) });
 
-export type KeptTabsNote = Guarded<typeof isKeptTabsNote>;
+export type KeptTabsNote = typeof KeptTabsNoteSchema.Type;
+
+/** localStorage `tabs` read back (none: not JSON of that shape). */
+export const readKeptTabs = decodeJsonOption(KeptTabsNoteSchema);
 
 /** localStorage `moved`: the files pane moved this pane's file from `from` to `to`. */
-export const isMovedNote = object({}, { from: isString, to: isString });
+export const MovedNoteSchema = Schema.Struct({ from: Schema.optionalKey(Schema.String), to: Schema.optionalKey(Schema.String) });
 
-export type MovedNote = Guarded<typeof isMovedNote>;
+export type MovedNote = typeof MovedNoteSchema.Type;
+
+/** localStorage `moved` read back (none: not JSON of that shape). */
+export const readMoved = decodeJsonOption(MovedNoteSchema);
 
 /** What localStorage keeps: the files in order and the one shown. */
 export function keptTabs(paths: readonly string[], active: number): KeptTabs {
@@ -360,7 +364,7 @@ function typed(e: KeyEvent, space: boolean): string {
   const key = e.key;
   const ch = e.key_char;
 
-  if (isString(ch) && ch.length === 1 && (space || ch !== " ")) return ch;
+  if (Predicate.isString(ch) && ch.length === 1 && (space || ch !== " ")) return ch;
 
   return key.length === 1 ? (e.modifiers.shift ? Str.toUpperCase(key) : key) : key;
 }
@@ -505,22 +509,22 @@ export interface HandoverFrom {
 
 /** Shared `editor.handover`: a tab on its way to the editor whose slot it names (this mod's
  *  copies write and read it). */
-export const isHandover = object({
-  slot: isString,
-  path: isString,
-  text: nullable(isString),
-  saved: nullable(isString),
-  caret: object({ line: isNumber, col: isNumber }),
-  top: isNumber,
-  view: nullable(isEditorView),
-  wrap: isBoolean,
-  look: isBoolean,
-  at: isNumber,
+export const HandoverSchema = Schema.Struct({
+  slot: Schema.String,
+  path: Schema.String,
+  text: Schema.NullOr(Schema.String),
+  saved: Schema.NullOr(Schema.String),
+  caret: Schema.Struct({ line: Schema.Finite, col: Schema.Finite }),
+  top: Schema.Finite,
+  view: Schema.NullOr(EditorViewSchema),
+  wrap: Schema.Boolean,
+  look: Schema.Boolean,
+  at: Schema.Finite,
 });
 
-export type Handover = Guarded<typeof isHandover>;
+export type Handover = typeof HandoverSchema.Type;
 
-export const HANDOVER_KEY = sharedKey(HANDOVER, nullable(isHandover));
+export const HANDOVER_KEY = sharedKey(HANDOVER, Schema.NullOr(HandoverSchema));
 
 /** A handover meant for this editor (`slot`) and file, fresh (10 s). */
 export function handoverFor(h: Handover | null | undefined, slot: string | null | undefined, path: string | null | undefined, now: number): Handover | null {

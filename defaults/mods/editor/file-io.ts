@@ -4,14 +4,13 @@
 
 import type EditorPane from "./main.ts";
 import { fileChanges, follow as followFiles } from "@fireflies/markdown/follow";
-import { readSharedMap, writeSharedMap } from "./guard.ts";
 import { basename, dirname, languageId, languageSettings, tilde, uri } from "./logic.ts";
 import { noteName } from "@fireflies/scratch";
 import { tabKind } from "./tabs.ts";
 import type { Context } from "gpui-kit";
 import { appHome, home, languageOf, props, setShared, settings, shared } from "herdr";
 import type { Doc, Go } from "./pane-kit.ts";
-import { isPaneProps, serverId, TITLES_KEY } from "./pane-kit.ts";
+import { readPaneProps, serverId, TITLES_KEY } from "./pane-kit.ts";
 import { closeCard } from "./card.ts";
 import { syncViewer } from "./drawn-tabs.ts";
 import { didChange, docKey, lspNotify, lspRelease } from "./lsp-client.ts";
@@ -21,7 +20,7 @@ import { refreshPreview } from "./preview-pane.ts";
 import type { Pos } from "./keep-place.ts";
 import { lineAfter, placeAfter, topAfter } from "./keep-place.ts";
 import { Array as Arr, Clock, Effect, Option, Predicate, Random, Result, Schema, Stream, String as Str } from "effect";
-import { Exec, Files, redraw } from "@fireflies/kit";
+import { Exec, Files, readShared, redraw, writeShared } from "@fireflies/kit";
 import { nowMs } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
 
@@ -43,9 +42,9 @@ export function setTitle(ed: EditorPane): void {
   if ((slot === null || slot === "")) return;
 
   const name = ed.scratch ? `Scratchpad · ${noteName(ed.path)}` : basename(ed.path) + (ed.dirty ? " ●" : "");
-  const all = readSharedMap(shared, TITLES_KEY);
+  const all = readShared(shared, TITLES_KEY, new Map<string, string>());
 
-  if (all.get(slot) !== name) writeSharedMap(setShared, TITLES_KEY, new Map([...all, [slot, name]]));
+  if (all.get(slot) !== name) writeShared(setShared, TITLES_KEY, new Map([...all, [slot, name]]));
 }
 
 /** Acts on the change record's entries newer than the last seen, for every
@@ -105,7 +104,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context | null, d: Doc = 
 
   const own = props();
 
-  if (d.firstPath === ((isPaneProps(own) ? own.path : undefined) ?? d.firstPath)) {
+  if (d.firstPath === Option.getOrElse(Option.flatMap(readPaneProps(own), (p) => Option.fromUndefinedOr(p.path)), () => d.firstPath)) {
     try {
       // Two strings always encode.
       Option.map(movedText({ from: d.firstPath, to }), (text) => localStorage.setItem("moved", text));

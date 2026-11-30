@@ -4,8 +4,7 @@
 
 import type EditorPane from "./main.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { editorPaths, OPEN_KEY, PATHS_KEY } from "@fireflies/editor-route";
-import { readShared, readSharedMap, writeShared, writeSharedMap } from "./guard.ts";
+import { editorPaths, OPEN_KEY } from "@fireflies/editor-route";
 import { assetPlace, imageMarkdown, insertImage, isImagePath, maybeCopiedImage, pickFile, readClipboardImage, relative, stamp } from "./images.ts";
 import { unitFor, units as liveUnits } from "./live.ts";
 import { basename, dirname, uri } from "./logic.ts";
@@ -18,9 +17,9 @@ import type { Context, Element, KeyEvent } from "gpui-kit";
 import type { Theme } from "herdr";
 import { appHome, languageOf, run, setShared, setUnsaved, shared, window as appWindow } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { dither, focusOn, MOD, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
+import { dither, focusOn, MOD, PATHS_MAP_KEY, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
 import { Array as Arr, Clock, Effect, Match, Option, Random, String as Str } from "effect";
-import { causeMessage, Exec, execOk, FileError } from "@fireflies/kit";
+import { causeMessage, Exec, execOk, FileError, readShared, writeShared } from "@fireflies/kit";
 import { lspNotify, lspRelease } from "./lsp-client.ts";
 import { afterThis, nowMs, runtime } from "./fx.ts";
 
@@ -487,13 +486,13 @@ export function closePane(ed: EditorPane): Promise<void> {
   const slot = ed.slot;
 
   if (slot !== null && slot !== "") {
-    const titles = readSharedMap(shared, TITLES_KEY);
+    const titles = readShared(shared, TITLES_KEY, new Map<string, string>());
 
-    if (titles.has(slot)) writeSharedMap(setShared, TITLES_KEY, new Map(Arr.filter([...titles], ([k]) => k !== slot)));
+    if (titles.has(slot)) writeShared(setShared, TITLES_KEY, new Map(Arr.filter([...titles], ([k]) => k !== slot)));
 
     const paths = editorPaths(shared);
 
-    if (paths.has(slot)) writeSharedMap(setShared, PATHS_KEY, new Map(Arr.filter([...paths], ([k]) => k !== slot)));
+    if (paths.has(slot)) writeShared(setShared, PATHS_MAP_KEY, new Map(Arr.filter([...paths], ([k]) => k !== slot)));
   }
 
   const fx = ed.fx;

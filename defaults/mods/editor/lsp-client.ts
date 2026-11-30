@@ -7,23 +7,21 @@ import type { EnvVars, ProjectEnv } from "@fireflies/envrc";
 import type EditorPane from "./main.ts";
 import { editorPaths, filesOf } from "@fireflies/editor-route";
 import { cacheName, keptEnvsIn, lookupIn, projectEnvIn, wrap } from "@fireflies/envrc";
-import type { Guard } from "./guard.ts";
-import { isString, object, oneOf } from "./guard.ts";
-import { isJsonObject, isList } from "./guards.ts";
-import { basename, changeBetween, dirname, incremental, isServerCaps, languageId, pickRoot, ROOTS, rootScript, serverCandidates, uri } from "./logic.ts";
+import { basename, changeBetween, dirname, incremental, isJsonObject, readServerCaps, languageId, pickRoot, ROOTS, rootScript, serverCandidates, uri } from "./logic.ts";
 import type { Problem, ProgressParams } from "./lsp-replies.ts";
-import { busy, diagnostics, firstLocation, isLocations, isLspDiagnostic, isProgressParams, isPublishedDiagnostics, lineNotes, progressWord } from "./lsp-replies.ts";
+import { busy, diagnostics, firstLocation, LocationsSchema, ProgressParamsSchema, PublishedDiagnosticsSchema, lineNotes, progressWord } from "./lsp-replies.ts";
 import type { EditorState as EditorStateT } from "gpui-base";
 import type { Context } from "gpui-kit";
 import { appHome, panes, shared, theme } from "herdr";
 import type { Doc, LspExtra } from "./pane-kit.ts";
 import { MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
-import { Array as Arr, Clock, Effect, Option, Result, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, Predicate, Result, Schema, String as Str } from "effect";
 import { Exec, redraw } from "@fireflies/kit";
 import { Lsp } from "./lsp.ts";
 import type { LspCancelled, LspFailed, LspParams } from "./lsp.ts";
 import { runtime } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
+import type { Codec } from "@fireflies/kit";
 
 export const CHANGE_DELAY = 40; // ms: edits typed together go to the server as one change (and before any question)
 
@@ -42,7 +40,12 @@ export const envFile = (dir: string): string => `${appHome()}/cache/editor/${cac
 export const envCache = keptEnvsIn(envFile);
 
 /** `$/exit`'s params: the server's last lines. */
-export const isExitParams = object({}, { stderr: oneOf(isList) });
+export const ExitParamsSchema = Schema.Struct({ stderr: Schema.optionalKey(Schema.Array(Schema.Unknown)) });
+
+/** What a server says of its own, per method (one in another shape is heard as nothing). */
+const readDiagnostics = Schema.decodeUnknownOption(PublishedDiagnosticsSchema);
+const readProgress = Schema.decodeUnknownOption(ProgressParamsSchema);
+const readExit = Schema.decodeUnknownOption(ExitParamsSchema);
 
 /** A problem as the code editor underlines it. */
 export function editorProblem(p: Problem): Parameters<EditorStateT["set_diagnostics"]>[0][number] {
@@ -184,7 +187,7 @@ const startServerFx = (ed: EditorPane, fresh: boolean, d: Doc): Effect.Effect<vo
     return;
   }
 
-  yield* serverReady(ed, d, { argv, root, name, id, caps: isServerCaps(started.success.capabilities) ? started.success.capabilities : {} }, envNote);
+  yield* serverReady(ed, d, { argv, root, name, id, caps: Option.getOrElse(readServerCaps(started.success.capabilities), () => ({})) }, envNote);
   yield* settled;
 });
 
@@ -258,15 +261,16 @@ export function listen(ed: EditorPane, id: number, _cx: Context | null = null): 
     if (!ed.listening.has(id) || on().length === 0) return false;
 
     if (m.method === "textDocument/publishDiagnostics") {
-      const params = m.params;
+      const decoded = readDiagnostics(m.params);
 
-      if (!isPublishedDiagnostics(params)) return true;
+      if (Option.isNone(decoded)) return true;
 
+      const params = decoded.value;
       const d = Option.getOrUndefined(Arr.findFirst(on(), (x) => uri(x.path) === params.uri));
 
       if (d !== undefined) {
-        // Each diagnostic as LSP has it; one in another shape is left out.
-        ed.setProblems(diagnostics(Arr.filter(params.diagnostics, (x) => isLspDiagnostic(x))), d);
+        // Each diagnostic as LSP has it (listOf left out one in another shape).
+        ed.setProblems(diagnostics(params.diagnostics), d);
         yield* redraw;
       }
 
@@ -274,16 +278,16 @@ export function listen(ed: EditorPane, id: number, _cx: Context | null = null): 
     }
 
     if (m.method === "$/progress") {
-      if (isProgressParams(m.params)) onProgress(ed, m.params, null, id);
+      Option.map(readProgress(m.params), (p) => onProgress(ed, p, null, id));
 
       return true;
     }
 
     if (m.method !== "$/exit") return true;
 
-    const stderr = isExitParams(m.params) ? (m.params.stderr ?? []) : [];
+    const stderr = Option.match(readExit(m.params), { onNone: () => [], onSome: (p) => p.stderr ?? [] });
     const lastLine = stderr.at(-1);
-    const note = isString(lastLine) ? lastLine : "it stopped";
+    const note = Predicate.isString(lastLine) ? lastLine : "it stopped";
 
     for (const d of on()) {
       const s = d.server;
@@ -401,7 +405,7 @@ export function flush(ed: EditorPane, d: Doc = ed.shown()): void {
 /** A question about a place (the caret by default). `key`: a newer question
  *  with the same key cancels this one at the server (herdr's lspRequest).
  *  None without a server, or for an answer in another shape. */
-export const request = <T>(ed: EditorPane, method: string, guard: Guard<T>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> => Effect.suspend(() => {
+export const request = <T, I>(ed: EditorPane, method: string, schema: Codec<T, I>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> => Effect.suspend(() => {
   const id = serverId(ed.server);
 
   if (id === null) return Effect.succeed(null);
@@ -411,7 +415,9 @@ export const request = <T>(ed: EditorPane, method: string, guard: Guard<T>, extr
   const at = line === null ? ed.editor.cursor() : { line, col: col ?? 0 };
   const params = { textDocument: { uri: uri(ed.path) }, position: { line: at.line, character: at.col }, ...extra };
 
-  return Effect.map(Lsp.use((l) => l.request(id, method, params, key)), (answer) => (guard(answer) ? answer : null));
+  const read = Schema.decodeUnknownOption(schema);
+
+  return Effect.map(Lsp.use((l) => l.request(id, method, params, key)), (answer) => Option.getOrNull(read(answer)));
 });
 
 /** Go to the definition (cmd-k d, cmd+click): a run of the pane. */
@@ -420,7 +426,7 @@ export function definition(ed: EditorPane, _cx: Context | null = null): void {
 }
 
 export const definitionNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
-  const loc = yield* request(ed, "textDocument/definition", isLocations, {}, null, null, "definition").pipe(
+  const loc = yield* request(ed, "textDocument/definition", LocationsSchema, {}, null, null, "definition").pipe(
     Effect.map(firstLocation),
     Effect.catchTags({
       // A newer question took its place: that one answers.

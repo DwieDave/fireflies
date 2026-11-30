@@ -3,10 +3,8 @@
 // references and formatting it asks for.
 
 import type EditorPane from "./main.ts";
-import { isString, object } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { basename, dirname, uri } from "./logic.ts";
-import { firstLocation, isLocations } from "./lsp-replies.ts";
+import { firstLocation, LocationsSchema, LspPositionSchema } from "./lsp-replies.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import { join } from "@fireflies/markdown/paths";
 import { beginInsert } from "./vim-ops.ts";
@@ -14,7 +12,7 @@ import type { Doc as VimDoc, FeedResult, Played } from "./vim.ts";
 import { applyEdits, CARET, feed, play, token } from "./vim.ts";
 import type { Context, KeyEvent } from "gpui-kit";
 import { home, run, settings, setUnsaved, window as appWindow } from "herdr";
-import { BAR, HINTS, isLspPos, serverId, whereArgs } from "./pane-kit.ts";
+import { BAR, HINTS, serverId, whereArgs } from "./pane-kit.ts";
 import { appKey, cardKeyDown } from "./card.ts";
 import { format, loadDoc, save, saveDoc } from "./file-io.ts";
 import { request } from "./lsp-client.ts";
@@ -25,7 +23,7 @@ import { moreKey } from "./scratch-bar.ts";
 import { askKey } from "./pane-lines.ts";
 import { closeTab, ownPane, popIn, popOut, select, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { imagePasteKey } from "./preview-pane.ts";
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect";
 
 /** cmd-. (ctrl-. off the Mac): the Markdown commands' list. */
 export function isMdMenuKey(e: KeyEvent): boolean {
@@ -35,11 +33,10 @@ export function isMdMenuKey(e: KeyEvent): boolean {
   return e.key === "." && mod && !m.alt && !m.shift;
 }
 
-/** A server's formatting answer: edits in LSP ranges. */
-export const isTextEdits = (value: unknown): value is readonly { readonly range: { readonly start: { readonly line: number; readonly character: number }; readonly end: { readonly line: number; readonly character: number } }; readonly newText: string }[] =>
-  isList(value) && Arr.every(value, (e) => isTextEdit(e));
+/** A server's formatting answer: edits in LSP ranges (another shape: none). */
+export const TextEditsSchema = Schema.Array(Schema.Struct({ range: Schema.Struct({ start: LspPositionSchema, end: LspPositionSchema }), newText: Schema.String }));
 
-export const isTextEdit = object({ range: object({ start: isLspPos, end: isLspPos }), newText: isString });
+const readTextEdits = Schema.decodeUnknownOption(TextEditsSchema);
 
 /** Vim in this pane: its own switch when flipped (remembered for the pane),
  *  else settings.json's default `editor.vim` (on unless false). */
@@ -484,12 +481,12 @@ export function references(ed: EditorPane, _cx: Context | null = null): void {
 }
 
 export const referencesNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
-  const got = yield* Effect.result(request(ed, "textDocument/references", isLocations, { context: { includeDeclaration: false } }));
+  const got = yield* Effect.result(request(ed, "textDocument/references", LocationsSchema, { context: { includeDeclaration: false } }));
 
   if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
   const answer = got.success;
-  const count = isList(answer) ? answer.length : 0;
+  const count = Arr.isArray(answer) ? answer.length : 0;
 
   if (count === 0) return ed.say("no references");
 
@@ -527,9 +524,9 @@ export const formatting = (ed: EditorPane): Effect.Effect<void, never, EditorSer
 
   if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
-  const edits = got.success;
+  const edits = Option.getOrElse(readTextEdits(got.success), () => []);
 
-  if (isTextEdits(edits) && edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+  if (edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
 
   ed.say("formatted");
 });

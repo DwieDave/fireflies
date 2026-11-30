@@ -3,8 +3,6 @@
 
 import type { CardLink } from "./cardlinks.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isNumber, isString, nullable, object, sharedMapKey } from "./guard.ts";
 import type { ColorRun, LanguageOptions, ServerNote, ServerState } from "./logic.ts";
 import type { HoverPart, Problem, SeverityColors, Work } from "./lsp-replies.ts";
 import type { MarkdownDoc } from "@fireflies/markdown";
@@ -18,7 +16,9 @@ import { Background, PathBuilder } from "gpui-kit";
 import type { PaneInfo, Theme } from "herdr";
 import { settings, window as appWindow } from "herdr";
 import { flat } from "@fireflies/layout-look";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { mapOf, sharedKey } from "@fireflies/kit";
+import { PATHS } from "@fireflies/editor-route";
 
 export const MOD = "editor";
 
@@ -28,7 +28,10 @@ export type Saver = AutosaveFx<FileError | StaleFile, Files>;
 // Each editor's file name by slot, for its pane header (nocturne/header.ts).
 export const TITLES = "editor.titles";
 
-export const TITLES_KEY = sharedMapKey(TITLES, isString);
+export const TITLES_KEY = sharedKey(TITLES, mapOf(Schema.String));
+
+/** Every editor's files by slot (shared `editor.paths`, @fireflies/editor-route's): a list, or (written before tabs) one path; read entry by entry. */
+export const PATHS_MAP_KEY = sharedKey(PATHS, mapOf(Schema.Union([Schema.Array(Schema.String), Schema.String])));
 
 export const BAR = 30;
 
@@ -68,12 +71,23 @@ export function selectionColor(t: Pick<Theme, "accent">): string {
 
 /** The props an editor pane is opened with: its file (and place), its machine, its
  *  slot, opened to be looked at, popped out of another editor. */
-export const isPaneProps = object({}, { path: isString, line: isNumber, col: isNumber, on: nullable(isString), slot: isString, look: isBoolean, popped: isBoolean });
+export const PanePropsSchema = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  line: Schema.optionalKey(Schema.Finite),
+  col: Schema.optionalKey(Schema.Finite),
+  on: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  slot: Schema.optionalKey(Schema.String),
+  look: Schema.optionalKey(Schema.Boolean),
+  popped: Schema.optionalKey(Schema.Boolean),
+});
 
 /** A pane's props as an editor's (none when they aren't). */
-export type PaneProps = Guarded<typeof isPaneProps>;
+export type PaneProps = typeof PanePropsSchema.Type;
 
-export const paneProps = (pane: PaneInfo): PaneProps => (isPaneProps(pane.props) ? pane.props : {});
+/** Props as an editor's (none when they're of another shape). */
+export const readPaneProps = Schema.decodeUnknownOption(PanePropsSchema);
+
+export const paneProps = (pane: PaneInfo): PaneProps => Option.getOrElse(readPaneProps(pane.props), () => ({}));
 
 /** A command's pane and machine arguments, each only where there is one. */
 // A type (not an interface): it goes to herdr's run(), which takes an object of arguments.
@@ -209,8 +223,6 @@ export interface ViewerPropsNow {
   readonly scroll: { readonly n: number; readonly dir: number } | null;
   readonly reload: number;
 }
-
-export const isLspPos = object({ line: isNumber, character: isNumber });
 
 /** A caught error's words. */
 export const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));

@@ -4,8 +4,8 @@
 
 import type EditorPane from "./main.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { editorPaths, isScratchpad, LAST_KEY, OPEN_KEY, PATHS_KEY } from "@fireflies/editor-route";
-import { readShared, writeShared, writeSharedMap } from "./guard.ts";
+import { editorPaths, isScratchpad, LAST_KEY, OPEN_KEY } from "@fireflies/editor-route";
+import { readShared, writeShared } from "@fireflies/kit";
 import { basename, languageSettings, syntaxColors, uri } from "./logic.ts";
 import { MarkdownDoc } from "@fireflies/markdown";
 import { Rendered } from "./rendered.ts";
@@ -19,7 +19,7 @@ import { appHome, languageOf, panes, run, setShared, settings, setUnsaved, share
 // Read off the module when used: test stand-ins for herdr needn't know it.
 import * as herdr from "herdr";
 import type { Answer, Doc, Go } from "./pane-kit.ts";
-import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.ts";
+import { MOD, paneProps, selectionColor, serverId, whereArgs, PATHS_MAP_KEY } from "./pane-kit.ts";
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
 import { autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
@@ -532,7 +532,7 @@ export function publish(ed: EditorPane): void {
   const next = new Map(Arr.filter([...was], ([k]) => live.has(k)));
 
   next.set(slot, mine);
-  writeSharedMap(setShared, PATHS_KEY, next);
+  writeShared(setShared, PATHS_MAP_KEY, next);
 }
 
 /** What closing the pane asks: every tab with unsaved changes, once. */

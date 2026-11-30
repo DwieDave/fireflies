@@ -4,11 +4,10 @@
 // polled, the keyboard taken, the commands); the files pane's and the app's
 // requests through shared state.
 
-import { isNumber, isString, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
 import type { AsyncContext, Context } from "gpui-kit";
 import type EditorPane from "./main.ts";
 import type { Go, PaneProps } from "./pane-kit.ts";
-import { HANDOVER_KEY, handoverFor, isKeptTabsNote, isMovedNote, restoreTabs } from "./tabs.ts";
+import { HANDOVER_KEY, handoverFor, readKeptTabs, readMoved, restoreTabs } from "./tabs.ts";
 import { InputState } from "gpui-base";
 import { isEditorView, LAST_KEY, OPEN_KEY } from "@fireflies/editor-route";
 import { MOD } from "./pane-kit.ts";
@@ -25,15 +24,15 @@ import { focusedHere, newDoc, publish, select } from "./pane-tabs.ts";
 import { setShared, settings, shared, theme } from "herdr";
 import { syntaxColors } from "./logic.ts";
 import { vimSettled } from "./pane-vim.ts";
-import { Array as Arr, Effect, Option, String as Str } from "effect";
-import { Commands, redraw } from "@fireflies/kit";
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
+import { Commands, readShared, redraw, sharedKey, writeShared } from "@fireflies/kit";
 import { afterThis, nowMs, runtime } from "./fx.ts";
 
 // The app asks an editor already on a file to go somewhere (`editor.open` with a line):
 // { path, n, line?, col? } (src/window.rs).
 const GOTO = "editor.goto";
 
-const GOTO_KEY = sharedKey(GOTO, nullable(object({ path: isString, n: isNumber }, { line: isNumber, col: isNumber })));
+const GOTO_KEY = sharedKey(GOTO, Schema.NullOr(Schema.Struct({ path: Schema.String, n: Schema.Finite, line: Schema.optionalKey(Schema.Finite), col: Schema.optionalKey(Schema.Finite) })));
 
 /** settings.json editor.leader: the key it names ("space", "comma", else its first character; none: space). */
 const leaderKey = (name: string): string => {
@@ -147,8 +146,8 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
 
   const keptText = stored("tabs");
   const movedText = stored("moved");
-  const keptTabsNote = (keptText !== null && keptText !== "") ? (parseJson(keptText, isKeptTabsNote) ?? null) : null;
-  const start = restoreTabs(keptTabsNote, pr.path ?? "", (movedText !== null && movedText !== "") ? (parseJson(movedText, isMovedNote) ?? null) : null);
+  const keptTabsNote = keptText !== null && keptText !== "" ? Option.getOrNull(readKeptTabs(keptText)) : null;
+  const start = restoreTabs(keptTabsNote, pr.path ?? "", movedText !== null && movedText !== "" ? Option.getOrNull(readMoved(movedText)) : null);
   const keptAny = (keptTabsNote?.paths?.length ?? 0) > 0;
   // The props' file opened to be looked at (a terminal's link: `look`) starts drawn.
   const req = readShared(shared, OPEN_KEY, null);

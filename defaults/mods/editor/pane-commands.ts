@@ -3,8 +3,7 @@
 
 import type EditorPane from "./main.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { isEditorView } from "@fireflies/editor-route";
-import { isNumber, isString, nullable, object, parseJson } from "./guard.ts";
+import { EditorViewSchema } from "@fireflies/editor-route";
 import { dirname } from "./logic.ts";
 import { join } from "@fireflies/markdown/paths";
 import type { Context } from "gpui-kit";
@@ -20,13 +19,21 @@ import { setWrap, toggleVim } from "./pane-vim.ts";
 import { setView } from "./preview-pane.ts";
 import { openTabMenu } from "./tab-menu.ts";
 import { copyDocPath, toggleMore } from "./scratch-bar.ts";
-import { String as Str } from "effect";
+import { Option, Schema, String as Str } from "effect";
+import { decodeJsonOption } from "@fireflies/kit";
 
 // The Markdown preview: how it shows, in the order the switch goes.
 export const VIEWS: readonly EditorView[] = ["rendered", "split", "preview", "text"];
 
 /** An `editor.open:{…}` command's argument. */
-export const isOpenArg = object({}, { path: isString, line: nullable(isNumber), col: nullable(isNumber), view: nullable(isEditorView) });
+export const OpenArgSchema = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  line: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  col: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  view: Schema.optionalKey(Schema.NullOr(EditorViewSchema)),
+});
+
+const readOpenArg = decodeJsonOption(OpenArgSchema);
 
 export function command(ed: EditorPane, c: string, cx: Context): void {
   if (c === "focus") return ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined) ? ed.cur.rendered.focus() : ed.editor.focus();
@@ -132,7 +139,7 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
 
   // `editor.open:{"path","line"?,"col"?,"view"?}`: a file as a tab of the focused editor.
   if (Str.startsWith("open:")(c)) {
-    const arg = parseJson(Str.slice(5)(c), isOpenArg);
+    const arg = Option.getOrUndefined(readOpenArg(Str.slice(5)(c)));
 
     if (arg === undefined) return ed.say('open: needs {"path": …}', true);
 

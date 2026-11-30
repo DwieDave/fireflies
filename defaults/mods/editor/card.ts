@@ -6,7 +6,7 @@ import type EditorPane from "./main.ts";
 import { cardLinks, linkTarget } from "./cardlinks.ts";
 import type { ServerNote } from "./logic.ts";
 import { appBindings, chordOf, serverNote, tilde } from "./logic.ts";
-import { busy, diagnosticsAt, hoverParts, isHover, progressWord } from "./lsp-replies.ts";
+import { busy, diagnosticsAt, hoverParts, HoverSchema, progressWord } from "./lsp-replies.ts";
 import type { EditorHoverEvent } from "gpui-base";
 import type { Context, KeyEvent } from "gpui-kit";
 import { home, keys, panes, run } from "herdr";
@@ -138,7 +138,7 @@ export function ask(ed: EditorPane, card: Card, _cx: Context | null = null): voi
 const askFx = (ed: EditorPane, card: Card): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
   const key = `${card.line}:${card.col}:${card.level}`;
   const verbosity = ed.lang === "typescript" || ed.lang === "tsx" || ed.lang === "javascript" ? { verbosityLevel: card.level } : {};
-  const got = yield* Effect.result(request(ed, "textDocument/hover", isHover, verbosity, card.line, card.col, "hover"));
+  const got = yield* Effect.result(request(ed, "textDocument/hover", HoverSchema, verbosity, card.line, card.col, "hover"));
 
   card.inflight -= 1;
 

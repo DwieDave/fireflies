@@ -2,7 +2,6 @@
 // Markdown commands (mdedit.ts) and their list, the scratchpad's autosave.
 
 import type EditorPane from "./main.ts";
-import { isString } from "./guard.ts";
 import { syntaxColors } from "./logic.ts";
 import type { Sel } from "./md-text.ts";
 import { editBetween } from "./md-text.ts";
@@ -114,7 +113,7 @@ export function mdMenuKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   ed.mdMenu = null;
 
-  const ch = isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? Str.toUpperCase(k) : k;
+  const ch = Predicate.isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? Str.toUpperCase(k) : k;
 
   if (!m.platform && !m.control) {
     const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : commandForKey(ch);

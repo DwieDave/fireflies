@@ -1,14 +1,13 @@
 // Vim's ex line (vim.ts): the keys typed after `:` / `?`, and a line run:
 // :w :q :wq :x :e! :s :%s :<line> :noh and the rest.
 
-import { isString } from "./guard.ts";
 import type { Doc, FeedResult, Key, Vim } from "./vim.ts";
 import { Buffer } from "./vim-buffer.ts";
 import { pattern, searchFrom } from "./vim-motions.ts";
 import { normalCommand } from "./vim-normal.ts";
 import { clipboardTo, deleteLines, setReg } from "./vim-ops.ts";
 import { visualSelections } from "./vim-visual.ts";
-import { String as Str } from "effect";
+import { Predicate, String as Str } from "effect";
 import { replaceWith } from "@fireflies/kit";
 
 // ---- the ex line
@@ -35,7 +34,7 @@ export function exKey(vim: Vim, ex: string, key: Key, doc: Doc, out: FeedResult)
     return runEx(vim, ex, doc, out);
   }
 
-  if (isString(key) && [...key].length === 1) vim.ex = ex + key;
+  if (Predicate.isString(key) && [...key].length === 1) vim.ex = ex + key;
   else if (key === "<tab>") vim.ex = ex + "\t";
 
   out.ex = vim.ex;
