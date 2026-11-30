@@ -147,11 +147,11 @@ a fork) and its owner's, `p` to pick one, `v` its board views (their filter,
 sort, column field and group-by swimlanes), `/` a filter in GitHub's syntax
 (`assignee:@me label:bug status:Ready is:open repo:name -label:x no:assignee`,
 field names like `priority:P1`, `sprint:@current`, `estimate:>2`, words).
-`h j k l` move, `m` or space carries a card (`hjkl`, `enter` drops, `esc` puts
+`h j k l` move, space carries a card (`hjkl`, `enter` or space drops, `esc` puts
 it back), `e` edits fields, `a` adds a draft, `i` makes a draft an issue,
 `x` archives, `enter` docks the card's detail, `o` opens it on GitHub, `-`
 folds a column, `z` a swimlane, `w` sets a column's limit; a right-click on a
-card selects it and opens those actions as a menu at the pointer, `.` opens it
+card selects it and opens those actions as a menu at the pointer, `m` opens it
 beside the selected card (under it, at its left edge; in the middle when the
 card is scrolled out of sight). Edits show at once
 and roll back if GitHub refuses them. GitHub's API keeps no column limits or
