@@ -29,6 +29,7 @@ at 13:50; a firefly that does not gets the "Continue" line of the resume steps.
 - effect-kit (t2d5): the rest of github's plain look; then the old promise
   EnvCache, projectEnv and Autosave go once the editor is off them.
 - Nothing is shipped: main is at ddfacf69, integrate is ahead of it.
+- Later, 11:45: run k had one red (ON_THE_KIT had lost "browser" where two merges met; fixed in e0a29b1f). Then effect-kit's 2ab21df3 (the rest of github's plain look: its list is done but for removing the old promise EnvCache, projectEnv and Autosave) was merged and a full run started: /Volumes/data/coding/fireflies-wt/integrate-test-1130-l.log. Read that first. All three live fireflies (t2d5, t2d7, t2d9) had stopped on the limit.
 
 ## The goal
 
