@@ -14,8 +14,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DESKTOP } from "@fireflies/kit";
 import { PHONE, PHONE_SIZE, deviceTest } from "@fireflies/kit/testing";
+import { Effect } from "effect";
 import { SYS } from "./fixtures/procs.ts";
-import { byId, callOf, context, newHost, probe, procsServices, standIn, texts, tree, use } from "./procs-host.ts";
+import { byId, callOf, context, flush, handler, newHost, probe, procsServices, resetHost, standIn, texts, tree, until, use } from "./procs-host.ts";
 
 setSystemTime(new Date(1_700_000_000_000));
 
@@ -99,4 +100,183 @@ test("the desktop draws as before the phone layout, in both looks (element trees
 
   expect(Object.keys(hashes).sort()).toEqual(Object.keys(before).sort());
   for (const k of Object.keys(before)) expect([k, hashes[k]]).toEqual([k, before[k]]);
+});
+
+// ---- the phone
+
+const P: typeof import("../defaults/mods/procs/phone.ts") = require("../defaults/mods/procs/phone.ts");
+const A: typeof import("../defaults/mods/procs/phone-acts.ts") = require("../defaults/mods/procs/phone-acts.ts");
+const M: typeof import("../defaults/mods/procs/menu.ts") = require("../defaults/mods/procs/menu.ts");
+const ST: typeof import("../defaults/mods/procs/state.ts") = require("../defaults/mods/procs/state.ts");
+
+/** A deck on the phone in `look`, drawn at 393x852 (`props`: a pane, as the iOS app opens it). */
+const onPhone = async (look: "nocturne" | "main", props: Record<string, unknown> = { tab: "procs", slot: "s1" }) => {
+  resetHost(host);
+  use(host, look);
+  dev.set(PHONE);
+  await Promise.resolve();
+
+  const d = open(props);
+
+  P.touchOf(d).size = { ...PHONE_SIZE };
+
+  return d;
+};
+const json = (v: unknown) => JSON.stringify(tree(v));
+const click = (d: any, id: string) => handler(byId(d.render(), id), "on_click")({}, d.test.cx);
+/** A row's left press handler (on_mouse_down("left", …)). */
+const down = (el: unknown) => callOf(el, "on_mouse_down")[0]![1] as (e: unknown, cx: unknown) => void;
+/** A finger down on `id` and up again (a tap), on the deck as drawn now. */
+const tap = (d: any, id: string) => {
+  const drawn = d.render();
+
+  down(byId(drawn, id))({ position: { x: 30, y: 300 } }, d.test.cx);
+  (callOf(byId(drawn, "procs-phone"), "on_mouse_up")[0]![1] as any)({}, d.test.cx);
+};
+/** A finger held on `id` past the hold's time. */
+const hold = (d: any, id: string) => {
+  down(byId(d.render(), id))({ position: { x: 30, y: 300 } }, d.test.cx);
+  d.test.advance(450);
+};
+const run = (e: Effect.Effect<void>) => Effect.runPromise(e);
+
+for (const look of ["nocturne", "main"] as const) {
+  test(`${look} on the phone: whose processes, the readings in a line, the chips, rows of 56 by depth, the find field at the foot, no keys`, async () => {
+    const d = await onPhone(look);
+    const drawn = d.render();
+    const words = texts(drawn);
+
+    expect(byId(drawn, "procs-phone")).toBeDefined();
+    expect(byId(drawn, "procs-deck")).toBeUndefined();
+    expect(words.filter((w) => w !== "")[0]).toBe("fireflies");
+    expect(texts(byId(drawn, "pp-readings"))[0]).toMatch(/^cpu \d+% · mem \d+%/);
+    expect(words).toContain("processes 8");
+    expect(words).toContain("ports 2");
+    expect(JSON.stringify(callOf(byId(drawn, "pp-row-p:52391"), "min_h"))).toBe("[[56]]");
+    expect(texts(byId(drawn, "pp-row-p:52391"))).toEqual(["rustc", "--crate-name herdr_app --edition=2021 src/main.rs", "98.2% · 1.9G"]);
+    expect(JSON.stringify(callOf(byId(drawn, "pp-row-p:52391")?.calls.find(([k]) => k === "child")?.[1][0], "pl"))).toBe(`[[${20 + 16 * 7}]]`);
+    expect(byId(drawn, "pp-find")).toBeDefined();
+    expect(JSON.stringify(callOf(byId(drawn, "pp-bar"), "pb"))).toBe(`[[${12 + 34}]]`);
+    expect(JSON.stringify(callOf(byId(drawn, "pp-head-more"), "size"))).toBe("[[44]]");
+    expect(words.some((w) => /^(esc|enter|space|\? keys|x|X|K)$/.test(w))).toBe(false);
+    expect(json(drawn).includes("checkerboard")).toBe(look === "nocturne");
+    expect(json(drawn).includes('"rounded"')).toBe(look === "main");
+  });
+}
+
+test("a tap folds a space or a tab; on a process it picks it: its whole command and pid under it, end… and its terminal in the bar", async () => {
+  const d = await onPhone("nocturne");
+
+  tap(d, "pp-row-s:s1");
+  expect(byId(d.render(), "pp-row-p:52391")).toBeUndefined();
+  tap(d, "pp-row-s:s1");
+  tap(d, "pp-row-p:41872");
+
+  const drawn = d.render();
+
+  expect(texts(byId(drawn, "pp-detail-41872"))).toEqual(["claude --model claude-opus-5-5 --effort high", "pid 41872 · parent zsh 1467 · up 1:12:04"]);
+  expect(texts(byId(drawn, "pp-bar")).filter((w) => w !== "")).toEqual(["end…", "its terminal"]);
+  click(d, "pp-bar-go");
+  expect(host.runs).toContainEqual(["pane.focus", { terminal: "t4" }]);
+});
+
+test("a hold opens the row's menu at the foot, the row named first, no keys; an entry runs", async () => {
+  const d = await onPhone("main");
+
+  hold(d, "pp-row-p:52391");
+  expect(d.menu?.key).toBe("p:52391");
+
+  const box = byId(d.render(), "pp-menu-box");
+  const words = texts(box).filter((w) => w !== "");
+
+  expect(words[0]).toBe("rustc 52391");
+  for (const w of ["open its folder", "copy pid", "copy command line", "end (TERM)", "force end (KILL)"]) expect(words).toContain(w);
+  expect(words).not.toContain("p");
+  const [height] = callOf(box, "h")[0] as number[];
+  expect((callOf(box, "top")[0] as number[])[0]).toBe(852 - 34 - 8 - height!);
+  click(d, "pp-mi-2");
+  expect(host.clip).toEqual(["52391"]);
+  expect(d.menu).toBe(null);
+});
+
+test("end… asks in a sheet at the foot; end it sends TERM; keep it lets it be", async () => {
+  const d = await onPhone("nocturne");
+
+  host.alive.add(52391);
+  tap(d, "pp-row-p:52391");
+  click(d, "pp-bar-end");
+  expect(texts(byId(d.render(), "pp-ask-box")).filter((w) => w !== "")).toEqual(["End rustc (52391)?", "TERM first: it can clean up.", "keep it", "end it"]);
+  click(d, "pp-ask-no");
+  expect(d.ask).toBe(null);
+  click(d, "pp-bar-end");
+  click(d, "pp-ask-yes");
+  await run(until(() => host.calls.some((c) => c[0] === "kill")));
+  expect(host.calls).toContainEqual(["kill", "-TERM", "52391"]);
+});
+
+test("the ports chip: each port with its process and where it runs; open ↗ opens a web pane, copy the address", async () => {
+  const d = await onPhone("main");
+
+  click(d, "pp-tab-ports");
+  expect(d.tab).toBe("ports");
+
+  const drawn = d.render();
+
+  expect(texts(byId(drawn, "pp-row-5173:50118"))).toContain(":5173");
+  expect(texts(byId(drawn, "pp-bar")).filter((w) => w !== "")).toEqual(["copy address", "end…", "open ↗"]);
+  click(d, "pp-bar-copy");
+  expect(host.clip).toEqual(["http://localhost:5173"]);
+  click(d, "pp-bar-open");
+  expect(JSON.stringify(host.runs)).toContain("5173");
+});
+
+test("⋯: whose processes, the sort by each column, read again; the find field filters as it's typed", async () => {
+  const d = await onPhone("nocturne");
+
+  click(d, "pp-head-more");
+
+  const words = texts(byId(d.render(), "pp-held-box")).filter((w) => w !== "");
+
+  expect(words.slice(0, 3)).toEqual(["processes", "every process of dev", "sort by name"]);
+  expect(words).toContain("read again now");
+  click(d, "pp-x-sort-cpu");
+  expect(d.sorts.procs).toEqual({ col: "cpu", dir: "desc" });
+  expect(P.touchOf(d).held).toBe(null);
+  (P.touchOf(d).find as any).type("vite", d.test.cx);
+  expect(d.query).toBe("vite");
+  expect(byId(d.render(), "pp-row-p:52391")).toBeUndefined();
+  expect(byId(d.render(), "pp-row-p:50118")).toBeDefined();
+});
+
+test("every key of the deck has a place on the phone: a row's hold menu, ⋯, the bar, or a finger's own", async () => {
+  const d = await onPhone("nocturne");
+
+  d.all = true;
+  d.render();
+  await run(flush);
+
+  const rows = [...d.rows(), ...(d.tab = "ports", d.list())];
+  const entries = new Set(rows.flatMap((x: any) => M.menuEntries(d, x).map((e) => e.key)));
+
+  d.tab = "procs";
+  d.sorts = { procs: { col: "cpu", dir: "desc" }, ports: null, flat: false };
+
+  const more = new Set(A.moreItems(d).map((x) => x.id));
+
+  d.tab = "ports";
+  d.cur.ports = { key: null, at: 0 };
+
+  const bar = d.render();
+  const missing: string[] = [];
+
+  for (const [keys] of ST.deckKeys()) {
+    const p = A.PLACES.get(keys);
+
+    if (p === undefined) missing.push(`${keys}: no place`);
+    else if (p.where === "hold" && !entries.has(p.entry)) missing.push(`${keys}: no ${p.entry} in a row's menu`);
+    else if (p.where === "more" && !more.has(p.id)) missing.push(`${keys}: no ${p.id} in ⋯`);
+    else if (p.where === "bar" && byId(bar, p.id) === undefined) missing.push(`${keys}: no ${p.id} in the bar`);
+  }
+
+  expect(missing).toEqual([]);
 });

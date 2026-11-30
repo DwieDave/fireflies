@@ -187,6 +187,20 @@ finger-driven tablet, the one-column layout to a phone).
     hold its menu plus Mark, ⋯ the root's menu with the filters, ‹ back,
     the filter and + file / + folder in the bar, a new name typed there, the
     delete question a sheet; no swipes; no preview split on a phone.
+13. procs: a tap folds a space or a tab and picks any other row (no tap
+    leaves the sheet: going to a terminal or opening a port is the bar's or
+    the hold's); the picked process's whole command, pid, parent and uptime
+    show under it. No swipes.
+14. procs: the readings are one line under the head (cpu, mem, net, disk
+    now); a tap opens every reading in full (the desktop's line under the
+    pointer). No graphs on a phone, a process's own neither.
+15. procs: the bar holds the find field and the picked row's acts: a process
+    end… (asks) and its terminal; a terminal end what runs… and go to it; a
+    port copy address, end… and open ↗. Ending asks in a sheet at the foot
+    (the desktop's band's words; keep it / end it, then leave it / kill -9).
+16. procs: ⋯ holds whose processes, a sort by each column (again: the other
+    way, as a column head's click), tree or flat while a number sorts, read
+    again. The head drops the deck's move (◧ / ⧉: panes are the desktop's).
 
 ## The checklist, per mod
 
@@ -238,6 +252,8 @@ the tests included. Each firefly ticks its rows in its report.
 - procs: processes and ports, readings graphs, a row's chips on hover; keys.ts.
   Phone: chips processes · ports, rows (name, cpu, mem, port), hold: kill
   (asks), open the port in a web pane; readings as one line under the head.
+  ✓ done (touch-decks): procs/phone.ts, phone-rows.ts, phone-acts.ts
+  (`PLACES` by deckKeys), scripts/procs-touch.test.ts; `forms` in mod.json.
 - scripts: runs and scripts; a run's chips (watch, again, remove/stop) show
   on hover or the cursor: on the phone in the hold menu; run in the bar.
 - usage: the candle, moon and path; providers segmented: chips. Phone: the

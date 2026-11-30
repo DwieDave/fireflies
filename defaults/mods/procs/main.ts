@@ -106,13 +106,14 @@ import { dbSeen, withDbCheck } from "./menu.ts";
 import { menuBox, rightPress } from "./menu-view.ts";
 import { deckKey } from "./keys.ts";
 import { actsOnCommands, inPane, saveCopy, takeShown, toPane, toWindow } from "./place.ts";
-import { frameBox } from "@fireflies/look";
+import { frameBox, phone } from "@fireflies/look";
 import { unzoom } from "./paint.ts";
 import { dragTo } from "./pointer.ts";
 import { procsView } from "./procs-view.ts";
 import { vitalsStrip } from "./vitals-view.ts";
 import { portsView } from "./ports-view.ts";
 import { footBar, headBar } from "./bars.ts";
+import { phoneDeck } from "./phone.ts";
 
 export { useServices } from "./fx.ts";
 
@@ -393,6 +394,9 @@ export default class ProcsDeck extends View {
   // ---- parts
 
   override render(): Element {
+    // On a phone, the same deck as a sheet for a finger (phone.ts).
+    if (phone()) return phoneDeck(this);
+
     const t = theme();
     const tree = procTree(this);
     const ports = portList(this);

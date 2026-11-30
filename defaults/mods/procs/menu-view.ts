@@ -112,7 +112,7 @@ function keyName(k: string, shift: boolean): string {
 }
 
 /** The menu's row's name, in its top edge: a port, a process and its pid, a terminal, a group. */
-function titleOf(v: ProcsDeck, it: Item | undefined): string {
+export function titleOf(v: ProcsDeck, it: Item | undefined): string {
   if (it === undefined) return "";
 
   if ("port" in it) return `:${it.port} ${it.name}`;

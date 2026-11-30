@@ -246,7 +246,7 @@ export function command(v: ProcsDeck, t: Theme, pid: number, full: string, box: 
 }
 
 /** The band's question: ending what, still running, or held on. */
-function askTitle(a: Ask): string {
+export function askTitle(a: Ask): string {
   const others = a.pids.length - 1;
 
   if (a.phase === "held") return `${a.left.length > 1 ? `${a.left.length} processes are` : `${a.name} (${a.left[0]}) is`} still running.`;
@@ -261,7 +261,7 @@ function askTitle(a: Ask): string {
 }
 
 /** The band's second line: what it serves and how it ends. */
-function askWhy(a: Ask): string {
+export function askWhy(a: Ask): string {
   if (a.phase === "held") return "It didn't end on TERM. Kill -9 ends it at once, without cleanup.";
 
   if (a.phase === "ending") return "TERM sent; a moment for it to clean up.";

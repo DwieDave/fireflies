@@ -724,6 +724,17 @@ the highlighted line shows where it will land.
   pane drops the UP and then the PID column, esc never closes it and `q`
   closes its pane; going to a terminal or opening a port leaves it open. A
   pane keeps its tab, cursors, find and scope by its slot.
+  On a phone (`phone()`, procs/phone.ts; docs/touch-mods.md) the same deck
+  is a sheet: the head names whose processes (fireflies, or all of yours)
+  with ⋯ for the deck's own (whose, sort by each column, tree or flat, read
+  again), the readings as one line under it (a tap: every reading in full),
+  the chips processes · ports, rows of 56 by depth (a tap folds a space or a
+  tab, else picks the row: a process shows its whole command, pid, parent
+  and uptime under it), a hold opens the row's menu at the foot (the
+  right-click one, without keys), and the bar holds the find field and the
+  picked row's acts (end… and its terminal; a port's copy, end… and open ↗).
+  Ending asks in a sheet at the foot. procs/phone-acts.ts places every key
+  of `?`; scripts/procs-touch.test.ts walks them.
 - **Notifications** (Nocturne's, the `notifications` mod): one place
   for everything agents need from the person, from every agent, space and
   machine. The bell at the right of Nocturne's tab strip, before "+ new" (a 9 px pixel bell,

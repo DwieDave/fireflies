@@ -134,6 +134,31 @@ function answer(host: Host, command: string, args: readonly string[]): ExecResul
   return host.other(command, args);
 }
 
+/** A text field's state (the phone's find field): its value, its handlers; `type` is a finger typing. */
+export class FakeInput {
+  readonly handlers = new Map<string, (e: unknown, cx: unknown) => void>();
+
+  constructor(public text: string) {}
+
+  value() { return this.text; }
+
+  set_value(next: string) { this.text = next; }
+
+  on(event: string, handler: (e: unknown, cx: unknown) => void) {
+    this.handlers.set(event, handler);
+
+    return true;
+  }
+
+  focus() {}
+
+  /** What a finger typed: the value, then its change handler. */
+  type(text: string, cx: unknown) {
+    this.text = text;
+    this.handlers.get("change")?.({}, cx);
+  }
+}
+
 let looks = 0;
 
 /** Draws from here on in `name`'s look (a new layout name: the look library reads it again). */
@@ -178,7 +203,10 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}, options
   if (options.gpui === false) return;
 
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("fill"), stroke: make("stroke") }, Background: { checkerboard: make("checkerboard"), solid: make("solid") } }));
-  mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex"), ScrollHandle: { new: () => ({ scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }) } }));
+  mock.module("gpui-base", () => ({
+    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => new FakeInput(o?.value ?? "") },
+    ScrollHandle: { new: () => ({ scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }) },
+  }));
   (globalThis as any).window = { paint_path: make("paint_path") };
 }
 
@@ -213,7 +241,7 @@ export function procsServices(host: Host) {
 /** A timer the copy set (its sleeps), until the test moves the clock past it. */
 interface Timer {
   readonly at: number;
-  readonly fire: () => void;
+  readonly fire: (cx: unknown) => void;
   live: boolean;
 }
 
@@ -232,7 +260,7 @@ export function context(host: Host) {
     bind_keys() {},
     write_to_clipboard(text: string) { host.clip.push(text); },
     timer: {
-      after(ms: number, fire: () => void) {
+      after(ms: number, fire: (cx: unknown) => void) {
         const t: Timer = { at: now + ms, fire, live: true };
 
         timers.push(t);
@@ -248,7 +276,7 @@ export function context(host: Host) {
 
     for (const t of timers.filter((x) => x.live && x.at <= now).sort((a, b) => a.at - b.at)) {
       t.live = false;
-      t.fire();
+      t.fire(cx);
     }
   };
 

@@ -62,7 +62,8 @@ const refill = (set: Set<number>, items: Iterable<number>) => {
 
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: (p: string) => new El(`svg:${p}`), image: () => new El(), PathBuilder: { fill: () => path(), stroke: () => path() }, Background: { checkerboard: (c: string) => bg({ dither: c }), solid: (c: string) => bg({ solid: c }) } }));
 function bg(b: any) { b.opacity = (o: number) => ({ ...b, opacity: o }); return b; }
-mock.module("gpui-base", () => ({ h_flex: () => new El(), v_flex: () => new El() }));
+// Input: the phone's find field (procs/phone.ts), never drawn here.
+mock.module("gpui-base", () => ({ h_flex: () => new El(), v_flex: () => new El(), Input: { new: () => new El() }, InputState: { new: () => ({ on: () => true, value: () => "" }) } }));
 /** A path that counts its polygons (a graph's bars are one path a layer). */
 const path = () => { const p: any = { polys: [] as any[], ops: [] as any[] }; p.add_polygon = (pts: any) => { p.polys.push(pts); return p; }; for (const k of ["move_to", "line_to", "close", "dash_array"]) p[k] = (...a: any[]) => { p.ops.push([k, ...a]); return p; }; p.build = () => p; return p; };
 (globalThis as any).window = { paint_path: (p: any, fill: any) => { const e: any = new El("dither"); e.path = p; e.fill = fill; return e; } };
