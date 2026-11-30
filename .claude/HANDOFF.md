@@ -1,42 +1,55 @@
-# Handoff: the batch of 2026-11-30 (Chromium sandbox, themeable, iOS)
+# Handoff: after the batch of 2026-11-30 (Chromium sandbox, themeable, iOS)
 
-Read CLAUDE.md first; this file is the state it does not hold.
+Read CLAUDE.md first; this file is the state it does not hold. The batch is
+done and shipped: main and origin at b0aefc0c, the nix pin updated and the
+system built. Every worktree but `integrate` is removed; the reports stay in
+/Volumes/data/coding/fireflies-wt/<name>-report.md (chrome-sandbox, look-rest,
+ios-seam, ios-touch, touch-github, touch-databases, touch-decks, touch-editor,
+touch-agents, touch-viewers, touch-dialogs; fireflies-k8s-wt/look-k8s-report.md).
 
-## Running now
+What landed: Chromium runs in CEF's sandbox when it sits inside
+Fireflies.app, and its first tab starts off the frame, preloaded and faded in;
+every shipped mod and fireflies-k8s has its plain look; docs/ios-submodule.md
+is the contract for an embedding app (with a generated host-surface table),
+`herdr.device()` and `.on_long_press` exist; every mod that makes sense on a
+phone draws a phone form from the same code (docs/touch-mods.md, decisions 1
+to 73, each mod.json's `forms`).
 
-Developer, 2026-11-30: "Now tackle the chrome panes point from the scratchpad
-using the fireflies /orchestrate. Also make the mods themeable and prepare
-them for the ios release so that the fireflies ios mods reuse the code and we
-can use the fireflies repo as submodule in the ios repo."
+## Left for Developer
 
-Five fireflies, each from a committed brief (`.claude/handoff/briefs/<name>.md`
-+ `_common.md` + the rules block), each resumable: relaunch with
-`.claude/handoff/launch.sh <name>` (look-k8s: second argument
-/Volumes/data/coding/fireflies-k8s-wt/look-k8s) and it reads "Where I am" in
-its report file. Watch with `.claude/handoff/watch.sh <name> <t>`.
-
-| firefly | does | bar |
-| --- | --- | --- |
-| chrome-sandbox | CEF's macOS sandbox on; the first Chromium tab opens smoothly | Rust: `cargo test --locked` + bun |
-| look-rest | plain look of usage, then databases; a sweep over all mods | mods |
-| ios-seam | docs/ios-submodule.md, neutral cfg/pub changes, `herdr.device`, the host-surface table, a proof branch `feat/fireflies-submodule` in /Volumes/data/coding/fireflies-ios-wt/submodule | Rust |
-| ios-touch | kit `Device`, look density, hold menus, mod.json forms; git and file-tree on the phone; docs/touch-mods.md | mods |
-| look-k8s | plain look of fireflies-k8s (own repository, branch feat/look-k8s) | its own |
-
-Decided by the orchestrator, Developer's to overrule: no iOS platform code
-comes into this repository (only neutral seams); the phone design is concept A
-as picked on 2026-11-22; ios-touch does the foundation and two model mods, and
-a second wave (one firefly per group of mods, from docs/touch-mods.md) does the
-rest once that is merged; the iOS proof is a branch nobody merges for him.
-
-Open question to Developer: chrome-sandbox cannot prove the sandbox without a
-Chromium window. It will propose a harness launched outside the tab's launchd
-coalition and wait for his yes.
-
-Merge loop as in CLAUDE.md, with `.claude/handoff/test.sh <tag>` for the bar.
-Merge the commit a report names, never a branch head. Ship once, when the last
-is merged. fireflies-k8s: merge feat/look-k8s into its local main; the push is
-still Developer's yes.
+- The file-watch tests in src/files.rs (untouched since the upstream merge)
+  fail at random: five different ones during this batch, in full runs and
+  sometimes alone, never the same twice in a row. The last bar (log
+  integrate-test-b2-final.log) was 156 of 157 lines with one of them red.
+  They need their own fix; the boot disk was nearly full all day, which may
+  be part of it.
+- nix-darwin: apply /Volumes/data/coding/fireflies-wt/chrome-sandbox-nix.patch
+  (`bundleChromium ? true`, about 330 MB per app build) to get the sandboxed
+  Chromium; without it the Settings download stays and runs unsandboxed.
+- fireflies-k8s: local main at 6833d84, 14 commits ahead of origin, not
+  pushed: his yes, then its pin.
+- The iOS proof: branch feat/fireflies-submodule (3b892e2) in
+  /Volumes/data/coding/fireflies-ios-wt/submodule, a fast-forward of the iOS
+  main; the steps to adopt it are in ios-seam's report, item 7. Not built
+  (build.sh wants a boot-disk target).
+- For the iOS app: nocturne's layout draws its own menu, toast, prompt and
+  confirm, which have no phone form (the stock ones do); overlays want the
+  whole screen; notifications' overview runs its engine itself on a phone.
+- Core changes waiting for his review: vendor/gpui-pre and vendor/gpui-kit
+  (`on_long_press`; the shell's platform dependency and host module gated off
+  iOS), crates/ghostty-sys/build.rs (GHOSTTY_VT_PREFIX, the iOS targets),
+  src/mods.rs (`herdr.device()`), native/fireflies-native-view (cef_layout.rs,
+  the sandbox, the preload, the harness example), src/native_view.rs (the
+  warm-up and preload, gated on web_engine), defaults/frame/settings (the
+  Chromium row), THIRD-PARTY-NOTICES (two hashes by hand: `just notices`).
+- Nothing was seen on screen or touched by a finger, except Chromium's
+  harness (a sandboxed example.com, by the firefly's two runs).
+- Lessons: fireflies that append numbered items to one list all pick the same
+  number (give each a range in the brief); the host-surface table goes stale
+  where two merges meet (`bun scripts/host-surface.ts`); never run a justfile's
+  recipes by grepping its indented lines (a `types` recipe deleted files in
+  fireflies-k8s; restored); `open -n -W` on a harness bundle from the boot
+  drive starts outside the tab's coalition and is safe to let quit by itself.
 
 ## The Effect batch of 2026-11-30 (done, shipped at 93e9823a)
 
