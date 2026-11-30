@@ -216,6 +216,32 @@ finger-driven tablet, the one-column layout to a phone).
     names the provider with its plan and the read's age; the two cards stack
     at the phone's width, each at the largest scale its width allows (1x on
     a 393 px phone), as tall as that needs, and the body scrolls.
+21. databases' chips: the concept's tables · rows · query, with connections
+    first and structure and log after (every panel is a chip); a panel's
+    own tabs are a second row of chips.
+22. databases: a card lists its first 6 columns (+N more); a tap opens the
+    row as a form (every column a row), a tap on a value there edits it in a
+    sheet, staged until save as on the desktop; the head's ‹ closes the form,
+    the bar steps to the row before and after.
+23. databases' bar on the rows: the WHERE line (a tap opens it, the filter
+    as it stands shown in it) and run (applies it; nothing typed: read
+    again); on a query: the editor, run all and run (cancel while it runs).
+    Save and discard join any bar while changes are staged.
+24. databases: no swipes (no common act on a row the concept names); a hold
+    opens the desktop's own menu for what's held (a card: its row's, a
+    value: its cell's, which reaches its column's), a pinned connection's
+    with move up / down added (the desktop drags it).
+25. databases: sort ▾ lists the columns as a held menu, a pick goes ↑, ↓,
+    off as the desktop's s does; the filter chip's ✕ clears it.
+26. databases: turned sideways (wider than tall) the rows and results are
+    the desktop's grid (concept A: "rotate: the grid"); its cell selection
+    by drag is the desktop's, not a finger's.
+27. databases: the connection and export forms are sheets with their fields
+    in a scrolling column, the kind and choices as chips, the toggles as
+    rows 44 tall; the keys overview (a hardware keyboard's ?) keeps the
+    desktop's drawing.
+28. databases: a table tapped in the list shows its rows at once (the rows
+    chip); a schema or a database tapped stays in tables, as enter does.
 
 ## The checklist, per mod
 
@@ -228,7 +254,7 @@ the tests included. Each firefly ticks its rows in its report.
 | --- | --- | --- | --- |
 | done (ios-touch) | git, file-tree | git: yes; files: flow only | done |
 | github (1) | github | yes: a PR's checks | 3 h |
-| databases (1) | databases | yes: rows as cards, the query bar at the foot | 3 h |
+| done (touch-databases) | databases | yes: rows as cards, the query bar at the foot | done |
 | decks (1) | procs, scripts, usage | no (usage only in the flow) | 3 h |
 | viewers (2) | markdown, preview, finder | no | 3 h |
 | editor (2) | editor | no | 4 h |
@@ -261,6 +287,12 @@ the tests included. Each firefly ticks its rows in its report.
   'open' ×`, `+ filter`, `sort ▾`); rows as cards (a column per line);
   tap a card: edit in a form; rotate: the desktop's grid; the query field and
   run at the foot. Key table: phone-acts.ts like git's.
+- Done (touch-databases): phone.ts (head, chips, bars), phone-lists.ts
+  (connections, tables, structure, log), phone-cards.ts (cards, a row's
+  form, the filter chips, the WHERE and query bars), phone-popups.ts and
+  phone-forms.ts (every popup a sheet), phone-acts.ts (FINGER, HELD, MORE,
+  BAR); `"forms"` in mod.json; scripts/databases-touch.test.ts pins the
+  desktop (44 trees, both looks) and walks keys.ts. Decisions 13 to 20.
 
 #### procs (4566 lines; R4 H11 K1), scripts (2965; R2 H7 K1), usage (607; H3 K1)
 
