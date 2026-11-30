@@ -101,7 +101,7 @@ name). Three entries:
 |---|---|
 | `errors.ts` | `ExecError`, `ExitError`, `FileError`, `StaleFile`, `DecodeError`, `HeaderScriptExit`, `CurlFailed`: branded `Schema.TaggedError`s with a `message`; `lastLine`, `causeMessage` |
 | `schema.ts` | `decode(schema, what)`, `decodeJson`, `decodeJsonOption`, `encodeJson`; `listOf(item)`, `mapOf(entry)`; `sharedKey(name, schema)`, `readShared`, `readSharedOption`, `writeShared` (render-side, over herdr's `shared`) |
-| `services.ts` | `Exec` (+ `execOk`, `execJson`), `Hc` (+ `hcOk`, `hcJson`), `Files` (`read`, `write`, `list`), `Shared` (+ `sharedOr`), `Commands`, `Workspace` (+ `agents`, `focused`; `here` / `hereOf`), `Notify` |
+| `services.ts` | `Exec` (+ `execOk`, `execJson`), `Hc` (+ `hcOk`, `hcJson`), `Files` (`read`, `write`, `list`, `watch`), `Shared` (+ `sharedOr`), `Commands`, `Workspace` (+ `agents`, `focused`; `here` / `hereOf`), `Notify` |
 | `runtime.ts` | `modRuntime(layer)`, `ViewFx` (`run`, `now`, `close`, `running`), `Redraw` / `redraw`, `hostClock`, `describe`, `localTime`, `localStamp` |
 | `http.ts` | `fetchClient(fetch)`, `curlClient(run, { headersFrom, seconds })`, `policy({ timeout, retries, base, longest, statuses })`, `retryAfter` |
 | `live.ts` | `ExecLive`, `HcLive`, `FilesLive`, `SharedLive`, `CommandsLive`, `WorkspaceLive`, `NotifyLive`, `HttpLive`, `Live`, `toast` |
@@ -251,6 +251,18 @@ an entry its own schema can't encode on write, fails as any schema does.
   when it isn't there, a `FileError` for a file or a path the mod may not
   read (the engine's fs/promises behind it, so a mod imports no node
   builtin). `filesTest(files, folders)` answers from its paths.
+- **Another machine's files**: `Files.read(path, { on })` reads a file on
+  a space's `machine` (`null` or left out: this one). Writes, lists and
+  watches stay on this machine (the app does no other). In a test:
+  `filesTest(files, folders, { machines: new Map([["box", new Map([[path, text]])]]) })`.
+- **A folder's changes**: `Files.watch(dir)`, a `Stream` of batches of
+  absolute paths (herdr's `watchFolder`, called again for each next batch);
+  a batch holding `dir` itself means "read everything again". Run it with
+  `fx.run(Stream.runForEach(files.watch(dir), …))`: closing the copy ends
+  it. A `FileError` when the folder can't be watched (Linux, a tree too
+  big): fall back to a timer. In a test: `changed(dir, paths)` from
+  `filesTest` hands it one batch; `{ unwatchable: new Set([dir]) }` makes
+  it fail; a folder nobody changes stays still.
 - **What has the keyboard**: `Workspace.focused` (none before the window
   has a space) and `Workspace.agents`, each in `workspaceTest(look)`.
 - **The folder for a pane opened without one** (`mod.open`, `pane.split
