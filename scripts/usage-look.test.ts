@@ -46,6 +46,8 @@ test("main's plain look: cards on the canvas, no checker, no art, the providers 
   expect(byId(side, "us-provider-claude")).toBeDefined();
   expect(texts(side)).toContain("Tonight's candle");
   expect(byId(side, "us-provider-codex")).toBeDefined();
+  expect(texts(side)).toContain("Claude");
+  expect(texts(side)).toContain("Codex");
   expect(texts(side)).not.toContain("USAGE");
   // No sheep in the meadow: its words aren't drawn.
   expect(texts(side).some((x) => x.startsWith("baa"))).toBe(false);

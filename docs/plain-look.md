@@ -858,8 +858,7 @@ sheep (the meadow's foot goes, the cards take the room); the two cards on
 `t.canvas` with the name as written, the big number, the words, when it comes
 back, the path as a rounded bar with a round dot where the clock is; a scoped
 limit's small moon is a dot in its tone. The toolbar has no name, the
-providers are `segmented()` (its labels wait on the look's fix, sent to
-ios-touch), the plan a `tag()`, read again `refresh-cw` (`loader-circle`
+providers are `segmented()`, the plan a `tag()`, read again `refresh-cw` (`loader-circle`
 while asking), a 1 px `rule()` under it.
 
 | file: function | draws | becomes |
