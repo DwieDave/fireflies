@@ -15,6 +15,7 @@ import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addAfter } from "./rendered-keys.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 export const GAP = 10;
 export const ADD_H = 30; // the "add a block" line under the last unit
@@ -197,7 +198,7 @@ export function unitView(v: Rendered, r: Row, o: ViewOptions): Element {
       const at = e.local_position;
       const b = e.bounds;
 
-      v.press = at && b !== undefined ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
+      v.press = at !== undefined && b !== undefined ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
     })
     .on_click((_e, cx) => v.clickUnit(u, cx, false))
     .child(body);
@@ -266,7 +267,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
   if (u.kind === "front") {
     return md(
       `${id}-md`,
-      fenced(Arr.join(Str.split(src, "\n").slice(1, -1), "\n")).replace(/^`+/, (m) => m + "yaml"),
+      replaceWith(/^`+/, (m) => m[0] + "yaml")(fenced(Arr.join(Str.split(src, "\n").slice(1, -1), "\n"))),
     );
   }
 

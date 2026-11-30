@@ -58,11 +58,18 @@ import { caretTo, editBetween } from "./md-text.ts";
 import { columnView, litHeight, measureBlock, CHAR, ROW } from "./rendered-column.ts";
 import { blockKey, clickUnit, enterBelow } from "./rendered-keys.ts";
 import { GAP } from "./rendered-units.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
+import { indexFrom } from "./strings.ts";
 
 type Pos = EditorPosition;
 
 const TIGHT = 3; // between units; between two list items
+
+/** A unit's padding by kind (a heading's and a fence's more), for its height before it's measured. */
+const UNIT_PAD: Readonly<Partial<Record<Unit["kind"], number>>> = { heading: 12, fence: 24 };
+
+/** UTF-8, for the unit keys' hash. */
+const UTF8 = new TextEncoder();
 
 const samePos = (a: Pos | null | undefined, b: Pos | null | undefined): boolean => Boolean(a && b) && a?.line === b?.line && a?.col === b?.col;
 
@@ -423,7 +430,7 @@ export class Rendered {
     this.all = Arr.flatMap(this.all, (u): Unit[] => {
       if (!(u.to < from || u.from > oldTo)) return [];
 
-      if (!(delta && u.from > oldTo)) return [u];
+      if (delta === 0 || u.from <= oldTo) return [u];
 
       const movedUnit: Unit = { ...u, from: u.from + delta, to: u.to + delta };
       const kept = this.srcs.get(u);
@@ -499,9 +506,7 @@ export class Rendered {
       let at = 0;
 
       for (let i = 0; i < this.range.from && at >= 0; i++) {
-        const n = text.indexOf("\n", at);
-
-        at = n < 0 ? -1 : n + 1;
+        at = Option.match(indexFrom(text, "\n", at), { onNone: () => -1, onSome: (n) => n + 1 });
       }
 
       if (at < 0) return { ...splice(text, this.range, piece), crlf: /\r\n/.test(text) };
@@ -514,12 +519,14 @@ export class Rendered {
     let end = at;
 
     for (let i = this.range.from; i <= this.range.to; i++) {
-      const n = text.indexOf("\n", end);
+      const found = indexFrom(text, "\n", end);
 
-      if (n < 0) {
+      if (Option.isNone(found)) {
         end = text.length;
         break;
       }
+
+      const n = found.value;
 
       end = i === this.range.to ? n : n + 1;
     }
@@ -605,7 +612,7 @@ export class Rendered {
 
     if (h !== undefined) return h;
 
-    return (u.to - u.from + 1) * 22 + (u.kind === "heading" ? 12 : u.kind === "fence" ? 24 : 4);
+    return (u.to - u.from + 1) * 22 + (UNIT_PAD[u.kind] ?? 4);
   }
 
   hashOf(s: string): string {
@@ -693,8 +700,8 @@ export class Rendered {
 function hash(s: string): string {
   let h = 0x811c9dc5;
 
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
+  for (const byte of UTF8.encode(s)) {
+    h ^= byte;
     h = Math.imul(h, 0x01000193);
   }
 

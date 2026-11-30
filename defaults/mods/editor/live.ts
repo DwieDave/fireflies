@@ -1,4 +1,6 @@
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
+import { lastIndexAt } from "./strings.ts";
+import { replaceWith } from "@fireflies/kit";
 // The rendered view's model (main.ts "rendered"): a Markdown text cut into
 // units, each a run of source lines drawn as one thing; the unit the caret is
 // in is edited as its own Markdown (a second code editor holding just those
@@ -88,21 +90,22 @@ export function imageLine(line: string | null | undefined): LineImage[] | null {
 
   const images: LineImage[] = [];
 
-  let rest = line.replace(MD_IMAGE, (_m: string, alt: string, src: string) => {
-    images.push({ alt, src });
+  let rest = replaceWith(MD_IMAGE, (m) => {
+    images.push({ alt: m[1] ?? "", src: m[2] ?? "" });
 
     return "";
-  });
+  })(line);
 
-  rest = rest.replace(HTML_IMAGE, (m: string, src: string) => {
-    const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(m)?.[1] ?? "";
-    images.push({ alt, src });
+  rest = replaceWith(HTML_IMAGE, (m) => {
+    const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(m[0])?.[1] ?? "";
+
+    images.push({ alt, src: m[1] ?? "" });
 
     return "";
-  });
+  })(rest);
   rest = Str.replace(/<\/?(p|div|a|picture|source|br|center)\b[^>]*>/gi, "")(rest);
 
-  return images.length && Str.trim(rest) === "" ? images : null;
+  return images.length > 0 && Str.trim(rest) === "" ? images : null;
 }
 
 /** Whether a line starts something of its own (ends a paragraph or an item's lazy text). */
@@ -118,7 +121,7 @@ export function units(text: string | null | undefined): Unit[] {
 
   // Front matter.
   if (/^---\s*$/.test(ls[0] ?? "")) {
-    const end = ls.findIndex((l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    const end = Option.getOrElse(Arr.findFirstIndex(ls, (l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l)), () => -1);
 
     if (end > 0) {
       out.push({ kind: "front", from: 0, to: end });
@@ -510,7 +513,7 @@ export function rowStarts(line: string, cols: number): number[] {
   let s = 0;
 
   while (t.length - s > n) {
-    const sp = t.lastIndexOf(" ", s + n);
+    const sp = Option.getOrElse(lastIndexAt(t, " ", s + n), () => -1);
 
     s = sp > s ? sp + 1 : s + n;
 

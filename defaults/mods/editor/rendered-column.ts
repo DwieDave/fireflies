@@ -13,7 +13,7 @@ import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addView, emptyView, kindsView, unitView, ADD_H, KINDS_H } from "./rendered-units.ts";
 import { edge } from "@fireflies/tones";
 import { isGoClick, linkAt } from "./cmd-click.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 
 const PAD_TOP = 18;
 const PAD_BOTTOM = 60;
@@ -97,13 +97,13 @@ function placeRows(v: Rendered, rows: readonly Row[]): Placed {
   }
 
   const total = y + ADD_H + PAD_BOTTOM;
-  const li = rows.findIndex((r) => r.lit);
+  const li = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.lit), () => -1);
 
   const keep = v.keep;
 
   if (keep !== null) {
     // The unit holding the kept line, else the first after it (it fell between units).
-    let i = rows.findIndex((r) => r.u.to >= keep.line);
+    let i = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.u.to >= keep.line), () => -1);
 
     if (i < 0) i = rows.length - 1;
 

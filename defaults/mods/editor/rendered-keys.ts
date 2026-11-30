@@ -34,7 +34,7 @@ import { leadAt, leadOf, neighbor, rowAt, rowStarts, unitFor } from "./live.ts";
 import { enter } from "./mdedit.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import type { Rendered } from "./rendered.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Match, Option, String as Str } from "effect";
 
 type Pos = EditorPosition;
 
@@ -108,7 +108,7 @@ function around(v: Rendered): Range {
 function filledLine(v: Rendered, dir: number): number | null {
   const ls = v.lines();
 
-  for (let l = dir < 0 ? v.range.from - 1 : v.range.to + 1; l >= 0 && l < ls.length; l += dir) if (ls[l]?.trim()) return l;
+  for (let l = dir < 0 ? v.range.from - 1 : v.range.to + 1; l >= 0 && l < ls.length; l += dir) if (Str.trim(ls[l] ?? "") !== "") return l;
 
   return null;
 }
@@ -390,7 +390,7 @@ function endsList(v: Rendered, c: Pos): boolean {
 function endList(v: Rendered, c: Pos, cx: Context): void {
   const line = v.range.from + c.line;
   const ls = v.lines();
-  const glue = line > 0 && Boolean(ls[line - 1]?.trim());
+  const glue = line > 0 && Str.trim(ls[line - 1] ?? "") !== "";
   const nl = eolOf(v);
 
   v.doc.editor.edit([{ start: { line, col: 0 }, end: { line, col: (ls[line] ?? "").length }, text: glue ? nl : "" }]);
@@ -410,7 +410,7 @@ function openAbove(v: Rendered, cx: Context): void {
   const ls = v.lines();
   const nl = eolOf(v);
   // A blank line before it too when a block ends right above (else it'd be more of that one).
-  const glue = at > 0 && Boolean(ls[at - 1]?.trim());
+  const glue = at > 0 && Str.trim(ls[at - 1] ?? "") !== "";
 
   v.doc.editor.edit([{ start: { line: at, col: 0 }, end: { line: at, col: 0 }, text: glue ? nl + nl + nl : nl + nl }]);
 
@@ -445,7 +445,7 @@ export function splitAt(v: Rendered, line: number, col: number, cx: Context, glu
   const rest = Str.slice(col)((ls[line] ?? ""));
   const next = ls[line + 1];
   // A blank line between, and one after it when something follows straight on.
-  const tail = glue && next?.trim() ? nl : "";
+  const tail = glue && next !== undefined && Str.trim(next) !== "" ? nl : "";
 
   // At a paragraph line's end: its next line starts the new paragraph (no empty first line).
   const end = !glue && rest === "" ? { line: line + 1, col: 0 } : { line, col: (ls[line] ?? "").length };
@@ -582,10 +582,10 @@ function dropEmpty(v: Rendered, dir: number, cx: Context): boolean {
   }
 
   const ls = v.lines();
-  const before = [...v.all].reverse().find((u) => u.to < span.from) ?? null;
-  const after = v.all.find((u) => u.from >= span.from) ?? null;
+  const before = Option.getOrNull(Arr.findLast(v.all, (u) => u.to < span.from));
+  const after = Option.getOrNull(Arr.findFirst(v.all, (u) => u.from >= span.from));
 
-  if (dir < 0 ? before : !after && before) {
+  if (dir < 0 ? before !== null : after === null && before !== null) {
     if (before !== null) goTo(v, before.to, (ls[before.to] ?? "").length, cx);
   } else if (after !== null) goTo(v, after.from, leadAt(after, after.from, ls[after.from]), cx);
   else goTo(v, 0, 0, cx);
@@ -612,7 +612,7 @@ export function clickUnit(v: Rendered, clicked: Unit, cx: Context, end = false):
   }
 
   const ls = v.lines();
-  const at = press && !end ? pressedAt(v, u, ls, press) : { line: end ? u.to : u.from, col: end ? (ls[u.to] ?? "").length : 0 };
+  const at = press !== null && !end ? pressedAt(v, u, ls, press) : { line: end ? u.to : u.from, col: end ? (ls[u.to] ?? "").length : 0 };
 
   caretTo(v.doc.editor, at.line, at.col);
   v.light(u);
@@ -626,7 +626,12 @@ export function clickUnit(v: Rendered, clicked: Unit, cx: Context, end = false):
  *  lines wrap at its width, a character as wide as the block editor's). */
 function pressedAt(v: Rendered, u: Unit, ls: readonly string[], press: { readonly x: number; readonly y: number; readonly w: number }): Pos {
   // A list item's text starts right of its mark.
-  const inset = u.kind === "item" ? 26 + u.indent * 7 : u.kind === "quote" ? 14 : 0;
+  const inset = Match.value(u).pipe(
+    Match.when({ kind: "item" }, (item) => 26 + item.indent * 7),
+    Match.when({ kind: "quote" }, () => 14),
+    Match.orElse(() => 0),
+  );
+
   const cols = Math.max(8, Math.floor((press.w - inset) / v.cw));
   const want = Math.max(0, Math.floor(press.y / Math.max(1, v.rowH)));
   let row = 0;
