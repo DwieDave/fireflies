@@ -2907,6 +2907,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   header, its parked chip, its tab and its tile on the shelf (as Databases' and
   every shipped mod's). Nocturne reads every `mods/*/mod.json`
   at its start and whenever "+ new" or the palette opens.
+- `"forms": ["desktop", "phone", "tablet"]` in `mod.json`: which forms the mod is drawn for
+  (the iOS app bundles only those; left out, the desktop only). See "On a phone or tablet" below.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -3175,6 +3177,41 @@ the source); a mod of yours may use it or not.
   `localTime(ms)` from the kit), `AbortController` (don't take the `signal`
   argument of `Effect.tryPromise`).
 
+### On a phone or tablet: the device, the density, `forms`
+
+The Fireflies iOS app runs the same mods (the same `main.ts`, the same
+engine) over ssh: a mod asks what it runs on and draws a phone layout from
+the same state, reads and actions; no second copy of a mod.
+
+- The device: `device()` of `herdr` answers `{ form: "desktop" | "phone" |
+  "tablet", pointer: "fine" | "coarse", insets: { top, right, bottom, left } }`
+  (the desktop: `"desktop"`, `"fine"`, all 0). Read it through the kit, never
+  by name (an older app has no `device`, and is a desktop): `Device` /
+  `device` in an effect (`DeviceLive` is in `Live`; `deviceTest()` from
+  `@fireflies/kit/testing` says the phone, `PHONE` at `PHONE_SIZE` 393x852),
+  `deviceNow()` in a render (`@fireflies/look`, read once a turn).
+- The density (`@fireflies/look`): `density()` gives the sizes for the device
+  (`row`, `text`, `small`, `title`, `hit`, `gutter`, `chip`, `button`,
+  `head`, `insets`): the desktop's (rows 28, text 12) or a finger's (rows 56,
+  text 14, every target 44 or more, the bar's buttons 48). `touch()`,
+  `phone()`, `keysShown()` (false by finger: draw no key hints), `dense(a, b)`.
+  The touch parts draw in both looks at either density: `sheetHead`,
+  `chipRow`, `groupHead`, `touchRow`, `slideUnder`, `actionBar`,
+  `barButton`, `field`, `hintLine`, `heldMenu`, and `pressable` /
+  `pressRoot` for a row's tap, hold and sideways swipe. Keep your desktop draw
+  as it is and branch on `phone()` to the phone's.
+- Nothing may need a hover, a right-click or a key on a phone: every action a
+  key reaches gets a drawn control there, in one of three places: the action
+  bar at the foot (the screen's main acts), the row's hold menu (what the
+  desktop's right-click menu lists, and the rest of that row's keys), or the
+  head's ⋯ menu (what belongs to no row). The action bar keeps clear of
+  `insets.bottom` and the sides of `insets.left`/`right`; the top inset is the
+  app's sheet's.
+- `"forms": ["desktop", "phone"]` in `mod.json` says which forms the mod is
+  drawn for: the iOS app bundles only those. Left out: the desktop only (pip,
+  win98 and the native web views stay on the desktop). `formsOf(text)` in the
+  kit reads it.
+
 ### UI
 
 Chained builders with GPUI's snake_case names: `div()`, `h_flex()`,
@@ -3263,7 +3300,9 @@ All of it is in `herdr.d.ts`. In short:
   inside the app window, so it opens over what it belongs to however that got there.
   Menus follow one rule (`@fireflies/menu-place`, which every mod imports): a right click or a click opens
   one at the pointer; a key on a selected row or element (`m`) opens it beside that element;
-  a key with nothing selected opens it in the middle.
+  a key with nothing selected opens it in the middle. By finger (`touch()`) there is no right
+  click and no hover: a hold on the row opens its menu (`pressable`, `heldMenu`), at the foot of
+  the view across its width (`placeHeld`), its first line naming the row.
   `notify({ title, body, level, icon, timeout })` posts a notification, drawn
   by the layout-chosen mod (default: `toast`).
 - Windows (`kind: "window"`): stay open until closed, over the layout and
