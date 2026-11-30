@@ -33,6 +33,9 @@ export interface LspMessage {
   readonly params: unknown;
 }
 
+/** A message's params: a JSON object, as JSON-RPC sends them (a position, a document, a change). */
+export type LspParams = Schema.JsonObject;
+
 /** How a server is started: its argv, the workspace root, its settings, how long it runs on unused (s). */
 export interface LspSpec {
   readonly argv: readonly string[];
@@ -52,8 +55,8 @@ const startFailed = (cause: unknown): LspFailed => LspFailed.make({ method: "ini
 export class Lsp extends Context.Service<Lsp, {
   readonly start: (spec: LspSpec) => Effect.Effect<LspStarted, LspFailed>;
   /** A question; `key`: a newer one with the same key cancels this one at the server. */
-  readonly request: (id: number, method: string, params: unknown, key: string | null) => Effect.Effect<unknown, LspFailed | LspCancelled>;
-  readonly notify: (id: number, method: string, params: unknown) => Effect.Effect<void>;
+  readonly request: (id: number, method: string, params: LspParams, key: string | null) => Effect.Effect<unknown, LspFailed | LspCancelled>;
+  readonly notify: (id: number, method: string, params: LspParams) => Effect.Effect<void>;
   /** The server's next message of its own; `LspFailed` once it's gone. */
   readonly next: (id: number) => Effect.Effect<LspMessage, LspFailed>;
   /** This copy lets go of the server (it runs on for its idle time if nothing else holds it). */

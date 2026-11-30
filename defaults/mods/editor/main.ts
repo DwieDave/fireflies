@@ -435,7 +435,7 @@ export default class EditorPane extends TabFields {
   }
 
   /** Waits for tab `d`'s folder to change, and reads its file again. */
-  watch(cx: Context, d: Doc = this.shown()): void {
+  watch(cx: Context | null, d: Doc = this.shown()): void {
     watch(this, cx, d);
   }
 

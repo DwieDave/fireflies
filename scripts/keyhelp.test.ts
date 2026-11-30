@@ -267,7 +267,7 @@ test("editor: the gutter's numbers sit in from the pane's edge as the top bar's 
 test("editor: the asked-for hover (cmd-i) says why there's no answer; the pointer's hover stays quiet", async () => {
   const m = await import("../defaults/mods/editor/main.ts");
   // card.ts's own steps (watchFocus, later) run as they are: an editor without the keyboard.
-  const v: any = surface(m.default, ["showCard", "serverNote", "cardState", "answered", "ask", "settling", "shown"], { cur: {}, problems: [], lang: "rust", path: "/p/a.rs", hovers: new Map(), progress: new Map(), editor: { focused: () => false },
+  const v: any = surface(m.default, ["showCard", "serverNote", "cardState", "answered", "ask", "settling", "shown"], { cur: {}, problems: [], lang: "rust", path: "/p/a.rs", hovers: new Map(), progress: new Map(), editor: { focused: () => false, value: () => "" }, sent: "",
     server: { status: "none", why: "missing", names: ["rust-analyzer"], envrc: "/p", envKind: "blocked" } });
   v.showCard(1, 2, true, cx());
   expect(v.card.note.text).toMatch(/\/p\/\.envrc isn't allowed/);
@@ -275,12 +275,11 @@ test("editor: the asked-for hover (cmd-i) says why there's no answer; the pointe
   v.card = null;
   v.showCard(1, 2, false, cx());
   expect(v.card).toBe(null);
-  // A running server with nothing there: asked, the card says so.
-  let answer: (h: any) => void = () => {};
-  Object.assign(v, { server: { status: "ready", id: 1, name: "rust-analyzer" }, request: () => new Promise((r) => { answer = r; }) });
-  // The answer comes in a task (its cx outlives the key's call).
-  v.showCard(1, 2, true, { ...cx(), spawn(fn: any) { fn(cx()); } });
-  answer(null);
-  await Promise.resolve(); await Promise.resolve();
+  // A running server with nothing there (herdr's lspRequest answers null): asked on the editor's runtime, the card says so.
+  const { Effect } = await import("effect");
+  const { runtime } = await import("../defaults/mods/editor/fx.ts");
+  Object.assign(v, { server: { status: "ready", id: 1, name: "rust-analyzer" }, acx: cx(), fx: runtime.attach(cx(), () => {}) });
+  v.showCard(1, 2, true, cx());
+  await runtime.managed().runPromise(Effect.repeat(Effect.yieldNow, { times: 10 }));
   expect(v.card.note.text).toBe("rust-analyzer has nothing for this place.");
 });

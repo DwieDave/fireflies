@@ -14,7 +14,7 @@ import type { Doc as VimDoc, FeedResult, Played } from "./vim.ts";
 import { applyEdits, CARET, feed, play, token } from "./vim.ts";
 import type { Context, KeyEvent } from "gpui-kit";
 import { home, run, settings, setUnsaved, window as appWindow } from "herdr";
-import { BAR, errorText, HINTS, isLspPos, serverId, whereArgs } from "./pane-kit.ts";
+import { BAR, HINTS, isLspPos, serverId, whereArgs } from "./pane-kit.ts";
 import { appKey, cardKeyDown } from "./card.ts";
 import { format, loadDoc, save, saveDoc } from "./file-io.ts";
 import { request } from "./lsp-client.ts";

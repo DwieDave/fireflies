@@ -22,7 +22,7 @@ import type { Pos } from "./keep-place.ts";
 import { lineAfter, placeAfter, topAfter } from "./keep-place.ts";
 import { Array as Arr, Clock, Effect, Option, Random, Schema, Stream, String as Str } from "effect";
 import { Exec, Files, redraw } from "@fireflies/kit";
-import { afterThis, nowMs } from "./fx.ts";
+import { nowMs } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
 
 // A file on another machine, or in a folder too big to watch, is read again this often.
@@ -137,7 +137,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context | null, d: Doc = 
     lspNotify(id, "textDocument/didOpen", { textDocument: { uri: uri(to), languageId: languageId(lang, to), version: d.version, text: d.sent } });
   }
 
-  if ((ed.on === null || ed.on === "") && d.state !== "unloaded") watch(ed, cx, d);
+  if ((ed.on === null || ed.on === "") && d.state !== "unloaded") ed.watch(cx, d);
 
   noteUnsaved(ed);
   setTitle(ed);

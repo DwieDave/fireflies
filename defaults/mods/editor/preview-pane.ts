@@ -239,7 +239,7 @@ export const pasteImageBlock = (ed: EditorPane, { quiet = false }: { readonly qu
 });
 
 /** The system's file picker: an image block for the chosen picture (a relative path to it). */
-export function pickImage(ed: EditorPane, cx: Context): void {
+export function pickImage(ed: EditorPane, _cx: Context | null = null): void {
   const d = ed.cur;
 
   if ((d?.path === undefined || d?.path === "") || (ed.on !== null && ed.on !== "")) return ed.say("pick a picture in a file on this machine", true);

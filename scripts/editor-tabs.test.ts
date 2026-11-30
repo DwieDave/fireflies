@@ -93,6 +93,7 @@ mock.module("gpui-base", () => ({
 (globalThis as any).localStorage = { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = String(v); } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRuntime } = await import("../defaults/mods/editor/fx.ts");
 const tabs = await import("../defaults/mods/editor/tabs.ts");
 const route = await import("@fireflies/editor-route");
 const icons = await import("@fireflies/viewer/file-icons");
@@ -274,8 +275,7 @@ test("a restart brings the tabs back, the shown one read, the others when first 
 test("definition in another file opens it as a tab of this editor, at its place", async () => {
   const p = await pane();
   answer = (method) => (method === "textDocument/definition" ? { uri: "file:///p/src/b.rs", range: { start: { line: 4, character: 3 } } } : null);
-  await p.definitionNow(cx());
-  await flush();
+  await editorRuntime.managed().runPromise(p.definitionNow());
   expect(p.path).toBe("/p/src/b.rs");
   expect(p.editor.cursor()).toEqual({ line: 4, col: 3 });
   expect(ran.some((r) => r[0] === "editor.open")).toBe(false);

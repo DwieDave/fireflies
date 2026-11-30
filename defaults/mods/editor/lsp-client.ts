@@ -20,9 +20,8 @@ import type { Doc, LspExtra } from "./pane-kit.ts";
 import { MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
 import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
 import { Exec, redraw } from "@fireflies/kit";
-import type { ExitError } from "@fireflies/kit";
 import { Lsp } from "./lsp.ts";
-import type { LspCancelled, LspFailed } from "./lsp.ts";
+import type { LspCancelled, LspFailed, LspParams } from "./lsp.ts";
 import { runtime } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
 
@@ -74,7 +73,7 @@ export function logStep(ed: EditorPane, what: string, d: Doc | null = ed.cur): v
 }
 
 /** Tells server `id` something now (a document opened, changed, saved, closed). */
-export const lspNotify = (id: number, method: string, params: unknown): void => runtime.now(Lsp.use((l) => l.notify(id, method, params)));
+export const lspNotify = (id: number, method: string, params: LspParams): void => runtime.now(Lsp.use((l) => l.notify(id, method, params)));
 
 /** This pane lets go of server `id`. */
 export const lspRelease = (id: number): void => runtime.now(Lsp.use((l) => l.release(id)));
@@ -202,11 +201,13 @@ const startServerFx = (ed: EditorPane, fresh: boolean, d: Doc): Effect.Effect<vo
  *  couldn't run finds nothing; a root script that couldn't, the file's folder. */
 const lookups = (candidates: readonly ServerCandidate[], lang: string, dir: string, inEnv: EnvVars | null) => {
   const markers = ROOTS.get(lang)?.markers ?? [];
+
   const found = Effect.all(Arr.map(candidates, (c) => {
     const program = c.argv[0] ?? "";
 
     return Str.startsWith("/")(program) ? Effect.succeed(Option.some(program)) : lookupIn(program, inEnv);
   }), { concurrency: "unbounded" });
+
   const root = Effect.map(Effect.option(Exec.use((e) => e.run("sh", ["-c", rootScript(markers), "root", dir]))), Option.map((x) => x.stdout));
 
   return Effect.all([found, root], { concurrency: "unbounded" });

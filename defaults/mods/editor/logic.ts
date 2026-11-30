@@ -567,16 +567,18 @@ export function cardPlace(anchor: Anchor, pane: { readonly width: number; readon
 }
 
 /** A place in a server's text (LSP's). */
-export interface LspPosition {
+// A type, not an interface: it goes out in an LSP message, a JSON object.
+export type LspPosition = {
   readonly line: number;
   readonly character: number;
-}
+};
 
 /** One ranged change for textDocument/didChange. */
-export interface RangedChange {
+// A type, not an interface: it goes out in an LSP message, a JSON object.
+export type RangedChange = {
   readonly range: { readonly start: LspPosition; readonly end: LspPosition };
   readonly text: string;
-}
+};
 
 /** One LSP change from the text the server has (`from`) to the editor's
  *  (`to`): the span between their common start and end, in LSP positions

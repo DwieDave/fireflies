@@ -140,7 +140,7 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   editor.set_cursor_shape(ed.vimOn() ? CARET.normal : "bar");
   editor.on("change", (_e, cx) => ed.changed(cx, d));
   // A paste the editor found no text in (a screenshot): a Markdown file takes it as an image block.
-  editor.on("paste_other", (_e, cx) => {
+  editor.on("paste_other", () => {
     if (d.markdown && d === ed.cur) ed.fx?.run(pasteImageBlock(ed));
   });
   editor.on("hover", (e, cx) => {

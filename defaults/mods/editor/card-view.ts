@@ -293,7 +293,7 @@ function cardBox(ed: EditorPane, t: Theme, c: Card, place: CardPlace, content: E
     .border_color(waiting ? t.muted : edge(t))
     .shadow_lg()
     .overflow_hidden()
-    .on_hover((h, cx) => {
+    .on_hover((h) => {
       ed.overCard = h;
 
       if (!h && !c.keyboard) {
