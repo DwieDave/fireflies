@@ -4,8 +4,8 @@
 // cursors, scrolls, the question, a note, a drag, the histories).
 
 import { home, props } from "herdr";
-import type { Guarded } from "./guard.ts";
-import { isNumber, isString, literal, nullable, object, sharedKey } from "./guard.ts";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { sharedKey } from "@fireflies/kit";
 import type { KeyRow } from "@fireflies/keyhelp";
 import type { Index, Port, ProcNode, Row } from "./logic.ts";
 import { stripLayout } from "./vitals.ts";
@@ -78,25 +78,24 @@ export type ListTab = Tab;
 
 export const TABS: readonly Tab[] = ["procs", "ports"];
 
-export const isTab = literal("procs", "ports");
+export const isTab = Schema.is(Schema.Literals(["procs", "ports"]));
 
 /** What the deck is opened with (nocturne/procs.ts; `openOverlay` adds `overlay`). */
-export const isDeckProps = object({}, { tab: isString, overlay: isString, slot: isString });
+const DeckPropsSchema = Schema.Struct({ tab: Schema.optionalKey(Schema.String), overlay: Schema.optionalKey(Schema.String), slot: Schema.optionalKey(Schema.String) });
 
-export type DeckProps = Guarded<typeof isDeckProps>;
+export type DeckProps = typeof DeckPropsSchema.Type;
 
-export const deckProps = (): DeckProps => {
-  const p = props();
+const readProps = Schema.decodeUnknownOption(DeckPropsSchema);
 
-  return isDeckProps(p) ? p : {};
-};
+/** This copy's props; props of another shape are none. */
+export const deckProps = (): DeckProps => Option.getOrElse(readProps(props()), () => ({}));
 
 // The strip's note that the deck is open, and which tab (../nocturne/procs.ts DECK): the deck
 // renews it each refresh; the strip adds `want`, a tab it asks for (nocturne.ports).
-export const DECK = sharedKey("procs.deck", nullable(object({ id: isString, tab: isString, beat: isNumber }, { want: isString })));
+export const DECK = sharedKey("procs.deck", Schema.NullOr(Schema.Struct({ id: Schema.String, tab: Schema.String, beat: Schema.Finite, want: Schema.optionalKey(Schema.String) })));
 
 // The ports in this app's terminals, for the strip's count (../nocturne/procs.ts COUNT).
-export const COUNT = sharedKey("procs.count", nullable(object({ at: isNumber, n: isNumber })));
+export const COUNT = sharedKey("procs.count", Schema.NullOr(Schema.Struct({ at: Schema.Finite, n: Schema.Finite })));
 
 // The scrollbar's hit strip along a list's right edge, and its thumb's least height.
 export const BAR_HIT = 8;
@@ -107,11 +106,13 @@ export const CMD_LINE = 15;
 export const CMD_SHOWN = 3;
 
 export function short(folder: string | null): string {
-  if (!folder) return "";
+  if (folder === null || folder === "") return "";
 
   const h = home();
 
-  return folder === h ? "~" : folder.startsWith(`${h}/`) ? `~${folder.slice(h.length)}` : folder;
+  if (folder === h) return "~";
+
+  return Str.startsWith(`${h}/`)(folder) ? `~${Str.slice(h.length)(folder)}` : folder;
 }
 
 /** What ? lists: every key onKey() takes. */
@@ -220,8 +221,8 @@ export interface Own {
 export const NO_PIDS: Index["byPid"] = new Map();
 
 /** Typed text without control characters (enter, tab, delete come as keys). */
-export const printable = (ch: string): boolean => Array.from(ch).every((c) => {
-  const code = c.codePointAt(0) ?? 0;
+export const printable = (ch: string): boolean => Arr.every(Arr.fromIterable(ch), (c) => {
+  const code = Option.getOrElse(Str.codePointAt(0)(c), () => 0);
 
   return code >= 0x20 && code !== 0x7f;
 });

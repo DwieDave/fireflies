@@ -102,7 +102,7 @@ name). Three entries:
 | `errors.ts` | `ExecError`, `ExitError`, `FileError`, `StaleFile`, `DecodeError`, `HeaderScriptExit`, `CurlFailed`: branded `Schema.TaggedError`s with a `message`; `lastLine`, `causeMessage` |
 | `schema.ts` | `decode(schema, what)`, `decodeJson`, `decodeJsonOption`, `encodeJson`; `listOf(item)`, `mapOf(entry)`; `sharedKey(name, schema)`, `readShared`, `readSharedOption`, `writeShared` (render-side, over herdr's `shared`) |
 | `services.ts` | `Exec` (+ `execOk`, `execJson`), `Hc` (+ `hcOk`, `hcJson`), `Files` (`read`, `write`, `list`, `watch`), `Shared` (+ `sharedOr`), `Commands`, `Workspace` (+ `agents`, `focused`; `here` / `hereOf`), `Notify` |
-| `runtime.ts` | `modRuntime(layer)`, `ViewFx` (`run`, `now`, `close`, `running`), `Redraw` / `redraw`, `hostClock`, `describe`, `localTime`, `localStamp` |
+| `runtime.ts` | `modRuntime(layer)` (its effects' logs in the app's log: `appLogger` / `AppLog`, each level through the engine's console to `tracing`, `Effect.logDebug` shown with `HERDR_APP_LOG=gpui_shell::script=debug`), `ViewFx` (`run`, `now`, `close`, `running`), `Redraw` / `redraw`, `hostClock`, `describe`, `localTime`, `localStamp` |
 | `http.ts` | `fetchClient(fetch)`, `curlClient(run, { headersFrom, seconds })`, `policy({ timeout, retries, base, longest, statuses })`, `retryAfter` |
 | `live.ts` | `ExecLive`, `HcLive`, `FilesLive`, `SharedLive`, `CommandsLive`, `WorkspaceLive`, `NotifyLive`, `HttpLive`, `Live`, `toast` |
 | `testing.ts` | `execTest(handler)`, `hcTest(handler)`, `sharedTest()`, `filesTest(files, folders)`, `workspaceTest(look)`, `commandsTest(queue)`, `notifyTest()`, `httpTest(answer)` |
@@ -632,7 +632,7 @@ with guard.ts (the editor's `OPEN_KEY`, `LAST_KEY`, `PATHS_KEY`), the
 library's key carries both its Schema (`schema`, for the kit) and a guard
 made from it (`guard`, `entry`), so both read the same shape; wave 1 drops
 the guard side. A library whose callers hand it herdr's functions
-(`owner(exec, …)`, `projectEnv(exec, …)`, `locate(io, …)`) runs its Effect
+(`owner(exec, …)`, `locate(io, …)`; envrc's `projectEnv(exec, …)` until 2026-11-30) runs its Effect
 over them with the kit's `execService(exec)` / `filesService(read, write)`;
 a mod on the kit calls the Effect entries (`ownerOf`, `locateIn`,
 `probeIn`, `projectEnvIn`, `lookupIn`) with its own `Exec` and `Files`.
@@ -644,8 +644,8 @@ What a read of them showed, and what closed each:
 | A failed write of the kept direnv environment was an unhandled promise rejection (`env.then((e) => cache.write(…), …)` and `void cache.write(…)` in the refresh) | envrc `projectEnv` | `keep`: a failed write is ignored on purpose (it only costs the next start a load), inside the load's fiber |
 | direnv's JSON and the disk's copy were walked by hand (`getOwnPropertyDescriptor`), with a guard from the importing mod's own `guards.ts` (`isList`) | envrc | `Schema.Record(String, NullOr(String))`, `KeptJsonSchema`; no import from a mod |
 | A load's failure was a thrown `Error` carried through a shared promise | envrc | a typed `ExitError` (direnv's last words) / `DecodeError` / `ExecError` through a `Deferred` every waiting editor shares; the refresh is a detached fiber, not a promise nobody holds |
-| The kept environments were a promise object each caller built over `readTextFile` with `.catch(() => null)` | envrc `EnvCache` | `KeptEnvs` effects (2026-11-30): `keptEnvsIn(path)` on the kit's `Files`, a file of another shape or folder read as none, a write against a file changed since its read a `StaleFile`; `projectEnvIn`'s requirements follow the cache's (the promise `EnvCache` stays for `projectEnv` until the editor moves) |
-| The scratchpad's autosave was promises over a timer the caller made from a cx | scratch `Autosave` | `AutosaveFx` (2026-11-30): `write` an effect, `touch` / `flush` effects on the caller's runtime, the wait a fiber sleeping on its clock that the next change interrupts (the promise `Autosave` stays beside it until the editor moves) |
+| The kept environments were a promise object each caller built over `readTextFile` with `.catch(() => null)` | envrc `EnvCache` | `KeptEnvs` effects (2026-11-30): `keptEnvsIn(path)` on the kit's `Files`, a file of another shape or folder read as none, a write against a file changed since its read a `StaleFile`; `projectEnvIn`'s requirements follow the cache's (the promise `EnvCache`, `projectEnv`, `lookup`, `probe` and `envrcDir` went once the editor moved, 2026-11-30) |
+| The scratchpad's autosave was promises over a timer the caller made from a cx | scratch `Autosave` | `AutosaveFx` (2026-11-30): `write` an effect, `touch` / `flush` effects on the caller's runtime, the wait a fiber sleeping on its clock that the next change interrupts (the promise `Autosave` went once the editor moved, 2026-11-30) |
 | Two windows recording notes at once: the second's index write was refused as stale and swallowed with everything else (`catch {}`), so its note went missing from index.json | scratch `locate` | the write is retried against a fresh read (twice) on `StaleFile` only; any other failure is still a nicety the note opens without (test: "another window writing the index meanwhile") |
 | index.json and the `editor.open` record decoded by guards; the open record written unchecked | scratch, editor-route | Schemas (`IndexEntrySchema`, `OpenRequestSchema`, `EditorPropsSchema`); the kit's `writeShared` encodes through the key's schema, so a record its readers would refuse (a `NaN` count) isn't written |
 | A negative `line` reached `editor.open` (`if (line)`) | editor-route `openInEditor` | only a positive line is sent (none: the file's top) |
@@ -1208,6 +1208,33 @@ read of it showed, and what closed each:
 | A pane's slot from `Date.now()` and `Math.random()`; the beat, the handover and an ask read the wall clock | place.ts, main.ts, actions.ts | the runtime's Clock and Random (`nowMs`, `randomId`) |
 | A zoom that isn't positive could size the deck by it (`settings().zoom \|\| 1`) | place.ts `unzoom` | a zoom that isn't positive is 1 |
 | Terminal escapes stripped character by character | state.ts `plain` | one pattern |
+
+**Wave 2: procs, done (2026-11-30).** The process deck in the Effect pass:
+its 736 findings fixed, its guard.ts gone. Its props, the shared keys
+(`procs.deck`, `procs.count`, `procs.sort`, `procs.handover`), the terminals
+(`listOf`, entry by entry), what a pane keeps in localStorage and the
+Databases hand-off through Schemas; ps, lsof, kill and the system reading
+through `Exec` (fx.ts); `alive`, `signal` and `endGently` effects, the grace
+on the copy's clock. Each copy attaches in `init`: both readings, the 2 s
+refresh, the quarter-second tick, the focus retries, the kill flow, a folder
+asked for, the step-aside after a move and the command loop are runs on it,
+ended by `close()`. Its tests (scripts/procs*.test.ts) run on
+scripts/procs-host.ts (a fake machine behind the kit's `Exec`, a slow system
+reading on a `Deferred`) with no async code; nocturne's draws are integrate's
+in nine states (scripts/fixtures/procs/nocturne.json). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| A kill that couldn't run was swallowed (`.catch(() => null)`) and the deck said "killed …" all the same | actions.ts `confirm`, `killHard` | "couldn't end / kill …" with the reason, the question gone (test) |
+| A `ps -p` that couldn't run read as "every process ended" | logic.ts `alive` | they count as still there: the deck offers KILL instead of claiming they ended (test) |
+| A folder lsof couldn't read said "can't be read" with the reason dropped | menu.ts `cwdOf` | the reason said (test) |
+| The readings, the refresh, the tick, the focus retries and the command loop were `cx.spawn` / `cx.timer.every`; `close()` ended none of them | main.ts | runs on the copy's runtime; `close()` ends them (test) |
+| The kill flow's grace was the caller's promise over `cx.timer.after` (`new Promise`), checked at run time for JavaScript callers | logic.ts `endGently` | `Effect.sleep` on the copy's clock (tested on a `TestClock`) |
+| The tree's and rows' caches were signed with `JSON.stringify` of every terminal's fields each frame | listing.ts | compared as values (`Equal`) |
+| What a pane kept and the Databases hand-off through `JSON.parse` / `JSON.stringify` | place.ts, menu.ts | Schemas (`fromJsonString`) |
+| A pane's slot from `Date.now()` and `Math.random()`; the beat, notes and the handover read the wall clock | place.ts, actions.ts, main.ts | the runtime's Clock and Random |
+| Its own copy of nocturne's `dither()`; `settings().zoom \|\| 1` let a negative zoom through | paint.ts | the look library's `fill`; a zoom that isn't positive is 1 |
 
 ## What "done" means for a converted mod
 

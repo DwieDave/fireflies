@@ -2,22 +2,27 @@
 // tree (cached while the reading and the folds stay), the rows it shows, the
 // ports, the row under the cursor.
 
+import { Array as Arr, Equal, Option, Order, Schema, String as Str } from "effect";
+import { listOf } from "@fireflies/kit";
 import { panes, spaces, terminals } from "herdr";
-import type { Index, Row, Terminal, TreeNode } from "./logic.ts";
-import { buildTree, flatten, place, guardOf, terminalOf, whereIs, count, isTerminal, isLocal } from "./logic.ts";
+import type { Index, Proc, Row, Terminal, TreeNode } from "./logic.ts";
+import { TerminalSchema, buildTree, filled, flatten, place, guardOf, terminalOf, whereIs, count, isLocal } from "./logic.ts";
 import type { PortItem, Item } from "./state.ts";
 import { flatTree, numeric, sortPorts, sortTree } from "./sort.ts";
 import { NO_PIDS } from "./state.ts";
 import type { default as ProcsDeck } from "./main.ts";
 
+/** terminals() read entry by entry: one in another shape is left out, not the list. */
+const readTerminals = Schema.decodeUnknownOption(listOf(TerminalSchema));
+
 /** The app's terminals, those herdr-core lists in a form the deck reads. */
-export function ownTerminals(): Terminal[] {
-  return terminals().filter((t) => isTerminal(t));
+export function ownTerminals(): readonly Terminal[] {
+  return Option.getOrElse(readTerminals(terminals()), () => []);
 }
 
 /** Live local terminals' pids: pid -> address. */
 export function termPids(): Map<number, string> {
-  return new Map(ownTerminals().flatMap((t): [number, string][] => (t.pid && isLocal(t) ? [[t.pid, t.address]] : [])));
+  return new Map(Arr.flatMap(ownTerminals(), (t): [number, string][] => (t.pid !== undefined && t.pid !== null && t.pid !== 0 && isLocal(t) ? [[t.pid, t.address]] : [])));
 }
 
 export function byPid(v: ProcsDeck): Index["byPid"] {
@@ -29,21 +34,21 @@ export function byPid(v: ProcsDeck): Index["byPid"] {
 export function procTree(v: ProcsDeck): readonly TreeNode[] {
   const snap = v.snap;
 
-  if (!snap) return [];
+  if (snap === null) return [];
 
   const ctx = { terminals: ownTerminals(), panes: panes(), spaces: spaces() };
 
-  // What buildTree reads, no more: an agent's terminal carries its whole brief in argv.
-  const sig = JSON.stringify([v.all,
-    ctx.terminals.map((t) => [t.address, t.pid, t.state, t.labels?.["nocturne.name"], t.name, t.argv?.[0], t.cwd, t.status]),
-    ctx.panes.map((p) => [p.tab, p.terminal, p.status, p.cwd, p.program?.name, p.title]),
-    ctx.spaces.map((x) => [x.id, x.name, x.folder, x.machine, x.tabs.map((tab) => [tab.id, tab.index, tab.name])])]);
+  // What buildTree reads, no more (an agent's terminal carries its whole brief in argv), compared as values.
+  const sig = [v.all,
+    Arr.map(ctx.terminals, (t) => [t.address, t.pid, t.state, t.labels?.["nocturne.name"], t.name, t.argv?.[0], t.cwd, t.status]),
+    Arr.map(ctx.panes, (p) => [p.tab, p.terminal, p.status, p.cwd, p.program?.name, p.title]),
+    Arr.map(ctx.spaces, (x) => [x.id, x.name, x.folder, x.machine, Arr.map(x.tabs, (tab) => [tab.id, tab.index, tab.name])])];
 
   const c = v.treeCache;
 
-  if (c?.snap === snap && c.sig === sig) return c.tree;
+  if (c?.snap === snap && Equal.equals(c.sig, sig)) return c.tree;
 
-  const tree = buildTree(v.ix ? { procs: snap.procs, me: snap.me, ix: v.ix, all: v.all, ...ctx } : { procs: snap.procs, me: snap.me, all: v.all, ...ctx });
+  const tree = buildTree(v.ix === null ? { procs: snap.procs, me: snap.me, all: v.all, ...ctx } : { procs: snap.procs, me: snap.me, ix: v.ix, all: v.all, ...ctx });
   let n = 0;
 
   for (const node of tree) n += count(node);
@@ -55,7 +60,7 @@ export function procTree(v: ProcsDeck): readonly TreeNode[] {
 
 /** How many processes the tree holds (the processes tab's count). */
 export function procCount(v: ProcsDeck): number {
-  if (!v.snap) return 0;
+  if (v.snap === null) return 0;
 
   procTree(v);
 
@@ -67,12 +72,12 @@ export const isFlat = (v: ProcsDeck): boolean => v.sorts.flat && numeric(v.sorts
 
 /** The rows on screen, made again only when the tree, a fold or the query changes. */
 export function listRows(v: ProcsDeck, tree: readonly TreeNode[] = procTree(v)): Row[] {
-  if (!v.snap) return [];
+  if (v.snap === null) return [];
 
-  const sig = JSON.stringify([[...v.folds], v.query, v.sorts.procs, v.sorts.flat]);
+  const sig = [Arr.fromIterable(v.folds), v.query, v.sorts.procs, v.sorts.flat];
   const c = v.rowsCache;
 
-  if (c?.tree === tree && c.sig === sig) return c.rows;
+  if (c?.tree === tree && Equal.equals(c.sig, sig)) return c.rows;
 
   // Sorted: the siblings at each level, or (flat, while a number column sorts) every process at one level.
   const s = v.sorts.procs;
@@ -84,26 +89,30 @@ export function listRows(v: ProcsDeck, tree: readonly TreeNode[] = procTree(v)):
   return rows;
 }
 
+/** This app's terminals' ports first, then by port. */
+const OWN_FIRST = Order.combine(Order.mapInput(Order.flip(Order.Boolean), (x: PortItem) => x.term !== null), Order.mapInput(Order.Number, (x: PortItem) => x.port));
+
 /** The ports, those in this app's terminals first (or in the sort's order): { key, port, pid, name, hosts, term, where, guard }. */
 export function portList(v: ProcsDeck): readonly PortItem[] {
   const snap = v.snap;
 
-  if (!snap) return [];
+  if (snap === null) return [];
 
   const tp = termPids();
   const ctx = { panes: panes(), spaces: spaces() };
-  const q = v.query.trim().toLowerCase();
+  const q = Str.toLowerCase(Str.trim(v.query));
 
-  return sortPorts(snap.ports.flatMap((x): PortItem[] => {
+  const items = Arr.flatMap(snap.ports, (x): PortItem[] => {
     const term = terminalOf(x.pid, byPid(v), tp);
     const p = byPid(v).get(x.pid);
     const name = p?.name ?? x.name;
 
-    if (q && !`${x.port} ${name}`.toLowerCase().includes(q)) return [];
+    if (q !== "" && !Str.includes(q)(Str.toLowerCase(`${x.port} ${name}`))) return [];
 
-    return [{ key: `${x.port}:${x.pid}`, ...x, name, term, where: term ? whereIs(term, ctx) : null, guard: guardOf(p, snap.me) }];
-  })
-    .sort((a, b) => Number(Boolean(b.term)) - Number(Boolean(a.term)) || a.port - b.port), v.sorts.ports);
+    return [{ key: `${x.port}:${x.pid}`, ...x, name, term, where: filled(term) ? whereIs(term, ctx) : null, guard: guardOf(p, snap.me) }];
+  });
+
+  return sortPorts(Arr.sort(items, OWN_FIRST), v.sorts.ports);
 }
 
 export function tabList(v: ProcsDeck): readonly Item[] {
@@ -122,7 +131,7 @@ export function rowAt(v: ProcsDeck, items: readonly Item[]): number {
 }
 
 export function moveTo(v: ProcsDeck, items: readonly Item[], i: number): void {
-  if (!items.length) return;
+  if (items.length === 0) return;
 
   const c = v.cur[v.tab];
 
@@ -131,6 +140,6 @@ export function moveTo(v: ProcsDeck, items: readonly Item[], i: number): void {
   v.follow = true;
 }
 
-export function procOf(v: ProcsDeck, pid: number): ReturnType<Index["byPid"]["get"]> | null {
+export function procOf(v: ProcsDeck, pid: number): Proc | null {
   return byPid(v).get(pid) ?? null;
 }

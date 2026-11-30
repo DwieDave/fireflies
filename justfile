@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -233,7 +233,7 @@ test:
     bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
     bun test scripts/effect-bundle.test.ts
-    # TypeScript mods: guard.ts and keyhelp.d.ts are one file each in every mod that has them; guard.ts proves or refuses data.
+    # TypeScript mods: no mod carries guard.ts (they decode with Schema) or a hand-written .d.ts.
     bun test scripts/mods-typescript.test.ts
     # The mods' TypeScript in the editor: its TypeScript server (the dev shell's), with the editor's root and initialize, finds every module of a mod file and a bun test and still reports a real type error.
     bun test scripts/mod-types-lsp.test.ts
@@ -251,6 +251,10 @@ test:
     bun test scripts/procs-sort.test.ts
     # Its pane (docs/mods-in-panes.md): drawn as a pane, esc / q, the pane's size and narrow columns, window → pane → window with the handover, the copy that acts, a restart's slot.
     bun test scripts/procs-pane.test.ts
+    # The process deck by layout: nocturne drawn as integrate drew it (nine states), main's plain look.
+    bun test scripts/procs-look.test.ts
+    # The process deck on its runtime: a probe, a kill and an lsof that can't run are said; close ends every run.
+    bun test scripts/procs-fx.test.ts
     # The new-space picker: its folders' sources and order, the filter, typed paths and tab, the name from the folder, every key, the space made or attached (stand-ins).
     bun test scripts/nocturne-newspace.test.ts
     # The sidebar's jar and walk: one firefly centered, air above the shelf, its insets; next / previous agent on through the shelf's tiles.

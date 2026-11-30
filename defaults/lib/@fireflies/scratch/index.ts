@@ -18,9 +18,9 @@
 // The finding runs on the kit's services (`ownerOf`, `locateIn`: `Exec`,
 // `Files`); `owner` and `locate` run them over the functions a caller hands
 // in (herdr's, or a test's). Saving as it's typed: `AutosaveFx` (effects on
-// the caller's runtime), `Autosave` (promises, for code not on Effect yet).
+// the caller's runtime).
 
-import { Array as Arr, Clock, DateTime, Deferred, Effect, Fiber, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
+import { Array as Arr, Clock, Deferred, Effect, Fiber, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
 import { Exec, Files, execService, filesService } from "@fireflies/kit";
 import type { exec as herdrExec, readTextFile as herdrRead, writeTextFile as herdrWrite } from "herdr";
 
@@ -250,98 +250,6 @@ export function locate(io: ScratchIo, folder: string, on: string | null = null):
 /** Where an autosave is: written, waiting out the delay, writing, or the last write failed. */
 export type AutosaveState = "saved" | "pending" | "saving" | "error";
 
-/** What an Autosave writes with: the save, a timer (`fn` returns the write; the
- *  timer returns a cancel function), the delay, and who hears its state. */
-export interface AutosaveOptions {
-  readonly write: () => Promise<void>;
-  readonly timer: (ms: number, fn: () => Promise<void>) => () => void;
-  readonly delay?: number;
-  readonly onState?: (state: AutosaveState) => void;
-}
-
-/** Saving as it's typed: `touch()` on every change writes `delay` ms after the
- *  last one; `flush()` writes now (closing the pane). */
-export class Autosave {
-  state: AutosaveState = "saved";
-  /** When the last write ended (ms). */
-  at: number | null = null;
-  private readonly options: AutosaveOptions;
-  private cancel: (() => void) | null = null;
-  /** The write under way. */
-  private running: Promise<void> | null = null;
-  /** A change came while writing: write once more after. */
-  private again = false;
-
-  constructor(options: AutosaveOptions) {
-    this.options = options;
-  }
-
-  private set(state: AutosaveState): void {
-    if (this.state === state) return;
-
-    this.state = state;
-    this.options.onState?.(state);
-  }
-
-  /** A change: (re)starts the wait. */
-  touch(): void {
-    this.cancel?.();
-    this.set("pending");
-    this.cancel = this.options.timer(this.options.delay ?? AUTOSAVE, () => {
-      this.cancel = null;
-
-      return this.run();
-    });
-  }
-
-  /** Writes now if anything waits; resolves once what's typed is written. */
-  flush(): Promise<void> {
-    const cancel = this.cancel;
-
-    if (cancel !== null) {
-      cancel();
-      this.cancel = null;
-
-      return this.run();
-    }
-
-    return this.running ?? Promise.resolve();
-  }
-
-  private run(): Promise<void> {
-    if (this.running !== null) {
-      this.again = true;
-
-      return this.running;
-    }
-
-    this.set("saving");
-    this.running = this.writeOnce();
-
-    return this.running;
-  }
-
-  /** One write; a failed one is the "error" state (the note keeps what's typed, the next change tries again). */
-  private writeOnce(): Promise<void> {
-    return this.options.write().then(() => true, () => false).then((ok) => {
-      this.running = null;
-      this.at = DateTime.toEpochMillis(DateTime.nowUnsafe());
-
-      if (this.again) {
-        this.again = false;
-
-        return this.run();
-      }
-
-      // Typed again while it wrote: that wait is still on, and the state says so
-      // (a "saved" note would let a change on disk replace what's typed).
-      this.set(!ok ? "error" : this.cancel === null ? "saved" : "pending");
-
-      return undefined;
-    });
-  }
-}
-
 /** What an AutosaveFx writes with: the save (an effect on the caller's services), the delay,
  *  and who hears its state. */
 export interface AutosaveFxOptions<E, R> {
@@ -351,7 +259,7 @@ export interface AutosaveFxOptions<E, R> {
 }
 
 /**
- * Saving as it's typed, on Effect (Autosave's behaviour): `touch` on every
+ * Saving as it's typed: `touch` on every
  * change (re)starts the wait, a fiber sleeping `delay` ms on the caller's
  * clock that the next touch interrupts, then writes; `flush` writes now if
  * anything waits and ends once what's typed is written (closing the pane).

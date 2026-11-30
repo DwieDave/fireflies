@@ -9,6 +9,7 @@
 // GPU (its percent is in the CPU graph's line in the foot) and how full the
 // startup disk is (in the disk graph's line); the load average isn't read.
 
+import { Array as Arr, Match, Option } from "effect";
 import type { Measured } from "./sys.ts";
 import { KEEP, push } from "./sys.ts";
 
@@ -59,7 +60,7 @@ export interface Fit {
 
 /** The top a series scales against: `max`, else its peak, at least `floor`. */
 export function topOf(values: readonly (number | null)[], { max = null, floor = 1 }: Fit = {}): number {
-  return max ?? Math.max(floor, ...values.flatMap((v) => (v === null ? [] : [v])));
+  return max ?? Math.max(floor, ...Arr.flatMap(values, (v) => (v === null ? [] : [v])));
 }
 
 /** A percent to a thousandth: a point's place, short in the path and free of float dust. */
@@ -77,33 +78,32 @@ export function linePoints(values: readonly (number | null)[], fit: Fit = {}): P
   const runs: Point[][] = [];
   let run: Point[] = [];
 
-  values.forEach((v, i) => {
+  for (const [i, v] of values.entries()) {
     if (v === null) {
-      if (run.length) runs.push(run);
+      if (run.length > 0) runs.push(run);
 
       run = [];
-
-      return;
+      continue;
     }
 
     run.push({ x: round(Math.max(0, 100 - (n - 1 - i) * slot)), y: round(yOf(v)) });
-  });
+  }
 
-  if (run.length) runs.push(run);
+  if (run.length > 0) runs.push(run);
 
-  return runs.map((r) => {
+  return Arr.map(runs, (r) => {
     const only = r[0];
 
-    return r.length === 1 && only ? [{ x: round(Math.max(0, only.x - slot)), y: only.y }, only] : r;
+    return r.length === 1 && only !== undefined ? [{ x: round(Math.max(0, only.x - slot)), y: only.y }, only] : r;
   });
 }
 
 /** The area under a run, down to the baseline (y 100 %): the polygon its dithered fill takes. */
 export function areaOf(run: readonly Point[]): Point[] {
-  const first = run[0];
-  const last = run.at(-1);
-
-  return first && last ? [...run, { x: last.x, y: 100 }, { x: first.x, y: 100 }] : [];
+  return Option.match(Option.all([Arr.head(run), Arr.last(run)]), {
+    onNone: () => [],
+    onSome: ([first, last]) => [...run, { x: last.x, y: 100 }, { x: first.x, y: 100 }],
+  });
 }
 
 // ---- the strip's layout
@@ -139,7 +139,7 @@ export function stripLayout(width: number): StripLayout {
 }
 
 /** The deck's width in layout px from a size measured in device px at `zoom`. */
-export const layoutWidth = (device: number, zoom: number): number => Math.round(device / (zoom || 1));
+export const layoutWidth = (device: number, zoom: number): number => Math.round(device / (zoom > 0 ? zoom : 1));
 
 // ---- short numbers for a cell
 
@@ -170,6 +170,13 @@ export interface CellText {
 
 const pct = (v: number | null | undefined): string => (v === null || v === undefined ? "" : `${Math.round(v)}%`);
 
+/** The memory pressure's word in a cell: warn, crit, or none. */
+const pressureFlag = (p: string | null): string | null => Match.value(p).pipe(
+  Match.when("warning", () => "warn"),
+  Match.when("critical", () => "crit"),
+  Match.orElse(() => null),
+);
+
 /** A cell's name and short number (before the first reading: "…"; a source this machine
  *  lacks: "none"). */
 export function cellText(k: Vital, m: Measured | null): CellText {
@@ -177,17 +184,15 @@ export function cellText(k: Vital, m: Measured | null): CellText {
   const none = (has: boolean, v: () => string): string => (m === null ? "…" : has ? v() : "none");
 
   switch (k) {
-    case "cpu": return { name, value: none(Boolean(m?.cpu), () => pct(m?.cpu?.pct)), flag: null };
-    case "mem": {
-      const p = m?.mem?.pressure;
-
-      return { name, value: none(Boolean(m?.mem), () => pct(m?.mem?.pct)), flag: p === "warning" ? "warn" : p === "critical" ? "crit" : null };
-    }
+    case "cpu": return { name, value: none(m?.cpu !== null && m?.cpu !== undefined, () => pct(m?.cpu?.pct)), flag: null };
+    case "mem": return { name, value: none(m?.mem !== null && m?.mem !== undefined, () => pct(m?.mem?.pct)), flag: pressureFlag(m?.mem?.pressure ?? null) };
 
     case "net": {
-      if (m && !m.netSeen) return { name, value: "none", flag: null };
+      if (m !== null && !m.netSeen) return { name, value: "none", flag: null };
 
-      return { name, value: m?.net ? `↓${compact(m.net.rx)} ↑${compact(m.net.tx)}` : "…", flag: null };
+      const net = m?.net ?? null;
+
+      return { name, value: net === null ? "…" : `↓${compact(net.rx)} ↑${compact(net.tx)}`, flag: null };
     }
 
     case "disk": return { name, value: none(m?.disk?.mbps !== null && m?.disk?.mbps !== undefined, () => diskRate(m?.disk?.mbps ?? null)), flag: null };
@@ -202,17 +207,17 @@ export function vitalLine(k: Vital, m: Measured | null, cores: number | null = n
 
   switch (k) {
     case "cpu":
-      return m.cpu ? [`cpu ${pct(m.cpu.pct)}: user ${m.cpu.us}% · system ${m.cpu.sy}%`, ...(cores ? [`${cores} cores`] : []), ...(m.gpu ? [`gpu ${pct(m.gpu.pct)}`] : [])].join(" · ") : lacks("CPU");
+      return m.cpu === null ? lacks("CPU") : Arr.join([`cpu ${pct(m.cpu.pct)}: user ${m.cpu.us}% · system ${m.cpu.sy}%`, ...(cores !== null && cores > 0 ? [`${cores} cores`] : []), ...(m.gpu === null ? [] : [`gpu ${pct(m.gpu.pct)}`])], " · ");
     case "mem":
-      return m.mem ? `memory ${gib(m.mem.used)} of ${gib(m.mem.total)} · ${pct(m.mem.pct)}${m.mem.pressure ? ` · pressure ${m.mem.pressure}` : ""}` : lacks("memory");
+      return m.mem === null ? lacks("memory") : `memory ${gib(m.mem.used)} of ${gib(m.mem.total)} · ${pct(m.mem.pct)}${m.mem.pressure === null ? "" : ` · pressure ${m.mem.pressure}`}`;
     case "net":
       if (!m.netSeen) return lacks("network");
 
-      return m.net ? `network ↓ ${compact(m.net.rx)}B/s in (the line) · ↑ ${compact(m.net.tx)}B/s out (dotted)` : "network: measuring…";
+      return m.net === null ? "network: measuring…" : `network ↓ ${compact(m.net.rx)}B/s in (the line) · ↑ ${compact(m.net.tx)}B/s out (dotted)`;
     case "disk":
-      if (!m.disk) return lacks("disk");
+      if (m.disk === null) return lacks("disk");
 
-      return [`disk ${m.disk.mbps === null ? "–" : `${m.disk.mbps.toFixed(1)} MB/s`}`, ...(m.disk.full === null ? [] : [`the startup disk is ${m.disk.full}% full`])].join(" · ");
+      return Arr.join([`disk ${m.disk.mbps === null ? "–" : `${m.disk.mbps.toFixed(1)} MB/s`}`, ...(m.disk.full === null ? [] : [`the startup disk is ${m.disk.full}% full`])], " · ");
   }
 }
 

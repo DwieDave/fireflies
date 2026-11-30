@@ -6,7 +6,9 @@
 import { test, expect, describe } from "bun:test";
 import { copiesOf } from "./mod-source.ts";
 import { readFileSync } from "node:fs";
-import { owner, notePath, fileName, isNote, noteName, repoName, absolute, locate, indexed, Autosave, AUTOSAVE } from "@fireflies/scratch";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { owner, notePath, fileName, isNote, noteName, repoName, absolute, locate, indexed, AutosaveFx, AUTOSAVE } from "@fireflies/scratch";
 
 const HOME = "/Users/dev/.config/herdr-app";
 /** A fake `exec` for `git rev-parse --git-common-dir` by folder: what git prints (relative in a main worktree). */
@@ -124,71 +126,72 @@ describe("locate: the note and the index", () => {
 });
 
 describe("autosave", () => {
-  /** A clock the test moves by hand. */
-  function clock() {
-    let now = 0;
-    const due: { at: number; fn: () => void; off: boolean }[] = [];
-    return {
-      timer: (ms: number, fn: () => void) => { const t = { at: now + ms, fn, off: false }; due.push(t); return () => { t.off = true; }; },
-      async tick(ms: number) {
-        now += ms;
-        for (const t of due.filter((t) => !t.off && t.at <= now)) { t.off = true; t.fn(); }
-        await new Promise((r) => setTimeout(r, 0));
-      },
-    };
-  }
-  test(`writes ${AUTOSAVE} ms after the last change, once for a burst of typing`, async () => {
-    const c = clock();
+  /** Moves the test's clock and lets what woke up run. */
+  const after = (ms: number) => Effect.andThen(TestClock.adjust(ms), Effect.repeat(Effect.yieldNow, { times: 10 }));
+  const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.provide(effect, TestClock.layer()));
+
+  test(`writes ${AUTOSAVE} ms after the last change, once for a burst of typing`, () => run(Effect.gen(function* () {
     let writes = 0;
     const states: string[] = [];
-    const a = new Autosave({ write: async () => { writes++; }, timer: c.timer, onState: (s: string) => states.push(s) });
-    a.touch(); await c.tick(300);
-    a.touch(); await c.tick(300);
-    a.touch(); await c.tick(AUTOSAVE - 1);
+    const a = new AutosaveFx({ write: Effect.sync(() => { writes++; }), onState: (s) => states.push(s) });
+    yield* a.touch; yield* after(300);
+    yield* a.touch; yield* after(300);
+    yield* a.touch; yield* after(AUTOSAVE - 1);
     expect(writes).toBe(0);
     expect(a.state).toBe("pending");
-    await c.tick(1);
+    yield* after(1);
     expect(writes).toBe(1);
     expect(states).toEqual(["pending", "saving", "saved"]);
-  });
-  test("closing writes at once what waits, and nothing when nothing waits", async () => {
-    const c = clock();
+  })));
+
+  test("closing writes at once what waits, and nothing when nothing waits", () => run(Effect.gen(function* () {
     let writes = 0;
-    const a = new Autosave({ write: async () => { writes++; }, timer: c.timer });
-    await a.flush();
+    const a = new AutosaveFx({ write: Effect.sync(() => { writes++; }) });
+    yield* a.flush;
     expect(writes).toBe(0);
-    a.touch();
-    await a.flush();
+    yield* a.touch;
+    yield* a.flush;
     expect(writes).toBe(1);
-    await c.tick(AUTOSAVE * 2);
+    yield* after(AUTOSAVE * 2);
     expect(writes).toBe(1);
     expect(a.state).toBe("saved");
-  });
-  test("a change while writing writes again after, never two at a time", async () => {
-    const c = clock();
+  })));
+
+  test("a change while writing writes again after, never two at a time", () => run(Effect.gen(function* () {
     let open = 0, most = 0, writes = 0;
-    let release: () => void = () => {};
-    const a = new Autosave({ write: () => new Promise<void>((r) => { open++; most = Math.max(most, open); writes++; release = () => { open--; r(); }; }), timer: c.timer });
-    a.touch(); await c.tick(AUTOSAVE);
+    /** Each write waits on its own gate until the test releases it. */
+    const gates: Deferred.Deferred<void>[] = [];
+    const release = () => Effect.flatMap(Effect.sync(() => gates.shift()), (g) => (g === undefined ? Effect.void : Deferred.succeed(g, undefined)));
+    const a = new AutosaveFx({
+      write: Effect.gen(function* () {
+        open++; most = Math.max(most, open); writes++;
+        const gate = yield* Deferred.make<void>();
+        gates.push(gate);
+        yield* Deferred.await(gate);
+        open--;
+      }),
+    });
+    yield* a.touch; yield* after(AUTOSAVE);
     expect(a.state).toBe("saving");
-    a.touch(); await c.tick(AUTOSAVE);
-    const done = a.flush();
-    release(); await new Promise((r) => setTimeout(r, 0));
-    release(); await done;
+    yield* a.touch; yield* after(AUTOSAVE);
+    const done = yield* Effect.forkChild(a.flush);
+    yield* release(); yield* after(0);
+    yield* release();
+    yield* Fiber.join(done);
     expect(most).toBe(1);
     expect(writes).toBe(2);
     expect(a.state).toBe("saved");
-  });
-  test("a failed write says so; the next change tries again", async () => {
-    const c = clock();
+  })));
+
+  test("a failed write says so; the next change tries again", () => run(Effect.gen(function* () {
     let fail = true;
-    const a = new Autosave({ write: async () => { if (fail) throw new Error("disk full"); }, timer: c.timer });
-    a.touch(); await c.tick(AUTOSAVE);
+    const a = new AutosaveFx({ write: Effect.suspend(() => (fail ? Effect.fail("disk full") : Effect.void)) });
+    yield* a.touch; yield* after(AUTOSAVE);
     expect(a.state).toBe("error");
     fail = false;
-    a.touch(); await c.tick(AUTOSAVE);
+    yield* a.touch; yield* after(AUTOSAVE);
     expect(a.state).toBe("saved");
-  });
+  })));
 });
 
 test("no mod carries a copy of scratch.ts: nocturne and the editor import @fireflies/scratch", () => {
