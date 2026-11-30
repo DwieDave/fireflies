@@ -28,9 +28,6 @@ import type { Color, Context, Element, FocusHandle } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { theme, props, run, terminals, keys, shared, setShared, spaces, panes, openOverlay, closeOverlay } from "herdr";
 import type { PaneInfo, SpaceInfo, TabInfo, Theme } from "herdr";
-import { arrayOf, isNumber, isString, literal, nullable, object, readShared, readSharedList, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import { keysView, keysKey, keysHeight } from "@fireflies/keyhelp";
 import { Popup, icon, popupHeight } from "./popup.ts";
 import type { MenuItem, PopupItem } from "./popup.ts";
@@ -41,10 +38,12 @@ import type { DropAt, PinTarget } from "./kit.ts";
 import { isDock } from "./dock.ts";
 import { onShelf, tabKey } from "./pins.ts";
 import { tabMove, SPACE_ROWS_KEY } from "./tabmove.ts";
-import { isHelpLine } from "./nav.ts";
+import { HelpLineSchema } from "./nav.ts";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { isTerminal } from "./schemas.ts";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
@@ -273,7 +272,7 @@ export function tabPinItems(t: Theme, tab: string): PopupItem[] {
  *  move it there whole (tab.move {id, space}), 1 to 9 keyed. A space's last tab
  *  says first that its space closes. */
 export function toSpaceRows(t: Theme, tab: string): PopupItem[] {
-  const m = tabMove(tab, spaces(), readSharedList(shared, SPACE_ROWS_KEY));
+  const m = tabMove(tab, spaces(), readShared(shared, SPACE_ROWS_KEY, []));
 
   if (m == null || m.to.length === 0) return [];
 
@@ -381,7 +380,7 @@ export function openKeys(title: string, lines: readonly HelpLine[]): string {
 }
 
 /** The keys dialog's props (openKeys). */
-const KeysPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), lines: Schema.optionalKey(Schema.Array(/*?*/isHelpLine)), overlay: Schema.optionalKey(Schema.String) });
+const KeysPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), lines: Schema.optionalKey(Schema.Array(HelpLineSchema)), overlay: Schema.optionalKey(Schema.String) });
 
 const isKeysProps = Schema.is(KeysPropsSchema);
 

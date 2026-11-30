@@ -19,17 +19,17 @@ import type { AsyncContext, ClickEvent, Color, Context, Element, MouseButtonEven
 import { h_flex, v_flex } from "gpui-base";
 import { spaces, panes, run, shared, setShared } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
-import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, String as Str, Schema } from "effect";
 import { localTime, redraw } from "@fireflies/kit";
 import type { ViewFx } from "@fireflies/kit";
 import { toast } from "@fireflies/kit/live";
-import { isBoolean, readShared, sharedKey, writeShared } from "./guard.ts";
 import { ART, dither, eyebrow, navRow, navRing } from "./kit.ts";
 import type { Nav } from "./nav.ts";
 import { runtime } from "./fx.ts";
 import { PROVIDERS, provider, pickProvider, lastUsage, usageNote, refreshUsage, windowName } from "@fireflies/usage-limits";
 import type { ProviderId, Usage, UsageServices, UsageWindow } from "@fireflies/usage-limits";
 import { edge } from "@fireflies/tones";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
 
 const FOLDED = sharedKey("nocturne.usageFolded", Schema.Boolean);
 const TICK = "30 seconds";

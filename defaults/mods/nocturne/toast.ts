@@ -19,13 +19,12 @@ import type { Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, shared, setShared } from "herdr";
-import { isBoolean, isNumber, isString, nullable, object, readSharedList, sharedKey, sharedListKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { argsOf, commandOf, isStoredCommand, storedCommand } from "./guards.ts";
-import type { Command } from "./guards.ts";
 import { ART, dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey, readShared, writeShared, listOf } from "@fireflies/kit";
+import { StoredCommandSchema, commandOf, storedCommand, argsOf } from "./schemas.ts";
+import type { Command } from "./schemas.ts";
 
 // The level's theme color: the same words the fireflies use for status.
 const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = new Map([["error", "blocked"], ["warning", "working"], ["success", "done"], ["info", "accent"]]);
@@ -68,7 +67,7 @@ const ItemSchema = Schema.Struct({ address: Schema.String, type: Schema.String, 
 
 type Item = typeof ItemSchema.Type;
 
-const ITEMS = sharedListKey("notifications.items", ItemSchema);
+const ITEMS = sharedKey("notifications.items", listOf(ItemSchema));
 const OPEN = sharedKey("notifications.open", Schema.Struct({ terminal: Schema.String, at: Schema.Finite }));
 
 /** shared() key: the toasts on screen, [{ overlay, action, at }], newest last. */
@@ -83,12 +82,12 @@ interface Listed {
   readonly at: number;
 }
 
-const TOASTS_KEY = sharedListKey(TOASTS, ListedSchema);
+const TOASTS_KEY = sharedKey(TOASTS, listOf(ListedSchema));
 
 // A toast that went without saying so (the app quit) is forgotten after this.
 const STALE = 10 * 60_000;
 
-const listed = (): Listed[] => Arr.flatMap(readSharedList(shared, TOASTS_KEY), (x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
+const listed = (): Listed[] => Arr.flatMap(readShared(shared, TOASTS_KEY, []), (x) => (Date.now() - x.at < STALE ? [{ overlay: x.overlay, at: x.at, action: x.action != null ? commandOf(x.action) : null }] : []));
 const store = (list: readonly Listed[]) => setShared(TOASTS, Arr.map(list, (x) => ({ overlay: x.overlay, action: x.action != null ? storedCommand(x.action) : null, at: x.at })));
 
 /** What a click on a toast does: its request's overview, else its action; then it goes. */
@@ -126,7 +125,7 @@ function request(p: Pick<ToastProps, "action">): Item | null {
 
   const terminal = action.args?.get("terminal");
 
-  return Option.getOrNull(Arr.findFirst(readSharedList(shared, ITEMS), (x) => x.address === terminal && x.type !== "other"));
+  return Option.getOrNull(Arr.findFirst(readShared(shared, ITEMS, []), (x) => x.address === terminal && x.type !== "other"));
 }
 
 export default class Toast {

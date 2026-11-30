@@ -11,12 +11,11 @@ import type { Context, Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex } from "gpui-base";
 import { panes, spaces, run, theme } from "herdr";
-import { isString, object } from "./guard.ts";
 import { spaceFolder } from "./kit.ts";
 import { openWorktrees } from "./git.ts";
 import type { WorktreesAsk } from "./git.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 
 /** A saved worktrees pane's props. */
 const RolePropsSchema = Schema.Struct({ role: Schema.optionalKey(Schema.String) });

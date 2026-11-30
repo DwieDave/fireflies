@@ -3,7 +3,7 @@
 // herdr-core's terminal listing. Pure: no herdr at run time, so any test can
 // load it.
 
-import { Array as Arr, Option, Record as Rec, Schema } from "effect";
+import { Array as Arr, Option, Order, Record as Rec, Schema } from "effect";
 
 // ---- JSON values whose keys are data: a mod pane's props, a command's arguments
 
@@ -36,7 +36,7 @@ const isJsonList = (value: Json): value is readonly Json[] => Arr.isArray(value)
 const isRawList = (value: RawJson): value is readonly RawJson[] => Arr.isArray(value);
 
 /** A JSON object as read: a map of its entries, at every depth. */
-export function mapOf(value: RawObject): JsonMap {
+export function jsonMapOf(value: RawObject): JsonMap {
   return new Map(Arr.map(Rec.toEntries(value), ([key, v]) => [key, jsonOf(v)]));
 }
 
@@ -44,7 +44,7 @@ export function mapOf(value: RawObject): JsonMap {
 export function jsonOf(value: RawJson): Json {
   if (isRawList(value)) return Arr.map(value, (v) => jsonOf(v));
 
-  return isRawObject(value) ? mapOf(value) : value;
+  return isRawObject(value) ? jsonMapOf(value) : value;
 }
 
 /** A JSON object to write, or to hand a command as its arguments. */
@@ -59,6 +59,16 @@ export function rawOf(value: Json): RawJson {
   return isJsonMap(value) ? objectOf(value) : value;
 }
 
+/** A JSON value as one string with every object's keys sorted: two values that are
+ *  the same, whatever order their keys were written in, give the same text. */
+export function canonical(value: Json): string {
+  if (isJsonList(value)) return `[${Arr.join(Arr.map(value, (v) => canonical(v)), ",")}]`;
+
+  if (isJsonMap(value)) return `{${Arr.join(Arr.map(Arr.sort(Arr.fromIterable(value.keys()), Order.String), (k) => `${JSON.stringify(k)}:${canonical(value.get(k) ?? null)}`), ",")}}`;
+
+  return JSON.stringify(value);
+}
+
 /** A command as stored or handed on (a notification's action, a dialog's command): its name and arguments. */
 export const StoredCommandSchema = Schema.Struct({ name: Schema.String, args: Schema.optionalKey(Schema.JsonObject) });
 
@@ -71,7 +81,7 @@ export interface Command {
 }
 
 /** A stored command as the mod reads it. */
-export const commandOf = (c: StoredCommand): Command => ({ name: c.name, args: c.args === undefined ? null : mapOf(c.args) });
+export const commandOf = (c: StoredCommand): Command => ({ name: c.name, args: c.args === undefined ? null : jsonMapOf(c.args) });
 
 /** A command as stored. */
 export const storedCommand = (c: Command): StoredCommand => (c.args === null ? { name: c.name } : { name: c.name, args: objectOf(c.args) });

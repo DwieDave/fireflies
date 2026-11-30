@@ -5,8 +5,6 @@
 
 import { commands, layouts, run, window as win, panes, terminals, updates } from "herdr";
 import type { PaneInfo } from "herdr";
-import { isString, object } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import { here, chromiumReady } from "./panels.ts";
 import { gitOpen } from "./git.ts";
 import { githubOpen } from "./github.ts";
@@ -14,7 +12,8 @@ import { togglePicker } from "./picker.ts";
 import type { Binding } from "./keymap.ts";
 
 import { openEntries } from "./palette-open.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { isTerminal } from "./schemas.ts";
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 

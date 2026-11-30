@@ -15,10 +15,9 @@
 
 import { hc, terminals, shared, setShared, openOverlay, closeOverlay } from "herdr";
 import type { OverlaySpec } from "herdr";
-import { isBoolean, isString, literal, nullable, object, oneOf, readSharedMap, sharedMapKey, writeSharedMap } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isLabels } from "./guards.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
+import { LabelsSchema } from "./schemas.ts";
 
 /** A copy of ../scripts/nix.ts SUDO_PROMPT (a mod can't import another's files). */
 export const SUDO_PROMPT = "password to activate (sudo): ";
@@ -32,10 +31,10 @@ const PromptWindowSchema = Schema.Union([Schema.Struct({ id: Schema.NullOr(Schem
 
 type PromptWindow = typeof PromptWindowSchema.Type;
 
-const PROMPTS_KEY = sharedMapKey(PROMPTS, PromptWindowSchema);
+const PROMPTS_KEY = sharedKey(PROMPTS, mapOf(PromptWindowSchema));
 
 /** The small windows now, by run address. */
-const promptsNow = (): Map<string, PromptWindow> => new Map(readSharedMap(shared, PROMPTS_KEY));
+const promptsNow = (): Map<string, PromptWindow> => new Map(readShared(shared, PROMPTS_KEY, new Map()));
 
 /** A window's overlay id, if it has one open. */
 const idOf = (w: PromptWindow | undefined): string | null => (w != null && "id" in w ? w.id : null);
@@ -97,18 +96,18 @@ export async function watchPrompts(): Promise<void> {
         if (mine != null || t.floating === true) continue;
 
         // Claimed before it opens, so another copy of the strip doesn't open one too.
-        writeSharedMap(setShared, PROMPTS_KEY, now.set(t.address, { id: null }));
+        writeShared(setShared, PROMPTS_KEY, now.set(t.address, { id: null }));
 
         const id = openOverlay(promptOverlay(t.address, t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"]));
 
-        writeSharedMap(setShared, PROMPTS_KEY, promptsNow().set(t.address, { id }));
+        writeShared(setShared, PROMPTS_KEY, promptsNow().set(t.address, { id }));
       } else {
         const id = idOf(mine);
 
         if (id != null && id !== "") {
           closeOverlay(id);
           now.delete(t.address);
-          writeSharedMap(setShared, PROMPTS_KEY, now);
+          writeShared(setShared, PROMPTS_KEY, now);
         }
       }
     }
@@ -125,7 +124,7 @@ export async function watchPrompts(): Promise<void> {
       left.delete(a);
     }
 
-    if (gone.length !== 0) writeSharedMap(setShared, PROMPTS_KEY, left);
+    if (gone.length !== 0) writeShared(setShared, PROMPTS_KEY, left);
   } finally {
     busy = false;
   }

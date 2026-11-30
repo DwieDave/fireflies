@@ -18,10 +18,10 @@
 
 import { spaces, panes, focused, run, shared, setShared, exec, notify, home, window as appWindow } from "herdr";
 import type { PaneInfo } from "herdr";
-import { isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { folderCandidates } from "./folders.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { tilde } from "./folderlist.ts";
+import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
 
 const MOD = "file-tree";
 const WIDTH = 280;
@@ -111,21 +111,15 @@ export function revealArgv(platform: string, abs: string): readonly [string, str
   return ["xdg-open", [abs.replace(/\/[^/]+\/*$/, "") || "/"]];
 }
 
-const isPathArg = object({ path: isString });
+const PathArgSchema = Schema.Struct({ path: Schema.String });
+
+const pathArg = decodeJsonOption(PathArgSchema);
 
 /** The path a command names (`{"path"}` or the bare path), `~/` the home; null unless absolute. */
 function pathOf(value: string): string | null {
   let path = value.trim();
 
-  if (path.startsWith("{")) {
-    try {
-      const v: unknown = JSON.parse(path);
-
-      path = isPathArg(v) ? v.path : "";
-    } catch {
-      path = "";
-    }
-  }
+  if (path.startsWith("{")) path = Option.match(pathArg(path), { onNone: () => "", onSome: (v) => v.path });
 
   if (path === "~" || path.startsWith("~/")) path = `${home()}${path.slice(1)}`;
 

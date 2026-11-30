@@ -63,7 +63,8 @@ async function load(path: string, extra: Record<string, unknown> = {}): Promise<
     .replace(/^export default class (\w+)/m, (_m, n) => { names.push(`default: ${n}`); return `class ${n}`; })
     .replace(/^export (async function|function|const|class) (\w+)/gm, (_m, kind, n) => { names.push(n); return `${kind} ${n}`; });
   // The Effect modules a mod file imports by these names (its imports are dropped above).
-  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal };
+  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal, Schema: Effect.Schema, ...(await (async () => { const k = await import("@fireflies/kit"); return { decodeJsonOption: k.decodeJsonOption, sharedKey: k.sharedKey, readShared: k.readShared, writeShared: k.writeShared }; })()) };
+  // nocturne/files.ts reads its shared keys with the kit's (after guard.ts's names, which a loaded file of another mod may still use).
   const scope: Record<string, unknown> = { ...guard, ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }

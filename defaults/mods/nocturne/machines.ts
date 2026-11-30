@@ -14,12 +14,13 @@ import { h_flex } from "gpui-base";
 import { setShared, shared, window as appWindow } from "herdr";
 import * as herdrAll from "herdr";
 import type { AgentInfo, SpaceInfo, Theme } from "herdr";
-import { isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { dither, navRing } from "./kit.ts";
 import type { Nav } from "./nav.ts";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { Schema } from "effect";
 
 /** The chosen machine: { machine } (null: this one); absent: all of them. */
-export const MACHINE_KEY = sharedKey("nocturne.machine", nullable(object({ machine: nullable(isString) })));
+export const MACHINE_KEY = sharedKey("nocturne.machine", Schema.NullOr(Schema.Struct({ machine: Schema.NullOr(Schema.String) })));
 
 /** A machine's name (null: this one). */
 export type Machine = string | null;

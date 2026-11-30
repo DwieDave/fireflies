@@ -9,8 +9,7 @@
 // terminals, and the space's own folder only last.
 
 import type { PaneInfo, SpaceInfo } from "herdr";
-import { isString, object } from "./guard.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
 
 /** A mod pane's props, as far as its folder goes: the files pane's folder, a file's path. */
 const FolderPropsSchema = Schema.Struct({ folder: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) });

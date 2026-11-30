@@ -23,15 +23,14 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
 import { theme, props, closeOverlay, run, spaces, keys, commands, hc, setShared, shared, presentUpdateNotes, updates, nextCommand } from "herdr";
 import type { Status, Theme } from "herdr";
-import { arrayOf, isBoolean, isNumber, isString, literal, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import { rows } from "./keymap.ts";
 import type { KeyEntry, MapRow } from "./keymap.ts";
 import { ART, dither, pip, tracked } from "./kit.ts";
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
 
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();

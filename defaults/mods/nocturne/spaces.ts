@@ -34,7 +34,6 @@ import type { Context, Element, KeyEvent, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { spaces, panes, agents, run, exec, shared, setShared } from "herdr";
 import type { PaneInfo, SpaceInfo, Theme } from "herdr";
-import { readShared } from "./guard.ts";
 import { dither, pip, eyebrow, spaceFolder, navRow, navRing, cornerTicks, dropBelow, keyedAt } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
 import { chip, field, confirm } from "./inline.ts";
@@ -48,6 +47,7 @@ import { SPACE_ROWS, spaceRowsOf } from "./tabmove.ts";
 import type { Nav, NavActs } from "./nav.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str } from "effect";
+import { readShared } from "@fireflies/kit";
 
 // The shown space's plate and its corner ticks: this far in from the sidebar's edges.
 export const SHOWN_INSET = 8;

@@ -31,7 +31,6 @@ import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
 import { theme, props, run, exec, home, spaces, panes, focused, shared, setShared, openOverlay, closeOverlay, pickFolder } from "herdr";
 import type { ExecResult, SpaceInfo, Theme } from "herdr";
-import { isString, nullable, object, readShared, readSharedList, sharedKey, sharedListKey, writeShared } from "./guard.ts";
 import { dither, eyebrow, keyedSpec, spaceFolder } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
 import { isDock } from "./dock.ts";
@@ -40,11 +39,12 @@ import type { FolderRow, Near, RankedRow, RowFrom } from "./folderlist.ts";
 import { FOOT, HEAD, ROW, fieldBox, pickRow, pickerFoot, pickerHead, sayNow } from "./newspace-draw.ts";
 import type { PickRow } from "./newspace-draw.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared, listOf } from "@fireflies/kit";
 
 /** shared() key: the folders spaces were made in or attached to here, newest first. */
 export const RECENT = "nocturne.recent-folders";
-const RECENT_KEY = sharedListKey(RECENT, Schema.String);
+const RECENT_KEY = sharedKey(RECENT, listOf(Schema.String));
 
 /** shared() key: the open picker, { id: its overlay, space: the one it attaches, or null }. */
 export const OPEN = "nocturne.newspace-open";
@@ -378,7 +378,7 @@ export default class NewSpace {
 
     const list = sources({
       here: f.here != null && f.here !== "" ? { path: f.here, branch: f.hereBranch ?? null } : null,
-      spaces: f.spaces, near: f.near, recent: this.space != null ? [] : readSharedList(shared, RECENT_KEY), home: this.home, git: f.git,
+      spaces: f.spaces, near: f.near, recent: this.space != null ? [] : readShared(shared, RECENT_KEY, []), home: this.home, git: f.git,
     });
 
     const now = this.space != null ? spaceFolder(this.space, panes()) : null;
@@ -562,7 +562,7 @@ export default class NewSpace {
       run("space.new", newArgs(folder, name, this.home));
     }
 
-    if (folder != null && folder !== "" && (this.on == null || this.on === "")) setShared(RECENT, remember(readSharedList(shared, RECENT_KEY), folder));
+    if (folder != null && folder !== "" && (this.on == null || this.on === "")) setShared(RECENT, remember(readShared(shared, RECENT_KEY, []), folder));
 
     this.close();
   }

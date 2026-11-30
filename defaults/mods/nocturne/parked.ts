@@ -12,13 +12,13 @@ import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, theme, shared } from "herdr";
-import { isString, object, readShared } from "./guard.ts";
 import { dither, pip, navRing } from "./kit.ts";
 import { CURSOR_KEY } from "./nav.ts";
 import { mark, middleCloses, paneMenu, paneName } from "./header.ts";
 import type { MiddleHeld } from "./header.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { readShared } from "@fireflies/kit";
 
 
 /** A chip's props from the app: its pane. */

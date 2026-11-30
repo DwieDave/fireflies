@@ -18,14 +18,14 @@ import type { Props } from "gpui-shell";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, run, theme, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
 import type { Theme } from "herdr";
-import { arrayOf, isString, nullable, object, parseJson, readShared, sharedKey } from "./guard.ts";
 import { dither, eyebrow } from "./kit.ts";
 import type { Binding } from "./keymap.ts";
 import { entries, keyOf, sections } from "./palette-entries.ts";
 import type { Listed } from "./palette-entries.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, decodeJsonOption } from "@fireflies/kit";
 
 // Fixed heights, so the list keeps one height while you move.
 const SHOWN = 12;

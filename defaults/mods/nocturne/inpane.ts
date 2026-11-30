@@ -12,8 +12,6 @@
 // what it shows), folder the one a window would show now, fixed for the pane.
 
 import { run } from "herdr";
-import { isString, literal, nullable, object, parseJson } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import { here } from "./panels.ts";
 import { gitOpen, toggleGit } from "./git.ts";
 import { githubOpen, toggleGithub } from "./github.ts";
@@ -21,7 +19,8 @@ import { deckOpen, toggleDeck } from "./scripts.ts";
 import { procsOpen, toggleProcs } from "./procs.ts";
 import { connectArgsOf, connectDatabases, databasesOpen, openDatabases, toggleDatabases } from "./databases.ts";
 import type { ConnectArgs } from "./databases.ts";
-import { String as Str } from "effect";
+import { String as Str, Schema, Option } from "effect";
+import { decodeJsonOption } from "@fireflies/kit";
 
 /** The mods that open in panes this way. */
 export type PaneMod = "git" | "github" | "scripts" | "procs" | "databases";

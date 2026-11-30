@@ -16,13 +16,13 @@ import type { Color, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { terminals, openOverlay, closeOverlay, shared, setShared, notify, hc, exec } from "herdr";
 import type { Status, Theme } from "herdr";
-import { isNumber, isString, nullable, object, parseJson, readShared, readSharedMap, sharedKey, sharedMapKey, writeShared, writeSharedMap } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
-import type { Terminal } from "./guards.ts";
 import { ART, dither, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
 import { here } from "./panels.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema, Option } from "effect";
+import { sharedKey, readShared, writeShared, mapOf, decodeJsonOption } from "@fireflies/kit";
+import { TerminalSchema, isTerminal } from "./schemas.ts";
+import type { Terminal } from "./schemas.ts";
 
 export const DECK = "scripts.deck";
 
@@ -30,14 +30,14 @@ export const DECK = "scripts.deck";
 const DECK_KEY = sharedKey(DECK, Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));
 
 /** The failed runs a toast told about: address -> 1. */
-const TOLD = sharedMapKey("scripts.told", Schema.Finite);
+const TOLD = sharedKey("scripts.told", mapOf(Schema.Finite));
 
 // Ended runs as their terminals' records, by address (trackRuns).
 export const ENDED = "scripts.ended";
-const ENDED_KEY = sharedMapKey(ENDED, TerminalSchema);
+const ENDED_KEY = sharedKey(ENDED, mapOf(TerminalSchema));
 
 // Runs being followed until they end: { address: when first seen }.
-const TRACK = sharedMapKey("scripts.track", Schema.Finite);
+const TRACK = sharedKey("scripts.track", mapOf(Schema.Finite));
 const CELLS = 8;
 export const DECK_W = 420;
 export const DECK_H = 470;
@@ -53,7 +53,7 @@ export function scriptTerminals(): Terminal[] {
   const all = liveRuns();
   const live = new Set(Arr.map(all, (t) => t.address));
 
-  return [...all, ...Arr.filter([...readSharedMap(shared, ENDED_KEY).values()], (t) => !live.has(t.address))];
+  return [...all, ...Arr.filter([...readShared(shared, ENDED_KEY, new Map()).values()], (t) => !live.has(t.address))];
 }
 
 /** Follows runs: terminals() lists only live terminals, so a run that ends
@@ -65,7 +65,7 @@ let checking = false;
 
 export async function trackRuns(): Promise<void> {
   const live = liveRuns();
-  const tracked = new Map(readSharedMap(shared, TRACK));
+  const tracked = new Map(readShared(shared, TRACK, new Map()));
   let changed = false;
 
   for (const t of live) {
@@ -75,7 +75,7 @@ export async function trackRuns(): Promise<void> {
     }
   }
 
-  if (changed) writeSharedMap(setShared, TRACK, tracked);
+  if (changed) writeShared(setShared, TRACK, tracked);
 
   const gone = Arr.filter([...tracked.keys()], (a) => !Arr.some(live, (t) => t.address === a));
 
@@ -84,8 +84,8 @@ export async function trackRuns(): Promise<void> {
   checking = true;
 
   try {
-    const ended = new Map(readSharedMap(shared, ENDED_KEY));
-    const now = new Map(readSharedMap(shared, TRACK));
+    const ended = new Map(readShared(shared, ENDED_KEY, new Map()));
+    const now = new Map(readShared(shared, TRACK, new Map()));
 
     for (const a of gone) {
       const r = await hc(["get", a, "--json"]).catch(() => null);
@@ -110,8 +110,8 @@ export async function trackRuns(): Promise<void> {
 
     const newest = [...ended.values()].sort((x, y) => (x.finished_ms ?? 0) - (y.finished_ms ?? 0)).slice(-30);
 
-    writeSharedMap(setShared, ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
-    writeSharedMap(setShared, TRACK, now);
+    writeShared(setShared, ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
+    writeShared(setShared, TRACK, now);
   } finally {
     checking = false;
   }
@@ -243,20 +243,20 @@ async function needsAppManagement(r: ScriptRun): Promise<boolean> {
 
 /** One toast per failed run (killed ones aren't failures). */
 export function tellFailures(list: readonly ScriptRun[]): void {
-  const told = readSharedMap(shared, TOLD);
+  const told = readShared(shared, TOLD, new Map());
   const fresh = Arr.filter(list, (r) => failed(r) && (told.get(r.address) ?? 0) === 0 && Date.now() - (r.ended || 0) < 60000);
   // Forget runs that are gone, so the note stays small.
   const keep = new Map(Arr.filter([...told], ([a]) => Arr.some(list, (r) => r.address === a)));
 
   if (fresh.length === 0) {
-    if (keep.size !== told.size) writeSharedMap(setShared, TOLD, keep);
+    if (keep.size !== told.size) writeShared(setShared, TOLD, keep);
 
     return;
   }
 
   for (const r of fresh) keep.set(r.address, 1);
 
-  writeSharedMap(setShared, TOLD, keep);
+  writeShared(setShared, TOLD, keep);
 
   for (const r of fresh) {
     const name = r.name ?? "";

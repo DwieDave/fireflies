@@ -8,9 +8,8 @@
 // (move, moveSection, moveRow) and acts on the verb itself.
 
 import type { Context, KeyEvent } from "gpui-kit";
-import { arrayOf, isBoolean, isNumber, isString, literal, nullable, object, sharedKey } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
 
 /** shared() key: where the tab strip's cursor is when it's outside the strip,
  *  so that copy draws the ring: { region: "head" | "parked" | "bell" | "new", pane?, item }. */
@@ -19,7 +18,7 @@ export const CURSOR = "nocturne.chrome";
 /** The strip's cursor outside it (CURSOR): which row ("head", "parked"), the bell or "+ new", on which pane, on which control. */
 export const CURSOR_KEY = sharedKey(CURSOR, Schema.NullOr(Schema.Struct({ region: Schema.Literals(["head", "parked", "bell", "new"]), pane: Schema.optionalKey(Schema.NullOr(Schema.String)), item: Schema.optionalKey(Schema.NullOr(Schema.String)) })));
 
-export type ChromeCursor = NonNullable<Guarded<typeof CURSOR_KEY.guard>>;
+export type ChromeCursor = NonNullable<typeof CURSOR_KEY.schema.Type>;
 
 /** A block of the layout tree (layout()), as far as Nocturne reads it. */
 export interface LayoutNode {
@@ -31,9 +30,15 @@ export interface LayoutNode {
 }
 
 /** layout()'s tree: every node with the fields above right where they're there. */
-export function isLayoutNode(value: unknown): value is LayoutNode {
-  return object({}, { id: isString, hidden: isBoolean, content: object({}, { mod: isString, props: object({}, { role: isString }) }), size: object({}, { px: isNumber }), children: arrayOf(isLayoutNode) })(value);
-}
+export const LayoutNodeSchema: Schema.Codec<LayoutNode> = Schema.Struct({
+  id: Schema.optionalKey(Schema.String),
+  hidden: Schema.optionalKey(Schema.Boolean),
+  content: Schema.optionalKey(Schema.Struct({ mod: Schema.optionalKey(Schema.String), props: Schema.optionalKey(Schema.Struct({ role: Schema.optionalKey(Schema.String) })) })),
+  size: Schema.optionalKey(Schema.Struct({ px: Schema.optionalKey(Schema.Finite) })),
+  children: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<LayoutNode> => LayoutNodeSchema))),
+});
+
+export const isLayoutNode = Schema.is(LayoutNodeSchema);
 
 /** The layout block showing nocturne with `role` (sky, tabs), from layout(). */
 export function blockOf(node: LayoutNode | null | undefined, role: string): string | null {
@@ -112,10 +117,10 @@ export interface NavActs {
 export type Nav = (id: string, sec: string, acts?: NavActs) => boolean;
 
 /** A ? list's line: [keys, what]. */
-export type HelpLine = readonly [string, string];
+export type HelpLine = typeof HelpLineSchema.Type;
 
 /** A ? list's line, as handed on in a dialog's props. */
-export const isHelpLine = (value: unknown): value is HelpLine => Arr.isArray(value) && value.length === 2 && isString(value[0]) && isString(value[1]);
+export const HelpLineSchema = Schema.Tuple([Schema.String, Schema.String]);
 
 // The ? lists: [keys, what] per line, every key its keymap takes, ? keys last.
 // The keys dialog (screens.ts, keymap.ts) shows them too.

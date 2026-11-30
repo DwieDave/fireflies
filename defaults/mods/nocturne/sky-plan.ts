@@ -6,12 +6,12 @@ import type { Color, Context, MouseButtonEvent } from "gpui-kit";
 import { settings, window as appWindow } from "herdr";
 import type { AgentInfo, PaneInfo, Status } from "herdr";
 import * as herdrAll from "herdr";
-import { isNumber, sharedKey } from "./guard.ts";
 import { GLOW_SQUARE, atRest } from "./kit.ts";
 import type { JarItem } from "./pins.ts";
 import type { NavActs } from "./nav.ts";
 import type { GlowProps } from "./glow.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
 
 export const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 

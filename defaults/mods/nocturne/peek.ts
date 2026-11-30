@@ -11,13 +11,12 @@ import type { Color, Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { terminals, panes, spaces, props, run, closeOverlay } from "herdr";
 import type { Theme } from "herdr";
-import { arrayOf, isBoolean, isString, literal, object } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import Header from "./header.ts";
 import type { HeaderPane } from "./header.ts";
 import { dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { isTerminal } from "./schemas.ts";
 
 /** The bar's props: the terminal, whether it floats, its overlay, the float's views' names. */
 const PeekPropsSchema = Schema.Struct({ terminal: Schema.optionalKey(Schema.String), float: Schema.optionalKey(Schema.Boolean), overlay: Schema.optionalKey(Schema.String), views: Schema.optionalKey(Schema.Array(Schema.String)) });

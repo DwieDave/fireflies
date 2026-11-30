@@ -11,8 +11,7 @@
 //   recent   folders spaces were made in or attached to here before
 // Home is never a row: "no folder" (a space starting in ~) is its own row.
 
-import { isString } from "./guard.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Predicate } from "effect";
 
 /** Where a row comes from: a source, the typed path's folder (self), a folder in it
  *  (path), the typed path itself (typed), or the space's folder now (now). */
@@ -156,9 +155,9 @@ export function sources({ here = null, spaces = [], near = [], recent = [], home
   };
 
   if (here != null && here !== "") {
-    const path = isString(here) ? here : here.path;
+    const path = Predicate.isString(here) ? here : here.path;
 
-    add(path, "here", (isString(here) ? null : here.branch) ?? (git.has(path) ? "git" : ""));
+    add(path, "here", (Predicate.isString(here) ? null : here.branch) ?? (git.has(path) ? "git" : ""));
   }
 
   for (const s of spaces) add(s.path, "spaces", s.branch ?? (git.has(s.path) ? "git" : ""));

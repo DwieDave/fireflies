@@ -20,15 +20,13 @@ import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme, window as appWindow } from "herdr";
 import type { Theme } from "herdr";
-import { isString, object } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { argsOf, commandOf, isStoredCommand } from "./guards.ts";
-import type { Command } from "./guards.ts";
 import { dither, tracked } from "./kit.ts";
 import { formKey, formHints, bindTab, tabActions } from "@fireflies/form-keys";
 import type { FormHint, Stop } from "@fireflies/form-keys";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { StoredCommandSchema, commandOf, argsOf } from "./schemas.ts";
+import type { Command } from "./schemas.ts";
 
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 const cap = (s: string | undefined) => (s ?? "").replace(/^./, (c) => Str.toUpperCase(c));

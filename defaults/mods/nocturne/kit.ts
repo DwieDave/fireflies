@@ -7,9 +7,6 @@ import { settings, terminals, hc, home, run, agents, focused, panes, shared, set
 import type { AgentInfo, ExecResult, OverlaySpec, PaneInfo, SpaceInfo, Status, Theme } from "herdr";
 import type { Rect } from "@fireflies/menu-place";
 import { overlayOf } from "@fireflies/menu-place";
-import { isNumber, isString, nullable, object, readShared, readSharedMap, sharedKey, sharedMapKey, writeShared } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
-import type { JsonMap, Labels, Terminal } from "./guards.ts";
 import { isDock, toDock, newSlot, adoptShell } from "./dock.ts";
 import { AT_LABEL, isPinned, sortAgents, paneRecords, storedRecords, panePinned, tabPinned, pinPaneRecord, pinTabRecord, paneKey, isPaneKey, jarItems, reorder, retime, PANES_KEY,
   TABS_KEY, tabRecords, tabPinnedWhole, pinWholeTab, retimeTabs, isTabKey, findTab } from "./pins.ts";
@@ -17,11 +14,14 @@ import type { JarItem, PaneRecord, SortedAgents, TabRecord } from "./pins.ts";
 // The toolbar's ground and the dither fill: toolground.ts (the same file in
 // ../nocturne and ../notifications).
 import { dither } from "@fireflies/toolground";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
 
 export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
 
 import { edge } from "@fireflies/tones";
+import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
+import { isTerminal } from "./schemas.ts";
+import type { JsonMap, Labels, Terminal } from "./schemas.ts";
 
 export const ART = "mods/nocturne/art";
 export const FONT = "Departure Mono";
@@ -210,14 +210,14 @@ export function pinPane(p: PinTarget | null | undefined, on = !panePinnedNow(p))
 }
 
 /** The web tab each web pane shows (browser/publish.ts), by slot: { [slot]: tab id }. */
-export const SHOWN_TABS = sharedMapKey("browser.shown-tabs", Schema.String);
+export const SHOWN_TABS = sharedKey("browser.shown-tabs", mapOf(Schema.String));
 
 /** The web tab a web pane shows now (SHOWN_TABS, by its props' slot), or null:
  *  no slot, or its browser doesn't say. */
 export function shownWebTab(p: { readonly props?: unknown } | null | undefined): string | null {
   const slot = isWebProps(p?.props) ? p.props.slot : undefined;
 
-  return slot === undefined ? null : (readSharedMap(shared, SHOWN_TABS).get(slot) ?? null);
+  return slot === undefined ? null : (readShared(shared, SHOWN_TABS, new Map()).get(slot) ?? null);
 }
 
 /** Tab `tab` of web pane `p` has a tile of its own. */

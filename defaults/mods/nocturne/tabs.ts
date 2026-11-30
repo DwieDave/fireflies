@@ -41,7 +41,6 @@ import type { Props } from "gpui-shell";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, theme, shared, setShared, layout, focused, nextCommand } from "herdr";
 import type { SpaceInfo, TabInfo, Theme } from "herdr";
-import { isBoolean, readShared, writeShared } from "./guard.ts";
 import { statusMark } from "./winged.ts";
 import { byKey, dither, spaceFolder, givenName, dropBelow, navRing, toolGround, toolHover, TOOL_LOOK, pinTab } from "./kit.ts";
 import type { ToolButton } from "./kit.ts";
@@ -68,7 +67,8 @@ import { DRAG_START, gapAt, dropIndex, stakeAt, stake, lift } from "./tabdrag.ts
 import type { Gap, StakeAt } from "./tabdrag.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Predicate } from "effect";
+import { readShared, writeShared } from "@fireflies/kit";
 
 const chrome = (n: string) => `mods/workspace-chrome/${n}.svg`;
 
@@ -519,8 +519,8 @@ export default class Tabs {
    *  toggleDeck, newmenu.ts openNewMenu). No `tip`: no tooltip (one over an
    *  open drop-down would sit on it). */
   tool: ToolButton = (t, id, state, tip, action, ...kids) => {
-    const on = isBoolean(state) ? state : state.lit;
-    const open = isBoolean(state) ? state : state.open;
+    const on = Predicate.isBoolean(state) ? state : state.lit;
+    const open = Predicate.isBoolean(state) ? state : state.open;
 
     return this.toolFrame(t, id, on, tip, kids)
       .on_mouse_down("left", (e, cx) => {

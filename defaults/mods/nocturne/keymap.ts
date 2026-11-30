@@ -8,11 +8,10 @@
 // list: { head } eyebrows and { k, label, group, lines? } rows.
 
 import type { commands, keys } from "herdr";
-import { isString, object, parseJson } from "./guard.ts";
-import { isRawJson } from "./guards.ts";
 import { SIDEBAR_HELP, STRIP_HELP, HEADER_HELP, PARKED_HELP, MENU_HELP } from "./nav.ts";
 import type { HelpLine } from "./nav.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Predicate } from "effect";
+import { decodeJsonOption } from "@fireflies/kit";
 
 /** A binding as keys() lists it. */
 export type Binding = ReturnType<typeof keys>[number];
@@ -267,7 +266,7 @@ const CommandCallSchema = Schema.Struct({ command: Schema.optionalKey(Schema.Str
 
 /** An action in plain words: shipped ones by hand, a user's by its command's own about, else its name. */
 export function keyLabel(action: string | null | undefined, commands: readonly CommandInfo[] = []): string {
-  if (!isString(action)) return "";
+  if (!Predicate.isString(action)) return "";
 
   if (Str.startsWith("{")(action)) {
     const o = Option.getOrUndefined(decodeJsonOption(CommandCallSchema)(action));
@@ -277,7 +276,7 @@ export function keyLabel(action: string | null | undefined, commands: readonly C
 
   const own = WORDS.get(action);
 
-  if (own != null && own !== "" && isString(own)) return own;
+  if (own != null && own !== "" && Predicate.isString(own)) return own;
 
   if (Str.startsWith("send:")(action)) return "Types " + JSON.stringify(Str.slice(5)(action));
 
@@ -285,7 +284,7 @@ export function keyLabel(action: string | null | undefined, commands: readonly C
   const arg = Arr.join(Str.split(action, ":").slice(1), ":");
   const w = WORDS.get(name);
 
-  if (w !== undefined && !isString(w)) return w(arg);
+  if (w !== undefined && !Predicate.isString(w)) return w(arg);
 
   if (w != null && w !== "") return arg !== "" ? `${w}: ${arg}` : w;
 
@@ -301,11 +300,11 @@ export function keyLabel(action: string | null | undefined, commands: readonly C
 export function hasWords(action: string): boolean {
   const own = WORDS.get(action);
 
-  if (own != null && own !== "" && isString(own)) return true;
+  if (own != null && own !== "" && Predicate.isString(own)) return true;
 
   const w = WORDS.get(Str.split(action, ":")[0] ?? "");
 
-  return w !== undefined && !isString(w);
+  return w !== undefined && !Predicate.isString(w);
 }
 
 /** A key as the dialog shows it: keys.json's spelling, "shift-/" as "?". */

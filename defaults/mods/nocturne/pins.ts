@@ -33,11 +33,10 @@
 // Pure functions: no herdr imports at run time, so the tests can load this file.
 
 import type { AgentInfo, PaneInfo, SpaceInfo, TabInfo, shared } from "herdr";
-import { isNull, isNumber, isString, nullable, object, oneOf, readSharedList, sharedListKey } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { canonical, isJsonMap, isRawJson, jsonOf, rawOf } from "./guards.ts";
-import type { Json, Labels, Terminal } from "./guards.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, listOf } from "@fireflies/kit";
+import { isRawJson, isJsonMap, jsonOf, rawOf, canonical } from "./schemas.ts";
+import type { Json, Labels, Terminal } from "./schemas.ts";
 
 export const PIN_LABEL = "herdr.pinned";
 export const AT_LABEL = "nocturne.pinned-at";
@@ -168,7 +167,7 @@ export interface PaneRecord {
 }
 
 /** PANES_KEY, read entry by entry. */
-export const PANES = sharedListKey(PANES_KEY, StoredRecordSchema);
+export const PANES = sharedKey(PANES_KEY, listOf(StoredRecordSchema));
 
 /** A stored pin as the jar reads it (other fields a record has stay with it). */
 function recordOf(r: StoredRecord): PaneRecord {
@@ -188,7 +187,7 @@ export function storedRecords(records: readonly PaneRecord[]): StoredRecord[] {
 
 /** The mod panes' pins as stored (shared(PANES_KEY), read with `read`), well formed only. */
 export function paneRecords(read: typeof shared): PaneRecord[] {
-  return Arr.flatMap(readSharedList(read, PANES), (r) => (r.pane !== "" ? [recordOf(r)] : []));
+  return Arr.flatMap(readShared(read, PANES, []), (r) => (r.pane !== "" ? [recordOf(r)] : []));
 }
 
 /** Same props: equal as JSON with the keys sorted, at every depth. */
@@ -441,11 +440,11 @@ const StoredTabSchema = Schema.Struct({ tab: Schema.String, space: Schema.option
 export type TabRecord = typeof StoredTabSchema.Type;
 
 /** TABS_KEY, read entry by entry. */
-export const TABS = sharedListKey(TABS_KEY, StoredTabSchema);
+export const TABS = sharedKey(TABS_KEY, listOf(StoredTabSchema));
 
 /** The whole tabs' pins as stored (shared(TABS_KEY), read with `read`), well formed only. */
 export function tabRecords(read: typeof shared): TabRecord[] {
-  return Arr.filter(readSharedList(read, TABS), (r) => r.tab !== "");
+  return Arr.filter(readShared(read, TABS, []), (r) => r.tab !== "");
 }
 
 /** The jar's key for a whole tab's pin. */

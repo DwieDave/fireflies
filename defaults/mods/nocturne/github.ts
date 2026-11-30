@@ -5,8 +5,9 @@
 // press.
 
 import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
-import { isNumber, isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { here } from "./panels.ts";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { Schema } from "effect";
 
 /** The GitHub window's note that it's open: its overlay, renewed every few seconds (the github mod writes it too). */
 const WINDOW = sharedKey("github.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));

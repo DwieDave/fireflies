@@ -4,10 +4,9 @@
 // other one switches the open picker to its mode in place, the query kept.
 
 import { spaces, panes, focused, openOverlay, closeOverlay, shared, setShared, run } from "herdr";
-import { isString, literal, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import { folderCandidates } from "./folders.ts";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
 
 /** The picker's two modes: files, or grep. */
 const PickerModeSchema = Schema.Literals(["files", "grep"]);

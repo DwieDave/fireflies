@@ -18,10 +18,9 @@
 // refuses another).
 
 import { openOverlay, closeOverlay, shared, setShared, run } from "herdr";
-import { isBoolean, isNumber, isString, literal, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import { here } from "./panels.ts";
-import { String as Str } from "effect";
+import { String as Str, Schema, Option } from "effect";
+import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
 
 /** The Databases window's note that it's open (the databases mod writes it). */
 const WINDOW = sharedKey("databases.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite) })));

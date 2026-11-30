@@ -27,11 +27,8 @@ import type { Context, Element } from "gpui-kit";
 import type { Props, TransitionPolicy } from "gpui-shell";
 import { theme } from "herdr";
 import type { Theme } from "herdr";
-import { isBoolean, isNumber, literal, nullable, object } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { ART, dither } from "./kit.ts";
-import { Array as Arr } from "effect";
+import { Array as Arr, Schema } from "effect";
 
 // The halo's half-width (fireglow-halo.svg is 48 px), the lit night's two
 // steps (half-width, opacity). Readable first: the halo's dots stay darker
@@ -46,14 +43,11 @@ const FADE = 360;
 /** The heart's shape: a + at rest, an x on a blink. */
 const HeartSchema = Schema.Literals(["+", "x"]);
 
-const isHeart = Schema.is(HeartSchema);
+/** A frame of the signal: [from ms, heart, its opacity, the halo's, the ring's size (px, 0: none) and opacity],
+ *  as the sky hands it on in the glow's props. */
+const FrameSchema = Schema.Tuple([Schema.Finite, HeartSchema, Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]);
 
-/** A frame of the signal: [from ms, heart, its opacity, the halo's, the ring's size (px, 0: none) and opacity]. */
-export type Frame = readonly [number, typeof HeartSchema.Type, number, number, number, number];
-
-/** A frame, as the sky hands it on in the glow's props. */
-const isFrame = (value: unknown): value is Frame =>
-  isList(value) && value.length === 6 && isNumber(value[0]) && isHeart(value[1]) && isNumber(value[2]) && isNumber(value[3]) && isNumber(value[4]) && isNumber(value[5]);
+export type Frame = typeof FrameSchema.Type;
 
 // The signal's period and its frames. Two blinks, each a bright x with the
 // ring opening out in four steps.
@@ -129,7 +123,7 @@ export function nextGlow(was: GlowPlace | null | undefined, local: { readonly x:
 export const GONE_AFTER = FADE + 40;
 
 /** The glow's props (the sky's set_props): see drawGlow. */
-const GlowPropsSchema = Schema.Struct({ on: Schema.optionalKey(Schema.Boolean), x: Schema.optionalKey(Schema.NullOr(Schema.Finite)), y: Schema.optionalKey(Schema.NullOr(Schema.Finite)), calm: Schema.optionalKey(Schema.Boolean), gone: Schema.optionalKey(Schema.Boolean), folded: Schema.optionalKey(Schema.Boolean), h: Schema.optionalKey(Schema.Finite), lift: Schema.optionalKey(Schema.Finite), ox: Schema.optionalKey(Schema.Finite), oy: Schema.optionalKey(Schema.Finite), frame: Schema.optionalKey(/*?*/isFrame) });
+const GlowPropsSchema = Schema.Struct({ on: Schema.optionalKey(Schema.Boolean), x: Schema.optionalKey(Schema.NullOr(Schema.Finite)), y: Schema.optionalKey(Schema.NullOr(Schema.Finite)), calm: Schema.optionalKey(Schema.Boolean), gone: Schema.optionalKey(Schema.Boolean), folded: Schema.optionalKey(Schema.Boolean), h: Schema.optionalKey(Schema.Finite), lift: Schema.optionalKey(Schema.Finite), ox: Schema.optionalKey(Schema.Finite), oy: Schema.optionalKey(Schema.Finite), frame: Schema.optionalKey(FrameSchema) });
 
 const isGlowProps = Schema.is(GlowPropsSchema);
 

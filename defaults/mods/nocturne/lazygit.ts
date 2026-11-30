@@ -13,8 +13,8 @@
 import { spaces, panes, run, exec, appHome } from "herdr";
 import type { PaneInfo } from "herdr";
 import { spaceFolder, terminalsNow } from "./kit.ts";
-import type { Terminal } from "./guards.ts";
 import { Array as Arr, Option, String as Str } from "effect";
+import type { Terminal } from "./schemas.ts";
 
 /** How to start Nocturne's lazygit: the wrapper this mod ships, here; on
  *  another machine (`on`) whatever it has on its PATH. */

@@ -21,9 +21,8 @@
 // a terminal pane in the dock that wasn't there before (newShell()), and pins it.
 import { spaces, run, shared, setShared, home, panes as panesNow } from "herdr";
 import type { PaneInfo, SpaceInfo } from "herdr";
-import { arrayOf, isNumber, isString, literal, nullable, object, oneOf, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
 
 /** What to do in the dock once it's there: move a pane in, or open a web page,
  *  a files pane (at `path`, its slot `slot`: how its pin finds it) or a shell there. */

@@ -16,12 +16,12 @@ import { div } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, shared, layout, run, settings } from "herdr";
-import { readShared } from "./guard.ts";
 import { dither, dropBelow, navRing, toolGround, toolHover } from "./kit.ts";
 import { openNewMenu, newMenuOpen, WIDTH as NEW_W } from "./newmenu.ts";
 import { CURSOR_KEY, isLayoutNode } from "./nav.ts";
 import type { LayoutNode } from "./nav.ts";
 import { edge } from "@fireflies/tones";
+import { readShared } from "@fireflies/kit";
 
 export const ROLE = "newbutton";
 

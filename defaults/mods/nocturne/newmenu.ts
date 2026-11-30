@@ -36,8 +36,6 @@ import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, knownAgents, openOverlay, closeOverlay, props, window as appWindow, keys, shared, setShared } from "herdr";
 import type { Theme } from "herdr";
-import { arrayOf, isBoolean, isString, literal, nullable, object, readShared, readSharedMap, sharedKey, sharedMapKey, writeShared, writeSharedMap } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import { ART, LOGO, dither, eyebrow, keyedSpec } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
 import { panels, here, terminalPane, terminalTab, filesHere } from "./panels.ts";
@@ -46,7 +44,8 @@ import { openWorktrees } from "./git.ts";
 import { openSpacePicker } from "./newspace.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
@@ -56,7 +55,7 @@ const isKnownAgent = Schema.is(KnownAgentSchema);
 type KnownAgent = typeof KnownAgentSchema.Type;
 
 // Shared with the shipped new-menu: the last agents each machine reported (by machine, "" for this one).
-const KNOWN = sharedMapKey("new-menu.agents", Schema.Array(KnownAgentSchema));
+const KNOWN = sharedKey("new-menu.agents", mapOf(Schema.Array(KnownAgentSchema)));
 
 // Where new things land: "pane" or "tab".
 const DEST = sharedKey("nocturne.newDest", Schema.NullOr(Schema.Literals(["pane", "tab"])));
@@ -276,13 +275,13 @@ export function menuHeight(agents: readonly KnownAgent[], show = showMissing()):
 }
 
 /** The agents a machine ("": this one) last reported, as the menu keeps them. */
-export const lastKnownAgents = (machine: string): readonly KnownAgent[] => readSharedMap(shared, KNOWN).get(machine) ?? [];
+export const lastKnownAgents = (machine: string): readonly KnownAgent[] => readShared(shared, KNOWN, new Map()).get(machine) ?? [];
 
 /** How tall the menu is for the agents it last found on the shown space's machine. */
 export function newMenuHeight(): number {
   const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? "";
 
-  return menuHeight(readSharedMap(shared, KNOWN).get(machine) ?? []);
+  return menuHeight(readShared(shared, KNOWN, new Map()).get(machine) ?? []);
 }
 
 /** The menu's overlay, from its props. */
@@ -310,7 +309,7 @@ export default class NewMenu {
   init(_props: Props | undefined, cx: Context): void {
     const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? null;
 
-    this.agents = readSharedMap(shared, KNOWN).get(machine ?? "") ?? [];
+    this.agents = readShared(shared, KNOWN, new Map()).get(machine ?? "") ?? [];
     this.cursor = 0;
 
     const handle = cx.focus_handle();
@@ -341,7 +340,7 @@ export default class NewMenu {
         const found = Arr.filter((await knownAgents({ on: machine })), (a) => isKnownAgent(a));
 
         this.agents = found;
-        writeSharedMap(setShared, KNOWN, new Map(readSharedMap(shared, KNOWN)).set(machine ?? "", found));
+        writeShared(setShared, KNOWN, new Map(readShared(shared, KNOWN, new Map())).set(machine ?? "", found));
       } catch {
         this.failed = true;
       }

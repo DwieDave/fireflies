@@ -131,7 +131,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
   const body = h_flex().id(`fly-${a.address}`).absolute().top(0).left(x).h(lane).items_center()
     .when(naming, press)
     .child(fly)
-    .child(naming != null && input != null
+    .child(naming && input != null
       ? h_flex().ml(-2).w(w - x - 50).gap(4).items_center()
         .child(field(t, `name-${a.address}`, input, (cx) => {
           sky.naming = null;

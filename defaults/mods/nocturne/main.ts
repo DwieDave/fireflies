@@ -25,7 +25,6 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { props } from "herdr";
-import { isString, object } from "./guard.ts";
 import { Prompt, Confirm } from "./dialog.ts";
 import Palette from "./palette.ts";
 import Peek from "./peek.ts";
@@ -40,6 +39,7 @@ import NewSpace from "./newspace.ts";
 import Menu, { KeysDialog } from "./menu.ts";
 import Toast from "./toast.ts";
 import { Welcome, WhatsNew, Keys, UpdateNote } from "./screens.ts";
+import { Schema } from "effect";
 
 /** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...). */
 interface Role {

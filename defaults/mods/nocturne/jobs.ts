@@ -12,10 +12,8 @@
 
 import { hc, run, shared, setShared, notify } from "herdr";
 import type { ExecResult } from "herdr";
-import { arrayOf, isBoolean, isNumber, isString, object, parseJson, readSharedList, readSharedMap, sharedListKey, sharedMapKey, writeSharedMap } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isList } from "./guards.ts";
-import { String as Str } from "effect";
+import { String as Str, Schema, Option, Array as Arr } from "effect";
+import { sharedKey, readShared, writeShared, listOf, mapOf, decodeJsonOption } from "@fireflies/kit";
 
 export const JOBS = "scripts.jobs";
 
@@ -24,10 +22,10 @@ const JobSchema = Schema.Struct({ at: Schema.optionalKey(Schema.Finite), name: S
 
 type Job = typeof JobSchema.Type;
 
-const JOBS_KEY = sharedListKey(JOBS, JobSchema);
+const JOBS_KEY = sharedKey(JOBS, listOf(JobSchema));
 
 /** Runs to follow: address -> when it was started (ms). */
-const TRACK = sharedMapKey("scripts.track", Schema.Finite);
+const TRACK = sharedKey("scripts.track", mapOf(Schema.Finite));
 
 /** `hc run --json`'s answer, as far as it's read: the new terminal's address. */
 const StartedSchema = Schema.Struct({ address: Schema.String });
@@ -41,7 +39,7 @@ let working = false;
 export const pendingJobs = (): boolean => {
   const jobs = shared(JOBS);
 
-  return isList(jobs) && jobs.length > 0;
+  return Arr.isArray(jobs) && jobs.length > 0;
 };
 
 /** Takes every waiting job (so another window's strip doesn't run them too)
@@ -51,7 +49,7 @@ export async function runJobs(): Promise<void> {
 
   working = true;
 
-  const jobs = readSharedList(shared, JOBS_KEY);
+  const jobs = readShared(shared, JOBS_KEY, []);
 
   setShared(JOBS, []);
 
@@ -82,7 +80,7 @@ async function runJob(job: Job): Promise<void> {
     if (address == null || address === "") continue;
 
     // A short script can end before the strip ever sees it live: follow it from here.
-    writeSharedMap(setShared, TRACK, new Map(readSharedMap(shared, TRACK)).set(address, Date.now()));
+    writeShared(setShared, TRACK, new Map(readShared(shared, TRACK, new Map())).set(address, Date.now()));
 
     if (job.watch === true) run("terminal.peek", { terminal: address, float: true });
   }

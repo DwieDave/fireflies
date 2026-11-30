@@ -5,8 +5,6 @@
 // keyboard's ways into the chrome, the picture in picture player.
 
 import { run, shared, setShared, agents, panes, spaces } from "herdr";
-import { writeShared } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { focusedPane, panePinnedNow, pinPane, pinKey, movePin, jar, dockPane, dockWeb, dockShell, dockFiles, dockable, shownTab, tabPinnedNow, pinTab } from "./kit.ts";
 import type { PinTarget } from "./kit.ts";
 import { onShelf } from "./pins.ts";
@@ -22,6 +20,7 @@ import { TOASTS, toastKey } from "./toast.ts";
 import { updateShown, dismissUpdate } from "./screens.ts";
 import type { Entry, EntryArgs } from "./palette-entries.ts";
 import { Array as Arr, Option, String as Str } from "effect";
+import { writeShared } from "@fireflies/kit";
 
 // The scratchpad is a panel too (panels.ts): its pick runs nocturne.scratchpad(-tab), opened by the sidebar's copy.
 const BIND: ReadonlyMap<string, string> = new Map([["files", "nocturne.files"], ["git", "nocturne.git"], ["diff", "nocturne.diff"], ["worktrees", "nocturne.worktrees"], ["github", "nocturne.github"], ["scratchpad", "nocturne.scratchpad"], ["databases", "nocturne.databases"]]);
@@ -247,7 +246,7 @@ function dockAndNoteEntries(target: PinTarget | null): Entry[] {
   // The newest toast on screen (toast.ts): run what it offers, or dismiss it.
   const toasts = shared(TOASTS);
 
-  if (isList(toasts) && toasts.length !== 0) {
+  if (Arr.isArray(toasts) && toasts.length !== 0) {
     out.push({ name: "nocturne.toast", args: {}, group: "App", icon: "check", title: "Do what the toast offers",
       words: "toast notification act open click newest", go: () => toastKey("toast") });
     out.push({ name: "nocturne.toast-close", args: {}, group: "App", icon: "x", title: "Dismiss the toast",

@@ -10,8 +10,7 @@
 // targets panes, so this order is what makes the result a column of rows
 // rather than splits nested inside splits.
 
-import { isString } from "./guard.ts";
-import { Array as Arr } from "effect";
+import { Array as Arr, Predicate } from "effect";
 
 /** A move that builds the grid: to the holding tab, or back beside a placed pane. */
 export type GridMove =
@@ -22,7 +21,7 @@ export type GridMove =
 export type GridNode = string | { readonly row: GridNode[] } | { readonly column: GridNode[] };
 
 /** A tree that is one pane. */
-const isPane = (node: GridNode): node is string => isString(node);
+const isPane = (node: GridNode): node is string => Predicate.isString(node);
 
 /** The grid for `order` (pane ids): rows of ids. */
 export function gridRows(order: readonly string[], columns: number | null = null): string[][] {

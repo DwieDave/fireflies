@@ -9,13 +9,13 @@
 // Pure functions: no herdr imports at run time, so the tests can load this file.
 
 import type { SpaceInfo } from "herdr";
-import { isNumber, isString, object, sharedListKey } from "./guard.ts";
 import type { SpaceRow } from "./spaces.ts";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey, listOf } from "@fireflies/kit";
 
 /** shared() key: the sidebar's space rows, [{ id, depth }]. */
 export const SPACE_ROWS = "nocturne.space-rows";
-export const SPACE_ROWS_KEY = sharedListKey(SPACE_ROWS, Schema.Struct({ id: Schema.String, depth: Schema.Finite }));
+export const SPACE_ROWS_KEY = sharedKey(SPACE_ROWS, listOf(Schema.Struct({ id: Schema.String, depth: Schema.Finite })));
 
 /** A sidebar row as published: a space and its indent. */
 export interface SpaceRowOf {

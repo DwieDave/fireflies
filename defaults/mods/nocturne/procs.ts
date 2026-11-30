@@ -15,13 +15,12 @@ import { div, svg } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
 import { terminals, openOverlay, closeOverlay, shared, setShared, exec } from "herdr";
 import type { Theme } from "herdr";
-import { isNumber, isString, literal, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
-import type { Terminal } from "./guards.ts";
 import { ART, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
+import { isTerminal } from "./schemas.ts";
+import type { Terminal } from "./schemas.ts";
 
 /** The deck's two tabs. */
 const DeckTabSchema = Schema.Literals(["procs", "ports"]);

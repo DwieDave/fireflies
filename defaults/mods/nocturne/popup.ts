@@ -20,10 +20,9 @@ import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseB
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, props } from "herdr";
 import type { Theme } from "herdr";
-import { isString, object } from "./guard.ts";
 import { dither, eyebrow } from "./kit.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 
 export const ROW = 26;
 

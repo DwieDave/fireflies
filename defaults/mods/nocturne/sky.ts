@@ -49,7 +49,6 @@ import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { spaces, panes, run, hc, theme, setAgentOrder, nextCommand, shared, setShared, settings, layout, focused } from "herdr";
 import type { AgentInfo, SpaceInfo, Status, Theme } from "herdr";
-import { readShared, writeShared } from "./guard.ts";
 import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, dockWeb, dockShell, dockFiles, pinDockShell, dockFocused, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
 import { tidy, tidyTabs, onShelf, storedRecords, PANES_KEY, TABS_KEY, GONE_AFTER as PIN_GONE } from "./pins.ts";
 import type { JarItem } from "./pins.ts";
@@ -91,6 +90,7 @@ import { placeCursor, toggleKeys, sidebarKey, railActs, jarCommand } from "./sky
 import { noteLandings, glint, stamp, meadowView } from "./meadow.ts";
 import { pinLit, pinName, pinWhere } from "./shelf.ts";
 import { railView } from "./rail.ts";
+import { readShared, writeShared } from "@fireflies/kit";
 
 /** After a draw, the dock's (dock.ts) open asks: a dock being made that has
  *  appeared gets its id, then what was asked of it; a shell asked for there is

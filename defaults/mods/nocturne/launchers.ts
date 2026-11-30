@@ -28,10 +28,9 @@
 import * as herdr from "herdr";
 import { run, shared, setShared } from "herdr";
 import * as fs from "fs/promises";
-import { arrayOf, isBoolean, isString, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
 import type { Panel } from "./panels.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema, Option } from "effect";
+import { sharedKey, readShared, writeShared, decodeJsonOption } from "@fireflies/kit";
 
 const LauncherSchema = Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
@@ -43,6 +42,8 @@ const KeptSchema = Schema.Struct({ mod: Schema.String, title: Schema.String, ico
 export type Launcher = typeof KeptSchema.Type;
 
 export const LAUNCHERS = sharedKey("nocturne.launchers", Schema.Array(KeptSchema));
+
+const sameLaunchers = Schema.toEquivalence(LAUNCHERS.schema);
 
 /** The launchers last read. */
 export function launchers(): readonly Launcher[] {
@@ -67,7 +68,7 @@ export async function readLaunchers(): Promise<void> {
     found.push({ ...l, mod });
   }
 
-  if (JSON.stringify(found) !== JSON.stringify(launchers())) writeShared(setShared, LAUNCHERS, found);
+  if (!sameLaunchers(found, launchers())) writeShared(setShared, LAUNCHERS, found);
 }
 
 /** A new pane's or tab's slot (the mod finds its own pane by it). */

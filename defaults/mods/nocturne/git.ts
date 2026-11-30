@@ -7,10 +7,10 @@
 // note (an app restart) doesn't swallow a press.
 
 import { openOverlay, closeOverlay, shared, setShared, spaces, panes } from "herdr";
-import { isNumber, isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { here } from "./panels.ts";
 import { spaceFolder } from "./kit.ts";
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey, readShared, writeShared } from "@fireflies/kit";
 
 /** The git window's note that it's open: its overlay, renewed every few seconds (the git mod writes it too). */
 const WINDOW = sharedKey("git.window", Schema.NullOr(Schema.Struct({ id: Schema.String, beat: Schema.optionalKey(Schema.Finite), folder: Schema.optionalKey(Schema.NullOr(Schema.String)) })));

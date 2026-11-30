@@ -8,8 +8,6 @@ import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, focused, panes } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
-import { isString, object, readSharedMap, sharedMapKey } from "./guard.ts";
-import { isRawObject, mapOf } from "./guards.ts";
 import { cursorMark, dither, givenName, goToPin, cornerTicks, LOGO, shownWebTab, statusColor } from "./kit.ts";
 import { fileIcon, iconColor, iconSvg } from "@fireflies/viewer/file-icons";
 import { openMenu, tabTileMenu } from "./menu.ts";
@@ -20,7 +18,9 @@ import { stop, SHELF_PAD, TILE, TILE_GAP, BOARD, BOARD_GAP, paneOf } from "./sky
 import { pinActs } from "./sky-keys.ts";
 import type Sky from "./sky.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Schema, Predicate } from "effect";
+import { sharedKey, readShared, mapOf } from "@fireflies/kit";
+import { jsonMapOf } from "./schemas.ts";
 
 /** A web pane's props, as far as its name goes: its slot and the address it opened on. */
 export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) });
@@ -28,8 +28,8 @@ export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.St
 export const isWebProps = Schema.is(WebPropsSchema);
 
 /** The browser's page titles, by slot; its tabs' titles, by slot and tab. */
-export const TITLES = sharedMapKey("browser.titles", Schema.String);
-export const TAB_TITLES = sharedMapKey("browser.tab-titles", Schema.JsonObject);
+export const TITLES = sharedKey("browser.titles", mapOf(Schema.String));
+export const TAB_TITLES = sharedKey("browser.tab-titles", mapOf(Schema.JsonObject));
 
 /** A web pane's name on the shelf: its page's title, if browser
  *  notes it by slot in shared `browser.titles` (as the viewers do
@@ -38,8 +38,8 @@ export const TAB_TITLES = sharedMapKey("browser.tab-titles", Schema.JsonObject);
 export function webName(p: { readonly props?: unknown } | null | undefined, tab: string | null = null): string {
   const pr = isWebProps(p?.props) ? p.props : {};
   const slot = pr.slot;
-  const tabs = slot === undefined || tab == null || tab === "" ? undefined : readSharedMap(shared, TAB_TITLES).get(slot);
-  const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? mapOf(tabs).get(tab) : undefined) : readSharedMap(shared, TITLES).get(slot);
+  const tabs = slot === undefined || tab == null || tab === "" ? undefined : readShared(shared, TAB_TITLES, new Map()).get(slot);
+  const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readShared(shared, TITLES, new Map()).get(slot);
 
   if (title) return String(title);
 
@@ -51,8 +51,8 @@ export function webName(p: { readonly props?: unknown } | null | undefined, tab:
 }
 
 /** The browser's favicons (browser/favicons.ts): the shown tab's by slot; every tab's by slot, then by tab. */
-export const PAGE_ICONS = sharedMapKey("browser.icons", Schema.String);
-export const TAB_ICONS = sharedMapKey("browser.tab-icons", Schema.JsonObject);
+export const PAGE_ICONS = sharedKey("browser.icons", mapOf(Schema.String));
+export const TAB_ICONS = sharedKey("browser.tab-icons", mapOf(Schema.JsonObject));
 
 /** A web pane's favicon on the shelf, as image() takes it (a file in the browser's
  *  cache folder): its shown tab's, or one tab's (`tab`, a tab pin). Null: none known
@@ -62,10 +62,10 @@ export function webIcon(p: { readonly props?: unknown } | null | undefined, tab:
 
   if (slot === undefined) return null;
 
-  const tabs = tab != null && tab !== "" ? readSharedMap(shared, TAB_ICONS).get(slot) : undefined;
-  const icon = tab != null && tab !== "" ? (tabs != null ? mapOf(tabs).get(tab) : undefined) : readSharedMap(shared, PAGE_ICONS).get(slot);
+  const tabs = tab != null && tab !== "" ? readShared(shared, TAB_ICONS, new Map()).get(slot) : undefined;
+  const icon = tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readShared(shared, PAGE_ICONS, new Map()).get(slot);
 
-  return isString(icon) && Str.startsWith("cache/browser-icons/")(icon) ? icon : null;
+  return Predicate.isString(icon) && Str.startsWith("cache/browser-icons/")(icon) ? icon : null;
 }
 
 /** The viewers whose tile wears their file's type mark (file-icons.ts): each
@@ -84,7 +84,7 @@ export function shownFile(p: PaneInfo | null | undefined): string | null {
   if (p?.mod == null || p?.mod === "" || !FILE_VIEWERS.has(p.mod)) return null;
 
   const pr = isFileProps(p.props) ? p.props : {};
-  const title = pr.slot != null && pr.slot !== "" ? readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, Schema.String)).get(pr.slot) : undefined;
+  const title = pr.slot != null && pr.slot !== "" ? readShared(shared, sharedKey(`${p.mod}.titles`, mapOf(Schema.String)), new Map()).get(pr.slot) : undefined;
 
   if (title?.startsWith("Scratchpad · ") === true) return "scratchpad.md";
 

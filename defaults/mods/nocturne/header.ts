@@ -31,7 +31,6 @@ import type { Props } from "gpui-shell";
 import { h_flex, InputState } from "gpui-base";
 import { panes, spaces, props, run, theme, home, shared, setShared, keys } from "herdr";
 import type { PaneInfo, Status, Theme } from "herdr";
-import { isNumber, isString, nullable, object, readShared, readSharedMap, sharedKey, sharedMapKey, writeShared } from "./guard.ts";
 import { NAME_PANE, openMenu } from "./menu.ts";
 import { statusMark } from "./winged.ts";
 import { ART, LOGO, dither, dropBelow, WORD, givenName, nameTerminal, navRing } from "./kit.ts";
@@ -42,7 +41,8 @@ import type { GitState } from "./lazygit.ts";
 import { openEqualize } from "./equalize.ts";
 import { launchers, launcherIcon } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, readShared, writeShared, mapOf } from "@fireflies/kit";
 
 /** A pane as a header draws it: a pane (panes()), or a pane-less terminal (peek.ts). */
 export interface HeaderPane {
@@ -157,7 +157,7 @@ function viewerName(p: HeaderPane): string | null {
 
   const slot = pr.slot;
 
-  return (slot && readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, Schema.String)).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
+  return (slot && readShared(shared, sharedKey(`${p.mod}.titles`, mapOf(Schema.String)), new Map()).get(slot)) || Str.split((pr.path ?? ""), "/").pop() || null;
 }
 
 const CHROME = (n: string) => `mods/workspace-chrome/${n}.svg`;
