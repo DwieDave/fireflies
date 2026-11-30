@@ -1,0 +1,150 @@
+// A finger's press on a row, told apart: a tap, a hold (a menu opens), a
+// sideways swipe (the row's quick act, git's stage and discard), or a scroll
+// (the list's: the press is let go). Pure: the caller hands it positions and
+// says when the hold's time is up (a `cx.timer.after(HOLD_MS, …)` started on
+// the press), and runs what it answers. The desktop's pointer goes through
+// the same rows untouched: a mod wires presses only where the device is
+// touch (@fireflies/look's `pressable`).
+//
+//   presses.start(id, e.position, { tap, hold, swipe })   on the row's press
+//   presses.held(id, cx)        the timer: a hold now, when still down and still
+//   presses.move(e.position)    the view's pointer moves (true: redraw, the row slid)
+//   presses.end(cx)             the view's release: runs the tap or the swipe
+//   presses.offset(id)          how far the row has slid (its swipe drawn)
+
+import type { Pt } from "./index.ts";
+
+/** How long a finger rests on a row before it is a hold (ms): iOS's long press is 500. */
+export const HOLD_MS = 450;
+
+/** How far a finger may drift and still tap or hold (px). */
+export const SLOP = 10;
+
+/** How far a row slides sideways before letting go acts (px). */
+export const SWIPE = 72;
+
+/** How far a row slides at most (px): past SWIPE it shows the act is ready. */
+export const SLIDE_MAX = 112;
+
+/** Which way a row was swiped. */
+export type Way = "left" | "right";
+
+/** What a row does on a press: each part left out does nothing (the press still ends). */
+export interface PressHandlers<C> {
+  readonly tap?: ((cx: C) => void) | null;
+  /** `at`: where the finger rests, in window px. */
+  readonly hold?: ((at: Pt, cx: C) => void) | null;
+  /** A sideways swipe past SWIPE; a row without one doesn't slide. */
+  readonly swipe?: ((way: Way, cx: C) => void) | null;
+}
+
+/** One press, from down to up. */
+interface Press<C> {
+  readonly id: string;
+  readonly at: Pt;
+  readonly on: PressHandlers<C>;
+  dx: number;
+  dy: number;
+  /** "x": sliding sideways (a swipe); "y": a scroll took it; "none": still. */
+  axis: "none" | "x" | "y";
+  /** The hold fired: the release does nothing more. */
+  held: boolean;
+}
+
+/** What a press came to. */
+export type Gesture = "tap" | "hold" | "swipe-left" | "swipe-right" | "none";
+
+/** The press in progress (one finger at a time), per view. */
+export class Presses<C> {
+  private now: Press<C> | null = null;
+
+  /** A finger came down on row `id`. */
+  start(id: string, at: Pt, on: PressHandlers<C>): void {
+    this.now = { id, at, on, dx: 0, dy: 0, axis: "none", held: false };
+  }
+
+  /** The hold's time is up for row `id`: runs its hold when the finger is still down there and hasn't moved. */
+  held(id: string, cx: C): boolean {
+    const p = this.now;
+
+    if (p === null || p.id !== id || p.axis !== "none" || p.held) return false;
+
+    const hold = p.on.hold ?? null;
+
+    if (hold === null) return false;
+
+    p.held = true;
+    hold(p.at, cx);
+
+    return true;
+  }
+
+  /** The finger moved to `at`: true when the row's slide changed (redraw). */
+  move(at: Pt): boolean {
+    const p = this.now;
+
+    if (p === null || p.held) return false;
+
+    p.dx = at.x - p.at.x;
+    p.dy = at.y - p.at.y;
+
+    if (p.axis === "none") {
+      if (Math.abs(p.dy) > SLOP && Math.abs(p.dy) >= Math.abs(p.dx)) p.axis = "y";
+      else if (Math.abs(p.dx) > SLOP && (p.on.swipe ?? null) !== null) p.axis = "x";
+    }
+
+    return p.axis === "x";
+  }
+
+  /** The finger came up: what the press was, its tap or swipe run. */
+  end(cx: C): Gesture {
+    const p = this.now;
+
+    this.now = null;
+
+    if (p === null) return "none";
+
+    if (p.held) return "hold";
+
+    if (p.axis === "y") return "none";
+
+    if (p.axis === "x") {
+      const swipe = p.on.swipe ?? null;
+
+      if (swipe === null || Math.abs(p.dx) < SWIPE) return "none";
+
+      const way: Way = p.dx > 0 ? "right" : "left";
+
+      swipe(way, cx);
+
+      return way === "right" ? "swipe-right" : "swipe-left";
+    }
+
+    const tap = p.on.tap ?? null;
+
+    if (tap === null) return "none";
+
+    tap(cx);
+
+    return "tap";
+  }
+
+  /** Forgets the press (the view closed a list, a scroll began elsewhere). */
+  cancel(): void {
+    this.now = null;
+  }
+
+  /** How far row `id` has slid sideways (0 unless it is the one being swiped). */
+  offset(id: string): number {
+    const p = this.now;
+
+    if (p === null || p.id !== id || p.axis !== "x") return 0;
+
+    return Math.max(-SLIDE_MAX, Math.min(SLIDE_MAX, p.dx));
+  }
+
+  /** Whether a slide is far enough that letting go acts. */
+  ready(id: string): boolean {
+    return Math.abs(this.offset(id)) >= SWIPE;
+  }
+}

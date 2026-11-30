@@ -197,11 +197,13 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 
 Not chrome, drawn as it is in every layout: nocturne's sky, moon, stars,
 hills, meadow and jar glass (`sky.ts`, `rail.ts`, `meadow.ts`, `glow.ts`, the
-fireflies' glow), the usage window's candle and sheep, procs' dotted
+fireflies' glow), procs' dotted
 sparklines (`vitals-view.ts`) and list guides, the git graph's lanes, the
 agent graph's nodes, the PDF page's paper, the video's letterbox. Their
 colors are the theme's (items 1+2). Where such art sits in chrome (an empty
-page's moon) `icon(art, null)` drops it in plain.
+page's moon) `icon(art, null)` drops it in plain. The usage pane is all
+art (its sky, candle, moon and sheep), so a plain layout draws none of it:
+the cards carry its numbers (see usage below).
 
 Nocturne's own chrome (its dialogs, menus, toasts, palette, pane header,
 tab strip) shows only where a layout loads the nocturne mod: the nocturne
@@ -844,16 +846,29 @@ Windows 98's (bevels, title bars, its own fonts), drawn only in that layout,
 never in main or nocturne, so there is no plain look to draw (fx-wave2,
 2026-11-30). It doesn't use @fireflies/look and shouldn't.
 
-#### usage (568 lines of its own, 9 functions)
+#### usage (568 lines of its own, 9 functions): done
+
+In look-rest (2026-11-30). Nocturne is unchanged: its whole element tree in
+fifteen states (side by side, stacked, 2x, a burnt-out candle, a drowsy sheep,
+no reset time, short and tiny panes, asking, no login, rate limited, failed,
+an expired login over the last read, Codex, the keys) is pinned to
+integrate's (scripts/usage-look.test.ts, scripts/fixtures/usage). In plain
+the pane is a pane only (main's header names it): no sky, no candle, moon or
+sheep (the meadow's foot goes, the cards take the room); the two cards on
+`t.canvas` with the name as written, the big number, the words, when it comes
+back, the path as a rounded bar with a round dot where the clock is; a scoped
+limit's small moon is a dot in its tone. The toolbar has no name, the
+providers are `segmented()`, the plan a `tag()`, read again `refresh-cw` (`loader-circle`
+while asking), a 1 px `rule()` under it.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `kit.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:candle` | fill ×2, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
-| `main.ts:card` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:moon` | art ×2 | `icon(art, plain)` / `dot()` |
-| `main.ts:page` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:path` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
-| `main.ts:providers` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:sheep` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:toolbar` | title ×1, rule ×1, fill ×2, glyph ×1 | `titleBar()` / `heading()`, `rule()`, `fill()`, `glyph(text, plain)` |
+| `kit.ts:(top)` ✓ | art ×1 | look's `ART`; its own `dither()` is look's `fill` |
+| `main.ts:candle` ✓ | fill ×2, art ×1 | nocturne only (art); plain draws no figure |
+| `main.ts:card` ✓ | box ×1 | nocturne's frame; plain a card (`t.border`, rounded 8), the name capitalized |
+| `main.ts:moon` ✓ | art ×2 | nocturne only (art); a scoped limit's moon is `dot()` in plain |
+| `main.ts:page` ✓ | art ×1 | the sky in nocturne only; plain stands on `t.canvas` |
+| `main.ts:path` ✓ | fill ×1, art ×1 | plain: a rounded track and bar, `dot()` for the clock |
+| `main.ts:providers` ✓ | art ×1 | nocturne's logos; plain `segmented()` (no logo: no line icon for them) |
+| `main.ts:sheep` ✓ | box ×1 | nocturne only (art) |
+| `main.ts:toolbar` ✓ | title ×1, rule ×1, fill ×2, glyph ×1 | `rule()`, `glyph("↻", "refresh-cw")`; plain: `plainBar` (no name, `segmented()`, `tag()`) |

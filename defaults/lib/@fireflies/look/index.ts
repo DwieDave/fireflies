@@ -5,6 +5,7 @@
 // Nocturne.
 //
 //   import { fill, rule, lit, veil, plate } from "@fireflies/look";
+//   import { density, phone, touchRow, actionBar } from "@fireflies/look";   // a finger's sizes and parts (density.ts, touch.ts)
 //
 // layout-look.ts and tones.ts are copies of the mods' until wave 0a serves
 // them as @fireflies/layout-look and @fireflies/tones; then these import them
@@ -23,3 +24,7 @@ export * from "./text.ts";
 export * from "./chrome.ts";
 
 export * from "./cards.ts";
+
+export * from "./density.ts";
+
+export * from "./touch.ts";

@@ -38,6 +38,7 @@ import { PROVIDERS, UsageEndpoint, provider, pickProvider, lastUsage, usageNote,
 import type { Note, ProviderId, ScopedWindow, Usage, UsageServices, UsageWindow, Why } from "@fireflies/usage-limits";
 // keyhelp.ts is one file shared by every nocturne mod (a copy here, byte for byte).
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
+import { PLAIN, dithered, dot, glyph, pick as byLook, rule, segmented, tag } from "@fireflies/look";
 import { edge } from "@fireflies/tones";
 
 const TICK = "30 seconds"; // countdowns, and asking again once the answer is old
@@ -120,7 +121,7 @@ const MOON: Words = [
 
 /** Type sizes: the big number, and everything else. */
 const big = (s: number) => 18 + 10 * s;
-const small = (s: number) => 10 + s;
+const small = (s: number) => 10 + s + byLook(0, 1.5);
 
 /** The figure (candle or moon with its stars) is a square this wide. */
 const fig = (s: number) => 104 * s;
@@ -141,13 +142,15 @@ interface CardFit {
   readonly scroll?: true;
 }
 
-function fitCard(w: number, h: number, extra: number): CardFit {
+function fitCard(w: number, h: number, extra: number, art: boolean): CardFit {
   for (const s of [4, 3, 2, 1]) {
     const inW = w - 2 * 12 * s, inH = h - 24 * s - (small(s) + 10 * s) - extra * Math.min(s, 2);
+    // A plain layout draws no figure: the words have the card.
+    const f = art ? fig(s) : 0, gap = art ? 16 * s : 0, under = art ? 12 * s : 0;
 
-    if (fig(s) + 16 * s + textW(s) <= inW && Math.max(fig(s), textH(s)) <= inH) return { s, beside: true };
+    if (f + gap + textW(s) <= inW && Math.max(f, textH(s)) <= inH) return { s, beside: true };
 
-    if (Math.max(fig(s), textW(s)) <= inW && fig(s) + 12 * s + textH(s) <= inH) return { s, beside: false };
+    if (Math.max(f, textW(s)) <= inW && f + under + textH(s) <= inH) return { s, beside: false };
   }
 
   return { s: 1, beside: w >= 420, scroll: true };
@@ -159,10 +162,10 @@ interface Arrangement extends CardFit {
   readonly side: boolean;
 }
 
-function arrange(width: number, height: number, extra: number, foot: number): Arrangement {
+function arrange(width: number, height: number, extra: number, foot: number, art: boolean): Arrangement {
   const W = width - 2 * GAP, H = height - BAR - 2 * GAP - foot;
-  const side = fitCard((W - GAP) / 2, H, extra);
-  const stacked = fitCard(W, (H - GAP) / 2, extra);
+  const side = fitCard((W - GAP) / 2, H, extra, art);
+  const stacked = fitCard(W, (H - GAP) / 2, extra, art);
   const s = side.scroll === true ? 0 : side.s, t = stacked.scroll === true ? 0 : stacked.s;
 
   if (s > t || (s === t && W >= H * 1.4)) return { side: true, ...side };
@@ -317,14 +320,28 @@ export default class UsagePane extends View {
     const words = now === null ? "" : lead > 12 ? "galloping ahead of the clock" : lead < -12 ? "grazing slowly, loads of night left" : "trotting right along with the clock";
     const star = 8 * Math.min(s, 2);
 
+    const at = Math.max(0, Math.min(width - star, Math.round((now ?? 0) * width) - star / 2));
+    const trodden = Math.round((used / 100) * width);
+
+    // Nocturne: a dithered track, the trodden part, a pip-art star. Plain: a
+    // rounded track and bar, the clock a round dot ringed in the card's ground.
+    const box = div().id(`path-${id}`).relative().h(star + 4 * s).w_full()
+      .on_size_change((z, cx) => { if (Math.abs((this.paths.get(id) ?? 0) - z.width) > 1) { this.paths.set(id, z.width); cx.notify(); } });
+
+    const drawn = dithered()
+      ? box
+        .child(div().absolute().left(0).right(0).top(star / 2 + s).h(2 * s).child(dither(t.muted, s)))
+        .child(div().absolute().left(0).top(star / 2).h(4 * s).w(trodden).bg(this.tone(t, used)))
+        .when(now !== null, (el) => el.child(svg(`${ART}/pip.svg`).size(star).absolute().top(2 * s)
+          .left(at).text_color(t.foreground)))
+      : box
+        .child(div().absolute().left(0).right(0).top(star / 2).h(4 * s).rounded(2 * s).bg(t.border))
+        .child(div().absolute().left(0).top(star / 2).h(4 * s).w(trodden).rounded(2 * s).bg(this.tone(t, used)))
+        .when(now !== null, (el) => el.child(dot(t.foreground, star).absolute().top(2 * s).left(at).border(2).border_color(t.background)));
+
     return v_flex().gap(4 * s).w_full()
       // The star sits centred on the path; the box is tall enough for both.
-      .child(div().id(`path-${id}`).relative().h(star + 4 * s).w_full()
-        .on_size_change((z, cx) => { if (Math.abs((this.paths.get(id) ?? 0) - z.width) > 1) { this.paths.set(id, z.width); cx.notify(); } })
-        .child(div().absolute().left(0).right(0).top(star / 2 + s).h(2 * s).child(dither(t.muted, s)))
-        .child(div().absolute().left(0).top(star / 2).h(4 * s).w(Math.round((used / 100) * width)).bg(this.tone(t, used)))
-        .when(now !== null, (el) => el.child(svg(`${ART}/pip.svg`).size(star).absolute().top(2 * s)
-          .left(Math.max(0, Math.min(width - star, Math.round((now ?? 0) * width) - star / 2))).text_color(t.foreground))))
+      .child(drawn)
       .when(Str.isNonEmpty(words), (el) => el.child(div().text_size(small(s)).text_color(lead > 12 ? this.tone(t, 90) : t.dim).child(words)));
   }
 
@@ -341,7 +358,7 @@ export default class UsagePane extends View {
   }
 
   /** A card: eyebrow, then the figure beside or above its words and path, centered in whatever room it has. */
-  card(t: Theme, id: string, title: string, sub: string, figure: Element, words: Element, path: Element, fit: CardFit, below: Element | null = null) {
+  card(t: Theme, id: string, title: string, sub: string, figure: Element | null, words: Element, path: Element, fit: CardFit, below: Element | null = null) {
     const { s, beside } = fit;
 
     const text = v_flex().gap(10 * s).min_w(0).max_w(textW(s) + 80 * s)
@@ -349,12 +366,17 @@ export default class UsagePane extends View {
       .when(!beside, (el) => el.w_full().items_center())
       .child(words).child(path);
 
-    return v_flex().id(id).relative().flex_1().min_w(0).min_h(0).p(12 * s).gap(10 * s).bg(t.background).border(1).border_color(edge(t))
+    const art = dithered();
+    const ground = v_flex().id(id).relative().flex_1().min_w(0).min_h(0).p(12 * s).gap(10 * s).bg(t.background);
+    // Nocturne: a square edge-toned frame, the name in caps. Plain: a card (concept A), the name as written.
+    const framed = art ? ground.border(1).border_color(edge(t)) : ground.border(1).border_color(t.border).rounded(8);
+    const inner = (beside ? h_flex().gap(16 * s) : v_flex().gap(12 * s)).flex_1().min_h(0).items_center().justify_center();
+
+    return framed
       .child(h_flex().gap(8 * s).items_baseline().text_size(small(s))
-        .child(div().text_color(t.muted).child(Str.toUpperCase(title)))
+        .child(art ? div().text_color(t.muted).child(Str.toUpperCase(title)) : div().text_color(t.foreground).child(Str.capitalize(title)))
         .child(div().text_color(t.dim).child(sub)))
-      .child((beside ? h_flex().gap(16 * s) : v_flex().gap(12 * s)).flex_1().min_h(0).items_center().justify_center()
-        .child(figure).child(text))
+      .child(figure === null ? inner.child(text) : inner.child(figure).child(text))
       .when(below !== null, (el) => (below === null ? el : el.child(below)));
   }
 
@@ -364,7 +386,7 @@ export default class UsagePane extends View {
     const resets = w.resets;
     const back = resets === null ? null : left(w) === 0 ? `relit at ${clock(resets)}, in ${span(resets - this.now)}` : `fresh candle in ${span(resets - this.now)} · ${clock(resets)}`;
 
-    return this.card(t, "candle", "tonight's candle", lengthName(length), this.candle(t, w, s),
+    return this.card(t, "candle", "tonight's candle", lengthName(length), dithered() ? this.candle(t, w, s) : null,
       this.figures(t, w, pick(left(w), CANDLE), back, s, !beside), this.path(t, "session", w, length, s), fit);
   }
 
@@ -376,11 +398,11 @@ export default class UsagePane extends View {
     const back = resets === null ? null : `full again ${day(resets)} · in ${span(resets - this.now)}`;
 
     const below = Arr.isReadonlyArrayNonEmpty(scoped) ? v_flex().gap(4 * k).children(Arr.map(scoped, (x) => h_flex().gap(8 * k).items_center().text_size(small(k))
-      .child(this.moon(t, x, k, true))
+      .child(dithered() ? this.moon(t, x, k, true) : dot(this.tone(t, x.used), 8 * k))
       .child(div().text_color(t.foreground).child(x.name))
       .child(div().min_w(0).truncate().text_color(t.dim).child(left(x) === 100 ? "a whole moon of its own" : `${left(x)}% of its own moon left`)))) : null;
 
-    return this.card(t, "moon", "this week's moon", lengthName(length), this.moon(t, w, s),
+    return this.card(t, "moon", "this week's moon", lengthName(length), dithered() ? this.moon(t, w, s) : null,
       this.figures(t, w, pick(left(w), MOON), back, s, !beside), this.path(t, "week", w, length, s), fit, below);
   }
 
@@ -418,14 +440,10 @@ export default class UsagePane extends View {
   }
 
   toolbar(t: Theme, d: Usage | null, note: Note | null) {
+    if (!dithered()) return this.plainBar(t, d, note);
+
     const busy = runtime.now(asking());
-    const read = d === null ? "" : `read ${span(this.now - d.at)} ago`;
-
-    const status = busy ? "asking the moon…"
-      : note !== null && (note.state === "busy" || (note.until ?? 0) > this.now)
-        ? `${note.state === "busy" ? "rate limited" : "couldn't read"}${d === null ? "" : ` · ${read}`} · next try in ${span(Math.max(0, (note.until ?? 0) - this.now))}`
-        : read;
-
+    const status = this.status(d, note, busy);
     const plan = d?.plan ?? null;
 
     return h_flex().id("us-toolbar").relative().h(BAR).flex_none().px(12).gap(8).items_center().text_size(11)
@@ -438,11 +456,46 @@ export default class UsagePane extends View {
         .hover((s) => s.text_color(t.foreground).bg(edge(t)))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); this.read(true); })
-        .child(busy ? div().child("·").frames(["·", "✦", "✧", "·"], 220) : "↻")
+        .child(busy ? div().child("·").frames(["·", "✦", "✧", "·"], 220) : glyph("↻", "refresh-cw"))
         .child(div().ml(6).child(status)))
       // ? keys: the toolbar's last item (keyhelp.ts).
       .child(keysHint(t, "us-keys-chip", this.keysShown, () => { this.keysShown = !this.keysShown; }).ml(6))
-      .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1)));
+      .child(rule(t, "bottom"));
+  }
+
+  /** What the toolbar says of the last read: asking now, rate limited or failed and when it tries again, or how old it is. */
+  status(d: Usage | null, note: Note | null, busy: boolean) {
+    const read = d === null ? "" : `read ${span(this.now - d.at)} ago`;
+
+    return busy ? "asking the moon…"
+      : note !== null && (note.state === "busy" || (note.until ?? 0) > this.now)
+        ? `${note.state === "busy" ? "rate limited" : "couldn't read"}${d === null ? "" : ` · ${read}`} · next try in ${span(Math.max(0, (note.until ?? 0) - this.now))}`
+        : read;
+  }
+
+  /**
+   * The toolbar in a plain layout (main's pane header names the pane): the
+   * providers as a segmented control, the plan as a tag, read again with a
+   * line icon and the read's age, the ? chip, a 1 px line under it.
+   */
+  plainBar(t: Theme, d: Usage | null, note: Note | null) {
+    const busy = runtime.now(asking());
+    const on = runtime.now(provider).id;
+    const plan = d?.plan ?? null;
+    const tabs = Arr.map(PROVIDERS, (p) => ({ id: `us-provider-${p.id}`, label: p.name, on: p.id === on, go: () => this.pick(p.id) }));
+
+    return h_flex().id("us-toolbar").relative().h(BAR).flex_none().px(10).gap(8).items_center().text_size(12).bg(t.background)
+      .child(segmented(t, tabs))
+      .when(plan !== null, (el) => el.child(tag(t, div().flex_none().text_size(11.5).text_color(t.muted).child(plan ?? ""))))
+      .child(div().flex_1())
+      .child(h_flex().id("us-read").flex_none().px(6).h(22).gap(6).items_center().rounded(6).text_color(t.dim)
+        .hover((s) => s.text_color(t.foreground).bg(t.hover))
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => { cx.stop_propagation(); this.read(true); })
+        .child(busy ? svg(`${PLAIN}/loader-circle.svg`).size(13).flex_none().loop("opacity", { from: 0.3, to: 1, period: 700 }) : glyph("↻", "refresh-cw"))
+        .child(div().child(this.status(d, note, busy))))
+      .child(keysHint(t, "us-keys-chip", this.keysShown, () => { this.keysShown = !this.keysShown; }).ml(6))
+      .child(rule(t, "bottom"));
   }
 
   /** The providers, the shown one lit: click one to show it (here and in the sidebar). */
@@ -471,7 +524,7 @@ export default class UsagePane extends View {
       : n.state === "busy" ? ["the moon asked us to wait a moment", `rate limited · trying again in ${span(Math.max(0, (n.until ?? this.now) - this.now))}`]
       : ["couldn't reach the moon", n.state === "error" ? n.message : ""];
 
-    return v_flex().flex_1().items_center().justify_center().gap(6).px(16).pb(120).text_size(11)
+    return v_flex().flex_1().items_center().justify_center().gap(6).px(16).pb(120).text_size(byLook(11, 12.5))
       .child(div().text_color(t.foreground).child(title))
       .child(div().text_center().text_color(t.muted).child(sub));
   }
@@ -498,28 +551,35 @@ export default class UsagePane extends View {
       return top ? el.top(0) : el.bottom(0);
     });
 
+    // A plain layout draws no sky, no candle, moon or sheep: its cards stand on the canvas.
+    const art = dithered();
     const handle = this.handle;
-    const base = v_flex().id("usage").relative().size_full().overflow_hidden().bg(t.background);
+    const base = v_flex().id("usage").relative().size_full().overflow_hidden().bg(art ? t.background : t.canvas);
 
-    const root = (handle === null ? base : base.track_focus(handle))
+    const keyed = (handle === null ? base : base.track_focus(handle))
       .on_key_down((e, cx) => this.key(e, cx))
-      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
-      .children(layer("stars", 900, t.muted, 0.55, true))
-      .children(layer("haze", 1400, t.ansi4, 0.2))
-      .children(layer("hills-fill", 144, t.background, 1))
-      .children(layer("hills-rim", 144, t.muted, 0.5))
-      .child(this.toolbar(t, d, note));
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); });
+
+    const sky = art
+      ? keyed
+        .children(layer("stars", 900, t.muted, 0.55, true))
+        .children(layer("haze", 1400, t.ansi4, 0.2))
+        .children(layer("hills-fill", 144, t.background, 1))
+        .children(layer("hills-rim", 144, t.muted, 0.5))
+      : keyed;
+
+    const root = sky.child(this.toolbar(t, d, note));
 
     // ?: the keys in the meadow's place, the toolbar stays (keyhelp.ts).
     if (this.keysShown) return root.child(div().relative().flex_1().min_h(0).child(this.keysStrip(t)));
 
     if (d === null) return root.child(this.message(t, note));
     // The meadow keeps the bottom for the sheep; a short pane gives it up.
-    const meadow = height >= 340;
+    const meadow = art && height >= 340;
     const k = height >= 900 && width >= 900 ? 2 : 1; // the sheep's scale
     const foot = meadow ? 70 * k : 0;
     const scoped = d.scoped;
-    const fit = arrange(width, height, scoped.length * 28, foot);
+    const fit = arrange(width, height, scoped.length * 28, foot, art);
 
     const cards = [
       ...(d.session === null ? [] : [this.session(t, d.session, fit)]),
@@ -532,7 +592,7 @@ export default class UsagePane extends View {
 
     return root
       .child(div().id("us-body").flex_1().min_h(0).overflow_y_scroll().child(body.children(cards)))
-      .when(note !== null && note.state !== "busy", (el) => el.child(div().absolute().right(12).bottom(12).text_size(11).text_color(t.muted)
+      .when(note !== null && note.state !== "busy", (el) => el.child(div().absolute().right(12).bottom(12).text_size(byLook(11, 12)).text_color(t.muted)
         .child(note?.state === "expired" ? "login napping, showing the last read" : "couldn't read just now, showing the last read")))
       .when(meadow, (el) => el.child(this.sheep(t, d, k)));
   }

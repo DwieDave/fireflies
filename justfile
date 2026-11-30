@@ -231,6 +231,8 @@ test:
     bun test scripts/notifications-hook.test.ts
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
+    # The usage pane by layout: nocturne pinned to integrate's trees in every state, plain cards with no checker, sky, candle, moon or sheep (its own process: stands in for gpui).
+    bun test scripts/usage-look.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
     bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
@@ -321,6 +323,8 @@ test:
     bun test scripts/themes.test.ts
     # @fireflies/look (docs/plain-look.md): in nocturne each primitive draws what the mods draw (recorded trees equal git's panel, dither, band); in main the cards, flat fills, line icons. Its own process: it stands in for gpui and herdr.
     bun test scripts/look.test.ts
+    # the mods on a phone (docs/touch-mods.md): the kit's Device and its test layer, mod.json's forms, the density, the touch parts in both looks at both densities, the hold menu and the press. Its own process: it stands in for gpui and herdr.
+    bun test scripts/touch-kit.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
