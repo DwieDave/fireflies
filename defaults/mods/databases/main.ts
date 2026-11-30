@@ -93,7 +93,8 @@ import type { ColumnLayout } from "./columns.ts";
 import { dropFiles } from "./drops.ts";
 import type { Room } from "./layout.ts";
 import { keepSizes, keptSizes } from "./layout.ts";
-import { dithered, frameBox, pick as byLook } from "@fireflies/look";
+import { dithered, frameBox, phone, pick as byLook } from "@fireflies/look";
+import { phoneWindow } from "./phone.ts";
 
 const NO_PROPS: DbProps = {};
 const BEAT = 4000;
@@ -533,6 +534,10 @@ export default class Databases extends View {
     if (focused && !this.hadFocus) this.focusAt = this.now;
 
     this.hadFocus = focused;
+
+    // A phone draws its sheet from the same state (phone.ts); the desktop goes on as before.
+    if (phone()) return phoneWindow(this);
+
     const formOpen = Boolean(this.form || this.exporting);
 
     const view = v_flex().id("databases").relative().size_full().bg(t.background).text_size(byLook(11, 12)).text_color(t.foreground)

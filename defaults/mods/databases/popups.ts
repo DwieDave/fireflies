@@ -43,16 +43,7 @@ function askKey(v: DbView, ask: Ask, e: KeyEvent): Taken {
   }
 
   if (ask.step === 1 && (k === "y" || k === "enter")) {
-    if (ask.verdict.risk === "destructive" && ask.input !== null) {
-      ask.step = 2;
-      ask.input.focus();
-
-      return true;
-    }
-
-    v.ask = null;
-    v.focusShown();
-    ask.go();
+    askYes(v, ask);
 
     return true;
   }
@@ -61,19 +52,32 @@ function askKey(v: DbView, ask: Ask, e: KeyEvent): Taken {
 
   if (k !== "enter") return "typing";
 
+  askYes(v, ask);
+
+  return true;
+}
+
+/** The ask answered yes (y, enter, the phone's button): a destructive one asks for its name next,
+ *  then goes once the name typed is the one asked for. */
+export function askYes(v: DbView, ask: Ask): void {
+  if (ask.step === 1 && ask.verdict.risk === "destructive" && ask.input !== null) {
+    ask.step = 2;
+    ask.input.focus();
+
+    return;
+  }
+
   const want = ask.verdict.target ?? "yes";
 
-  if (Str.trim((ask.input?.value() ?? "")) !== want) {
+  if (ask.step === 2 && Str.trim((ask.input?.value() ?? "")) !== want) {
     v.say(`type ${want} to go on, or esc`, "failed");
 
-    return true;
+    return;
   }
 
   v.ask = null;
   v.focusShown();
   ask.go();
-
-  return true;
 }
 
 /** Each menu row's digit: a row with a key of its own shows that key alone; the others take 1-9 in
@@ -155,19 +159,19 @@ function lineKey(v: DbView, e: KeyEvent): Taken {
 // without this every key, enter on a table too, went nowhere until a click.
 
 /** The rename left as it was. */
-function leaveRename(v: DbView): void {
+export function leaveRename(v: DbView): void {
   v.rename = null;
   v.focusShown();
 }
 
 /** The password not given. */
-function dropPassword(v: DbView): void {
+export function dropPassword(v: DbView): void {
   v.password = null;
   v.focusShown();
 }
 
 /** The ask answered no. */
-function dropAsk(v: DbView): void {
+export function dropAsk(v: DbView): void {
   v.ask = null;
   v.focusShown();
 }

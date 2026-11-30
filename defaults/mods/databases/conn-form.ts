@@ -34,12 +34,12 @@ import type { DbRun } from "./app.ts";
 import { edge } from "@fireflies/tones";
 
 /** The form's text fields. */
-type Field = "name" | "host" | "port" | "user" | "database" | "path" | "url" | "password";
+export type Field = "name" | "host" | "port" | "user" | "database" | "path" | "url" | "password";
 
-const LABEL = { name: "name", host: "host", port: "port", user: "user", database: "database", path: "file", url: "URL", password: "password" } as const satisfies { readonly [F in Field]: string };
+export const LABEL = { name: "name", host: "host", port: "port", user: "user", database: "database", path: "file", url: "URL", password: "password" } as const satisfies { readonly [F in Field]: string };
 
 /** Which fields a kind has. */
-function fieldsOf(kind: Kind, remote: boolean): Field[] {
+export function fieldsOf(kind: Kind, remote: boolean): Field[] {
   if (kind === "sqlite") return ["name", "path"];
 
   if (kind === "libsql") return remote ? ["name", "url", "password"] : ["name", "path"];
@@ -404,12 +404,17 @@ export class ConnForm {
 
     const ids = Arr.map(Arr.filter(this.stops(), (s) => s.kind === "toggle"), (s) => s.id);
 
-    return h_flex().flex_wrap().gap(14).children(Arr.map(ids, (id) => Match.value(id).pipe(
-      Match.when("remote", () => toggle(id, "remote (Turso, sqld)", this.remote)),
-      Match.when("ssl", () => toggle(id, "ssl", this.ssl(), sslWords(this.sslmode))),
-      Match.when("ask", () => toggle(id, "ask for the password each time", this.ask)),
-      Match.orElse(() => toggle(id, "read only", this.readonly)),
-    )));
+    return h_flex().flex_wrap().gap(14).children(Arr.map(ids, (id) => toggle(id, toggleLabel(id), this.toggled(id), id === "ssl" ? sslWords(this.sslmode) : "")));
+  }
+
+  /** Whether a toggle (remote, ssl, ask, read only) is on. */
+  toggled(id: string): boolean {
+    return Match.value(id).pipe(
+      Match.when("remote", () => this.remote),
+      Match.when("ssl", () => this.ssl()),
+      Match.when("ask", () => this.ask),
+      Match.orElse(() => this.readonly),
+    );
   }
 
   buttons(t: Theme, on: (id: string) => boolean): Element {
@@ -441,6 +446,14 @@ export class ConnForm {
     });
   }
 }
+
+/** A toggle's words. */
+export const toggleLabel = (id: string): string => Match.value(id).pipe(
+  Match.when("remote", () => "remote (Turso, sqld)"),
+  Match.when("ssl", () => "ssl"),
+  Match.when("ask", () => "ask for the password each time"),
+  Match.orElse(() => "read only"),
+);
 
 /** The ssl toggle's note: the sslmode it saves, so one from a pasted URL isn't hidden. */
 export function sslWords(mode: SslMode | undefined): string {

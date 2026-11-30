@@ -118,7 +118,9 @@ export const pollRun = (v: Actions, fresh: boolean, r: Run) => Effect.gen(functi
 
 /** A finished job's log by step (kept: a finished log doesn't change), or gh's words why not. */
 export const readLog = (v: Actions, repo: Repo, id: number) => Effect.gen(function* () {
-  const steps = Option.getOrElse(Option.flatMap(Arr.findFirst(v.jobsOf(v.run()) ?? [], (j) => j.id === id), (j) => Option.fromNullishOr(j.steps)), () => []);
+  // The job's steps, from whichever run's jobs hold it (the selected run's, or a check's on a phone).
+  const jobs = Arr.flatten(Arr.fromIterable(v.jobs.values()));
+  const steps = Option.getOrElse(Option.flatMap(Arr.findFirst(jobs, (j) => j.id === id), (j) => Option.fromNullishOr(j.steps)), () => []);
 
   const log = yield* ghRun(repo, ["run", "view", "--job", String(id), "--log"], 90000).pipe(Effect.match({
     onFailure: (e): JobLog => ({ error: e.message }),
@@ -127,3 +129,11 @@ export const readLog = (v: Actions, repo: Repo, id: number) => Effect.gen(functi
 
   v.logs.set(id, log);
 }).pipe(Effect.ensuring(Effect.sync(() => v.logBusy.delete(id))));
+
+/** A pull request's failing check on a phone (phone-prs.ts): its run's jobs (when not read yet), then
+ *  its job's log, which the check unfolds to. `logBusy` holds the job until both are done. */
+export const readCheckLog = (v: Actions, repo: Repo, runId: number, jobId: number) => Effect.gen(function* () {
+  if (!v.jobs.has(runId)) yield* pollRun(v, false, { id: runId });
+
+  yield* readLog(v, repo, jobId);
+}).pipe(Effect.ensuring(Effect.sync(() => v.logBusy.delete(jobId))));

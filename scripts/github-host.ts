@@ -24,7 +24,7 @@
 import { mock, setSystemTime } from "bun:test";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { ExecResult } from "herdr";
-import { Commands, Exec, Redraw, Shared } from "@fireflies/kit";
+import { Commands, DESKTOP, Exec, Redraw, Shared } from "@fireflies/kit";
 import type { Note, ViewFx } from "@fireflies/kit";
 import { filesTest, notifyTest } from "@fireflies/kit/testing";
 
@@ -96,6 +96,8 @@ export interface GhHost {
   rendering: boolean;
   /** A virtual list's item renderer runs now: a handler or cx.notify() throws. */
   inRenderer: boolean;
+  /** What herdr's device() answers (the desktop unless a test says: @fireflies/kit/testing's deviceTest). */
+  device: () => unknown;
 }
 
 /** A text input or textarea: its text, its handlers, focus and release. */
@@ -143,12 +145,12 @@ export function standIn(options: StandInOptions = {}) {
   const h: GhHost = {
     shared: {}, props: null, layout: null, panes: [], spaces: [], focused: null, zoom: 1, platform: "linux", appHome: options.appHome ?? "/tmp/herdr-test",
     reply: () => NONE, queue: [], files: new Map(), execs: [], commands: [], writes: [], opened: [], closed: [], stores: new Map(), refused: [],
-    overlayN: 0, clipboard: "", urls: [], drawn: [], listKeys: [], focusedInput: null, rendering: false, inRenderer: false, notes: notify.posted,
+    overlayN: 0, clipboard: "", urls: [], drawn: [], listKeys: [], focusedInput: null, rendering: false, inRenderer: false, notes: notify.posted, device: () => DESKTOP,
   };
   const theme: any = new Proxy({}, { get: (_t, k) => (String(k).startsWith("ansi") ? "#808080" : "#c0c0c0") });
 
   mock.module("herdr", () => ({
-    agents: () => [], appHome: () => h.appHome, home: () => "/home/me",
+    agents: () => [], appHome: () => h.appHome, home: () => "/home/me", device: () => h.device(),
     closeOverlay: (id: string) => { h.closed.push(id); return null; },
     openOverlay: (spec: any) => { h.opened.push(spec); return `o${++h.overlayN}`; },
     focused: () => h.focused, keys: () => [], layout: () => h.layout, notify: () => null, panes: () => h.panes, props: () => h.props,

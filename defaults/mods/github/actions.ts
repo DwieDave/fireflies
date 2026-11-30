@@ -561,11 +561,8 @@ export default class Actions {
     else if (k === "A") this.act("all", cx);
     else if (k === "X") this.act("cancel", cx);
     else if (k === "e" && f !== "runs") this.act("job", cx);
-    else if (k === "b") {
-      const branch = this.app.repo?.branch;
-
-      this.showRuns(this.filter !== null || branch === null || branch === undefined || branch === "" ? null : { branch, label: branch }, cx);
-    } else if (k === "o" && r !== null) {
+    else if (k === "b") this.toggleBranch(cx);
+    else if (k === "o" && r !== null) {
       const j = f !== "runs" ? this.job() : null;
       const url = j?.html_url ?? r.html_url;
 
@@ -573,6 +570,13 @@ export default class Actions {
     } else return false;
 
     return true;
+  }
+
+  /** b: this branch's runs, or all again. */
+  toggleBranch(cx: Context): void {
+    const branch = this.app.repo?.branch;
+
+    this.showRuns(this.filter !== null || branch === null || branch === undefined || branch === "" ? null : { branch, label: branch }, cx);
   }
 
   /** w: the next run (from the selected one) that's running, else the next running job. */
