@@ -219,7 +219,10 @@ WHERE line, `<` `>` pages) and a tab per query (an SQL
 editor with tree-sitter colours over its result; ctrl-enter runs the
 statement under the caret or the selection, ctrl-shift-enter all of them in
 one session, esc cancels a run; the error is underlined where the client
-places it), [4] Log. A table's cells are edited in the Rows grid and saved
+places it), [4] Log. In nocturne its panels are lazygit's 1-bit frames; in a
+plain layout (`main`, a person's own) they are cards on the canvas, with the
+shared title bar in a window and none in a pane (the pane's header names it),
+and its menus and dialogs are upstream's popovers. A table's cells are edited in the Rows grid and saved
 only when the person says so: `c` (or a double click) turns the cursor's
 cell into an input (enter keeps, esc drops, tab / shift-tab keep and edit the
 next / previous cell, ctrl-n makes it NULL), `N` sets NULL, `u` undoes the

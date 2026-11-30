@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, Match, Option } from "effect";
 import { nowMs } from "./app.ts";
-import { chip, pip } from "./kit.ts";
+import { chip, dialogBox, pip } from "./kit.ts";
 import { forwardArgv } from "./kube.ts";
 import { connectNow } from "./conns.ts";
 import { openKubernetes, startForward } from "./forward.ts";
@@ -87,7 +87,7 @@ export function forwardAskPanel(t: Theme, v: DbView, a: ForwardAsk, centered: (i
   const shown = { ...f, local: a.local };
   const secs = a.starting === null ? 0 : Math.floor((nowMs() - a.starting) / 1000);
 
-  const box = v_flex().id("db-fwd-box").w(Math.min(620, v.size.width - 40)).bg(t.background).border(1).border_color(a.why === "down" ? t.accent : t.ansi3).p(14).gap(10)
+  const box = dialogBox(t, v_flex().id("db-fwd-box").w(Math.min(620, v.size.width - 40)), a.why === "down" ? t.accent : t.ansi3).p(14).gap(10)
     .child(div().text_color(t.foreground).child(askTitle(a)))
     .child(div().text_size(10).text_color(t.dim).child(a.why === "taken"
       ? "another program holds that port: the forward can run on another one (the connection follows it)"

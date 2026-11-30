@@ -17,7 +17,8 @@ import type { MenuRow } from "./state.ts";
 import type { ConnState } from "./connstate.ts";
 import { breathes, connState, stateColor, stateTip, stateWord, whereOf } from "./connstate.ts";
 import { databaseWords, hasDatabases, loadDatabases, showDatabases, useDatabase, dbsNow } from "./dbs.ts";
-import { ART, lock, pip, stop } from "./kit.ts";
+import { lock, pip, stop } from "./kit.ts";
+import { dithered, icon } from "@fireflies/look";
 import { atPointer, entry, openMenu } from "./menus.ts";
 import { addressOf, disconnect, insertName } from "./actions.ts";
 import { copy } from "./act-grid.ts";
@@ -29,7 +30,8 @@ import { edge } from "@fireflies/tones";
 
 /** A state's pip: hollow when off, breathing while it works. */
 export function statePip(t: Theme, s: ConnState, size = 7): Element {
-  if (s.kind === "off") return svg(`${ART}/pip-hollow.svg`).size(size).flex_none().text_color(t.muted);
+  // Off: nocturne's hollow pip, a ring in a plain layout.
+  if (s.kind === "off") return dithered() ? svg(icon("pip-hollow", null) ?? "").size(size).flex_none().text_color(t.muted) : div().size(size).flex_none().rounded(size).border(1).border_color(t.muted);
 
   return pip(stateColor(t, s), size, breathes(s));
 }
@@ -45,7 +47,7 @@ export function stateMark(t: Theme, v: DbView, narrow: boolean): Element {
 
   const mark = h_flex().id("db-state").relative().flex_none().h(20).px(4).gap(6).items_center().cursor_pointer()
     .tooltip(stateTip(s, w, ro, v.now))
-    .hover((x) => x.bg(`${edge(t)}66`))
+    .hover((x) => x.bg(dithered() ? `${edge(t)}66` : t.hover))
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => {
       cx.stop_propagation();

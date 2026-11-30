@@ -18,8 +18,6 @@ import { edge as edgeTone } from "@fireflies/tones";
 import { CARD_HEAD, GUTTER, TITLE_BAR, boxed, dithered, dot, fill, icon, lit, panel as card, pick as byLook, segmented, titleShown, veil } from "@fireflies/look";
 import type { default as DbView } from "./main.ts";
 
-export { ART } from "@fireflies/look";
-
 export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 
 /** Whether this copy is a window (else a pane). */
@@ -203,6 +201,12 @@ export const OWN_PLAIN = "mods/databases/plain";
 
 /** A toggle's mark: nocturne's ▣ □, a plain layout's checkbox line icon. */
 export const tick = (on: boolean): Element | string => (dithered() ? (on ? "▣" : "□") : svg(`${OWN_PLAIN}/${on ? "square-check" : "square"}.svg`).size(14).flex_none());
+
+/** A dialog's box over the body (the review, the forward's ask) framed in `color`: nocturne's square
+ *  frame on the background, a plain layout's rounded popover. */
+export function dialogBox(t: Theme, el: Element, color: Color): Element {
+  return dithered() ? el.bg(t.background).border(1).border_color(color) : el.bg(t.popover).border(1).border_color(color).rounded(8);
+}
 
 /** A field's box (an input's): a 1 px line in `color`, square in nocturne, rounded in a plain layout. */
 export function fieldBox(el: Element, color: Color): Element {

@@ -38,6 +38,7 @@ const { openForm } = await import("../defaults/mods/databases/conn-form.ts");
 const { openExport } = await import("../defaults/mods/databases/export-form.ts");
 const { openReview } = await import("../defaults/mods/databases/cell-edit.ts");
 const menus = await import("../defaults/mods/databases/menus.ts");
+const { rowAnchor } = await import("../defaults/mods/databases/menu-anchor.ts");
 
 const DIR = realpathSync(mkdtempSync(join(tmpdir(), "ff-dblook-")));
 const DB = join(DIR, "lantern.db");
@@ -179,4 +180,57 @@ test.skipIf(!SQLITE)("nocturne draws what integrate drew, in every state", async
   const before = JSON.parse(readFileSync(FIXTURE, "utf8"));
 
   for (const name of Object.keys(before)) expect([name, now[name]]).toEqual([name, before[name]]);
+}, 60_000);
+
+/** Whether a drawn tree has an element given `id`. */
+const hasId = (tree: unknown, id: string): boolean => JSON.stringify(tree).includes(`["id",["${id}"]]`);
+
+test.skipIf(!SQLITE)("main's plain look: no checker, no art; cards, popovers and the flat veil; the title bar in a window only", async () => {
+  use("main");
+  const now = await states();
+
+  for (const [name, tree] of Object.entries(now)) {
+    const text = JSON.stringify(tree);
+
+    expect([name, text.includes("paint_path")]).toEqual([name, false]);
+    expect([name, text.includes("mods/nocturne/art/")]).toEqual([name, false]);
+  }
+
+  const rows = JSON.stringify(now.rows);
+
+  expect(rows).toContain('["rounded",[8]]'); // the panels are cards
+  expect(rows).toContain('["rounded",[10]]'); // the window's popover frame
+  expect(rows).toContain('["h",[40]]'); // the shared title bar
+  expect(rows).toContain("mods/nocturne/plain/database.svg");
+  expect(hasId(now.rows, "db-head")).toBe(true);
+  // In a pane main's header names it: no title bar of its own.
+  expect(hasId(now.pane, "db-head")).toBe(false);
+  expect(hasId(now.paneNarrow, "db-head")).toBe(false);
+  // The tables panel's tabs as a segmented control, labelled.
+  expect(hasId(now.rows, "tables-tab-tables")).toBe(true);
+  // Popups: the flat veil, upstream's popover.
+  for (const name of ["menu", "form", "export", "password", "rename", "review", "forward"]) expect([name, JSON.stringify(now[name]).includes('"#00000059"')]).toEqual([name, true]);
+  expect(JSON.stringify(now.menu)).toContain('["mx",[4]]'); // the rows inset in the popover
+  // The toggles' checkboxes and the pager's chevrons are line icons.
+  expect(JSON.stringify(now.form)).toContain("mods/databases/plain/square");
+  expect(rows).toContain("mods/databases/plain/chevron-left.svg");
+}, 60_000);
+
+test.skipIf(!SQLITE)("a key's menu stands at the cursor's row in either look: nocturne's frame, a plain card's header", async () => {
+  use("nocturne");
+  const w = await opened();
+
+  w.panel = "conns";
+  // Under the top bar (34), the body's top (12), the frame's top padding (7), the pinned group's rule (20).
+  expect(rowAnchor(w, "conns")?.y).toBe(34 + 12 + 7 + 20);
+  use("main");
+  await flush(); // the look is read once a turn
+  // A plain window: the title bar (40), the gutter (6), the card's border and header (27), the rule.
+  expect(rowAnchor(w, "conns")?.y).toBe(40 + 6 + 27 + 20);
+  const p = await opened({ slot: "s1" });
+
+  p.panel = "conns";
+  // A plain pane has no title bar.
+  expect(rowAnchor(p, "conns")?.y).toBe(6 + 27 + 20);
+  use("nocturne");
 }, 60_000);
