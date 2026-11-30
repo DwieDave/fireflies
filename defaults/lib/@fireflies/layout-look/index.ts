@@ -14,7 +14,9 @@
 //                  its own: a picture's transparency)
 //   radius(n)      `n` px for a rounded box, 0 in a square layout
 //
-// When the layout can't be read the look is Nocturne's. A library
+// The look is read from the app once per call into the mod (a render, a key,
+// a timer), however many parts a draw asks. When the layout can't be read
+// the look is Nocturne's. A library
 // (docs/effect-mods.md): the app serves this one copy to every mod by name
 // (`import { flat } from "@fireflies/layout-look"`).
 
@@ -87,8 +89,8 @@ function nameNow(): Option.Option<string> {
   return name;
 }
 
-/** The shown layout's look. */
-export function lookNow(): Look {
+/** The shown layout's look, worked out from the app now. */
+function lookFromApp(): Look {
   return Option.match(nameNow(), {
     onNone: readLook,
     onSome: (name) => {
@@ -97,6 +99,27 @@ export function lookNow(): Look {
       return shownLook.look;
     },
   });
+}
+
+/** The look of this turn of the engine. A draw asks on every plate of every
+ *  row, so the app's "layout" key is read once a turn: the engine runs the
+ *  queued microtasks after each call into a mod (a render, a key, a timer,
+ *  a command), and the look is forgotten there. A switch of layout shows
+ *  from the next call. */
+let turnLook: Look | null = null;
+
+/** The shown layout's look. */
+export function lookNow(): Look {
+  if (turnLook !== null) return turnLook;
+
+  const look = lookFromApp();
+
+  turnLook = look;
+  queueMicrotask(() => {
+    turnLook = null;
+  });
+
+  return look;
 }
 
 export const dithered = (): boolean => lookNow().dithered;
