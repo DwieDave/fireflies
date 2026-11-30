@@ -187,7 +187,7 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 | procs | needs none: the machine's processes; its tab defaults to "procs" | none |
 | file-tree | lists the home folder (main.ts `reroot(…, pr.path \|\| pr.folder \|\| home())`) | fall back to the shown space's folder, as scripts |
 | finder | "No folder: open a terminal in the project first" (main.ts) | the same fallback |
-| notifications | the overview needs `role` (nocturne passes it): `mod.open` can't open it | a default role when none is given, then a palette row |
+| notifications | fixed: mod.json's overlay gives `role: overview`; the palette's Window row opens it | none |
 | editor, markdown, preview | need a file (`path`): "no file given" | nothing: they open from a file (the files pane, a link) |
 
 
@@ -499,7 +499,9 @@ checks each row off in its report.
 | `main.ts:render` | rule ×1, fill ×2, box ×3, glyph ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()`, `glyph(text, plain)` |
 | `main.ts:selected` | lit ×1 | `lit()` |
 
-#### preview (109 lines of its own, 0 functions)
+#### preview (109 lines of its own, 0 functions): done
+
+Nothing of its own to draw: the pane is @fireflies/viewer's (defaults/lib), whose look is the library's.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
@@ -527,7 +529,19 @@ checks each row off in its report.
 | `toolbar.ts:drawLens` | rule ×2, fill ×2, box ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `toolbar.ts:drawToolbar` | title ×1, rule ×1, fill ×1, glyph ×2 | `titleBar()` / `heading()`, `rule()`, `fill()`, `glyph(text, plain)` |
 
-#### agent-graph (2302 lines of its own, 9 functions)
+#### agent-graph (2302 lines of its own, 9 functions): done
+
+Done on 2026-11-23: the checkers through `fill()`, the bars' edges through
+`rule()`, the stats group's line through `hairline()`, the chosen stats strip
+through `lit()`, a node's frame through `boxed()` (rounded, on `t.raised`, in
+the plain look), pips through `dot()`. Section names as written in the plain
+look (`pick`), the feed's line width by the look's font. The night sky is
+nocturne's only (`icon("stars", null)`): the plain look draws the graph on
+the pane's ground. Claude's mark on the session node stays its 1-bit art in
+both looks (the agent's identity, as notifications' logos). Nocturne's
+element tree is unchanged in twelve states (recorded at integrate,
+scripts/agent-graph-look.test.ts), but for the node menu's handlers and its
+`m` row in ? keys.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
@@ -541,7 +555,18 @@ checks each row off in its report.
 | `stats-view.ts:statsBody` | title ×1, hairline ×1, fill ×3 | `titleBar()` / `heading()`, `hairline()`, `fill()` |
 | `stats-view.ts:statsStrip` | title ×1, lit ×1, fill ×1 | `titleBar()` / `heading()`, `lit()`, `fill()` |
 
-#### notifications (3394 lines of its own, 23 functions)
+#### notifications (3394 lines of its own, 23 functions): done
+
+Done on 2026-11-23: every row below draws through the primitive named
+(fill, lit, boxed, frameBox, rule, dot, icon). An agent's logo stays its
+1-bit mark in both looks (it is the agent's identity, as the agent graph's
+nodes); the empty overview's fireflies art only in nocturne (`icon(art,
+null)`). Nocturne's element tree is unchanged (recorded in sixteen states,
+before and after: identical but for the overview's new `m menu` key row and
+zero radii); scripts/notifications-look.test.ts proves both looks. The
+overview opens without a role from `mod.open {"name": "notifications"}`
+(mod.json's overlay gives it `role: overview`) and from the palette's
+Window row. The shots are owed while scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
@@ -583,7 +608,15 @@ checks each row off in its report.
 | `strip.ts:stripView` | rule ×2, fill ×2, box ×2 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `tab-menu.ts:renderMenu` | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 
-#### git (8745 lines of its own, 28 functions)
+#### git (8745 lines of its own, 28 functions): done
+
+Done on 2026-11-22: every row below. Nocturne's element tree is unchanged
+(recorded whole in ten states, before and after: identical);
+scripts/git-look.test.ts proves both looks. The look is read once per draw
+(draw.ts `isDithered`, `byLook`, `mark`, `ageWidth`: look's `pick`,
+`glyph` and `textWidth` asked the app per call); the age column is the
+widest age measured in the plain font. The shots are owed while scratch apps
+are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |

@@ -3,18 +3,15 @@
 // and key bar it settles at. gpui stand-ins record each element's calls (its
 // height, opacity, size callbacks); a "frame" is a render, then the size
 // callbacks fired with the sizes the real layout reports. Its own process: it
-// stands in for "herdr".
+// stands in for "herdr" (notifications-host.ts).
 import { test, expect, mock, beforeEach } from "bun:test";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { newHost, notificationsHerdr, notificationsServices } from "./notifications-host.ts";
 
-let sharedState: Record<string, unknown> = {};
-let specs: any[] = [];
-let propsNow: any = { overlay: "o1", most: 580 };
-mock.module("herdr", () => ({
-  closeOverlay: () => null, openOverlay: (spec: any) => { specs.push(spec); return "o9"; }, run: () => null, nextCommand: () => new Promise(() => {}),
-  props: () => propsNow, settings: () => ({ zoom: 0.9 }), theme: () => theme,
-  shared: (k: string) => sharedState[k] ?? null, setShared: (k: string, v: unknown) => { sharedState[k] = v; return null; },
-  window: () => ({ platform: "macos" }), terminals: () => [], agents: () => [], hc: async () => ({ code: 1, stdout: "" }), exec: async () => ({ code: 1, stdout: "" }),
-}));
+const theme: any = new Proxy({}, { get: () => "#808080" });
+const host = newHost(theme);
+mock.module("herdr", () => notificationsHerdr(host));
 
 type Rec = { calls: Record<string, any[][]>; kids: any[] };
 function el(): any {
@@ -35,17 +32,18 @@ function el(): any {
   });
   return proxy;
 }
-mock.module("gpui-kit", () => ({ View: class {}, div: el, svg: el, image: el, PathBuilder: { fill: el }, Background: { checkerboard: el } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} }
-mock.module("gpui-base", () => ({ h_flex: el, v_flex: el, InputState: { new: () => new Input() }, Input: { new: el } }));
 (globalThis as any).window = { paint_path: el };
-const theme: any = new Proxy({}, { get: () => "#808080" });
+mock.module("gpui-kit", () => ({ View: class {}, div: el, svg: el, image: el, PathBuilder: { fill: el }, Background: { checkerboard: el } }));
+mock.module("gpui-base", () => ({ h_flex: el, v_flex: el, InputState: { new: () => new Input() }, Input: { new: el } }));
 
 const { default: Overview, EMPTY_H } = await import("../defaults/mods/notifications/overview.ts");
 const notif = await import("../defaults/mods/notifications/open.ts");
 const { ITEMS } = await import("../defaults/mods/notifications/engine.ts");
+const { settled } = await import("../defaults/mods/notifications/drive.ts");
+const { dialog } = await import("../defaults/mods/notifications/request.ts");
 
-const cx: any = { focus_handle: () => ({ focus() {}, is_focused: () => true }), spawn() {}, notify() {}, stop_propagation() {}, timer: { after() {}, every() {} } };
+const cx: any = { focus_handle: () => ({ focus() {}, is_focused: () => true }), spawn() {}, notify() {}, stop_propagation() {}, timer: { after() { return { cancel() {} }; }, every() {} } };
 
 /** Every recorded element under `e`, depth first. */
 const all = (e: any): Rec[] => (e?.rec ? [e.rec, ...e.rec.kids.flatMap(all)] : []);
@@ -90,11 +88,11 @@ const permission = {
   request: { ...PERM_REQUEST, type: "permission", tool: "Bash", line: "ls -la", options: [{ n: 1, label: "Yes", kind: "yes" }, { n: 2, label: "No", kind: "no" }], canAmend: true },
 };
 
-beforeEach(() => { sharedState = {}; specs = []; propsNow = { overlay: "o1", most: 580 }; });
+beforeEach(() => { host.shared = {}; host.opened.length = 0; host.props = { overlay: "o1", most: 580 }; });
 
 for (const [name, items] of [["with a request", [permission]], ["empty", []]] as const) {
   test(`overview ${name}: the first frame seen has the height and key bar it settles at`, () => {
-    sharedState[ITEMS] = items;
+    host.shared[ITEMS] = items;
     const v: any = new Overview();
     v.init({}, cx);
     const frames = [frame(v), frame(v), frame(v)];
@@ -112,11 +110,11 @@ for (const [name, items] of [["with a request", [permission]], ["empty", []]] as
 }
 
 test("overview: a request coming in while it's open changes its height, seen (no blank frame)", () => {
-  sharedState[ITEMS] = [];
+  host.shared[ITEMS] = [];
   const v: any = new Overview();
   v.init({}, cx);
   frame(v); const empty = frame(v);
-  sharedState[ITEMS] = [permission];
+  host.shared[ITEMS] = [permission];
   const next = [frame(v), frame(v)];
   expect(next.every((f) => f.seen)).toBe(true);
   expect(next[1].height).not.toBe(empty.height);
@@ -151,7 +149,7 @@ test("the overview's height: a small window's room below the strip, a laptop's m
 });
 
 test("the overview is taller than it was: with a request it fills the popup's most, whatever it shows", () => {
-  sharedState[ITEMS] = [permission];
+  host.shared[ITEMS] = [permission];
   const v: any = new Overview();
   v.init({}, cx);
   frame(v); frame(v);
@@ -167,12 +165,12 @@ for (const [how, press] of [["by a key: centered", null], ["by a click on the be
   for (const [name, items] of [["with a request", [permission]], ["empty", []]] as const) {
     test(`overview opened ${how}, ${name}: its first frame seen is the settled one`, () => {
       notif.noteWindow({ width: 1600, height: 1000 });
-      sharedState[ITEMS] = items;
+      host.shared[ITEMS] = items;
       notif.openOverview(null, press);
-      const spec = specs.at(-1);
+      const spec = host.opened.at(-1);
       if (press) expect(spec).toMatchObject({ kind: "popup", at: { x: expect.any(Number), y: expect.any(Number) } });
       else { expect(spec.kind).toBe("dialog"); expect(spec.at).toBeUndefined(); expect(spec.height).toBeUndefined(); }
-      propsNow = { overlay: "o9", ...spec.props };
+      host.props = { overlay: "o9", ...spec.props };
       const v: any = new Overview();
       v.init(spec.props, cx);
       const frames = [frame(v), frame(v), frame(v)];
@@ -190,9 +188,9 @@ for (const [how, press] of [["by a key: centered", null], ["by a click on the be
 // ---- empty: a center, not a sliver around its note
 
 test("the empty overview is EMPTY_H tall (a center's height, not its note's), never more than its room", () => {
-  sharedState[ITEMS] = [];
+  host.shared[ITEMS] = [];
   const settle = (most: number, keys = false) => {
-    propsNow = { overlay: "o1", most };
+    host.props = { overlay: "o1", most };
     const v: any = new Overview();
     v.init({}, cx);
     v.keysShown = keys;
@@ -211,9 +209,7 @@ test("the empty overview is EMPTY_H tall (a center's height, not its note's), ne
 
 // ---- answering: the driver waits for the dialog, not for any change on a busy screen
 
-test("drive settled(): a ticking status line isn't the key's effect; the dialog changing is", async () => {
-  const { settled } = await import("../defaults/mods/notifications/drive.ts");
-  const { dialog } = await import("../defaults/mods/notifications/request.ts");
+test("drive settled(): a ticking status line isn't the key's effect; the dialog changing is", () => {
   const rule = "─".repeat(80);
   const dlg = (label: string, foot: string) => [rule, " Bash command", " ls", " Do you want to proceed?", ` ❯ 1. ${label}`, "   2. No", "", ` ${foot}`].join("\n");
   const before = dlg("Yes", "Esc to cancel · Tab to amend");
@@ -221,11 +217,90 @@ test("drive settled(): a ticking status line isn't the key's effect; the dialog 
   // Three reads where only the status line ticks, then the note line drawn.
   const reads = [`${before}\n◐ 1`, `${before}\n◐ 2`, `${before}\n◐ 3`, `${after}\n◐ 4`, `${after}\n◐ 5`];
   let i = 0;
-  const read = async () => reads[Math.min(i++, reads.length - 1)];
-  const sleepy = { sleep: async () => {} };
-  const got = await settled(sleepy, "t1", `${before}\n◐ 0`, dialog, read);
-  expect(got).toContain("tell Claude what to do next");
-  // Compared whole (no dialog view), the first tick would have counted.
-  i = 0;
-  expect(await settled(sleepy, "t1", `${before}\n◐ 0`, undefined, read)).toBe(`${before}\n◐ 2`);
+  const read = () => Effect.sync(() => reads[Math.min(i++, reads.length - 1)] ?? null);
+  /** settled() on a clock the test moves past its longest wait. */
+  const settle = (view: ((s: string) => string) | undefined) => Effect.gen(function* () {
+    i = 0;
+    const f = yield* Effect.forkChild(settled("t1", `${before}\n◐ 0`, view, read));
+    yield* TestClock.adjust("5 seconds");
+    return yield* Fiber.join(f);
+  });
+  return Effect.runPromise(Effect.gen(function* () {
+    expect(yield* settle(dialog)).toContain("tell Claude what to do next");
+    // Compared whole (no dialog view), the first tick would have counted.
+    expect(yield* settle(undefined)).toBe(`${before}\n◐ 2`);
+  }).pipe(Effect.provide(notificationsServices({}).layer), Effect.provide(TestClock.layer())));
+});
+
+// ---- an entry's menu (entry-menu.ts): at the press on a right-click, under the entry for m
+
+/** The overview with `items`, drawn and measured, its parts at these window px (zoom 0.9). */
+function placed(items: readonly unknown[], where: Record<string, { x: number; y: number; width: number; height: number }>) {
+  host.shared[ITEMS] = items;
+  const v: any = new Overview();
+  v.init({}, cx);
+  frame(v); frame(v);
+  for (const e of all(v.render(cx))) {
+    const b = where[idOf(e)];
+    for (const [cb] of e.calls.on_bounds_change ?? []) if (b) cb(b, cx);
+  }
+  return v;
+}
+
+/** The open menu as drawn: its box's place, its rows' keys and labels. */
+function menuDrawn(v: any) {
+  const els = all(v.render(cx));
+  const box = els.find((e) => idOf(e) === "ov-menu");
+  if (!box) return null;
+  const rows = els.filter((e) => String(idOf(e)).startsWith("ov-mi-")).map((r) => all({ rec: r }).flatMap((e) => (e.calls.child ?? []).map(([c]: any[]) => c)).filter((c) => typeof c === "string"));
+  return { left: box.calls.left?.[0]?.[0], top: box.calls.top?.[0]?.[0], rows };
+}
+
+const AT = {
+  "notify-overview": { x: 90, y: 45, width: 900, height: 522 },
+  "notify-list": { x: 90, y: 45 + 34 * 0.9, width: 252, height: 400 },
+  "entry-t2:perm": { x: 90, y: 45 + 68 * 0.9, width: 252, height: 42 * 0.9 },
+};
+
+test("a right-click on an entry opens its menu at the press: its options, but…, peek, go to", () => {
+  const v = placed([permission], AT);
+  const entry = all(v.render(cx)).find((e) => idOf(e) === "entry-t2:perm")!;
+  const [, press] = entry.calls.on_mouse_down.find(([b]: any[]) => b === "right");
+  press({ position: { x: 90 + 180, y: 45 + 90 } }, cx);
+  const m = menuDrawn(v)!;
+  // The press in the overview (layout px): (180, 90) / 0.9 = (200, 100); the corner 2 px right of and below it.
+  expect([m.left, m.top]).toEqual([202, 102]);
+  expect(m.rows).toEqual([["1", "Yes"], ["2", "No"], ["⇥", "Yes, but…"], ["⇧⇥", "No, but…"], ["p", "Peek"], ["g", "Go to"]]);
+});
+
+test("m opens the selected entry's menu under it; escape closes it; a key runs its entry", () => {
+  const v = placed([permission], AT);
+  v.key({ key: "m", modifiers: {} }, cx);
+  const m = menuDrawn(v)!;
+  // Under the entry at its left edge: the entry at (0, 68) in the overview, 42 tall.
+  expect([m.left, m.top]).toEqual([8, 68 + 42]);
+  v.key({ key: "escape", modifiers: {} }, cx);
+  expect(menuDrawn(v)).toBeNull();
+  // The overlay stays open: escape closed the menu, not the overview.
+  expect(host.closed).toEqual([]);
+  v.key({ key: "m", modifiers: {} }, cx);
+  v.key({ key: "p", modifiers: {} }, cx);
+  expect(menuDrawn(v)).toBeNull();
+  expect(host.commands.at(-1)).toEqual(["terminal.peek", { terminal: "t2" }]);
+});
+
+test("m with the selected entry scrolled out of the list's sight: the menu in the middle", () => {
+  const v = placed([permission], { ...AT, "entry-t2:perm": { x: 90, y: 45 + 500, width: 252, height: 42 * 0.9 } });
+  v.key({ key: "m", modifiers: {} }, cx);
+  const m = menuDrawn(v)!;
+  // The overview is 1000 x 580 layout px, the menu 180 wide: the middle, 2.4 down.
+  expect(m.left).toBe(Math.round((1000 - 180) / 2));
+  expect(m.top).toBeGreaterThan(100);
+});
+
+test("an error's menu offers to put it away (x), and nothing it can't do", () => {
+  const error = { ...ITEM, id: "t3:err", type: "other", status: "error", address: "t3", name: "codex", logo: "codex", since: Date.now() };
+  const v = placed([error], { ...AT, "entry-t3:err": AT["entry-t2:perm"] });
+  v.key({ key: "m", modifiers: {} }, cx);
+  expect(menuDrawn(v)!.rows).toEqual([["p", "Peek"], ["g", "Go to"], ["x", "Put away"]]);
 });
