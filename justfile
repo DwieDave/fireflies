@@ -209,6 +209,8 @@ test:
     bun test scripts/editor-images.test.ts
     # The editor's look by layout: nocturne's element trees in 44 states as recorded before the plain look (editor-look.nocturne.json); main's without a 1 px checker.
     bun test scripts/editor-look.test.ts
+    # The editor on a phone (docs/touch-mods.md): the desktop's trees in both looks pinned (editor-touch.desktop.json), the sheet at 393x852 in both looks, its bar, chips, sheets and ⋯, every key's command given a place (mocks herdr).
+    bun test scripts/editor-touch.test.ts
     # The scratchpad's note per repository and worktree (git faked), its index, autosave timing and the flush on close.
     bun test scripts/nocturne-scratchpad.test.ts
     # Opening the scratchpad from the palette, the + new menu's tile and its command: only the sidebar's copy awaits git; failures toast; copying its path.
