@@ -15,7 +15,7 @@
 // (sky.ts's command loop calls toastKey).
 
 import { div, svg, image } from "gpui-kit";
-import type { Element } from "gpui-kit";
+import type { Element, Color } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, setShared } from "herdr";
@@ -27,6 +27,8 @@ import { StoredCommandSchema, commandOf, storedCommand, argsOf } from "./schemas
 import type { Command } from "./schemas.ts";
 import { readNow, writeNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
+import { dithered, dot } from "@fireflies/look";
+import type { Theme } from "herdr";
 
 // The level's theme color: the same words the fireflies use for status.
 const COLOR: ReadonlyMap<string, "blocked" | "working" | "done" | "accent"> = new Map([["error", "blocked"], ["warning", "working"], ["success", "done"], ["info", "accent"]]);
@@ -130,6 +132,33 @@ function request(p: Pick<ToastProps, "action">): Item | null {
   return Option.getOrNull(Arr.findFirst(readNow(ITEMS, []), (x) => x.address === terminal && x.type !== "other"));
 }
 
+/** What a toast says, as its render worked it out. */
+interface Said {
+  readonly color: Color;
+  readonly urgent: boolean;
+  readonly fit: boolean;
+  readonly title: string;
+  readonly line: string;
+}
+
+/** A toast in a plain layout: upstream's rounded popover, the level's dot (or the
+ *  notification's own icon) before the words, no stripe and no horizon. */
+function plainToast(t: Theme, p: ToastProps, s: Said): Element {
+  const text = (value: string) => (s.fit ? div().child(value) : div().truncate().child(Str.split(value, "\n")[0]));
+  const mark = p.icon != null && p.icon !== "" ? image(p.icon).size(16).flex_none() : dot(s.color, 8);
+
+  const box = h_flex().id("nocturne-toast").relative().bg(t.popover).border(1).border_color(t.input).rounded(8).overflow_hidden().cursor_pointer()
+    .on_click(() => act(p));
+
+  const row = h_flex().relative().flex_1().min_w(0).px(14).gap(12).items_center().hover((x) => x.bg(t.hover));
+  const words = v_flex().flex_1().min_w(0).gap(3).child(text(s.title).text_size(12.5).font_semibold().text_color(s.urgent ? s.color : t.foreground));
+
+  return (s.fit ? box.w_full().min_h(70).flex_none() : box.size_full())
+    .child((s.fit ? row.py(12).min_h(68) : row.h_full())
+      .child(div().w(16).flex_none().flex().items_center().justify_center().child(mark))
+      .child(s.line !== "" ? words.child(text(s.line).text_size(12).text_color(t.muted)) : words));
+}
+
 export default class Toast {
   init(raw: Props | undefined): void {
     const overlay = isToastProps(raw) ? raw.overlay : undefined;
@@ -162,6 +191,8 @@ export default class Toast {
     // Sized to its text (fitHeight): every line shows; else one line each, cut off.
     const fit = p.fitHeight === true;
     const text = (value: string) => (fit ? div().child(value) : div().truncate().child(Str.split(value, "\n")[0]));
+
+    if (!dithered()) return plainToast(t, p, { color, urgent, fit, title: ask?.title ?? p.title ?? "", line: line ?? "" });
 
     return h_flex().id("nocturne-toast").relative().bg(t.background).border(1).border_color(edge(t))
       .when(fit, (el) => el.w_full().min_h(70).flex_none().pl(6))

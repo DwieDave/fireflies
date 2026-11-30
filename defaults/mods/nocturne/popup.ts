@@ -23,6 +23,7 @@ import type { Theme } from "herdr";
 import { dither, eyebrow } from "./kit.ts";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, Schema } from "effect";
+import { dithered, lit, menuBox, rule } from "@fireflies/look";
 
 export const ROW = 26;
 
@@ -223,7 +224,8 @@ export class Popup {
     const row = (x: PopupItem, i: number): Element => {
       if ("section" in x) return div().id(`pm-sec-${i}`).px(12).pt(10).pb(3).flex_none().child(eyebrow(t, x.section));
 
-      if ("rule" in x) return div().id(`pm-rule-${i}`).mx(12).my(4).h(2).flex_none().relative().child(dither(edge(t), 1));
+      // A divider: nocturne's dithered 2 px strip, or upstream's 1 px line (the same room either way).
+      if ("rule" in x) return dithered() ? div().id(`pm-rule-${i}`).mx(12).my(4).h(2).flex_none().relative().child(dither(edge(t), 1)) : div().id(`pm-rule-${i}`).mx(12).my(4).py(0.5).h(2).flex_none().child(div().h(1).bg(t.border));
 
       if ("note" in x) return div().id(`pm-note-${i}`).px(12).h(ROW).flex().items_center().text_size(11).text_color(t.dim).child(x.note);
 
@@ -241,9 +243,7 @@ export class Popup {
           this.pick(x);
           cx.notify();
         })
-        .when(on, (el) => el
-          .child(dither(edge(t), 1))
-          .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+        .when(on, (el) => lit(t, el, true))
         .child(div().relative().w(14).flex_none().flex().items_center().justify_center().child(x.mark ?? div()))
         .child(div().relative().flex_1().min_w(0).truncate().child(x.name))
         .child(div().relative().flex_none().text_size(11).text_color(on && x.off !== true ? t.accent : t.dim).child(x.hint ?? ""))
@@ -263,7 +263,7 @@ export class Popup {
         .child(svg("mods/workspace-chrome/chevron-left.svg").size(14).flex_none().text_color(t.accent)))
       .child(div().relative().flex_1().min_w(0).truncate().child(level.title))
       .child(div().relative().flex_none().text_size(11).text_color(t.dim).child("esc"))
-      .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1))) : null;
+      .child(rule(t, "bottom")) : null;
 
     const handle = this.handle;
 
@@ -271,7 +271,10 @@ export class Popup {
     // to its content, up to its `height`, which popupHeight makes the tallest
     // level's): said outright, since a column whose list grows to fill it
     // doesn't follow its content when the rows change.
-    return v_flex().id("nocturne-popup").w_full().when(level == null, (el) => el.size_full()).when(Boolean(level), (el) => el.h(levelHeight(items, level?.title))).bg(t.background).border(1).border_color(edge(t)).py(4)
+    const sized = v_flex().id("nocturne-popup").w_full().when(level == null, (el) => el.size_full()).when(Boolean(level), (el) => el.h(levelHeight(items, level?.title)));
+
+    // Nocturne's square box on the background, or upstream's rounded popover.
+    return (dithered() ? sized.bg(t.background).border(1).border_color(edge(t)) : menuBox(t, sized)).py(4)
       .when(Boolean(handle), (el) => (handle != null ? el.track_focus(handle) : el))
       .on_key_down((e: KeyEvent, cx: Context) => {
         if (!this.key(e, live, items)) return;
@@ -284,7 +287,7 @@ export class Popup {
         .child(div().text_size(11).text_color(t.foreground).child(title ?? ""))
         .child(div().flex_1())
         .child(div().text_size(11).text_color(t.dim).child(hint ?? ""))
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1)))))
+        .child(rule(t, "bottom"))))
       .child(v_flex().id("pm-list").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).children(Arr.map(items, row)));
   }
 }
