@@ -35,6 +35,7 @@ import { enter } from "./mdedit.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import type { Rendered } from "./rendered.ts";
 import { Array as Arr, Match, Option, String as Str } from "effect";
+import { pick } from "@fireflies/look";
 
 type Pos = EditorPosition;
 
@@ -622,12 +623,16 @@ export function clickUnit(v: Rendered, clicked: Unit, cx: Context, end = false):
   v.host.notify(cx);
 }
 
+/** A list item's indent a level (px): a character of the font its marks are drawn in (Nocturne's
+ *  Departure Mono is 7 px at 11; a plain layout's proportional sans about 6). */
+export const indentStep = (): number => pick(7, 6);
+
 /** Where in its text a press on a drawn unit was (an estimate: the drawn unit's rows as its
  *  lines wrap at its width, a character as wide as the block editor's). */
 function pressedAt(v: Rendered, u: Unit, ls: readonly string[], press: { readonly x: number; readonly y: number; readonly w: number }): Pos {
   // A list item's text starts right of its mark.
   const inset = Match.value(u).pipe(
-    Match.when({ kind: "item" }, (item) => 26 + item.indent * 7),
+    Match.when({ kind: "item" }, (item) => 26 + item.indent * indentStep()),
     Match.when({ kind: "quote" }, () => 14),
     Match.orElse(() => 0),
   );

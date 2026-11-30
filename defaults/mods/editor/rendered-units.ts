@@ -12,7 +12,8 @@ import type { ItemParts, Unit } from "./live.ts";
 import { itemParts, quoteBody } from "./live.ts";
 import { markdown, CALLOUTS, imagesAsLinks, fenced } from "@fireflies/markdown";
 import type { Rendered, Row, ViewOptions } from "./rendered.ts";
-import { addAfter } from "./rendered-keys.ts";
+import { addAfter, indentStep } from "./rendered-keys.ts";
+import { boxed, dithered, hairline } from "@fireflies/look";
 import { edge } from "@fireflies/tones";
 import { Array as Arr, String as Str } from "effect";
 import { replaceWith } from "@fireflies/kit";
@@ -94,9 +95,9 @@ export function addView(v: Rendered, o: ViewOptions, after: Unit | null): Elemen
       cx.stop_propagation();
       addAfter(v, after, cx);
     })
-    .child(div().relative().size(14).flex_none().border(1).border_color(t.muted).flex().items_center().justify_center().child(svg(PLUS).size(10).text_color(t.accent)))
+    .child(boxed(t, div().relative().size(14).flex_none(), t.muted).flex().items_center().justify_center().child(svg(PLUS).size(10).text_color(t.accent)))
     .child(div().flex_none().text_size(11.5).child("add a block"))
-    .child(div().relative().flex_1().h(1).opacity(0.5).child(v.host.dither(t.muted)))
+    .child(dithered() ? div().relative().flex_1().h(1).opacity(0.5).child(v.host.dither(t.muted)) : hairline(t))
     .child(div().flex_none().text_size(10.5).child("or enter at a block's end"));
 }
 
@@ -144,7 +145,7 @@ function imagesView(v: Rendered, u: Extract<Unit, { kind: "image" }>, id: string
           .items_center()
           .child(div().absolute().inset_0().opacity(0.12).child(v.host.dither(color)))
           .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(color))
-          .child(div().relative().size(10).flex_none().border(1).border_color(color))
+          .child(boxed(t, div().relative().size(10).flex_none(), color))
           .child(
             v_flex()
               .relative()
@@ -260,7 +261,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
 
   if (u.kind === "image") return imagesView(v, u, id, o, md);
 
-  if (u.kind === "rule") return div().relative().h(13).flex().items_center().child(div().relative().w_full().h(1).opacity(0.6).child(v.host.dither(t.muted)));
+  if (u.kind === "rule") return div().relative().h(13).flex().items_center().child(dithered() ? div().relative().w_full().h(1).opacity(0.6).child(v.host.dither(t.muted)) : div().w_full().h(1).bg(t.border));
 
   if (u.kind === "ref") return div().text_color(t.dim).font_family(v.host.font).text_size(11.5).child(src);
 
@@ -279,14 +280,7 @@ function itemBody(v: Rendered, u: Extract<Unit, { kind: "item" }>, p: ItemParts,
   const { t } = o;
 
   const mark = u.task
-    ? div()
-        .id(`${id}-box`)
-        .relative()
-        .size(12)
-        .mt(4)
-        .flex_none()
-        .border(1)
-        .border_color(u.checked ? t.accent : t.muted)
+    ? boxed(t, div().id(`${id}-box`).relative().size(12).mt(4).flex_none(), u.checked ? t.accent : t.muted)
         .cursor_pointer()
         .hover((s) => s.border_color(t.foreground))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -304,7 +298,7 @@ function itemBody(v: Rendered, u: Extract<Unit, { kind: "item" }>, p: ItemParts,
   return h_flex()
     .gap(8)
     .items_start()
-    .pl(u.indent * 7)
+    .pl(u.indent * indentStep())
     .child(mark)
     .child(
       div()
@@ -338,7 +332,7 @@ function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o
         .relative()
         .gap(8)
         .items_center()
-        .child(div().relative().size(8).flex_none().border(1).border_color(color).child(v.host.dither(color)))
+        .child(boxed(t, div().relative().size(8).flex_none(), color).child(v.host.dither(color)))
         .child(
           div()
             .text_size(size - 1)

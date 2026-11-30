@@ -12,6 +12,7 @@ import { rowStarts } from "./live.ts";
 import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addView, emptyView, kindsView, unitView, ADD_H, KINDS_H } from "./rendered-units.ts";
 import { edge } from "@fireflies/tones";
+import { dithered } from "@fireflies/look";
 import { isGoClick, linkAt } from "./cmd-click.ts";
 import { Array as Arr, Option, String as Str } from "effect";
 
@@ -190,7 +191,7 @@ function scrollbar(v: Rendered, o: ViewOptions, total: number): Element {
     .w(3)
     .top(Math.round((v.scrollY / max) * v.viewH * (1 - frac)))
     .h(Math.max(16, Math.round(v.viewH * frac)))
-    .child(v.host.dither(o.focused ? o.t.accent : o.t.muted));
+    .child(dithered() ? v.host.dither(o.focused ? o.t.accent : o.t.muted) : div().size_full().rounded(2).bg(o.focused ? o.t.accent : o.t.muted));
 }
 
 /** The view: the column of rows (only those near the view drawn), scrolled by the wheel. */

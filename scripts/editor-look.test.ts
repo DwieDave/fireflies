@@ -224,3 +224,36 @@ test("nocturne: every state draws as before the plain look (the element trees re
   const before: Record<string, string> = JSON.parse(readFileSync(RECORDED, "utf8"));
   for (const name of Object.keys(STATES)) expect([name, hash(now[name])]).toEqual([name, before[name]]);
 })));
+
+/** Every element of a tree, with its kind, calls and text. */
+const elements = (tree: any): any[] => (tree !== null && typeof tree === "object" && "nodes" in tree ? [tree, ...tree.nodes.flatMap(elements)] : []);
+const callsOf = (el: any): [string, any[]][] => el.calls.map((c: string) => JSON.parse(c));
+const has = (el: any, key: string, ...args: unknown[]) => callsOf(el).some(([k, a]) => k === key && args.every((x, i) => JSON.stringify(a[i]) === JSON.stringify(x)));
+
+test("main: no dithered checker anywhere and no Nocturne art; rows lit in the theme's selected tone, boxes rounded, menus popovers", () => run(Effect.gen(function* () {
+  use("main");
+  yield* settle;
+  const trees = yield* drawAll();
+  for (const [name, tree] of Object.entries(trees)) {
+    const all = elements(tree);
+    // A checker only where it's a picture's transparency (a cell over 2 px).
+    const checkers = all.filter((e) => e.kind === "paint_path" && (e.arg?.checker?.[1] ?? 0) <= 4);
+    expect([name, checkers.length]).toEqual([name, 0]);
+    expect([name, all.filter((e) => e.kind === "svg" && String(e.arg).startsWith("mods/nocturne/art/")).map((e) => e.arg)]).toEqual([name, []]);
+  }
+  // The shown tab: the selected tone, no dithered band.
+  const tab = elements(trees.tabs).find((e) => has(e, "id", "editor-tab-2"));
+  expect(has(tab, "bg", theme.selected)).toBe(true);
+  // The tab menu: upstream's popover, rounded, with its shadow; its chosen row lit.
+  const menu = elements(trees.tabMenu).find((e) => has(e, "id", "editor-tab-menu"));
+  expect([has(menu, "bg", theme.popover), has(menu, "rounded", 8), has(menu, "shadow_lg")]).toEqual([true, true, true]);
+  expect(elements(menu).some((e) => has(e, "bg", theme.selected) && has(e, "rounded", 6))).toBe(true);
+  // The unsaved mark and the problems' squares: rounded boxes.
+  expect(has(elements(trees.dirty).find((e) => has(e, "id", "bar-mark")), "rounded", 5)).toBe(true);
+  // An empty page: no moon.
+  expect(elements(trees.error).some((e) => e.kind === "svg" && has(e, "w", 44))).toBe(false);
+  // Find's previous / next: line icons.
+  expect(elements(trees.find).filter((e) => e.kind === "svg" && String(e.arg).startsWith("mods/nocturne/")).map((e) => e.arg)).toEqual(["mods/nocturne/plain/chevron-up.svg", "mods/nocturne/plain/chevron-down.svg"]);
+  // A bar's edge: a 1 px line in the border tone.
+  expect(elements(trees.text).some((e) => has(e, "h", 1) && has(e, "bg", theme.border))).toBe(true);
+})));

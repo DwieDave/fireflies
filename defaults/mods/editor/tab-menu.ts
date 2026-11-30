@@ -14,7 +14,7 @@ import type { Doc } from "./pane-kit.ts";
 import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { BAR, focusOn, stop, zoom } from "./pane-kit.ts";
-import { fill } from "@fireflies/look";
+import { boxed, dithered, fill, lit, menuBox } from "@fireflies/look";
 import { closeCard } from "./card.ts";
 import { focusText } from "./md-pane.ts";
 import { closeTab, moveTab, otherEditor, popIn, popOut, select } from "./pane-tabs.ts";
@@ -132,7 +132,7 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
       .gap(10)
       .items_center()
       .text_color(i === m.at ? t.foreground : t.muted)
-      .when(i === m.at, (el) => el.child(div().absolute().inset_0().opacity(0.6).child(fill(edge(t), 1))).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+      .when(i === m.at, (el) => (dithered() ? el.child(div().absolute().inset_0().opacity(0.6).child(fill(edge(t), 1))).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)) : lit(t, el, true)))
       .hover((s) => s.text_color(t.foreground))
       .on_mouse_move(() => {
         if (m.at !== i) m.at = i;
@@ -144,11 +144,12 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
       .child(div().relative().w(14).flex_none().text_color(t.accent).child(it.key))
       .child(div().relative().flex_1().child(it.label));
 
-  return focusOn(div().id("editor-tab-menu").absolute().top(y).left(x).w(MENU_W).py(4).bg(t.background).border(1).border_color(t.accent), ed.menuHandle)
+  return focusOn(menuBox(t, div().id("editor-tab-menu").absolute().top(y).left(x).w(MENU_W).py(4)), ed.menuHandle)
     .on_key_down((e, cx) => tabMenuKeyDown(ed, e, cx))
     .on_mouse_down("left", stop)
-    .child(div().absolute().left(4).right(-4).top(4).bottom(-4).child(fill(edge(t), 1)))
-    .child(div().absolute().inset_0().bg(t.background))
+    // Nocturne's dithered drop shadow under the box (its ground covers the shadow's inner part); a plain layout's popover shadow.
+    .when(dithered(), (el) => el.child(div().absolute().left(4).right(-4).top(4).bottom(-4).child(fill(edge(t), 1))).child(div().absolute().inset_0().bg(t.background)))
+    .when(!dithered(), (el) => el.shadow_lg())
     .children(Arr.map(m.items, row));
 }
 
@@ -228,8 +229,7 @@ export function dropZone(ed: EditorPane, t: Theme): Element {
     .right(8)
     .top(ed.stripH() + 6)
     .bottom(8)
-    .border(1)
-    .border_color(t.accent)
+    .map((el) => boxed(t, el, t.accent))
     .child(div().absolute().inset_0().opacity(0.18).child(fill(t.accent, 1)))
     .child(
       v_flex()
