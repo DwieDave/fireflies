@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   tone, pollEvery, FAST, SLOW, parseHeaders, needsFromWorkflow, jobColumns, jobParents, splitLog, logLine, duration, ago, checkRows, rollupTone,
 } from "../defaults/mods/github/model.ts";
@@ -181,10 +182,10 @@ test("splits a job's log into its steps by markers and time", () => {
 // A real job (renamed, trimmed): composite actions (`uses: ./.github/actions/…`) with
 // names of their own, steps 5 to 8 starting in the same second. Each composite's
 // inner `Run` groups sit between ##[start-action] and ##[end-action].
-test("a job with composite actions: each step holds its own command and output", async () => {
+test("a job with composite actions: each step holds its own command and output", () => {
   const dir = `${import.meta.dir}/fixtures/github`;
-  const steps = await Bun.file(`${dir}/composite-steps.json`).json();
-  const m = splitLog(await Bun.file(`${dir}/composite-steps.log`).text(), steps);
+  const steps = JSON.parse(readFileSync(`${dir}/composite-steps.json`, "utf8"));
+  const m = splitLog(readFileSync(`${dir}/composite-steps.log`, "utf8"), steps);
   const shown = (n: number) => (m.get(n) ?? []).flatMap((l) => logLine(l) ?? []).map((l) => l.text);
 
   // A run: step that failed: its own script, its output and the error, nothing else.

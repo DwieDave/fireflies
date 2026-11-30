@@ -234,12 +234,13 @@ export class PrForm {
     return pushPlan({ remote: this.remote, head, onRemote: s.onRemote, ahead: tracking ? b.ahead : 0, tracking });
   }
 
-  /** The push toggle goes right after draft, in the options (the side panel says why it's there). */
+  /** The push toggle goes right after draft, in the options (the side panel says why it's there); one already shown keeps its value. */
   syncPush(): void {
     const plan = this.plan();
     const list = Arr.filter(this.form.fields, (f) => f.id !== "push");
+    const value = flagIn(this.form.values(), "push") || Option.isNone(Arr.findFirst(this.form.fields, (f) => f.id === "push"));
 
-    if (plan !== null) list.splice(Option.getOrElse(Arr.findFirstIndex(list, (f) => f.id === "draft"), () => -1) + 1, 0, { id: "push", label: "push first", kind: "toggle", value: true, note: shellLine("git", plan.args), hint: plan.why });
+    if (plan !== null) list.splice(Option.getOrElse(Arr.findFirstIndex(list, (f) => f.id === "draft"), () => -1) + 1, 0, { id: "push", label: "push first", kind: "toggle", value, note: shellLine("git", plan.args), hint: plan.why });
 
     this.form.setFields(list);
   }
