@@ -60,6 +60,8 @@ export interface EditorHost {
   readonly notes: [string, any][];
   readonly requests: [string, any, string | null][];
   readonly released: number[];
+  /** Each wait for a server's next message, by its id (one listener per server). */
+  readonly listens: number[];
   /** Notifications and releases in the order they came: [method, the document's uri] or ["release", id]. */
   readonly lspLog: [string, unknown][];
   /** What a write waits for before it lands (a slow disk: a Deferred's await); none by default. */
@@ -84,7 +86,7 @@ export const newHost = (): EditorHost => ({
   files: new Map(), machines: new Map(), unwatchable: new Set(),
   writeHold: Effect.void, exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
   languageOf: (p) => LANGS.find(([re]) => re.test(p))?.[1] ?? null, highlight: () => [],
-  notes: [], requests: [], released: [], lspLog: [], writes: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
+  notes: [], requests: [], released: [], listens: [], lspLog: [], writes: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
@@ -99,7 +101,7 @@ export function resetHost(host: EditorHost): void {
 
   host.unwatchable.clear();
 
-  for (const list of [host.notes, host.requests, host.released, host.lspLog, host.writes, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
+  for (const list of [host.notes, host.requests, host.released, host.listens, host.lspLog, host.writes, host.execs, host.ran, host.opened, host.closed, host.unsaved, host.toasts]) list.length = 0;
 }
 
 /** The pane's command queue: what `run("editor.<c>")` sends it. */
@@ -197,7 +199,7 @@ export function editorServices(host: EditorHost, lsp: typeof LspModule) {
       return replied(host.lspAnswer(method, params, key));
     }),
     notify: (_id, method, params: any) => Effect.sync(() => { host.notes.push([method, params]); host.lspLog.push([method, params?.textDocument?.uri]); }),
-    next: (id) => Queue.take(messagesOf(id)),
+    next: (id) => Effect.suspend(() => { host.listens.push(id); return Queue.take(messagesOf(id)); }),
     release: (id) => Effect.sync(() => { host.released.push(id); host.lspLog.push(["release", id]); }),
   }));
 

@@ -7,7 +7,9 @@
 // Markdown viewer sending files as tabs, one server listener for every tab,
 // and vim's gt / :bn / :bd. A whole pane is built through init with herdr and
 // gpui stand-ins (mock.module is process-wide: this file runs alone).
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Effect } from "effect";
+import { editorHerdr, editorServices, filesView, hostContext, newHost, resetHost, serverSays, settle as turnsOver } from "./editor-host.ts";
 import { readFileSync } from "node:fs";
 
 class El {
@@ -32,41 +34,11 @@ const byId = (root: any, id: string) => all(root).find((x) => x.calls?.id?.[0]?.
 const click = (el: any) => el.calls.on_click[0][0]({}, cx());
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
-// ---- herdr: files on disk, shared state, panes, a language server the tests drive
-let disk: Record<string, string> = {};
-let zoomNow = 1;
-let sharedNow: Record<string, any> = {};
+// ---- herdr and the pane's services: editor-host.ts' stand-ins
 let storage: Record<string, string> = {};
-let propsNow: any = {};
-let paneList: any[] = [];
-let spaceList: any[] = [];
-let focusedPane: string | null = null;
-const ran: any[] = [];
-const notes: any[] = [];
-const released: number[] = [];
-const unsaved: any[] = [];
-let starts = 0;
-let answer: (method: string, params: any) => any = () => null;
-let queue: any[] = [];
-let wake: ((m: any) => void) | null = null;
-const listens: number[] = [];
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: zoomNow, editor: {} }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => propsNow, theme: () => theme, run: (name: string, args?: any) => { ran.push(args === undefined ? [name] : [name, args]); return null; },
-  keys: () => [], panes: () => paneList, spaces: () => spaceList, focused: () => (focusedPane ? { pane: focusedPane } : null),
-  shared: (k: string) => sharedNow[k] ?? null, setShared: (k: string, v: any) => { sharedNow[k] = v; },
-  readTextFile: async (p: string) => disk[p] ?? null, writeTextFile: async (p: string, text: string) => { disk[p] = text; }, watchFolder: () => new Promise(() => {}),
-  nextCommand: () => new Promise(() => {}),
-  // The environment and lookups answer at once: rust-analyzer is on PATH.
-  exec: async (cmd: string, args: string[]) => (cmd === "sh" && /command -v|which/.test(args.join(" ")) ? { code: 0, stdout: "/bin/rust-analyzer\n", stderr: "" } : { code: 1, stdout: "", stderr: "" }),
-  languageOf: (p: string) => (/\.rs$/.test(p) ? "rust" : /\.md$/.test(p) ? "markdown" : null),
-  highlight: () => [], lspStart: async () => { starts++; return { id: 7, capabilities: { textDocumentSync: 2 } }; },
-  lspNotify: (id: number, method: string, params: any) => { notes.push([method, params?.textDocument?.uri, id]); },
-  lspRequest: async (_id: number, method: string, params: any) => answer(method, params),
-  lspNextMessage: (id: number) => { listens.push(id); return queue.length ? Promise.resolve(queue.shift()) : new Promise((r) => { wake = r; }); },
-  lspRelease: (id: number) => { released.push(id); }, setUnsaved: (n: any) => { unsaved.push(n); }, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: {} };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: (src: string) => Object.assign(new El(), { src }), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 /** gpui-base's EditorState: its text, caret, undo stack (count), handlers. */
@@ -93,44 +65,73 @@ mock.module("gpui-base", () => ({
 (globalThis as any).localStorage = { getItem: (k: string) => storage[k] ?? null, setItem: (k: string, v: string) => { storage[k] = String(v); } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
-const { runtime: editorRuntime } = await import("../defaults/mods/editor/fx.ts");
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const disk = filesView(host);
+const sharedNow: Record<string, any> = host.shared;
+const ran: any[] = host.ran;
+const released = host.released;
+const unsaved = host.unsaved;
+const listens = host.listens;
+/** What the pane told the servers, in order: [method, the document's uri]. */
+const notes: any[] = host.lspLog;
+const clip: string[] = [];
+let starts = 0;
+let answer: (method: string, params: any) => any = () => null;
+const { cx: hostCx, tick: fireTimers, reset } = hostContext({
+  write_to_clipboard(t: string) { clip.push(t); },
+  // A nested view (the drawn tabs' viewer): its class and the props it was given.
+  new: (C: any, props: any) => ({ C, props, set_props(p: any) { this.props = p; } }),
+});
+function cx(): any {
+  return { ...hostCx, notified: 0, notify() { this.notified++; } };
+}
+const tick = () => { fireTimers(); };
+const flush = turnsOver;
+
+/** Every pane a test opened: closed at its end. */
+const open: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* turnsOver;
+})));
 const tabs = await import("../defaults/mods/editor/tabs.ts");
+const { copiesOf } = await import("./mod-source.ts");
+const { default: Markdown } = await import("../defaults/mods/markdown/main.ts");
+/** herdr as a mod sees it (the routes take it as their argument). */
+const herdr = editorHerdr(host, theme);
 const route = await import("@fireflies/editor-route");
 const icons = await import("@fireflies/viewer/file-icons");
 const { createVim, feed } = await import("../defaults/mods/editor/vim.ts");
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    notified: 0, stop_propagation() {}, notify() { this.notified++; },
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => true }),
-    read_from_clipboard: () => null, write_to_clipboard(t: string) { clip.push(t); },
-    // A nested view (the drawn tabs' viewer): its class and the props it was given.
-    new: (C: any, props: any) => ({ C, props, set_props(p: any) { this.props = p; } }),
-  };
-}
-const clip: string[] = [];
-const tick = () => { const due = later; later = []; for (const [, fn] of due) fn(cx()); };
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
-async function pane(path = "/p/src/a.rs", more: any = {}): Promise<any> {
-  later = [];
-  propsNow = { path, slot: "s1", ...more };
-  paneList = [{ pane: "p1", tab: "t1", mod: "editor", props: propsNow }];
+const pane = (path = "/p/src/a.rs", more: any = {}) => Effect.gen(function* () {
+  reset();
+  host.props = { path, slot: "s1", ...more };
+  host.panes = [{ pane: "p1", tab: "t1", mod: "editor", props: host.props }];
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
+  yield* flush;
   tick();
-  await flush();
+  yield* flush;
   return p;
-}
+});
 const key = (k: string, mods: any = {}) => ({ key: k, key_char: k.length === 1 ? k : null, keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 beforeEach(() => {
-  disk = { "/p/src/a.rs": "fn a() {}\n", "/p/src/b.rs": "fn b() {}\n", "/p/lib/b.rs": "fn lib_b() {}\n", "/p/docs/n.md": "# N\n" };
-  zoomNow = 1; sharedNow = {}; storage = {}; ran.length = 0; notes.length = 0; released.length = 0; unsaved.length = 0; starts = 0; queue = []; wake = null; listens.length = 0;
-  spaceList = [{ active: true, tabs: [{ id: "t1", active: true }] }]; focusedPane = null; eds.length = 0;
+  resetHost(host);
+  host.settings = { zoom: 1, editor: {} };
+  for (const [path, text] of Object.entries({ "/p/src/a.rs": "fn a() {}\n", "/p/src/b.rs": "fn b() {}\n", "/p/lib/b.rs": "fn lib_b() {}\n", "/p/docs/n.md": "# N\n" })) host.files.set(path, text);
+  // The environment and lookups answer at once: rust-analyzer is on PATH.
+  host.exec = (cmd, args) => (cmd === "sh" && /command -v|which/.test(args.join(" ")) ? { code: 0, stdout: "/bin/rust-analyzer\n", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+  host.lspStart = () => { starts++; return { id: 7, capabilities: { textDocumentSync: 2 } }; };
+  answer = () => null;
+  host.lspAnswer = (method, params) => answer(method, params);
+  storage = {}; starts = 0; clip.length = 0;
+  host.spaces = [{ active: true, tabs: [{ id: "t1", active: true }] }]; eds.length = 0;
 });
 
 // ---- the tab model (tabs.ts)
@@ -177,15 +178,15 @@ test("model: two tabs of the same name show the folder that tells them apart; lo
 
 // ---- one pane, several files
 
-test("open, switch, keep: each tab has its own text, undo, caret and unsaved changes; the strip shows them", async () => {
-  const p = await pane();
+test("open, switch, keep: each tab has its own text, undo, caret and unsaved changes; the strip shows them", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   expect(p.docs.length).toBe(1);
   const a = p.editor;
   expect(a.value()).toBe("fn a() {}\n");
   a.type("// edited");
   a.set_cursor(0, 4);
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   expect(p.docs.map((d: any) => d.path)).toEqual(["/p/src/a.rs", "/p/src/b.rs"]);
   expect(p.path).toBe("/p/src/b.rs");
   expect(p.editor).not.toBe(a);
@@ -206,23 +207,23 @@ test("open, switch, keep: each tab has its own text, undo, caret and unsaved cha
   // Kept for a restart and noted for the files pane, the picker and the app.
   expect(JSON.parse(storage.tabs)).toEqual({ paths: ["/p/src/a.rs", "/p/src/b.rs"], active: 1 });
   expect(sharedNow["editor.paths"].s1).toEqual(["/p/src/a.rs", "/p/src/b.rs"]);
-});
+})));
 
-test("a file already open shows its tab (at the line asked for), no second tab", async () => {
-  const p = await pane();
+test("a file already open shows its tab (at the line asked for), no second tab", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   p.openFile("/p/src/a.rs", cx(), { line: 3, col: 2 });
   expect(p.docs.length).toBe(2);
   expect(p.path).toBe("/p/src/a.rs");
   expect(p.editor.cursor()).toEqual({ line: 2, col: 1 });
-});
+})));
 
-test("closing: a clean tab closes, the next shows; an edited one asks (keep / discard / save); the last closes the pane", async () => {
-  const p = await pane();
+test("closing: a clean tab closes, the next shows; an edited one asks (keep / discard / save); the last closes the pane", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
   p.openFile("/p/docs/n.md", cx());
-  await flush();
+  yield* flush;
   p.select(p.docs[1], cx());
   p.closeTab(cx());
   expect(p.docs.map((d: any) => d.path)).toEqual(["/p/src/a.rs", "/p/docs/n.md"]);
@@ -240,7 +241,7 @@ test("closing: a clean tab closes, the next shows; an edited one asks (keep / di
   // s saves, then closes.
   p.closeTab(cx());
   p.vimKey(key("s"), cx());
-  await flush();
+  yield* flush;
   expect(disk["/p/docs/n.md"]).toBe("# N\nmore");
   expect(p.docs.map((d: any) => d.path)).toEqual(["/p/src/a.rs"]);
   // d discards: the last tab closes the pane, without the app asking again.
@@ -248,66 +249,67 @@ test("closing: a clean tab closes, the next shows; an edited one asks (keep / di
   p.closeTab(cx());
   p.vimKey(key("d"), cx());
   expect(ran.at(-1)).toEqual(["pane.close", { pane: "p1", confirmed: true }]);
-});
+})));
 
-test("closing the pane asks once for every edited tab (setUnsaved), and :q refuses while any tab is edited", async () => {
-  const p = await pane();
+test("closing the pane asks once for every edited tab (setUnsaved), and :q refuses while any tab is edited", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.editor.type("1");
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   p.editor.type("2");
   expect(unsaved.at(-1)).toBe("2 files with unsaved changes: a.rs, b.rs");
   p.vimCommand("quit", cx());
   expect(p.message.text).toMatch(/E37: unsaved changes in a\.rs, b\.rs/);
   expect(ran.some((r) => r[0] === "pane.close")).toBe(false);
-});
+})));
 
-test("a restart brings the tabs back, the shown one read, the others when first shown", async () => {
+test("a restart brings the tabs back, the shown one read, the others when first shown", () => run(Effect.gen(function* () {
   storage.tabs = JSON.stringify({ paths: ["/p/src/a.rs", "/p/src/b.rs", "/p/docs/n.md"], active: 1 });
-  const p = await pane();
+  const p = yield* pane();
   expect(p.docs.map((d: any) => [d.path, d.state])).toEqual([["/p/src/a.rs", "unloaded"], ["/p/src/b.rs", "ready"], ["/p/docs/n.md", "unloaded"]]);
   expect(p.editor.value()).toBe("fn b() {}\n");
   p.stepTab(1, cx());
-  await flush();
+  yield* flush;
   expect([p.path, p.state, p.view]).toEqual(["/p/docs/n.md", "ready", "split"]);
-});
+})));
 
-test("definition in another file opens it as a tab of this editor, at its place", async () => {
-  const p = await pane();
+test("definition in another file opens it as a tab of this editor, at its place", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   answer = (method) => (method === "textDocument/definition" ? { uri: "file:///p/src/b.rs", range: { start: { line: 4, character: 3 } } } : null);
-  await editorRuntime.managed().runPromise(p.definitionNow());
+  yield* p.definitionNow();
   expect(p.path).toBe("/p/src/b.rs");
   expect(p.editor.cursor()).toEqual({ line: 4, col: 3 });
   expect(ran.some((r) => r[0] === "editor.open")).toBe(false);
   answer = () => null;
-});
+})));
 
-test("one server for every tab: one listener, diagnostics to the tab of their file, let go when its last tab closes", async () => {
-  const p = await pane();
+test("one server for every tab: one listener, diagnostics to the tab of their file, let go when its last tab closes", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   expect(p.docs.map((d: any) => d.server?.id)).toEqual([7, 7]);
   expect(notes.filter((n) => n[0] === "textDocument/didOpen").map((n) => n[1])).toEqual(["file:///p/src/a.rs", "file:///p/src/b.rs"]);
   // One queue for the server (herdr keeps one per copy): one listener.
   expect(new Set(listens).size).toBe(1);
   expect(p.listening.size).toBe(1);
   const diag = { method: "textDocument/publishDiagnostics", params: { uri: "file:///p/src/a.rs", diagnostics: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 2 } }, severity: 1, message: "bad" }] } };
-  wake?.(diag);
-  await flush();
+  serverSays(7, diag.method, diag.params);
+  yield* flush;
   expect([p.docs[0].problems.length, p.docs[1].problems.length]).toEqual([1, 0]);
   // b closes: its document goes, the server stays for a.
   p.closeTab(cx());
   expect(notes.at(-1).slice(0, 2)).toEqual(["textDocument/didClose", "file:///p/src/b.rs"]);
   expect(released).toEqual([]);
   // The pane goes: a's document and the server.
-  await p.close();
+  p.close();
+  yield* turnsOver;
   expect(released).toEqual([7]);
-});
+})));
 
-test("the app's editor.open on a file in a background tab shows that tab (the goto record, with or without a line)", async () => {
-  const p = await pane();
+test("the app's editor.open on a file in a background tab shows that tab (the goto record, with or without a line)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   sharedNow["editor.goto"] = { path: "/p/src/a.rs", n: 1 };
   p.render(cx());
   tick();
@@ -321,10 +323,10 @@ test("the app's editor.open on a file in a background tab shows that tab (the go
   p.render(cx());
   tick();
   expect(p.docs.length).toBe(2);
-});
+})));
 
-test("a file sent to this editor (shared editor.open by slot) opens as a tab; another slot's request is left alone", async () => {
-  const p = await pane();
+test("a file sent to this editor (shared editor.open by slot) opens as a tab; another slot's request is left alone", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   sharedNow["editor.open"] = { slot: "other", path: "/p/src/b.rs", n: 1 };
   p.render(cx());
   tick();
@@ -332,29 +334,29 @@ test("a file sent to this editor (shared editor.open by slot) opens as a tab; an
   sharedNow["editor.open"] = { slot: "s1", path: "/p/docs/n.md", view: "preview", n: 2 };
   p.render(cx());
   tick();
-  await flush();
+  yield* flush;
   expect([p.path, p.view]).toEqual(["/p/docs/n.md", "preview"]);
   // The editor with the keyboard notes itself for the next file.
   tick();
   expect(sharedNow["editor.last"]).toBe("s1");
-});
+})));
 
-test("an editor opened for a Markdown viewer's edit starts with the preview on", async () => {
+test("an editor opened for a Markdown viewer's edit starts with the preview on", () => run(Effect.gen(function* () {
   storage.preview = "text";
   sharedNow["editor.open"] = { slot: null, path: "/p/docs/n.md", view: "split", n: 4, at: Date.now() };
-  const p = await pane("/p/docs/n.md");
+  const p = yield* pane("/p/docs/n.md");
   expect(p.view).toBe("split");
-});
+})));
 
-test("a restart: an editor whose editor.paths entry is from before (a scratchpad note it no longer holds) says the tabs it has, so the app's editor.open doesn't send the note to it", async () => {
+test("a restart: an editor whose editor.paths entry is from before (a scratchpad note it no longer holds) says the tabs it has, so the app's editor.open doesn't send the note to it", () => run(Effect.gen(function* () {
   const note = "/app/scratchpad/p-1a2b3c4d.md";
   sharedNow["editor.paths"] = { s1: ["/p/src/a.rs", note], gone: [note] };
   storage.tabs = JSON.stringify({ paths: ["/p/src/a.rs", "/p/src/b.rs"], active: 0 });
-  await pane("/p/src/a.rs");
+  yield* pane("/p/src/a.rs");
   // Its own entry is its tabs; a slot no pane has any more goes.
   expect(sharedNow["editor.paths"]).toEqual({ s1: ["/p/src/a.rs", "/p/src/b.rs"] });
-  expect(route.filesOf(paneList[0], route.editorPaths((k: string) => sharedNow[k] ?? null))).not.toContain(note);
-});
+  expect(route.filesOf(host.panes[0], route.editorPaths((k: string) => sharedNow[k] ?? null))).not.toContain(note);
+})));
 
 // ---- where files go (editor-route.ts)
 
@@ -377,35 +379,34 @@ test("route: the editor holding the file, else the caller's, the focused one, th
 
 test("route: with an editor the file goes to it as a tab and it gets the focus; with none, editor.open as before", () => {
   const h = { ...herdr };
-  paneList = [ed("e1", "s1", "t1", "/a.rs")];
+  host.panes = [ed("e1", "s1", "t1", "/a.rs")];
   const to = route.openInEditor(h, { path: "/p/x.rs", line: 4, col: 2 });
   expect(to?.pane).toBe("e1");
   expect(sharedNow["editor.open"]).toMatchObject({ slot: "s1", path: "/p/x.rs", line: 4, col: 2, n: 1 });
   expect(ran.at(-1)).toEqual(["pane.focus", { pane: "e1" }]);
-  paneList = [];
+  host.panes = [];
   expect(route.openInEditor(h, { path: "/p/y.md", pane: "f", view: "split" })).toBe(null);
   expect(ran.at(-1)).toEqual(["editor.open", { path: "/p/y.md", pane: "f" }]);
   expect(sharedNow["editor.open"]).toMatchObject({ slot: null, path: "/p/y.md", view: "split", n: 2 });
 });
 
-test("route: the files pane, the picker and the Markdown viewer import @fireflies/editor-route; no mod carries a copy", async () => {
-  const { copiesOf } = await import("./mod-source.ts");
+test("route: the files pane, the picker and the Markdown viewer import @fireflies/editor-route; no mod carries a copy", () => run(Effect.gen(function* () {
   expect(copiesOf("editor-route.ts")).toEqual([]);
   const read = (f: string) => readFileSync(new URL(`../defaults/mods/${f}`, import.meta.url), "utf8");
   for (const f of ["file-tree/opening.ts", "finder/main.ts", "markdown/main.ts"]) expect([f, read(f).includes('from "@fireflies/editor-route"')]).toEqual([f, true]);
-});
+})));
 
-test("the picker opens into the focused editor, else the shown tab's; the files pane into the one it sent files to", async () => {
+test("the picker opens into the focused editor, else the shown tab's; the files pane into the one it sent files to", () => run(Effect.gen(function* () {
   const pick = readFileSync(new URL("../defaults/mods/finder/main.ts", import.meta.url), "utf8");
   expect(pick).toMatch(/openInEditor\(herdr, "match" in r \? \{ path, line/);
   const files = readFileSync(new URL("../defaults/mods/file-tree/opening.ts", import.meta.url), "utf8");
   expect(files).toMatch(/openInEditor\(herdr, \{ path: abs, pane: beside\?\.pane \?\? null, prefer: mine !== null \? editorProps\(mine\)\.slot \?\? null : null/);
   // The picker's case: a terminal focused, the shown tab's editor takes it.
-  paneList = [{ pane: "t", tab: "t1", terminal: "x" }, ed("e1", "s1", "t1", "/a.rs")];
-  focusedPane = "t";
+  host.panes = [{ pane: "t", tab: "t1", terminal: "x" }, ed("e1", "s1", "t1", "/a.rs")];
+  host.focused = { pane: "t" };
   route.openInEditor(herdr, { path: "/p/q.rs" });
   expect(ran.at(-1)).toEqual(["pane.focus", { pane: "e1" }]);
-});
+})));
 
 // ---- vim's tab keys
 
@@ -428,11 +429,11 @@ test("vim: gt / gT / 3gt, ]b / [b, :bn :bp :bd :bd! :b 2 :ls, space b n / p / d"
   expect(run([" ", "b", "d"])).toEqual(["close-tab"]);
 });
 
-test("the pane runs vim's tab commands and the app's next-tab / prev-tab / close-tab", async () => {
-  const p = await pane();
+test("the pane runs vim's tab commands and the app's next-tab / prev-tab / close-tab", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
   p.openFile("/p/docs/n.md", cx());
-  await flush();
+  yield* flush;
   p.vimCommand("tab:1", cx());
   expect(p.path).toBe("/p/src/a.rs");
   p.command("prev-tab", cx());
@@ -444,16 +445,16 @@ test("the pane runs vim's tab commands and the app's next-tab / prev-tab / close
   p.command("close-tab", cx());
   expect(p.docs.length).toBe(2);
   p.vimCommand("edit:../lib/b.rs", cx());
-  await flush();
+  yield* flush;
   expect(p.path).toBe("/p/lib/b.rs");
   // The command with its file: a tab, at its line (a relative path: the shown file's folder's).
   p.command('open:{"path":"../docs/n.md","line":1,"view":"text"}', cx());
-  await flush();
+  yield* flush;
   expect([p.path, p.view]).toEqual(["/p/docs/n.md", "text"]);
   p.command('open:{"path":"/p/lib/b.rs"}', cx());
   // Two b.rs: the strip tells them apart.
   expect(texts(p.tabStrip(theme))).toEqual(expect.arrayContaining(["src", "lib"]));
-});
+})));
 
 // ---- links in the hover card (cardlinks.ts)
 
@@ -493,16 +494,16 @@ test("card links: where each goes: web pages, file:// with #L12 / #L12,5 / %2C, 
 });
 
 /** A pane with a keyboard card open on an answer holding links. */
-async function cardWithLinks(): Promise<any> {
-  const p = await pane();
+const cardWithLinks = () => Effect.gen(function* () {
+  const p = yield* pane();
   answer = (method) => (method === "textDocument/hover" ? { contents: { kind: "markdown", value: "```rust\nfn x()\n```\nSee [`Vec`](https://doc.rust-lang.org/std/vec/struct.Vec.html) and [util](file:///p/src/b.rs#L3%2C2)." } } : null);
   p.command("hover", cx());
-  await flush();
+  yield* flush;
   return p;
-}
+});
 
-test("the card's links: tab rings them (wrapping, shift-tab back), enter follows the ringed one; the list draws the ring", async () => {
-  const p = await cardWithLinks();
+test("the card's links: tab rings them (wrapping, shift-tab back), enter follows the ringed one; the list draws the ring", () => run(Effect.gen(function* () {
+  const p = yield* cardWithLinks();
   expect(p.card.links.map((l: any) => l.label)).toEqual(["Vec", "util"]);
   expect(p.vimKey(key("tab"), cx())).toBe(true);
   expect(p.card.link).toBe(0);
@@ -519,71 +520,70 @@ test("the card's links: tab rings them (wrapping, shift-tab back), enter follows
   expect(byId(view, "card-link-0").calls.bg).toBeUndefined();
   // enter: the file opens as a tab of this editor, at its line; the card closes.
   expect(p.vimKey(key("enter"), cx())).toBe(true);
-  await flush();
+  yield* flush;
   expect([p.card, p.path, p.editor.cursor()]).toEqual([null, "/p/src/b.rs", { line: 2, col: 1 }]);
   expect(p.docs.length).toBe(2);
-});
+})));
 
-test("a web link: the shown tab's browser pane gets it (browser.open by slot); with none, a browser pane beside", async () => {
-  const p = await cardWithLinks();
-  paneList.push({ pane: "w1", tab: "t1", mod: "browser", props: { slot: "web1", url: "https://x" } });
+test("a web link: the shown tab's browser pane gets it (browser.open by slot); with none, a browser pane beside", () => run(Effect.gen(function* () {
+  const p = yield* cardWithLinks();
+  host.panes.push({ pane: "w1", tab: "t1", mod: "browser", props: { slot: "web1", url: "https://x" } });
   p.followLink("https://doc.rust-lang.org/std/vec/struct.Vec.html", cx());
   expect(ran.at(-1)).toEqual([`browser.open:${JSON.stringify({ url: "https://doc.rust-lang.org/std/vec/struct.Vec.html", slot: "web1" })}`]);
   expect(p.card).toBe(null);
   // A browser in another tab doesn't count.
-  paneList[1].tab = "t2";
+  host.panes[1].tab = "t2";
   p.followLink("https://docs.rs/x", cx());
   expect(ran.at(-1)).toEqual(["app.open_url", { url: "https://docs.rs/x", in: "app" }]);
   // The pointer: TextView's link click goes the same way.
-  const c2 = await cardWithLinks();
+  const c2 = yield* cardWithLinks();
   const md = all(c2.cardView(theme, "mono") ?? new El()).find((x: any) => x.calls?.on_link_click);
   void md; // (the card isn't drawn without a word on screen; the handler is wired in cardView, checked below)
   const src = readFileSync(new URL("../defaults/mods/editor/card-view.ts", import.meta.url), "utf8");
   expect(src).toMatch(/\.on_link_click\(\(url, cx\) => followLink\(ed, url, cx\)\)/);
-});
+})));
 
-test("a pointer's card doesn't ring links on tab (the key goes on to vim / the text); a picture link opens as a drawn tab here", async () => {
-  const p = await cardWithLinks();
+test("a pointer's card doesn't ring links on tab (the key goes on to vim / the text); a picture link opens as a drawn tab here", () => run(Effect.gen(function* () {
+  const p = yield* cardWithLinks();
   p.card.keyboard = false;
   p.vimKey(key("tab"), cx());
   expect(p.card?.link ?? null).toBe(null);
   p.followLink("../shot.png", cx());
   expect([p.path, p.look]).toEqual(["/p/shot.png", true]);
   expect(ran.some((r) => r[0] === "preview.open")).toBe(false);
-});
+})));
 
 // ---- edit from the Markdown viewer
 
-test("the Markdown viewer's edit: the viewer closes and the editor takes its place with the preview on (a tab when the tab has an editor)", async () => {
-  const { default: Markdown } = await import("../defaults/mods/markdown/main.ts");
+test("the Markdown viewer's edit: the viewer closes and the editor takes its place with the preview on (a tab when the tab has an editor)", () => run(Effect.gen(function* () {
   const viewer: any = Object.create(Markdown.prototype);
   Object.assign(viewer, { path: "/p/docs/n.md", on: null, slot: "m1" });
   // No editor in the tab: a new one beside the viewer (asked for the preview), then the viewer closes.
-  paneList = [{ pane: "pm", tab: "t1", mod: "markdown", props: { slot: "m1", path: "/p/docs/n.md" } }];
+  host.panes = [{ pane: "pm", tab: "t1", mod: "markdown", props: { slot: "m1", path: "/p/docs/n.md" } }];
   viewer.edit();
   expect(ran.slice(-2)).toEqual([["editor.open", { path: "/p/docs/n.md", pane: "pm" }], ["pane.close", { pane: "pm" }]]);
   expect(sharedNow["editor.open"]).toMatchObject({ slot: null, path: "/p/docs/n.md", view: "split" });
   // The new editor starts on the preview's split view.
   storage.preview = "text";
-  const p = await pane("/p/docs/n.md");
+  const p = yield* pane("/p/docs/n.md");
   expect(p.view).toBe("split");
   // An editor in the tab: the file goes to it as a tab, preview on; the viewer closes.
-  paneList = [{ pane: "pm", tab: "t1", mod: "markdown", props: { slot: "m1", path: "/p/docs/n.md" } }, ed("e1", "s1", "t1", "/p/src/a.rs")];
+  host.panes = [{ pane: "pm", tab: "t1", mod: "markdown", props: { slot: "m1", path: "/p/docs/n.md" } }, ed("e1", "s1", "t1", "/p/src/a.rs")];
   ran.length = 0;
   viewer.edit();
   expect(ran).toEqual([["pane.focus", { pane: "e1" }], ["pane.close", { pane: "pm" }]]);
   expect(sharedNow["editor.open"]).toMatchObject({ slot: "s1", path: "/p/docs/n.md", view: "split" });
-});
+})));
 
 // ---- word wrap per tab (edfiles' toggle: cmd-k z, space u w, :set wrap, the bar's chip)
 
-test("word wrap belongs to the shown tab: each starts from its language, the toggle flips only the shown one", async () => {
-  const p = await pane();
+test("word wrap belongs to the shown tab: each starts from its language, the toggle flips only the shown one", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const rs = p.editor;
   rs.set_soft_wrap = function (on: boolean) { (this as any).wrap = on; };
   expect(p.softWrap).toBe(false);
   p.openFile("/p/docs/n.md", cx());
-  await flush();
+  yield* flush;
   const md = p.editor;
   md.set_soft_wrap = function (on: boolean) { (this as any).wrap = on; };
   expect(p.softWrap).toBe(true); // Markdown starts wrapped
@@ -593,24 +593,24 @@ test("word wrap belongs to the shown tab: each starts from its language, the tog
   expect([p.softWrap, rs.wrap]).toEqual([false, undefined]);
   p.vimCommand("set:wrap", cx());
   expect([p.softWrap, rs.wrap, p.docs[1].softWrap]).toEqual([true, true, false]);
-});
+})));
 
 // ---- one file: no strip; moving tabs (a drag, ]B / [B, :tabm, the commands); H / L
 
-test("a scratchpad (one tab) has no strip either: its bar has no name (the header has it) and no unsaved mark (it saves itself)", async () => {
+test("a scratchpad (one tab) has no strip either: its bar has no name (the header has it) and no unsaved mark (it saves itself)", () => run(Effect.gen(function* () {
   const note = "/tmp/app/scratchpad/repo-0123abcd.md";
   disk[note] = "# note\n";
-  const p = await pane(note);
+  const p = yield* pane(note);
   const view = p.render(cx());
   const ids = (root: any) => all(root).map((x) => x.calls?.id?.[0]?.[0]).filter(Boolean);
   expect(ids(view)).not.toContain("editor-tabs");
   expect(byId(view, "bar-name")).toBeUndefined();
   expect(byId(view, "bar-mark")).toBeUndefined();
   expect(texts(byId(view, "bar-autosave"))).toEqual(["saved"]);
-});
+})));
 
-test("one file: no strip, the bar names it with its unsaved mark; from two files the strip shows and the bar doesn't", async () => {
-  const p = await pane();
+test("one file: no strip, the bar names it with its unsaved mark; from two files the strip shows and the bar doesn't", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const ids = (root: any) => all(root).map((x) => x.calls?.id?.[0]?.[0]).filter(Boolean);
   expect(tabs.showStrip(1)).toBe(false);
   expect(tabs.showStrip(2)).toBe(true);
@@ -623,7 +623,7 @@ test("one file: no strip, the bar names it with its unsaved mark; from two files
   // The card sits under the bar only: no strip's height above it.
   expect(p.stripH()).toBe(0);
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   view = p.render(cx());
   expect(ids(view)).toContain("editor-tabs");
   expect(ids(view)).not.toContain("bar-name");
@@ -631,7 +631,7 @@ test("one file: no strip, the bar names it with its unsaved mark; from two files
   // Closing back to one: the strip goes again.
   p.closeTab(cx());
   expect(ids(p.render(cx()))).not.toContain("editor-tabs");
-});
+})));
 
 test("model: where a dragged tab lands and where its stake stands", () => {
   // Four tabs, the second (1) dragged.
@@ -653,20 +653,20 @@ test("model: where a dragged tab lands and where its stake stands", () => {
 });
 
 /** Three tabs a, b, n (b shown), with the strip wide enough for all. */
-async function three(): Promise<any> {
-  const p = await pane();
+const three = () => Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
   p.openFile("/p/docs/n.md", cx());
   p.select(p.docs[1], cx());
-  await flush();
+  yield* flush;
   p.size = { width: 1200, height: 600 };
   return p;
-}
+});
 const order = (p: any) => p.docs.map((d: any) => d.path.split("/").pop());
 const fire = (el: any, name: string, ...args: any[]) => el.calls[name].find((c: any[]) => typeof c[c.length - 1] === "function").at(-1)(...args);
 
-test("a drag along the strip: a press, a move past 4 px lifts the tab, a stake marks the gap, the drop moves it; kept for a restart", async () => {
-  const p = await three();
+test("a drag along the strip: a press, a move past 4 px lifts the tab, a stake marks the gap, the drop moves it; kept for a restart", () => run(Effect.gen(function* () {
+  const p = yield* three();
   let strip = p.tabStrip(theme);
   // Press on b (index 1), then move over n's right half.
   fire(byId(strip, "editor-tab-1"), "on_mouse_down", { position: { x: 200, y: 5 } }, cx());
@@ -686,12 +686,12 @@ test("a drag along the strip: a press, a move past 4 px lifts the tab, a stake m
   expect(JSON.parse(storage.tabs)).toEqual({ paths: ["/p/src/a.rs", "/p/docs/n.md", "/p/src/b.rs"], active: 2 });
   expect(sharedNow["editor.paths"].s1).toEqual(["/p/src/a.rs", "/p/docs/n.md", "/p/src/b.rs"]);
   // A restart: the same order, the same tab shown.
-  const q = await pane();
+  const q = yield* pane();
   expect([order(q), q.path]).toEqual([["a.rs", "n.md", "b.rs"], "/p/src/b.rs"]);
-});
+})));
 
-test("a drag that leaves the strip or drops on its own gap changes nothing; a press without a move is a click", async () => {
-  const p = await three();
+test("a drag that leaves the strip or drops on its own gap changes nothing; a press without a move is a click", () => run(Effect.gen(function* () {
+  const p = yield* three();
   let strip = p.tabStrip(theme);
   fire(byId(strip, "editor-tab-1"), "on_mouse_down", { position: { x: 200, y: 5 } }, cx());
   fire(byId(strip, "editor-tab-0"), "on_mouse_move", { position: { x: 100, y: 5 }, local_position: { x: 10, y: 5 }, bounds: { width: 100 } }, cx());
@@ -715,10 +715,10 @@ test("a drag that leaves the strip or drops on its own gap changes nothing; a pr
   click(byId(strip, "editor-tab-0"));
   fire(strip, "on_mouse_up", {}, cx());
   expect([p.path, order(p)]).toEqual(["/p/src/a.rs", ["a.rs", "b.rs", "n.md"]]);
-});
+})));
 
-test("the wheel over the strip steps the tabs; a middle click closes one", async () => {
-  const p = await three();
+test("the wheel over the strip steps the tabs; a middle click closes one", () => run(Effect.gen(function* () {
+  const p = yield* three();
   const strip = p.tabStrip(theme);
   fire(strip, "on_scroll_wheel", { delta: { y: -3 } }, cx());
   expect(p.path).toBe("/p/docs/n.md");
@@ -727,9 +727,9 @@ test("the wheel over the strip steps the tabs; a middle click closes one", async
   fire(byId(p.tabStrip(theme), "editor-tab-0"), "on_mouse_down", { position: { x: 0, y: 0 } }, cx()); // the left press (no-op), then
   byId(p.tabStrip(theme), "editor-tab-0").calls.on_mouse_down.find((c: any[]) => c[0] === "middle")[1]({}, cx());
   expect(order(p)).toEqual(["b.rs", "n.md"]);
-});
+})));
 
-test("moving by key: ]B / [B, :tabm N / +N / -N / (none), space b < / >, the commands; ends say so; kept for a restart", async () => {
+test("moving by key: ]B / [B, :tabm N / +N / -N / (none), space b < / >, the commands; ends say so; kept for a restart", () => run(Effect.gen(function* () {
   const doc = { text: "abc\n", cursor: { line: 0, col: 0 }, clipboard: null, page: 10 };
   const run = (keys: string[]) => { const v = createVim(); const out: string[] = []; for (const k of keys) out.push(...(feed(v, k, doc).commands ?? [])); return out; };
   expect(run(["]", "B"])).toEqual(["move-tab-right"]);
@@ -741,7 +741,7 @@ test("moving by key: ]B / [B, :tabm N / +N / -N / (none), space b < / >, the com
   expect(ex("tabm")).toEqual(["move-tab:$"]);
   expect(run([" ", "b", "<"])).toEqual(["move-tab-left"]);
   expect(run([" ", "b", ">"])).toEqual(["move-tab-right"]);
-  const p = await three();
+  const p = yield* three();
   p.command("move-tab-right", cx());
   expect(order(p)).toEqual(["a.rs", "n.md", "b.rs"]);
   p.vimCommand("move-tab-right", cx());
@@ -757,9 +757,9 @@ test("moving by key: ]B / [B, :tabm N / +N / -N / (none), space b < / >, the com
   p.vimCommand("move-tab:$", cx());
   expect([order(p), p.path]).toEqual([["a.rs", "n.md", "b.rs"], "/p/src/b.rs"]);
   expect(JSON.parse(storage.tabs)).toEqual({ paths: ["/p/src/a.rs", "/p/docs/n.md", "/p/src/b.rs"], active: 2 });
-});
+})));
 
-test("H / L: the previous / next tab while there are several (a count: that many); with one, the screen's top / bottom line", async () => {
+test("H / L: the previous / next tab while there are several (a count: that many); with one, the screen's top / bottom line", () => run(Effect.gen(function* () {
   const text = Array.from({ length: 100 }, (_, i) => `  line ${i}`).join("\n");
   const feedOne = (k: string[], d: any) => { const v = createVim(); let r: any; const cmds: string[] = []; for (const x of k) { r = feed(v, x, d); cmds.push(...(r.commands ?? [])); } return { cmds, cursor: r.cursor }; };
   // Several tabs: commands, no move.
@@ -780,12 +780,12 @@ test("H / L: the previous / next tab while there are several (a count: that many
   expect(r.commands ?? []).toEqual([]);
   expect(r.edits?.length).toBe(1);
   // The pane hands vim its screen and tab count: H in a pane with three tabs steps back.
-  const p = await three();
+  const p = yield* three();
   p.vimKey(key("H", { shift: true }), cx());
   expect(p.path).toBe("/p/src/a.rs");
   p.vimKey(key("L", { shift: true }), cx());
   expect(p.path).toBe("/p/src/b.rs");
-});
+})));
 
 // ---- every kind of file as a tab: drawn tabs (the preview's viewer), Markdown to read
 
@@ -826,11 +826,11 @@ test("model: a drawn tab's keys: H L gt gT ]b [b tabs, ]B [B move, j k J K scrol
   expect(tabs.lookAction("", keyc("z")).taken).toBe(false);
 });
 
-test("a picture opens as a drawn tab: nothing read as text, the viewer shows it, the viewer's bar instead of the editor's, its keys as hints", async () => {
+test("a picture opens as a drawn tab: nothing read as text, the viewer shows it, the viewer's bar instead of the editor's, its keys as hints", () => run(Effect.gen(function* () {
   disk["/p/img/logo.png"] = "\u0000PNG";
-  const p = await pane();
+  const p = yield* pane();
   p.openFile("/p/img/logo.png", cx());
-  await flush();
+  yield* flush;
   expect([p.path, p.look, p.kind, p.state]).toEqual(["/p/img/logo.png", true, "look", "unloaded"]);
   const view = p.render(cx());
   expect(p.viewer.C).toBe(Viewer);
@@ -845,13 +845,13 @@ test("a picture opens as a drawn tab: nothing read as text, the viewer shows it,
   // A file already open as a drawn tab shows it again.
   p.openFile("/p/img/logo.png", cx(), { view: "text" });
   expect([p.docs.length, p.look, p.viewer.props.path]).toEqual([2, true, "/p/img/logo.png"]);
-});
+})));
 
-test("a drawn tab's keys and hints: H / L tabs, j scrolls the viewer, p the preview pane, o the system's app, y the path, d closes; a click on a hint does the same", async () => {
-  const p = await pane();
+test("a drawn tab's keys and hints: H / L tabs, j scrolls the viewer, p the preview pane, o the system's app, y the path, d closes; a click on a hint does the same", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
   p.openFile("/p/img/logo.png", cx());
-  await flush();
+  yield* flush;
   p.render(cx());
   p.lookKey(keyc("H"), cx());
   expect(p.path).toBe("/p/src/b.rs");
@@ -879,18 +879,18 @@ test("a drawn tab's keys and hints: H / L tabs, j scrolls the viewer, p the prev
   const close = all(hints).find((x) => x.calls?.id?.[0]?.[0]?.startsWith("editor-look-hint") && texts(x).includes("close"));
   click(close);
   expect(p.docs.map((d: any) => d.path)).toEqual(["/p/src/a.rs", "/p/src/b.rs"]);
-});
+})));
 
-test("a table opened to look at is drawn; e shows its text (read then), the bar's chip and cmd-shift-v draw it again; an edit request opens the text", async () => {
+test("a table opened to look at is drawn; e shows its text (read then), the bar's chip and cmd-shift-v draw it again; an edit request opens the text", () => run(Effect.gen(function* () {
   disk["/p/data/rows.csv"] = "a,b\n1,2\n";
-  const p = await pane();
+  const p = yield* pane();
   p.openFile("/p/data/rows.csv", cx(), { look: true });
-  await flush();
+  yield* flush;
   expect([p.look, p.kind, p.state]).toEqual([true, "either", "unloaded"]);
   p.render(cx());
   expect(texts(byId(p.render(cx()), "editor-hints"))).toEqual(expect.arrayContaining(["e", "text"]));
   p.lookKey(keyc("e"), cx());
-  await flush();
+  yield* flush;
   expect([p.look, p.state, p.editor.value()]).toEqual([false, "ready", "a,b\n1,2\n"]);
   expect(p.viewer.props.path).toBe(null);
   // The bar's "drawn" chip.
@@ -909,14 +909,14 @@ test("a table opened to look at is drawn; e shows its text (read then), the bar'
   // Edited as text from the start (an edit, the picker's grep hit): text.
   p.openFile("/p/data/other.csv", cx());
   expect(p.look).toBe(false);
-});
+})));
 
-test("Markdown opened to look at comes up in the editor's view for it (the pane's last pick, rendered too); an open Markdown tab keeps its view; an edit asks for the split", async () => {
+test("Markdown opened to look at comes up in the editor's view for it (the pane's last pick, rendered too); an open Markdown tab keeps its view; an edit asks for the split", () => run(Effect.gen(function* () {
   disk["/p/docs/m.md"] = "# M\n";
   storage.preview = "rendered"; // the pane's last pick
-  const p = await pane();
+  const p = yield* pane();
   p.openFile("/p/docs/n.md", cx(), { look: true });
-  await flush();
+  yield* flush;
   expect([p.path, p.view, p.look, Boolean(p.cur.rendered)]).toEqual(["/p/docs/n.md", "rendered", false, true]);
   p.setView("split", cx());
   p.openFile("/p/docs/n.md", cx(), { look: true });
@@ -925,10 +925,10 @@ test("Markdown opened to look at comes up in the editor's view for it (the pane'
   expect(p.view).not.toBe("preview");
   p.openFile("/p/docs/m.md", cx(), { view: "split" });
   expect(p.view).toBe("split");
-});
+})));
 
-test("files sent as tabs with look (the open record) and an editor opened on one (props look, a terminal's link) start drawn", async () => {
-  const p = await pane();
+test("files sent as tabs with look (the open record) and an editor opened on one (props look, a terminal's link) start drawn", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   sharedNow["editor.open"] = { slot: "s1", path: "/p/img/logo.png", look: true, n: 9, at: Date.now() };
   p.render(cx());
   tick();
@@ -936,43 +936,43 @@ test("files sent as tabs with look (the open record) and an editor opened on one
   sharedNow["editor.open"] = { slot: "s1", path: "/p/docs/n.md", look: true, n: 10, at: Date.now() };
   p.render(cx());
   tick();
-  await flush();
+  yield* flush;
   expect([p.path, p.view, p.look]).toEqual(["/p/docs/n.md", "split", false]);
   // A new editor on a table opened by a terminal's link: props { look: true }.
   disk["/p/data/rows.csv"] = "a,b\n";
   storage = {}; // a new pane keeps no tabs of its own yet
-  const q = await pane("/p/data/rows.csv", { look: true });
+  const q = yield* pane("/p/data/rows.csv", { look: true });
   expect([q.path, q.look, q.state]).toEqual(["/p/data/rows.csv", true, "unloaded"]);
   // A new editor for a files pane's open with no editor in the tab: the record with slot null.
   sharedNow["editor.open"] = { slot: null, path: "/p/docs/n.md", look: true, n: 11, at: Date.now() };
   storage = {};
-  const r = await pane("/p/docs/n.md");
+  const r = yield* pane("/p/docs/n.md");
   expect([r.view, r.look]).toEqual(["split", false]);
-});
+})));
 
-test("an editor a files pane made in its preview pane's place: its props' picture first (drawn), the file sent to its slot just before it started second and shown; an old one isn't opened again", async () => {
+test("an editor a files pane made in its preview pane's place: its props' picture first (drawn), the file sent to its slot just before it started second and shown; an old one isn't opened again", () => run(Effect.gen(function* () {
   sharedNow["editor.open"] = { slot: "s1", path: "/p/src/b.rs", n: 5, at: Date.now() };
-  const p = await pane("/p/img/logo.png", { look: true });
+  const p = yield* pane("/p/img/logo.png", { look: true });
   p.render(cx());
   tick();
-  await flush();
+  yield* flush;
   expect(p.docs.map((d: any) => [d.path, d.look])).toEqual([["/p/img/logo.png", true], ["/p/src/b.rs", false]]);
   expect(p.path).toBe("/p/src/b.rs");
   // A record for its slot from long ago (a restart): left alone.
   storage = {};
   sharedNow["editor.open"] = { slot: "s1", path: "/p/src/b.rs", n: 6, at: Date.now() - 60000 };
-  const q = await pane("/p/img/logo.png", { look: true });
+  const q = yield* pane("/p/img/logo.png", { look: true });
   q.render(cx());
   tick();
-  await flush();
+  yield* flush;
   expect(q.docs.map((d: any) => d.path)).toEqual(["/p/img/logo.png"]);
-});
+})));
 
 test("route: look rides along to the editor (the open record) and to editor.open when there's none; the picker looks at a picked file, edits a grep hit", () => {
-  paneList = [ed("e1", "s1", "t1", "/a.rs")];
+  host.panes = [ed("e1", "s1", "t1", "/a.rs")];
   route.openInEditor(herdr, { path: "/p/img/logo.png", look: true });
   expect(sharedNow["editor.open"]).toMatchObject({ slot: "s1", path: "/p/img/logo.png", look: true });
-  paneList = [];
+  host.panes = [];
   route.openInEditor(herdr, { path: "/p/img/logo.png", pane: "f", look: true });
   expect(ran.at(-1)).toEqual(["editor.open", { path: "/p/img/logo.png", pane: "f", look: true }]);
   expect(sharedNow["editor.open"]).toMatchObject({ slot: null, path: "/p/img/logo.png", look: true });
@@ -980,25 +980,25 @@ test("route: look rides along to the editor (the open record) and to editor.open
   expect(pick).toMatch(/"match" in r \? \{ path, line: r\.match\.line, col: r\.match\.col \+ 1 \} : \{ path, look: true \}/);
 });
 
-test("a link to a picture in the Markdown preview opens as a drawn tab here; on another machine, the preview beside", async () => {
-  const p = await pane("/p/docs/n.md");
+test("a link to a picture in the Markdown preview opens as a drawn tab here; on another machine, the preview beside", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/docs/n.md");
   p.previewLink("../img/logo.png", cx());
   expect([p.path, p.look]).toEqual(["/p/img/logo.png", true]);
   p.on = "box";
   ran.length = 0;
   p.openLooked("/p/img/b.png", cx());
   expect(ran).toEqual([["preview.open", { path: "/p/img/b.png", pane: "p1", on: "box" }]]);
-});
+})));
 
 // ---- item 5: a tab popped out into a pane of its own (and back in), the tab's menu
 
 const handOf = () => sharedNow["editor.handover"];
 const splitOf = () => ran.find((r) => r[0] === "pane.split")?.[1];
 
-test("pop out: a new editor pane beside (popped), the tab leaves the strip; the new pane gets its unsaved text, caret, view, wrap", async () => {
-  const p = await pane();
+test("pop out: a new editor pane beside (popped), the tab leaves the strip; the new pane gets its unsaved text, caret, view, wrap", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/docs/n.md", cx());
-  await flush();
+  yield* flush;
   p.editor.type("more");
   p.editor.set_cursor(1, 2);
   p.setView("text", cx());
@@ -1012,27 +1012,27 @@ test("pop out: a new editor pane beside (popped), the tab leaves the strip; the 
   expect([p.docs.map((d: any) => d.path), p.asking, ran.some((r) => r[0] === "pane.close")]).toEqual([["/p/src/a.rs"], null, false]);
   // The new pane: the same text, unsaved, the caret and view as they were.
   storage = {};
-  const q = await pane("/p/docs/n.md", { slot: split.props.slot, popped: true });
+  const q = yield* pane("/p/docs/n.md", { slot: split.props.slot, popped: true });
   expect([q.editor.value(), q.dirty, q.editor.cursor(), q.view, q.softWrap]).toEqual(["# N\nmore", true, { line: 1, col: 2 }, "text", false]);
   expect(unsaved.at(-1)).toBe("n.md: unsaved changes");
   // Undo stays behind (it lives in the editor it was typed in): the new text editor starts with none.
   expect(q.editor.undos).toBe(0);
-});
+})));
 
-test("pop out: the last tab leaves nothing behind (the pane closes, the new one takes its place); into a new tab of the window; a drawn tab too", async () => {
-  const p = await pane();
+test("pop out: the last tab leaves nothing behind (the pane closes, the new one takes its place); into a new tab of the window; a drawn tab too", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   ran.length = 0;
   p.popOut(cx());
   expect(ran.map((r) => r[0])).toEqual(["pane.split", "pane.close"]);
   expect(ran[1][1]).toMatchObject({ pane: "p1", confirmed: true });
   storage = {};
-  const q = await pane();
+  const q = yield* pane();
   q.openFile("/p/img/logo.png", cx());
   ran.length = 0;
   q.popOut(cx(), q.cur, "tab");
   expect(ran[0]).toEqual(["tab.new", { mod: "editor", props: expect.objectContaining({ path: "/p/img/logo.png", popped: true }), name: "logo.png" }]);
   expect(handOf()).toMatchObject({ path: "/p/img/logo.png", look: true, text: null });
-});
+})));
 
 test("routing after a pop: the popped pane keeps its file (editor.open, the files pane find it there) and takes no other files", () => {
   const panes = [ed("e1", "s1", "t1", "/a.rs"), ed("e2", "s2", "t1", "/x.md", { popped: true })];
@@ -1043,12 +1043,12 @@ test("routing after a pop: the popped pane keeps its file (editor.open, the file
   expect(route.editorFor({ panes: [panes[1]], tab: "t1", path: "/y.rs" })).toBe(null);
 });
 
-test("pop in: the shown tab moves into the editor beside as a tab (the open record and a handover for it); that editor gets its text", async () => {
-  const p = await pane();
+test("pop in: the shown tab moves into the editor beside as a tab (the open record and a handover for it); that editor gets its text", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   p.openFile("/p/src/b.rs", cx());
-  await flush();
+  yield* flush;
   p.editor.type("// b");
-  paneList.push({ pane: "p2", tab: "t1", mod: "editor", props: { slot: "s2", path: "/p/lib/b.rs" } });
+  host.panes.push({ pane: "p2", tab: "t1", mod: "editor", props: { slot: "s2", path: "/p/lib/b.rs" } });
   ran.length = 0;
   p.popIn(cx());
   expect(sharedNow["editor.open"]).toMatchObject({ slot: "s2", path: "/p/src/b.rs" });
@@ -1057,28 +1057,28 @@ test("pop in: the shown tab moves into the editor beside as a tab (the open reco
   expect(p.docs.map((d: any) => d.path)).toEqual(["/p/src/a.rs"]);
   // The editor beside takes it with its text.
   storage = {};
-  const q = await pane("/p/lib/b.rs", { slot: "s2" });
+  const q = yield* pane("/p/lib/b.rs", { slot: "s2" });
   sharedNow["editor.open"] = { ...sharedNow["editor.open"], n: 99 };
   q.render(cx());
   tick();
-  await flush();
+  yield* flush;
   expect([q.path, q.editor.value(), q.dirty]).toEqual(["/p/src/b.rs", "fn b() {}\n// b", true]);
   // No editor beside: it says so.
-  paneList = [paneList[0]];
+  host.panes = [host.panes[0]];
   q.popIn(cx());
   expect(q.message.text).toBe("no other editor in this tab");
-});
+})));
 
-test("the tab's menu stands at the press for a right-click, under its tab for space b m, under the bar with one tab", async () => {
+test("the tab's menu stands at the press for a right-click, under its tab for space b m, under the bar with one tab", () => run(Effect.gen(function* () {
   // One tab: no strip; under the bar that names the file.
-  const one = await pane();
+  const one = yield* pane();
   one.size = { width: 1200, height: 600 };
   one.render(cx());
   expect(one.stripH()).toBe(0);
   one.openTabMenu(cx());
   expect(byId(one.render(cx()), "editor-tab-menu").calls.top[0][0]).toBe(30);
   one.closeTabMenu(cx());
-  const p = await three();
+  const p = yield* three();
   const strip = p.tabStrip(theme);
   const at = () => { const m = byId(p.render(cx()), "editor-tab-menu"); return { x: m.calls.left[0][0], y: m.calls.top[0][0] }; };
   // A right press 30 px into the third tab, 10 down: just past it.
@@ -1093,10 +1093,10 @@ test("the tab's menu stands at the press for a right-click, under its tab for sp
   p.openTabMenu(cx(), 1);
   expect(at()).toEqual({ x: Math.max(8, p.tabX(1)), y: p.stripH() });
   p.closeTabMenu(cx());
-});
+})));
 
-test("the tab's menu: a right-click on a tab, its entries, j / k / enter and letters, a click; close the others keeps unsaved ones", async () => {
-  const p = await three();
+test("the tab's menu: a right-click on a tab, its entries, j / k / enter and letters, a click; close the others keeps unsaved ones", () => run(Effect.gen(function* () {
+  const p = yield* three();
   expect(tabs.tabMenuItems({ count: 3, index: 0, others: false }).map((x: any) => x.act)).toEqual(["pop-out", "pop-out-tab", "move-right", "copy-path", "close", "close-others"]);
   expect(tabs.tabMenuItems({ count: 1, index: 0, others: true }).map((x: any) => x.act)).toEqual(["pop-out", "pop-out-tab", "pop-in", "copy-path", "close"]);
   expect(tabs.tabMenuItems({ count: 1, index: 0, scratch: true }).map((x: any) => x.act)).toEqual(["copy-path", "close"]);
@@ -1135,10 +1135,10 @@ test("the tab's menu: a right-click on a tab, its entries, j / k / enter and let
   click(byId(p.tabMenuView(theme), "editor-tab-menu-pop-out"));
   expect(splitOf()).toMatchObject({ props: { path: "/p/docs/n.md", popped: true } });
   expect(order(p)).toEqual(["a.rs"]);
-});
+})));
 
-test("a tab dragged off the strip and let go over the pane pops out; back on the strip it moves; off the pane nothing happens", async () => {
-  const p = await three();
+test("a tab dragged off the strip and let go over the pane pops out; back on the strip it moves; off the pane nothing happens", () => run(Effect.gen(function* () {
+  const p = yield* three();
   let strip = p.tabStrip(theme);
   fire(byId(strip, "editor-tab-1"), "on_mouse_down", { position: { x: 200, y: 5 } }, cx());
   fire(byId(strip, "editor-tab-2"), "on_mouse_move", { position: { x: 300, y: 5 }, local_position: { x: 70, y: 5 }, bounds: { width: 100 } }, cx());
@@ -1164,16 +1164,16 @@ test("a tab dragged off the strip and let go over the pane pops out; back on the
   view.calls.on_mouse_up.find((c: any[]) => c[0] === "left")[1]({}, cx());
   expect(splitOf()).toMatchObject({ props: { path: "/p/src/b.rs", popped: true } });
   expect(order(p)).toEqual(["a.rs", "n.md"]);
-});
+})));
 
-test("keys: space b o / b i / b m, :popout / :popin; the commands pop-out, pop-out-tab, pop-in, tab-menu", async () => {
+test("keys: space b o / b i / b m, :popout / :popin; the commands pop-out, pop-out-tab, pop-in, tab-menu", () => run(Effect.gen(function* () {
   const run = (keys: string[]) => { const v = createVim(); const out: string[] = []; for (const k of keys) out.push(...(feed(v, k, { text: "a\n", cursor: { line: 0, col: 0 }, clipboard: null, page: 10 }).commands ?? [])); return out; };
   expect(run([" ", "b", "o"])).toEqual(["pop-out"]);
   expect(run([" ", "b", "i"])).toEqual(["pop-in"]);
   expect(run([" ", "b", "m"])).toEqual(["tab-menu"]);
   expect(run([":", ..."popout".split(""), "<cr>"])).toEqual(["pop-out"]);
   expect(run([":", ..."popin".split(""), "<cr>"])).toEqual(["pop-in"]);
-  const p = await three();
+  const p = yield* three();
   p.vimCommand("tab-menu", cx());
   expect(p.tabMenu).toMatchObject({ index: 1 });
   p.closeTabMenu(cx());
@@ -1183,7 +1183,7 @@ test("keys: space b o / b i / b m, :popout / :popin; the commands pop-out, pop-o
   p.command("pop-out", cx());
   expect(splitOf()).toBeTruthy();
   expect(p.docs.length).toBe(1);
-});
+})));
 
 // ---- the file type marks on the tabs (file-icons.ts)
 
@@ -1209,11 +1209,11 @@ test("file marks: one per kind of file, its svg a crisp one-colour mark beside t
   }
 });
 
-test("file marks on the strip: before each name, after the unsaved mark, dimmed on a tab not shown; the widths fit them at zoom 0.9", async () => {
-  zoomNow = 0.9;
-  const p = await pane();
+test("file marks on the strip: before each name, after the unsaved mark, dimmed on a tab not shown; the widths fit them at zoom 0.9", () => run(Effect.gen(function* () {
+  host.settings = { ...host.settings, zoom: 0.9 };
+  const p = yield* pane();
   p.openFile("/p/docs/n.md", cx());
-  await flush();
+  yield* flush;
   p.size = { width: 400, height: 600 };
   const strip = p.tabStrip(theme);
   const tab0 = byId(strip, "editor-tab-0");
@@ -1230,7 +1230,7 @@ test("file marks on the strip: before each name, after the unsaved mark, dimmed 
   // At zoom 0.9 in 400 px: the room is 400 / 0.9 - 8; the tabs that fit, with their marks, stay within it.
   const room = 400 / 0.9 - 8;
   const names = ["/p/src/a.rs", "/p/docs/n.md", "/p/src/b.rs", "/p/lib/b.rs", "/p/src/a.rs.bak", "/p/q.csv"];
-  for (const n of names.slice(2)) { disk[n] ??= "x\n"; p.openFile(n, cx()); await flush(); }
+  for (const n of names.slice(2)) { disk[n] ??= "x\n"; p.openFile(n, cx()); yield* flush; }
   const labels = tabs.tabLabels(p.docs.map((d: any) => d.path));
   const widths = labels.map((l: any) => tabs.tabWidth(l));
   const fit = tabs.visibleTabs(widths, p.docs.indexOf(p.cur), room);
@@ -1240,22 +1240,21 @@ test("file marks on the strip: before each name, after the unsaved mark, dimmed 
   const wide = p.tabStrip(theme);
   for (let i = fit.from; i < fit.to; i++) expect(byId(wide, `editor-tab-icon-${i}`)).toBeTruthy();
   expect(byId(wide, `editor-tab-icon-${fit.to}`)).toBeFalsy();
-});
+})));
 
-test("file marks: one tab (no strip): the bar's name has its mark; a scratchpad's tab has the scratchpad's own", async () => {
-  const p = await pane("/p/docs/n.md");
+test("file marks: one tab (no strip): the bar's name has its mark; a scratchpad's tab has the scratchpad's own", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/docs/n.md");
   const bar = p.bar(theme);
   expect(markOf(bar, "bar-icon")).toEqual({ src: "mods/editor/icons/markdown.svg", color: "#808080", opacity: 1 });
   const ids = bar.kids.map((k: any) => k.calls?.id?.[0]?.[0]);
   expect(ids.indexOf("bar-icon") + 1).toBe(ids.indexOf("bar-name"));
   disk["/tmp/app/scratchpad/p-12345678.md"] = "";
   p.openFile("/tmp/app/scratchpad/p-12345678.md", cx());
-  await flush();
+  yield* flush;
   expect(markOf(p.tabStrip(theme), "editor-tab-icon-1").src).toBe("mods/nocturne/art/scratchpad.svg");
-});
+})));
 
-test("file marks are shared: every mod imports @fireflies/viewer/file-icons (no copy), and file-tree's, preview's and nocturne's icons/*.svg are editor's, byte for byte", async () => {
-  const { copiesOf } = await import("./mod-source.ts");
+test("file marks are shared: every mod imports @fireflies/viewer/file-icons (no copy), and file-tree's, preview's and nocturne's icons/*.svg are editor's, byte for byte", () => run(Effect.gen(function* () {
   const read = (mod: string, file: string) => readFileSync(new URL(`../defaults/mods/${mod}/${file}`, import.meta.url), "utf8");
   for (const mod of ["file-tree", "preview", "nocturne"]) {
     for (const file of icons.FILE_ICONS.map((i: string) => `icons/${i}.svg`)) expect([mod, file, read(mod, file) === read("editor", file)]).toEqual([mod, file, true]);
@@ -1266,20 +1265,20 @@ test("file marks are shared: every mod imports @fireflies/viewer/file-icons (no 
   // It imports only kinds.ts, its neighbour in the library.
   const lib = readFileSync(new URL("../defaults/lib/@fireflies/viewer/file-icons.ts", import.meta.url), "utf8");
   expect([...lib.matchAll(/from "\.\/([^"]+)"/g)].map((m) => m[1])).toEqual(["kinds.ts", "kinds.ts"]);
-});
+})));
 
-test("focus that comes by key (a tab switch, agent.next, a pane closing): the editor's text takes it, so mod:editor (cmd-s) applies", async () => {
-  const p = await pane();
+test("focus that comes by key (a tab switch, agent.next, a pane closing): the editor's text takes it, so mod:editor (cmd-s) applies", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   let focused = 0;
   p.editor.focus = () => { focused++; };
   p.command("focus", cx());
   expect(focused).toBe(1);
-});
+})));
 
-test("the editor's Markdown preview: ticks edit the text, links go where they point, the view switch cycles", async () => {
+test("the editor's Markdown preview: ticks edit the text, links go where they point, the view switch cycles", () => run(Effect.gen(function* () {
   const text = "# Plan\n\n- [ ] one\n- [x] two\n\n## Next";
   disk["/repo/docs/plan.md"] = text;
-  const p = await pane("/repo/docs/plan.md");
+  const p = yield* pane("/repo/docs/plan.md");
   const edits: any[] = [];
   p.editor.edit = (e: any) => edits.push(e);
   p.changed = () => {};
@@ -1315,4 +1314,4 @@ test("the editor's Markdown preview: ticks edit the text, links go where they po
   p.command("preview-only", c);
   expect(p.view).toBe("split");
   expect(seen.at(-1)).toBe("the preview is for Markdown files");
-});
+})));
