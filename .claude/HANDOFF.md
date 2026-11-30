@@ -11,6 +11,25 @@ should be combined and any conflicts resolved." (`claude-opus-5-6` is not a
 model the CLI accepts, tried 2026-11-30: the fireflies run on
 `claude-opus-5-5` at high effort, with code mode.)
 
+## Stopped on the session usage limit, 2026-11-30 11:39
+
+The 5-hour session limit ran out (97% used; it resets at 13:50, the week stood
+at 46%). Claude Code's own notice in each tab says it continues automatically
+at 13:50; a firefly that does not gets the "Continue" line of the resume steps.
+
+- A test run was going on integrate at bfa34d45 (browser f3c953e5, effect-kit
+  9ded164e, scripts 2523f511 merged on a green 6afda258): its result is in
+  /Volumes/data/coding/fireflies-wt/integrate-test-1130-k.log. Read it first
+  (`grep '^### FAILED' <log>`; none means green); if it was cut off, rerun
+  `.claude/handoff/test.sh <tag>`.
+- fx-wave2 (t2d9): procs in progress, its last commit is a wip that is RED on
+  purpose; nothing of procs is merged. Its report's "Where I am" has the notes.
+- fx-editor (t2d7): the editor in progress; it has been told the envrc and
+  scratch changes are on integrate.
+- effect-kit (t2d5): the rest of github's plain look; then the old promise
+  EnvCache, projectEnv and Autosave go once the editor is off them.
+- Nothing is shipped: main is at ddfacf69, integrate is ahead of it.
+
 ## The goal
 
 Every mod on Effect (docs/effect-mods.md, 'What "done" means'), with its plain
