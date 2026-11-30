@@ -34,7 +34,7 @@ export const ANSWERS: readonly Answer[] = ["save", "discard", "keep"];
 export function askLine(ed: EditorPane, t: Theme): Element {
   const a = ed.asking;
 
-  if (!a) return div();
+  if (a === null) return div();
 
   const chip = (id: Answer, label: string, k: string): Element =>
     div()
@@ -79,7 +79,7 @@ export function askKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const k = e.key;
   const m = e.modifiers;
 
-  if (!a) return false;
+  if (a === null) return false;
 
   if (["shift", "control", "alt", "platform", "function", "capslock"].includes(k)) return false;
 
@@ -148,7 +148,7 @@ export function whichView(ed: EditorPane, t: Theme): Element {
         .px(12)
         .gap(10)
         .items_center()
-        .child(div().text_color(t.accent).child(ed.pending ? `leader ${ed.pending}` : "leader"))
+        .child(div().text_color(t.accent).child(ed.pending !== "" ? `leader ${ed.pending}` : "leader"))
         .child(div().relative().flex_1().min_w(40).h(1).opacity(0.6).child(dither(t.muted, 1)))
         .child(div().text_color(t.dim).child("esc")),
     )
@@ -260,7 +260,7 @@ export function bodyView(ed: EditorPane, t: Theme, code: string): Element {
 
   const d = ed.shown();
 
-  if (d.markdown && d.view === "rendered" && d.rendered) return renderedView(ed, t);
+  if (d.markdown && d.view === "rendered" && d.rendered !== null) return renderedView(ed, t);
 
   if (!ed.markdown || ed.view === "text") return text;
 
@@ -296,7 +296,7 @@ export function noteView(ed: EditorPane, t: Theme, title: string, detail: string
     .px(16)
     .child(svg("mods/nocturne/art/moon-8.svg").w(44).h(44).text_color(t.muted).opacity(0.6))
     .child(div().text_color(t.foreground).child(title))
-    .when(Boolean(detail), (el) => (detail ? el.child(div().text_center().text_color(t.muted).child(detail)) : el));
+    .when(Boolean(detail), (el) => ((detail !== null && detail !== "") ? el.child(div().text_center().text_color(t.muted).child(detail)) : el));
 }
 
 export function drawerView(ed: EditorPane, t: Theme): Element {
@@ -381,7 +381,7 @@ export function hints(ed: EditorPane, t: Theme): Element {
   // The keys entry (the last) is keyhelp.ts's: its key is the chord that opens it here.
   const last = list.at(-1);
   const help = last?.[1] === "keys" ? last : null;
-  const rest = help ? list.slice(0, -1) : list;
+  const rest = help !== null ? list.slice(0, -1) : list;
 
   return h_flex()
     .id("editor-hints")
@@ -394,7 +394,7 @@ export function hints(ed: EditorPane, t: Theme): Element {
     .overflow_hidden()
     .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
     .children(Arr.map(rest, ([k, what], i) => hint(t, `editor-hint-${i}`, k, what)))
-    .when(Boolean(help), (el) => (help ? el.child(div().flex_1()).child(keysHint(t, "editor-hint-keys", ed.keysShown, () => toggleKeys(ed, !ed.keysShown), help[0])) : el));
+    .when(Boolean(help), (el) => (help !== null ? el.child(div().flex_1()).child(keysHint(t, "editor-hint-keys", ed.keysShown, () => toggleKeys(ed, !ed.keysShown), help[0])) : el));
 }
 
 /** Opens or closes the keys overview; it holds the keyboard while open, the file gets it back after. */
@@ -404,7 +404,7 @@ export function toggleKeys(ed: EditorPane, on: boolean): void {
   if (on) ed.keysHandle?.focus();
   else if (ed.look) ed.lookHandle?.focus();
   else if (ed.view === "preview") ed.previewHandle?.focus();
-  else if (ed.view === "rendered" && ed.cur?.rendered) ed.cur.rendered.focus();
+  else if (ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined)) ed.cur.rendered.focus();
   else ed.editor.focus();
 }
 
@@ -414,7 +414,7 @@ export function keysStrip(ed: EditorPane, t: Theme): Element {
     .on_key_down((e, cx) => {
       const k = keysKey(e, true);
 
-      if (k) toggleKeys(ed, false);
+      if (k !== null) toggleKeys(ed, false);
 
       cx.stop_propagation();
       cx.notify();

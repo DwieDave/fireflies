@@ -26,7 +26,7 @@ export function onHover(ed: EditorPane, e: EditorHoverEvent, cx: Context): void 
   if (!e.hovering) {
     // Leaving the word: the card goes unless the pointer went onto it.
     cx.timer.after(250, (cx) => {
-      if (!ed.overCard && ed.card && !ed.card.keyboard) {
+      if (!ed.overCard && ed.card !== null && !ed.card.keyboard) {
         ed.card = null;
         cx.notify();
       }
@@ -36,7 +36,7 @@ export function onHover(ed: EditorPane, e: EditorHoverEvent, cx: Context): void 
   }
 
   // A card asked for with the keyboard stays until it's closed.
-  if (ed.card?.keyboard) return;
+  if (ed.card?.keyboard === true) return;
 
   if (e.line === undefined || e.col === undefined) return;
 
@@ -84,18 +84,18 @@ export function showCard(ed: EditorPane, line: number, col: number, keyboard: bo
 export function cardState(ed: EditorPane, cx: Context): void {
   const card = ed.card;
 
-  if (!card?.pending) return;
+  if (card?.pending !== true) return;
 
   const s = ed.server;
   const key = `${card.line}:${card.col}:${card.level}`;
   const known = ed.hovers.get(key);
 
-  if (known) return answered(ed, card, known, cx);
+  if (known !== undefined) return answered(ed, card, known, cx);
 
   if (serverId(s) === null) {
     // No server to ask yet: starting, loading the environment (the card
     // waits, saying so), or none (the note says why and what to do).
-    const coming = !s || s.status === "starting" || s.status === "env";
+    const coming = s === null || s.status === "starting" || s.status === "env";
 
     card.note = card.keyboard && !coming ? serverNoteOf(ed) : null;
 
@@ -144,7 +144,7 @@ export function ask(ed: EditorPane, card: Card, cx: Context): void {
 
       const open = ed.card;
 
-      if (open?.pending && `${open.line}:${open.col}:${open.level}` === key) answered(ed, open, answer, cx);
+      if (open?.pending === true && `${open.line}:${open.col}:${open.level}` === key) answered(ed, open, answer, cx);
 
       return;
     }
@@ -164,7 +164,7 @@ export function ask(ed: EditorPane, card: Card, cx: Context): void {
       error = "the question was cancelled twice";
     }
 
-    if (answer) {
+    if (answer !== null) {
       ed.hovers.set(key, answer);
 
       return answered(ed, card, answer, cx);
@@ -220,13 +220,13 @@ export function waitWords(ed: EditorPane): string {
   const s = ed.server;
   const name = serverName(s) ?? "the language server";
 
-  if (!s || s.status === "env") return s?.envrc ? `Loading this project's environment (${tilde(s.envrc, home())}/.envrc)…` : "Finding the language server…";
+  if (s === null || s.status === "env") return (s?.envrc !== undefined && s?.envrc !== "") ? `Loading this project's environment (${tilde(s.envrc, home())}/.envrc)…` : "Finding the language server…";
 
   if (s.status === "starting") return `Starting ${name}…`;
 
   const work = busy(ed.progress) ? progressWord(ed.progress) : null;
 
-  if (work) return `${name}: ${work}${Str.endsWith("…")(work) ? "" : "."} The answer comes when it's done.`;
+  if (work !== null && work !== "") return `${name}: ${work}${Str.endsWith("…")(work) ? "" : "."} The answer comes when it's done.`;
 
   if (settling(ed)) return `${name} is loading the workspace. The answer comes when it's done.`;
 
@@ -253,7 +253,7 @@ export function watchFocus(ed: EditorPane, card: Card, cx: Context): void {
 }
 
 export function closeCard(ed: EditorPane, cx: Context | null): void {
-  if (!ed.card) return;
+  if (ed.card === null) return;
 
   ed.card = null;
   ed.overCard = false;
@@ -269,7 +269,7 @@ export function serverNoteOf(ed: EditorPane, empty = false): ServerNote | null {
 export function hoverLevel(ed: EditorPane, d: number, cx: Context): void {
   const c = ed.card;
 
-  if (!c) return;
+  if (c === null) return;
 
   const level = Math.max(0, c.level + d);
 
@@ -285,7 +285,7 @@ export function hoverLevel(ed: EditorPane, d: number, cx: Context): void {
 export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const c = ed.card;
 
-  if (!c) return false;
+  if (c === null) return false;
 
   const k = e.key;
   const m = e.modifiers;
@@ -314,7 +314,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   const ringed = c.link === null ? undefined : links[c.link];
 
-  if (ringed && k === "enter" && plain && !m.shift) {
+  if (ringed !== undefined && k === "enter" && plain && !m.shift) {
     followLink(ed, ringed.url, cx);
 
     return true;
@@ -358,7 +358,7 @@ export function appKey(ed: EditorPane, e: KeyEvent): boolean {
   const now = Date.now();
   let known = ed.appKeys;
 
-  if (!known || now - known.at > 3000) {
+  if (known === null || now - known.at > 3000) {
     let list: ReturnType<typeof keys> = [];
 
     try {
@@ -373,7 +373,7 @@ export function appKey(ed: EditorPane, e: KeyEvent): boolean {
 
   const bound = known.map.get(chordOf(e.keystroke));
 
-  if (!bound) return false;
+  if (bound === undefined) return false;
 
   if (bound.args === undefined) run(bound.command);
   else run(bound.command, bound.args);
@@ -388,7 +388,7 @@ export function appKey(ed: EditorPane, e: KeyEvent): boolean {
 export function followLink(ed: EditorPane, url: string, cx: Context): void {
   const to = linkTarget(url, ed.path);
 
-  if (!to) return;
+  if (to === null) return;
 
   closeCard(ed, cx);
 
@@ -406,10 +406,10 @@ export function followLink(ed: EditorPane, url: string, cx: Context): void {
  *  else a new browser pane beside this editor (app.open_url in the app). */
 export function openWeb(ed: EditorPane, url: string): void {
   const me = ownPane(ed);
-  const browser = me ? panes().find((p) => p.mod === "browser" && p.tab === me.tab && !p.parked && paneProps(p).slot) : undefined;
-  const slot = browser ? paneProps(browser).slot : undefined;
+  const browser = me !== null ? panes().find((p) => p.mod === "browser" && p.tab === me.tab && !p.parked && paneProps(p).slot) : undefined;
+  const slot = browser !== undefined ? paneProps(browser).slot : undefined;
 
-  if (slot) {
+  if (slot !== undefined && slot !== "") {
     run(`browser.open:${JSON.stringify({ url, slot })}`);
 
     return;

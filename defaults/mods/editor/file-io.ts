@@ -26,7 +26,7 @@ import { Array as Arr, String as Str } from "effect";
 export function setTitle(ed: EditorPane): void {
   const slot = ed.slot;
 
-  if (!slot) return;
+  if ((slot === null || slot === "")) return;
 
   const name = ed.scratch ? `Scratchpad · ${noteName(ed.path)}` : basename(ed.path) + (ed.dirty ? " ●" : "");
   const all = readSharedMap(shared, TITLES_KEY);
@@ -123,7 +123,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
     lspNotify(id, "textDocument/didOpen", { textDocument: { uri: uri(to), languageId: languageId(lang, to), version: d.version, text: d.sent } });
   }
 
-  if (!ed.on && d.state !== "unloaded") ed.watch(cx, d);
+  if ((ed.on === null || ed.on === "") && d.state !== "unloaded") ed.watch(cx, d);
 
   noteUnsaved(ed);
   setTitle(ed);
@@ -154,7 +154,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     return;
   }
 
-  if (!d.path) {
+  if (d.path === "") {
     d.state = "error";
     d.error = "No file given: editor.open {path}.";
 
@@ -180,7 +180,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
 
     if (quiet) return reloadFromDisk(ed, cx, d, text);
 
-    if (error) {
+    if (error !== null && error !== "") {
       d.state = "error";
       d.error = error;
       cx.notify();
@@ -189,7 +189,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     }
 
     // Read again (cmd-r, "reload theirs"): where Developer was stays, as on a change on disk.
-    const was = d.state === "ready" && !d.hand && !go && !d.go && text !== null ? takePlace(d) : null;
+    const was = d.state === "ready" && d.hand === null && go === null && d.go === null && text !== null ? takePlace(d) : null;
 
     if (text === null) {
       d.state = "missing";
@@ -217,7 +217,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     d.dirty = hand?.text !== null && hand?.text !== undefined && hand.text !== (d.saved ?? "");
     d.conflict = false;
 
-    if (hand) {
+    if (hand !== null) {
       d.editor.set_cursor(hand.caret.line, hand.caret.col);
 
       if (hand.top) d.editor.scroll_to_line(hand.top);
@@ -230,19 +230,19 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
 
     d.go = null;
 
-    if (place && d === ed.cur) ed.goto(place.line - 1, (place.col ?? 1) - 1, cx);
+    if (place !== null && d === ed.cur) ed.goto(place.line - 1, (place.col ?? 1) - 1, cx);
 
     if (d.markdown && d.view === "rendered") {
       d.rendered?.open(cx);
 
-      if (moved) d.rendered?.keepTop(moved);
+      if (moved !== null) d.rendered?.keepTop(moved);
 
       if (d === ed.cur && focusedHere(ed)) focusText(ed);
     }
 
     cx.notify();
 
-    if (d.state === "ready" && !d.server) void ed.startServer(cx, false, d);
+    if (d.state === "ready" && d.server === null) void ed.startServer(cx, false, d);
   });
 }
 
@@ -381,7 +381,7 @@ export function onChanged(ed: EditorPane, cx: Context, d: Doc = ed.shown()): voi
   d.hovers.clear();
 
   // Typing closes the card.
-  if (ed.card && d === ed.cur) closeCard(ed, cx);
+  if (ed.card !== null && d === ed.cur) closeCard(ed, cx);
 
   // The preview's blocks are cut again only where they're shown (rendered draws its own):
   // a keystroke in the rendered view doesn't re-split the whole document.
@@ -428,7 +428,7 @@ export async function saveNow(ed: EditorPane, cx: Context, d: Doc = ed.shown()):
 
   let text = d.editor.value();
 
-  if (d.opts.format_on_save && d.opts.format) text = (await format(ed, text, cx, d)) ?? text;
+  if (d.opts.format_on_save && d.opts.format !== undefined) text = (await format(ed, text, cx, d)) ?? text;
 
   try {
     // Only over what was read: a file someone else changed isn't overwritten.
@@ -445,7 +445,7 @@ export async function saveNow(ed: EditorPane, cx: Context, d: Doc = ed.shown()):
     const id = serverId(d.server);
 
     if (id !== null) lspNotify(id, "textDocument/didSave", { textDocument: { uri: uri(d.path) }, text });
-    else if (!d.server) void ed.startServer(cx, false, d);
+    else if (d.server === null) void ed.startServer(cx, false, d);
   } catch (cause) {
     ed.say(errorText(cause), true);
 
@@ -467,7 +467,7 @@ export async function format(ed: EditorPane, text: string, _cx: Context, d: Doc 
 
     exec("rm", ["-f", tmp]).catch(() => null);
 
-    if (r.code !== 0 || !r.stdout) {
+    if (r.code !== 0 || r.stdout === "") {
       ed.say(`formatter failed: ${Str.split(r.stderr, "\n")[0] ?? ""}`, true);
 
       return null;

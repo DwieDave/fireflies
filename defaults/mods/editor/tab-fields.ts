@@ -28,7 +28,7 @@ export abstract class TabFields extends View {
 
   /** The shown tab (init makes one before anything asks). */
   shown(): Doc {
-    if (!this.cur) throw new Error("the editor has no tab yet");
+    if (this.cur === null) throw new Error("the editor has no tab yet");
 
     return this.cur;
   }

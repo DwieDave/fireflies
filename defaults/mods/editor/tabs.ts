@@ -59,7 +59,7 @@ export function stepTab(count: number, active: number, d: number): number {
 export function restoreTabs(kept: KeptTabsNote | null | undefined, path: string | null | undefined, moved: MovedNote | null | undefined): KeptTabs {
   let first = path ?? "";
 
-  if (moved?.from === first && moved.to) first = moved.to;
+  if (moved?.from === first && (moved.to !== undefined && moved.to !== "")) first = moved.to;
 
   // The paths one by one: a name that isn't a file's is left out.
   const list = Arr.filter((kept?.paths ?? []), (p): p is string => isString(p) && p !== "");
@@ -108,7 +108,7 @@ export function unsavedNote(docs: readonly UnsavedDoc[]): string | null {
   const dirty = Arr.filter(docs, (d) => d.dirty === true);
   const [only] = dirty;
 
-  if (!only) return null;
+  if (only === undefined) return null;
 
   if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted ? "deleted, unsaved" : "unsaved changes"}`;
 
@@ -157,7 +157,7 @@ export const MAX_NAME = 26;
 export const CHAR_W = 6.6;
 
 export function tabWidth(label: TabLabel): number {
-  const chars = Math.min(label.name.length, MAX_NAME) + (label.hint ? Math.min(label.hint.length, 18) + 3 : 0);
+  const chars = Math.min(label.name.length, MAX_NAME) + ((label.hint !== null && label.hint !== "") ? Math.min(label.hint.length, 18) + 3 : 0);
 
   return Math.round(TAB_PAD * 2 + 8 + 6 + ICON_SIZE + 6 + chars * CHAR_W + 6 + 14);
 }
@@ -234,7 +234,7 @@ export interface Gap {
  *  or { index: null } the strip past the last tab): its new index, or null
  *  when the drop leaves it where it is (over itself or its own gaps). */
 export function dropIndex(count: number, from: number, gap: Gap | null | undefined): number | null {
-  if (!gap || from < 0 || from >= count) return null;
+  if ((gap === null || gap === undefined) || from < 0 || from >= count) return null;
 
   let at: number;
 
@@ -242,7 +242,7 @@ export function dropIndex(count: number, from: number, gap: Gap | null | undefin
   else {
     if (gap.index === from) return null;
     // The place among the others, then counted with the dragged one out.
-    at = gap.index + (gap.after ? 1 : 0);
+    at = gap.index + (gap.after === true ? 1 : 0);
 
     if (at > from) at -= 1;
   }
@@ -278,7 +278,7 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
 export function tabKind(path: string): TabKind {
   const kind = kindOf(path);
 
-  if (!kind) return "text";
+  if (kind === null) return "text";
 
   if (kind === "table" || kind === "diff" || /\.svg$/i.test(path)) return "either";
 
@@ -319,7 +319,7 @@ export function drawnAfter(path: string, { view = null }: Asked = {}): boolean |
 
   if (k === "look") return true;
 
-  if (k === "text" || !view) return null;
+  if (k === "text" || view === null) return null;
 
   return view === "preview" ? true : isTextView(view) ? false : null;
 }
@@ -374,7 +374,7 @@ export function lookAction(pending: string, e: KeyEvent): LookKey {
   // The typed character (shift-h is H, a German ? is ?), else the key's name (down, space).
   const ch = typed(e, false);
 
-  if (!pending && (ch === "g" || ch === "]" || ch === "[")) return { act: null, taken: true, pending: ch };
+  if (pending === "" && (ch === "g" || ch === "]" || ch === "[")) return { act: null, taken: true, pending: ch };
 
   const act = LOOK_ACTS.get(pending + ch) ?? null;
 
@@ -446,7 +446,7 @@ export function tabMenuKey(items: readonly MenuItem[], at: number, e: KeyEvent):
   if (key === "enter" || key === "space") return { at, act: items[at]?.act ?? null, close: true, taken: true };
   const hit = items.find((x) => x.key === ch);
 
-  if (hit) return { at, act: hit.act, close: true, taken: true };
+  if (hit !== undefined) return { at, act: hit.act, close: true, taken: true };
 
   // q closes, as in every menu (no entry is q's).
   return { at, act: null, close: ch === "q", taken: true };
@@ -475,7 +475,7 @@ export function handover(d: HandoverFrom, slot: string, now = Date.now()): Hando
   return {
     slot,
     path: d.path,
-    text: d.dirty ? (d.editor?.value() ?? null) : null,
+    text: d.dirty === true ? (d.editor?.value() ?? null) : null,
     saved: d.saved ?? null,
     caret,
     top,

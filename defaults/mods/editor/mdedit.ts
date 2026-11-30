@@ -64,11 +64,11 @@ export function run(name: string, text: string, sel: Sel): Done | null {
   const s = ordered(sel);
   const f: Action | undefined = Str.startsWith("heading-")(name) && /^heading-[0-6]$/.test(name) ? (t, x) => headingTo(t, x, Number(Str.slice(8)(name))) : ACTIONS.get(name);
 
-  if (!f) return null;
+  if (f === undefined) return null;
 
   const r = f(text, s);
 
-  if (!r || (r.text === text && same(r.sel, s))) return null;
+  if (r === null || (r.text === text && same(r.sel, s))) return null;
 
   return r;
 }
@@ -120,7 +120,7 @@ function edits(text: string, s: Sel, change: (line: string, l: number) => LineEd
     const line = lines[l] ?? "";
     const c = change(line, l);
 
-    if (!c) continue;
+    if (c === null) continue;
 
     lines[l] = Str.slice(0, c.at)(line) + c.ins + Str.slice(c.at + c.del)(line);
     done.set(l, c);
@@ -131,7 +131,7 @@ function edits(text: string, s: Sel, change: (line: string, l: number) => LineEd
   const move = (p: Pos): Pos => {
     const c = done.get(p.line);
 
-    if (!c || p.col < c.at) return p;
+    if (c === undefined || p.col < c.at) return p;
 
     if (p.col < c.at + c.del) return pos(p.line, c.at + c.ins.length);
 
@@ -146,11 +146,11 @@ export function headingLevel(lines: readonly string[], l: number): number {
   const line = lines[l] ?? "";
   const h = HEADING.exec(line);
 
-  if (h) return (h[2] ?? "").length;
+  if (h !== null) return (h[2] ?? "").length;
 
   const next = lines[l + 1];
 
-  if (next !== undefined && Str.trim(line) && SETEXT.test(next) && !ITEM.test(line) && !QUOTE.test(line) && !FENCE.test(line)) return Str.trim(next)[0] === "=" ? 1 : 2;
+  if (next !== undefined && Str.trim(line) !== "" && SETEXT.test(next) && !ITEM.test(line) && !QUOTE.test(line) && !FENCE.test(line)) return Str.trim(next)[0] === "=" ? 1 : 2;
 
   return 0;
 }
@@ -174,17 +174,17 @@ function setLevels(text: string, s: Sel, want: (l: number, lines: readonly strin
   for (let l = from; l <= to; l++) {
     const line = lines[l] ?? "";
 
-    if (!Str.trim(line) && from !== to) continue;
+    if (Str.trim(line) === "" && from !== to) continue;
     const was = headingLevel(lines, l);
     const n = want(l, lines);
     const h = HEADING.exec(line);
-    const setext = !h && was > 0;
+    const setext = h === null && was > 0;
 
     if (n === was) continue;
     // The heading's own text, its indent kept, closing #s dropped.
-    const indent = h ? (h[1] ?? "") : (/^\s*/.exec(line)?.[0] ?? "");
-    const startOld = h ? h[0].length : indent.length;
-    const body = (h ? Str.replace(/[ \t]+#+[ \t]*$/, "")(Str.slice(startOld)(line)) : Str.slice(startOld)(line));
+    const indent = h !== null ? (h[1] ?? "") : (/^\s*/.exec(line)?.[0] ?? "");
+    const startOld = h !== null ? h[0].length : indent.length;
+    const body = (h !== null ? Str.replace(/[ \t]+#+[ \t]*$/, "")(Str.slice(startOld)(line)) : Str.slice(startOld)(line));
     const prefix = n ? `${indent}${Str.repeat(n)("#")} ` : indent;
     lines[l] = prefix + body;
 
@@ -219,7 +219,7 @@ function texted(text: string, s: Sel): Texted {
   const out: number[] = [];
   const at = (l: number): string => lines[l] ?? "";
 
-  for (let l = from; l <= to; l++) if (Str.trim(at(l)) || from === to) out.push(l);
+  for (let l = from; l <= to; l++) if (Str.trim(at(l)) !== "" || from === to) out.push(l);
 
   return { lines, out, at };
 }
@@ -240,16 +240,16 @@ function bullets(text: string, s: Sel): Done | null {
     if (all) {
       const m = BULLET.exec(line);
 
-      return m ? { at: len(m[1]), del: m[0].length - len(m[1]), ins: "" } : null;
+      return m !== null ? { at: len(m[1]), del: m[0].length - len(m[1]), ins: "" } : null;
     }
 
     const t = TASK.exec(line);
 
-    if (t) return { at: len(t[1]), del: t[0].length - len(t[1]), ins: "- " };
+    if (t !== null) return { at: len(t[1]), del: t[0].length - len(t[1]), ins: "- " };
 
     const o = ORDERED.exec(line);
 
-    if (o) return { at: len(o[1]), del: o[0].length - len(o[1]), ins: "- " };
+    if (o !== null) return { at: len(o[1]), del: o[0].length - len(o[1]), ins: "- " };
 
     if (BULLET.test(line)) return null;
 
@@ -262,7 +262,7 @@ function numbers(text: string, s: Sel): Done | null {
   const all = Arr.every(out, (l) => ORDERED.test(at(l)));
   // Numbering goes on from an item just above at the same indent.
   const prev = ORDERED.exec(at((out[0] ?? 0) - 1));
-  let n = prev ? Number(prev[2]) + 1 : 1;
+  let n = prev !== null ? Number(prev[2]) + 1 : 1;
 
   return edits(text, s, (line, l) => {
     if (!out.includes(l)) return null;
@@ -270,17 +270,17 @@ function numbers(text: string, s: Sel): Done | null {
     if (all) {
       const m = ORDERED.exec(line);
 
-      return m ? { at: len(m[1]), del: m[0].length - len(m[1]), ins: "" } : null;
+      return m !== null ? { at: len(m[1]), del: m[0].length - len(m[1]), ins: "" } : null;
     }
 
     const mark = `${n++}. `;
     const t = TASK.exec(line);
 
-    if (t) return { at: len(t[1]), del: len(t[2]) + len(t[3]), ins: Str.trimEnd(mark) + " " };
+    if (t !== null) return { at: len(t[1]), del: len(t[2]) + len(t[3]), ins: Str.trimEnd(mark) + " " };
 
     const b = BULLET.exec(line) ?? ORDERED.exec(line);
 
-    if (b) return { at: len(b[1]), del: b[0].length - len(b[1]), ins: mark };
+    if (b !== null) return { at: len(b[1]), del: b[0].length - len(b[1]), ins: mark };
 
     return { at: indentOf(line), del: 0, ins: mark };
   });
@@ -295,13 +295,13 @@ function task(text: string, s: Sel): Done | null {
 
     const t = TASK.exec(line);
 
-    if (all) return t ? { at: len(t[1]) + len(t[2]) + len(t[3]), del: 3 + (t[5] ? 1 : 0), ins: "" } : null;
+    if (all) return t !== null ? { at: len(t[1]) + len(t[2]) + len(t[3]), del: 3 + ((t[5] !== undefined && t[5] !== "") ? 1 : 0), ins: "" } : null;
 
-    if (t) return null;
+    if (t !== null) return null;
 
     const i = ITEM.exec(line);
 
-    if (i) return { at: len(i[1]) + len(i[2]), del: len(i[3]), ins: " [ ] " };
+    if (i !== null) return { at: len(i[1]) + len(i[2]), del: len(i[3]), ins: " [ ] " };
 
     return { at: indentOf(line), del: 0, ins: "- [ ] " };
   });
@@ -320,7 +320,7 @@ function tick(text: string, s: Sel): Done | null {
 
     const t = TASK.exec(line);
 
-    return t ? { at: len(t[1]) + len(t[2]) + len(t[3]) + 1, del: 1, ins: check ? "x" : " " } : null;
+    return t !== null ? { at: len(t[1]) + len(t[2]) + len(t[3]) + 1, del: 1, ins: check ? "x" : " " } : null;
   });
 }
 
@@ -343,10 +343,10 @@ function quote(text: string, s: Sel): Done | null {
     if (all) {
       const m = QUOTE.exec(line);
 
-      return m ? { at: len(m[1]), del: 1 + len(m[2]), ins: "" } : null;
+      return m !== null ? { at: len(m[1]), del: 1 + len(m[2]), ins: "" } : null;
     }
 
-    if (!Str.trim(line)) return from === to ? { at: 0, del: line.length, ins: "> " } : { at: 0, del: line.length, ins: ">" };
+    if (Str.trim(line) === "") return from === to ? { at: 0, del: line.length, ins: "> " } : { at: 0, del: line.length, ins: ">" };
 
     return { at: 0, del: 0, ins: "> " };
   });
@@ -363,11 +363,11 @@ export function fenceAround(lines: readonly string[], l: number): { readonly ope
     const fm = f?.[1] ?? "";
 
     if (open === null) {
-      if (f) {
+      if (f !== null) {
         open = i;
         mark = fm;
       }
-    } else if (f && fm[0] === mark[0] && fm.length >= mark.length && !Str.trim(Str.slice(f[0].length)(line))) {
+    } else if (f !== null && fm[0] === mark[0] && fm.length >= mark.length && Str.trim(Str.slice(f[0].length)(line)) === "") {
       if (open <= l && l <= i) return { open, close: i };
 
       open = null;
@@ -385,7 +385,7 @@ function fence(text: string, s: Sel): Done | null {
   const [from, to] = lineRange(s);
   const around = fenceAround(lines, from);
 
-  if (around && around.close >= to) {
+  if (around !== null && around.close >= to) {
     // In a code block: its fences go.
     lines.splice(around.close, 1);
     lines.splice(around.open, 1);
@@ -404,7 +404,7 @@ function fence(text: string, s: Sel): Done | null {
   const longest = Math.max(2, ...Arr.map(lines.slice(from, to + 1), (l) => len(/^\s*(`+)/.exec(l)?.[1])));
   const mark = Str.repeat(longest + 1)("`");
 
-  if (from === to && !Str.trim((lines[from] ?? ""))) {
+  if (from === to && Str.trim((lines[from] ?? "")) === "") {
     lines.splice(from, 1, mark, "", mark);
 
     return { text: Arr.join(lines, eol), sel: caret(pos(from + 1, 0)) };
@@ -421,9 +421,9 @@ function rule(text: string, s: Sel): Done {
   const { lines, eol } = split(text);
   const l = s.end.line;
 
-  if (!Str.trim((lines[l] ?? ""))) {
+  if (Str.trim((lines[l] ?? "")) === "") {
     // An empty line becomes the rule; a line follows it to type on.
-    const needBlankAbove = l > 0 && Str.trim((lines[l - 1] ?? "")) ? [""] : [];
+    const needBlankAbove = l > 0 && Str.trim((lines[l - 1] ?? "")) !== "" ? [""] : [];
     lines.splice(l, 1, ...needBlankAbove, "---", "");
     const at = l + needBlankAbove.length + 1;
 
@@ -449,7 +449,7 @@ export function enter(text: string, s: Sel): Done | null {
   const line = lines[l] ?? "";
   const col = s.start.col;
 
-  if (fenceAround(lines, l)) return null;
+  if (fenceAround(lines, l) !== null) return null;
 
   const t = TASK.exec(line);
   const i = ITEM.exec(line);
@@ -459,20 +459,20 @@ export function enter(text: string, s: Sel): Done | null {
   let marker: string | null = null;
   let head = 0;
 
-  if (t) {
+  if (t !== null) {
     head = t[0].length;
     marker = (t[1] ?? "") + next(t[2] ?? "") + (t[3] ?? "") + "[ ] ";
-  } else if (i) {
+  } else if (i !== null) {
     head = i[0].length;
     marker = (i[1] ?? "") + next(i[2] ?? "") + (i[3] || " ");
-  } else if (q) {
+  } else if (q !== null) {
     head = q[0].length;
     marker = (q[1] ?? "") + ">" + (q[2] || " ");
   }
 
   if (marker === null || col < head) return null;
 
-  if (!Str.trim(Str.slice(head)(line))) {
+  if (Str.trim(Str.slice(head)(line)) === "") {
     // An empty item: enter ends the list (the marker goes).
     lines[l] = "";
 
@@ -496,7 +496,7 @@ export function active(text: string, sel: Sel): Set<string> {
   const line = lines[l] ?? "";
 
   if (s.start.line === s.end.line) {
-    for (const kind of ["bold", "italic", "code"] as const) if (spanCovering(line, kind, s.start.col, s.end.col)) on.add(kind);
+    for (const kind of ["bold", "italic", "code"] as const) if (spanCovering(line, kind, s.start.col, s.end.col) !== null) on.add(kind);
 
     if (Arr.some(links(line), (k) => k.from < s.start.col && s.end.col < k.to)) on.add("link");
   }
@@ -506,7 +506,7 @@ export function active(text: string, sel: Sel): Set<string> {
   if (lv) on.add(`heading-${lv}`);
   const t = TASK.exec(line);
 
-  if (t) {
+  if (t !== null) {
     on.add("task");
 
     if (t[4] !== " ") on.add("tick");
@@ -516,7 +516,7 @@ export function active(text: string, sel: Sel): Set<string> {
 
   if (QUOTE.test(line)) on.add("quote");
 
-  if (fenceAround(lines, l)) on.add("fence");
+  if (fenceAround(lines, l) !== null) on.add("fence");
 
   return on;
 }

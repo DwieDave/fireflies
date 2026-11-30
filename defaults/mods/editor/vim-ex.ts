@@ -60,11 +60,11 @@ export function runEx(vim: Vim, line: string, doc: Doc, out: FeedResult): FeedRe
   const { from, to, rest } = exRange(vim, b, line);
 
   const parts = /^([a-zA-Z]*)(!?)\s*(.*)$/s.exec(rest);
-  const name = parts ? (parts[1] ?? "") : rest;
+  const name = parts !== null ? (parts[1] ?? "") : rest;
   const bang = parts?.[2] ?? "";
   const arg = parts?.[3] ?? "";
 
-  if (!name && from !== null) {
+  if (name === "" && from !== null) {
     out.cursor = b.firstNonBlank(Math.max(0, Math.min(b.last, to ?? 0)));
     vim.marks.set("`", { ...b.cursor });
 
@@ -82,13 +82,13 @@ function exSearch(vim: Vim, line: string, b: Buffer, out: FeedResult): FeedResul
   const back = line[0] === "?";
   const pat = Str.slice(1)(line) || vim.search?.pattern;
 
-  if (!pat) return out;
+  if ((pat === undefined || pat === "")) return out;
 
   vim.search = { pattern: pat, back };
 
   const to = searchFrom(b, b.cursor, pat, back, 1);
 
-  if (!to) {
+  if (to === null) {
     out.message = `not found: ${pat}`;
 
     return out;
@@ -121,7 +121,7 @@ let rest = Str.trim(line);
 const addr = (): number | null | undefined => {
   const digits = /^(\d+)/.exec(rest);
 
-  if (digits) {
+  if (digits !== null) {
     rest = Str.slice(digits[0].length)(rest);
 
     return Number(digits[1]) - 1;
@@ -141,7 +141,7 @@ const addr = (): number | null | undefined => {
 
   const mark = /^'([a-z<>])/.exec(rest);
 
-  if (mark) {
+  if (mark !== null) {
     rest = Str.slice(2)(rest);
 
     return vim.marks.get(mark[1] ?? "")?.line ?? null;
@@ -190,7 +190,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
   switch (name) {
     case "w":
     case "write":
-      out.commands.push(arg ? `write:${arg}` : "save");
+      out.commands.push(arg !== "" ? `write:${arg}` : "save");
 
       return out;
     case "wq":
@@ -203,7 +203,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
     case "q":
     case "quit":
     case "close":
-      out.commands.push(bang ? "quit!" : "quit");
+      out.commands.push(bang !== "" ? "quit!" : "quit");
 
       return out;
     case "wa":
@@ -213,7 +213,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
       return out;
     case "e":
     case "edit":
-      out.commands.push(arg ? `edit:${arg}` : bang ? "reload!" : "reload");
+      out.commands.push(arg !== "" ? `edit:${arg}` : bang !== "" ? "reload!" : "reload");
 
       return out;
     case "noh":
@@ -253,7 +253,7 @@ function tabEx(out: FeedResult, name: string, bang: string, arg: string): FeedRe
     case "bwipeout":
     case "tabc":
     case "tabclose":
-      out.commands.push(bang ? "close-tab!" : "close-tab");
+      out.commands.push(bang !== "" ? "close-tab!" : "close-tab");
 
       return out;
     // :popout (the shown tab into a pane of its own beside), :popin (into the editor beside).
@@ -272,7 +272,7 @@ function tabEx(out: FeedResult, name: string, bang: string, arg: string): FeedRe
     case "tabmove": {
       const a = Str.trim(arg);
 
-      if (a && !/^[+-]?\d+$/.test(a)) {
+      if (a !== "" && !/^[+-]?\d+$/.test(a)) {
         out.message = "E474: :tabm takes N, +N or -N";
 
         return out;
@@ -356,11 +356,11 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
     case "s":
     case "substitute":
     case "": {
-      if (name === "" && !arg) return out;
+      if (name === "" && arg === "") return out;
 
       const sub = /^([^\w\s\\])((?:\\.|(?!\1).)*)\1((?:\\.|(?!\1).)*)(?:\1([gci]*))?$/s.exec(name === "" ? rest : arg);
 
-      if (!sub) {
+      if (sub === null) {
         out.message = "E486: substitute needs /pattern/replacement/";
 
         return out;
@@ -395,7 +395,7 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
         }
       }
 
-      if (pat) vim.search = { pattern: pat, back: false };
+      if (pat !== "") vim.search = { pattern: pat, back: false };
 
       if (!count) {
         out.message = `pattern not found: ${pat}`;

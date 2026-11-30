@@ -266,7 +266,7 @@ export class Rendered {
   askImages(cx: Context | null | undefined): void {
     const srcs = Arr.flatMap(this.all, (u) => (u.kind === "image" ? Arr.map(u.images, (im) => im.src) : []));
 
-    if (srcs.length && cx) this.host.loadImages?.(srcs, cx);
+    if (srcs.length && (cx !== null && cx !== undefined)) this.host.loadImages?.(srcs, cx);
   }
 
   /** The units drawn (every one outside the lit lines), and the lit lines' kind as they are now. */
@@ -279,7 +279,7 @@ export class Rendered {
 
   /** The kind of lines [from, to] holding `piece`: the one unit they make, else the first's; empty: a new block. */
   kindOf(piece: string, from: number, to: number): Unit {
-    if (!Str.trim(piece)) return { kind: "blank", from, to };
+    if (Str.trim(piece) === "") return { kind: "blank", from, to };
 
     const local = Arr.filter(units(piece), (u) => from === 0 || u.kind !== "front");
     const u: Unit = local[0] ?? { kind: "para", from, to };
@@ -302,7 +302,7 @@ export class Rendered {
   keepTop(moved: (line: number) => number): void {
     const t = this.topAt;
 
-    this.keep = t ? { line: moved(t.line), dy: t.dy } : null;
+    this.keep = t !== null ? { line: moved(t.line), dy: t.dy } : null;
   }
 
   /** The file's caret and selection: { anchor, head } (file coordinates). */
@@ -414,7 +414,7 @@ export class Rendered {
     this.range = r.range;
 
     // A block made here and typed into is the note's now: leaving it keeps it.
-    if (Str.trim(v)) this.madeSpan = null;
+    if (Str.trim(v) !== "") this.madeSpan = null;
 
     // The units after the lit lines move with them (their text, keys and heights kept);
     // those that were inside them are cut again once the caret leaves.
@@ -435,7 +435,7 @@ export class Rendered {
     this.stale = true;
     this.setText(r.text);
 
-    if (e) {
+    if (e !== null) {
       // The file's change event comes back to pull: nothing to do there, the text is this already.
       this.pushing = true;
 
@@ -539,7 +539,7 @@ export class Rendered {
 
     this.piece = piece;
 
-    if (e) this.block.edit([e]);
+    if (e !== null) this.block.edit([e]);
   }
 
   /** The block's caret and selection, put into the file's editor (before vim, a command, a save):
@@ -549,7 +549,7 @@ export class Rendered {
     const c = this.block.cursor();
     const anchor = !samePos(s.start, s.end) ? (samePos(c, s.start) ? s.end : s.start) : c;
 
-    if (!force && this.placed && samePos(this.placed.head, c) && samePos(this.placed.anchor, anchor)) return;
+    if (!force && this.placed !== null && samePos(this.placed.head, c) && samePos(this.placed.anchor, anchor)) return;
 
     const off = this.range.from;
 
@@ -635,7 +635,7 @@ export class Rendered {
 
       seen.set(base, n + 1);
 
-      const gap = !prev ? 0 : prev.kind === "item" && u.kind === "item" ? TIGHT : GAP;
+      const gap = prev === null ? 0 : prev.kind === "item" && u.kind === "item" ? TIGHT : GAP;
 
       out.push({ u, lit: isLit, key: n ? `${base}-${n}` : base, gap });
       prev = u;

@@ -34,7 +34,7 @@ export function mountViewer(ed: EditorPane, cx: Context): void {
  *  otherwise (a native view, a PDF's or a clip's, goes with it). */
 export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
   const d = ed.cur;
-  const path = d?.look ? d.path : null;
+  const path = d?.look === true ? d.path : null;
 
   if (path === ed.viewerProps.path && !Object.keys(change).length) return;
 
@@ -61,7 +61,7 @@ export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, fo
     d.state = "loading";
     ed.load(cx, null, false, d);
 
-    if (!ed.on && d.path) ed.watch(cx, d);
+    if ((ed.on === null || ed.on === "") && d.path !== "") ed.watch(cx, d);
   }
 
   if (focus) {
@@ -96,7 +96,7 @@ export function lookKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
 
   cx.stop_propagation();
 
-  if (r.act) lookAct(ed, r.act, cx);
+  if (r.act !== null) lookAct(ed, r.act, cx);
 
   cx.notify();
 }
@@ -132,7 +132,7 @@ export function lookAct(ed: EditorPane, act: LookAct, cx: Context): void {
       return;
     case "copy":
       try {
-        cx.write_to_clipboard(ed.on ? `${ed.on}:${d.path}` : d.path);
+        cx.write_to_clipboard((ed.on !== null && ed.on !== "") ? `${ed.on}:${d.path}` : d.path);
       } catch {
         /* no clipboard */
       }
@@ -149,7 +149,7 @@ export function lookAct(ed: EditorPane, act: LookAct, cx: Context): void {
  *  picture's): drawn kinds as a drawn tab here, another machine's in the
  *  preview beside (the viewer reads only this computer's pictures). */
 export function openLooked(ed: EditorPane, path: string, cx: Context): void {
-  if (ed.on) {
+  if (ed.on !== null && ed.on !== "") {
     const me = ed.me();
 
     run("preview.open", { path, ...whereArgs(me?.pane, null), on: ed.on });
@@ -165,7 +165,7 @@ export function lookView(ed: EditorPane, t: Theme): Element {
   return focusOn(div().id("editor-look").relative().flex_1().min_h(0).min_w(0).flex().flex_col(), ed.lookHandle)
     .on_key_down((e, cx) => lookKeyDown(ed, e, cx))
     .on_mouse_down("left", () => ed.lookHandle?.focus())
-    .child(ed.viewer ? div().flex_1().min_h(0).child(ed.viewer) : ed.note(t, "Opening…", null));
+    .child(ed.viewer !== null ? div().flex_1().min_h(0).child(ed.viewer) : ed.note(t, "Opening…", null));
 }
 
 /** A drawn tab's hints along the bottom: each one a button too. */

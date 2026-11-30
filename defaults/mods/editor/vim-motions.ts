@@ -30,11 +30,11 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
     let n: Pos | null = q;
 
     // Skip the rest of this word, then blanks and newlines (an empty line stops).
-    if (start > 0) while ((n = b.next(q)) && cls(b.at(n), big) === start && b.at(n) !== "\n") q = n;
+    if (start > 0) while ((n = b.next(q)) !== null && cls(b.at(n), big) === start && b.at(n) !== "\n") q = n;
 
     n = b.next(q);
 
-    if (!n) return { line: q.line, col: b.len(q.line) };
+    if (n === null) return { line: q.line, col: b.len(q.line) };
 
     q = n;
 
@@ -44,7 +44,7 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
       if (c === "\n") {
         const nn = b.next(q);
 
-        if (!nn) break;
+        if (nn === null) break;
 
         q = nn;
 
@@ -57,7 +57,7 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
 
       const nn = b.next(q);
 
-      if (!nn) break;
+      if (nn === null) break;
 
       q = nn;
     }
@@ -72,15 +72,15 @@ export function wordEnd(b: Buffer, p: Pos, big: boolean, count: number): Pos {
   for (let i = 0; i < count; i++) {
     let n = b.next(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.next(q))) q = n;
+    while (cls(b.at(q), big) <= 0 && (n = b.next(q)) !== null) q = n;
 
     const c = cls(b.at(q), big);
 
-    while ((n = b.next(q)) && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
+    while ((n = b.next(q)) !== null && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
   }
 
   return q;
@@ -92,11 +92,11 @@ function wordBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
   for (let i = 0; i < count; i++) {
     let n = b.prev(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.prev(q))) {
+    while (cls(b.at(q), big) <= 0 && (n = b.prev(q)) !== null) {
       if (b.len(q.line) === 0 && q.col === 0 && cmp(q, p) < 0) break;
 
       q = n;
@@ -104,7 +104,7 @@ function wordBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
 
     const c = cls(b.at(q), big);
 
-    while ((n = b.prev(q)) && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
+    while ((n = b.prev(q)) !== null && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
   }
 
   return q;
@@ -117,15 +117,15 @@ function wordEndBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
     const c0 = cls(b.at(q), big);
     let n: Pos | null;
 
-    while ((n = b.prev(q)) && cls(b.at(n), big) === c0 && c0 > 0) q = n;
+    while ((n = b.prev(q)) !== null && cls(b.at(n), big) === c0 && c0 > 0) q = n;
 
     n = b.prev(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.prev(q))) q = n;
+    while (cls(b.at(q), big) <= 0 && (n = b.prev(q)) !== null) q = n;
   }
 
   return q;
@@ -156,7 +156,7 @@ function matchPair(b: Buffer, p: Pos): Pos | null {
   let depth = 0;
   let n: Pos | null = q;
 
-  while (n) {
+  while (n !== null) {
     const ch = b.at(n);
 
     if (ch === c) depth++;
@@ -397,7 +397,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case ",": {
       const f = vim.lastFind;
 
-      if (!f) return null;
+      if (f === null) return null;
 
       const kind = key === ";" ? f.kind : flipped(f.kind);
       const q = findChar(b, p, kind, f.ch, count);
@@ -409,7 +409,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "N": {
       const s = vim.search;
 
-      if (!s) return null;
+      if (s === null) return null;
 
       const q = searchFrom(b, p, s.pattern, key === "N" ? !s.back : s.back, count);
 
@@ -420,7 +420,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "#": {
       const w = wordUnder(b, p);
 
-      if (!w) return null;
+      if (w === "") return null;
 
       const search = { pattern: `\\<${Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(w)}\\>`, back: key === "#" };
 
@@ -435,7 +435,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "'": {
       const m = vim.marks.get(arg ?? "");
 
-      if (!m) return null;
+      if (m === undefined) return null;
 
       return key === "'" ? { to: b.firstNonBlank(Math.min(b.last, m.line)), linewise: true, jump: true } : { to: b.clamp(m), exclusive: true, jump: true };
     }

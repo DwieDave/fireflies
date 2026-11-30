@@ -29,7 +29,7 @@ export const VIEWS: readonly EditorView[] = ["rendered", "split", "preview", "te
 export const isOpenArg = object({}, { path: isString, line: nullable(isNumber), col: nullable(isNumber), view: nullable(isEditorView) });
 
 export function command(ed: EditorPane, c: string, cx: Context): void {
-  if (c === "focus") return ed.view === "rendered" && ed.cur?.rendered ? ed.cur.rendered.focus() : ed.editor.focus();
+  if (c === "focus") return ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined) ? ed.cur.rendered.focus() : ed.editor.focus();
 
   if (c === "save") {
     void save(ed, cx);
@@ -73,7 +73,7 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   // cmd-i (vim: K) opens the card at the caret, and closes an open one.
   // (A pointer's card still waiting isn't on screen: cmd-i opens the caret's then.)
   if (c === "hover") {
-    if (ed.card && cardShown(ed, ed.card)) return closeCard(ed, cx);
+    if (ed.card !== null && cardShown(ed, ed.card)) return closeCard(ed, cx);
 
     const at = ed.editor.cursor();
 
@@ -134,11 +134,11 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   if (Str.startsWith("open:")(c)) {
     const arg = parseJson(Str.slice(5)(c), isOpenArg);
 
-    if (!arg) return ed.say('open: needs {"path": …}', true);
+    if (arg === undefined) return ed.say('open: needs {"path": …}', true);
 
     const path = arg.path ?? "";
 
-    if (!path) return;
+    if (path === "") return;
 
     return ed.openFile(Str.startsWith("/")(path) ? path : join(dirname(ed.path), path), cx, { line: arg.line ?? null, col: arg.col ?? null, view: arg.view ?? null });
   }

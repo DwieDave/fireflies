@@ -62,7 +62,7 @@ const MD_IMAGE = /\[?!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'(][^)]*["')])?\s*\
 const HTML_IMAGE = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
 const TABLE_RULE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 
-const blank = (l: string | undefined): boolean => l === undefined || !Str.trim(l);
+const blank = (l: string | undefined): boolean => l === undefined || Str.trim(l) === "";
 
 const width = (s: string): number => Str.replace(/\t/g, "    ")(s).length;
 
@@ -84,7 +84,7 @@ export function lines(text: string | null | undefined): Lines {
 
 /** The images a line holds when it holds nothing else, or null. */
 export function imageLine(line: string | null | undefined): LineImage[] | null {
-  if (!line || !/!\[|<img\b/i.test(line)) return null;
+  if ((line === null || line === undefined || line === "") || !/!\[|<img\b/i.test(line)) return null;
 
   const images: LineImage[] = [];
 
@@ -102,7 +102,7 @@ export function imageLine(line: string | null | undefined): LineImage[] | null {
   });
   rest = Str.replace(/<\/?(p|div|a|picture|source|br|center)\b[^>]*>/gi, "")(rest);
 
-  return images.length && !Str.trim(rest) ? images : null;
+  return images.length && Str.trim(rest) === "" ? images : null;
 }
 
 /** Whether a line starts something of its own (ends a paragraph or an item's lazy text). */
@@ -149,13 +149,13 @@ function unitFrom(ls: readonly string[], i: number): Unit {
   const line = lineAt(ls, i);
   const f = FENCE.exec(line);
 
-  if (f) return fenceFrom(ls, i, f[1] ?? "", f[2] ?? "");
+  if (f !== null) return fenceFrom(ls, i, f[1] ?? "", f[2] ?? "");
 
   if (MATH.test(line) && !/^\s*\$\$.+\$\$\s*$/.test(line)) return mathFrom(ls, i);
 
   const h = HEADING.exec(line);
 
-  if (h) return { kind: "heading", from: i, to: i, level: (h[1] ?? "").length };
+  if (h !== null) return { kind: "heading", from: i, to: i, level: (h[1] ?? "").length };
 
   if (RULE.test(line)) return { kind: "rule", from: i, to: i };
 
@@ -165,12 +165,12 @@ function unitFrom(ls: readonly string[], i: number): Unit {
 
   const it = ITEM.exec(line);
 
-  if (it) return itemFrom(ls, i, it[0], it[1] ?? "", it[2] ?? "");
+  if (it !== null) return itemFrom(ls, i, it[0], it[1] ?? "", it[2] ?? "");
 
   // A line of images only: a block of its own, drawn as the pictures.
   const img = imageLine(line);
 
-  if (img) return { kind: "image", from: i, to: i, images: img };
+  if (img !== null) return { kind: "image", from: i, to: i, images: img };
 
   // A table: a | line with its |---| rule under it, and the | lines after.
   if (Str.includes("|")(line) && TABLE_RULE.test(lineAt(ls, i + 1)) && Str.includes("-")(lineAt(ls, i + 1))) return tableFrom(ls, i);
@@ -186,7 +186,7 @@ function fenceFrom(ls: readonly string[], i: number, mark: string, info: string)
     const g = FENCE.exec(lineAt(ls, j));
     const close = g?.[1] ?? "";
 
-    if (g && close[0] === mark[0] && close.length >= mark.length && !Str.trim((g[2] ?? ""))) break;
+    if (g !== null && close[0] === mark[0] && close.length >= mark.length && Str.trim((g[2] ?? "")) === "") break;
 
     j++;
   }
@@ -230,7 +230,7 @@ function itemFrom(ls: readonly string[], i: number, head: string, lead: string, 
   const j = itemEnd(ls, i, width(head));
   const t = TASK.exec(lineAt(ls, i));
   const task = Boolean(t);
-  const checked = t ? t[3] !== " " : false;
+  const checked = t !== null ? t[3] !== " " : false;
   const indent = width(lead);
 
   return /^\d/.test(marker) ? { kind: "item", from: i, to: j, indent, marker, number: Number(Str.slice(0, -1)(marker)), task, checked } : { kind: "item", from: i, to: j, indent, marker, task, checked };
@@ -317,7 +317,7 @@ export function unitAt(list: readonly Range[], line: number): number {
     const m = (lo + hi) >> 1;
     const u = list[m];
 
-    if (!u) return -1;
+    if (u === undefined) return -1;
 
     if (line < u.from) hi = m - 1;
     else if (line > u.to) lo = m + 1;
@@ -338,7 +338,7 @@ export function neighbor<U extends Range>(list: readonly U[], range: Range, dir:
     for (let i = list.length - 1; i >= 0; i--) {
       const u = list[i];
 
-      if (u && u.to < range.from) return u;
+      if (u !== undefined && u.to < range.from) return u;
     }
   } else {
     for (const u of list) if (u.from > range.to) return u;
@@ -413,7 +413,7 @@ export function itemParts(text: string | null | undefined, u: Range): ItemParts 
   const first = ls[0] ?? "";
   const t = TASK.exec(first);
   const it = ITEM.exec(first);
-  const head = t ? t[0] : it ? it[0] : "";
+  const head = t !== null ? t[0] : it !== null ? it[0] : "";
   const pad = width(head);
 
   const body = [
@@ -468,7 +468,7 @@ export interface Step {
 export function step(text: string | null | undefined, list: readonly Unit[], range: Range, dir: number, col: number): Step | null {
   const u = neighbor(list, range, dir);
 
-  if (!u) return null;
+  if (u === null) return null;
   const ls = lines(text).lines;
   const line = dir < 0 ? u.to : u.from;
 
@@ -481,15 +481,15 @@ export function leadOf(line: string | null | undefined): number {
   const l = line ?? "";
   const h = /^ {0,3}#{1,6}(?:[ \t]+|$)/.exec(l);
 
-  if (h) return h[0].length;
+  if (h !== null) return h[0].length;
 
   const t = TASK.exec(l);
 
-  if (t) return t[0].length;
+  if (t !== null) return t[0].length;
 
   const i = ITEM.exec(l);
 
-  if (i) return i[0].length;
+  if (i !== null) return i[0].length;
 
   return /^ {0,3}>[ \t]?/.exec(l)?.[0].length ?? 0;
 }

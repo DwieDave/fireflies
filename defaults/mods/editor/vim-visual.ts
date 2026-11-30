@@ -98,11 +98,11 @@ export function visualCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   const key = cmd.key ?? cmd.op ?? "";
   const n = cmd.count;
 
-  if (!cmd.op && MOTIONS.has(key)) {
+  if (cmd.op === undefined && MOTIONS.has(key)) {
     const m = motion(b, vim, key, n, cmd.arg, cmd.has);
 
-    if (m) {
-      if (m.keepGoal) {
+    if (m !== null) {
+      if (m.keepGoal === true) {
         vim.goal ??= b.cursor.col;
         out.keepGoal = true;
       }
@@ -114,7 +114,7 @@ export function visualCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   }
 
   // Text objects extend the selection: viw, va(, vip.
-  if (!cmd.op && (key === "i" || key === "a")) return "pending-object";
+  if (cmd.op === undefined && (key === "i" || key === "a")) return "pending-object";
 
   const block = vim.mode === "vblock";
   const r = visualRange(vim, b);
@@ -124,7 +124,7 @@ export function visualCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
 
   if (done !== null) return done;
 
-  if (!op) {
+  if (op === undefined) {
     leaveVisual(vim, b);
 
     return "unknown";
@@ -195,13 +195,13 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
     case "P": {
       const reg = getReg(vim, cmd.reg, doc.clipboard);
 
-      if (!reg) return false;
+      if (reg === null) return false;
 
-      const old = b.text(r.start, r.end) + (r.linewise ? "\n" : "");
+      const old = b.text(r.start, r.end) + (r.linewise === true ? "\n" : "");
 
       leaveVisual(vim, b);
 
-      if (r.linewise) {
+      if (r.linewise === true) {
         b.replace(r.start, r.end, Str.replace(/\n$/, "")(reg.text));
         b.cursor = b.firstNonBlank(r.start.line);
       } else {

@@ -34,7 +34,7 @@ type Md = (key: string, text: string) => Element;
 /** An empty block's kinds: a click runs one; cmd-. (vim: space .) and its letter do too. */
 export function kindsView(v: Rendered, o: ViewOptions): Element {
   const { t } = o;
-  const lead = v.host.vim?.() ? "space ." : "cmd-.";
+  const lead = v.host.vim?.() === true ? "space ." : "cmd-.";
 
   return h_flex()
     .id("rendered-kinds")
@@ -125,11 +125,11 @@ function imagesView(v: Rendered, u: Extract<Unit, { kind: "image" }>, id: string
       Arr.map(u.images, (im, j) => {
         const got = v.host.image?.(im.src) ?? { abs: null, name: null };
 
-        if (got.name) {
+        if (got.name !== null && got.name !== undefined && got.name !== "") {
           return div().id(`${id}-img-${j}`).flex().child(image(got.name).id(`${id}-pic-${j}`).max_w_full().max_h(IMAGE_H));
         }
 
-        if (!got.abs) return md(`${id}-web-${j}`, `![${im.alt}](${im.src})`);
+        if ((got.abs === null || got.abs === "")) return md(`${id}-web-${j}`, `![${im.alt}](${im.src})`);
 
         const missing = got.name === null;
         const color = missing ? t.ansi1 : t.dim;
@@ -197,7 +197,7 @@ export function unitView(v: Rendered, r: Row, o: ViewOptions): Element {
       const at = e.local_position;
       const b = e.bounds;
 
-      v.press = at && b ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
+      v.press = at && b !== undefined ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
     })
     .on_click((_e, cx) => v.clickUnit(u, cx, false))
     .child(body);
@@ -255,7 +255,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
 
   if (u.kind === "item") return itemBody(v, u, itemParts(src, local), id, o, md);
 
-  if (u.kind === "quote" && u.callout) return calloutBody(v, u.callout, quoteBody(src, local), id, o, md);
+  if (u.kind === "quote" && (u.callout !== undefined && u.callout !== "")) return calloutBody(v, u.callout, quoteBody(src, local), id, o, md);
 
   if (u.kind === "image") return imagesView(v, u, id, o, md);
 
@@ -352,5 +352,5 @@ function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o
 function withRefs(v: Rendered, text: string): string {
   const rf = v.refsOf();
 
-  return rf ? `${text}\n\n${rf}` : text;
+  return rf !== "" ? `${text}\n\n${rf}` : text;
 }

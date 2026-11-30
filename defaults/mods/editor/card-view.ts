@@ -26,9 +26,9 @@ export const CARD_W = 520;
 export function codeBlock(ed: EditorPane, t: Theme, part: Extract<CardPart, { code: string }>, lang: string, code: string): Element {
   let lines = part.lines;
 
-  if (!lines) {
+  if (lines === undefined) {
     const text = part.code;
-    const spans = lang ? highlight(text, lang) : [];
+    const spans = lang !== "" ? highlight(text, lang) : [];
     const colors = ed.colors ?? syntaxColors(t);
     const made: ColorRun[][] = [];
     let at = 0;
@@ -128,7 +128,7 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
 /** How far down the pane the text starts: the bar, and whatever lines sit
  *  between it and the text (a conflict, find / replace, vim's ex line). */
 export function textTop(ed: EditorPane): number {
-  return stripH(ed) + BAR + (ed.asking ? FIND : 0) + (ed.conflict ? FIND : 0) + (ed.mode === "replace" ? 2 * FIND : ed.mode ? FIND : 0) + (ed.vim.ex !== null ? FIND : 0);
+  return stripH(ed) + BAR + (ed.asking !== null ? FIND : 0) + (ed.conflict ? FIND : 0) + (ed.mode === "replace" ? 2 * FIND : ed.mode !== null ? FIND : 0) + (ed.vim.ex !== null ? FIND : 0);
 }
 
 /** The card's word in pane coordinates (unzoomed), from where the editor
@@ -136,7 +136,7 @@ export function textTop(ed: EditorPane): number {
 export function cardAnchor(ed: EditorPane, c: Card): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null {
   const b = ed.editor.bounds({ line: c.line, col: c.col });
 
-  if (!b?.view) return null;
+  if (b?.view === undefined) return null;
 
   const z = zoom();
   const x = (b.x - b.view.x) / z;
@@ -155,13 +155,13 @@ export function cardAnchor(ed: EditorPane, c: Card): { readonly x: number; reado
 export function cardView(ed: EditorPane, t: Theme, code: string): Element | null {
   const c = ed.card;
 
-  if (!c) return null;
+  if (c === null) return null;
 
   if (!cardShown(ed, c)) return null;
 
   const anchor = cardAnchor(ed, c);
 
-  if (!anchor) return null;
+  if (anchor === null) return null;
 
   if (c.keyboard && !c.drawn) {
     c.drawn = true;
@@ -181,7 +181,7 @@ export function cardView(ed: EditorPane, t: Theme, code: string): Element | null
  *  server's answer (its parts: Markdown, code); scrolled by its own offset (keys, wheel). */
 function cardContent(ed: EditorPane, t: Theme, c: Card, code: string, lang: string): Element {
 const parts = Arr.map(c.parts, (p, i) => {
-  if ("code" in p) return codeBlock(ed, t, p, p.lang ? (languageOf(p.lang) ?? lang) : lang, code);
+  if ("code" in p) return codeBlock(ed, t, p, (p.lang !== null && p.lang !== "") ? (languageOf(p.lang) ?? lang) : lang, code);
 
   p.md ??= cardMarkdown(p.text);
 
@@ -223,7 +223,7 @@ const parts = Arr.map(c.parts, (p, i) => {
     )
     // No answer to give: what's the case, and what to do about it.
     .when(Boolean(note), (el) =>
-      note
+      note !== null
         ? el.child(
             v_flex()
               .id("card-note")
@@ -231,7 +231,7 @@ const parts = Arr.map(c.parts, (p, i) => {
               .py(8)
               .gap(4)
               .child(div().text_color(t.foreground).child(note.text))
-              .when(Boolean(note.fix), (e2) => (note.fix ? e2.child(div().text_color(t.dim).child(note.fix)) : e2)),
+              .when(Boolean(note.fix), (e2) => ((note.fix !== null && note.fix !== "") ? e2.child(div().text_color(t.dim).child(note.fix)) : e2)),
           )
         : el,
     )

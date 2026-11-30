@@ -240,12 +240,12 @@ export function token(e: KeyEvent): string | null {
   if (m.control) {
     if (k === "[") return "<esc>";
 
-    return k.length === 1 ? `<C-${Str.toLowerCase(k)}>` : named ? `<C-${Str.slice(1, -1)(named)}>` : null;
+    return k.length === 1 ? `<C-${Str.toLowerCase(k)}>` : (named !== undefined && named !== "") ? `<C-${Str.slice(1, -1)(named)}>` : null;
   }
 
   if (m.alt) return null;
 
-  if (named && k !== "space") return named;
+  if ((named !== undefined && named !== "") && k !== "space") return named;
 
   if (isString(e.key_char) && e.key_char !== "") return e.key_char;
 
@@ -304,7 +304,7 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   if (key === null || key === undefined) return { taken: false, commands: [] };
 
   // Macro recording (not of the q that ends it).
-  if (vim.recording && !vim.replaying && !(vim.mode !== "insert" && vim.keys.length === 0 && key === "q")) vim.recording.keys.push(key);
+  if (vim.recording !== null && !vim.replaying && !(vim.mode !== "insert" && vim.keys.length === 0 && key === "q")) vim.recording.keys.push(key);
 
   if (vim.ex !== null) return exKey(vim, vim.ex, key, doc, out);
 
@@ -316,13 +316,13 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   // In visual modes the editor's caret sits at the selection's end, not on
   // vim's head: the head is vim's own.
   const visual = isVisual(vim.mode);
-  const b = new Buffer(doc.text, visual && vim.head ? vim.head : doc.cursor);
+  const b = new Buffer(doc.text, visual && vim.head !== null ? vim.head : doc.cursor);
 
   vim.page = doc.page ?? vim.page;
   vim.top = doc.top ?? vim.top;
   vim.rows = doc.rows ?? vim.rows;
 
-  if (vim.pendingLeader) return leaderKey(vim, vim.pendingLeader, key, out);
+  if (vim.pendingLeader !== null) return leaderKey(vim, vim.pendingLeader, key, out);
 
   if (vim.keys.length === 0 && key === vim.leader && vim.mode === "normal") {
     vim.pendingLeader = vim.leaderMap;
@@ -343,7 +343,7 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   }
 
   // q ends a recording.
-  if (vim.recording && vim.keys.length === 0 && key === "q" && vim.mode === "normal") {
+  if (vim.recording !== null && vim.keys.length === 0 && key === "q" && vim.mode === "normal") {
     out.message = `recorded @${stopRecording(vim) ?? ""}`;
     out.recording = null;
 
@@ -386,14 +386,14 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
 
   if (changed && !vim.replaying && mode !== "insert") vim.lastChange = { keys, inserted: null };
 
-  if (changed && mode === "insert" && vim.insertStart) vim.insertStart.keys = keys;
+  if (changed && mode === "insert" && vim.insertStart !== null) vim.insertStart.keys = keys;
 
   out.edits = b.edits;
 
   if (mode === "normal" || mode === "insert" || mode === "replace") out.cursor = mode === "normal" ? b.clamp(b.cursor) : b.clamp(b.cursor, true);
   else out.cursor = b.cursor;
 
-  if (cmp(before, b.cursor) !== 0 && !out.keepGoal) vim.goal = null;
+  if (cmp(before, b.cursor) !== 0 && out.keepGoal !== true) vim.goal = null;
 
   out.mode = vim.mode;
 
@@ -454,8 +454,8 @@ function visualObject(vim: Vim, b: Buffer, out: FeedResult): FeedResult {
 
   const r = textObject(b, b.cursor, ia === "a", obj, 1);
 
-  if (r) {
-    if (r.linewise && vim.mode === "visual") vim.mode = "vline";
+  if (r !== null) {
+    if (r.linewise === true && vim.mode === "visual") vim.mode = "vline";
 
     vim.anchor = r.start;
     b.cursor = cmp(r.end, r.start) > 0 ? (b.prev(r.end) ?? r.end) : r.end;
@@ -510,15 +510,15 @@ function leaderKey(vim: Vim, at: LeaderNode, key: string, out: FeedResult): Feed
 }
 
 function insertKey(vim: Vim, key: Key, doc: Doc, out: FeedResult): FeedResult {
-  if (vim.insertStart && !vim.replaying) vim.insertStart.typed = true;
+  if (vim.insertStart !== null && !vim.replaying) vim.insertStart.typed = true;
 
   if (key === "<esc>") {
     // What was typed since insert mode began, for `.` and macros: the text
     // that differs between then and now, as one insertion at the start.
     const st = vim.insertStart;
-    const inserted = st ? typedText(st.text, doc.text) : "";
+    const inserted = st !== null ? typedText(st.text, doc.text) : "";
 
-    if (st && !vim.replaying) vim.lastChange = { keys: st.keys, inserted };
+    if (st !== null && !vim.replaying) vim.lastChange = { keys: st.keys, inserted };
 
     vim.mode = "normal";
     vim.insertStart = null;
@@ -541,7 +541,7 @@ function insertKey(vim: Vim, key: Key, doc: Doc, out: FeedResult): FeedResult {
     else if (key === "<bs>") {
       const pr = b.prev(b.cursor);
 
-      if (pr) {
+      if (pr !== null) {
         b.replace(pr, b.cursor, "");
         b.cursor = pr;
       }
@@ -593,7 +593,7 @@ export function typedText(before: string, after: string): string {
 export function stopRecording(vim: Vim): string | null {
   const r = vim.recording;
 
-  if (!r) return null;
+  if (r === null) return null;
 
   vim.recording = null;
 
@@ -654,9 +654,9 @@ export function play(vim: Vim, keys: readonly Key[], doc: Doc, times = 1): Playe
 
         if (r.edits?.length) text = applyEdits(text, r.edits);
 
-        if (r.cursor) cursor = r.cursor;
+        if (r.cursor !== undefined) cursor = r.cursor;
 
-        if (r.replay) {
+        if (r.replay !== undefined) {
           const nested = play(vim, r.replay.keys, { ...doc, text, cursor }, r.replay.times);
 
           absorb(res, nested);

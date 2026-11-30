@@ -53,6 +53,6 @@ export function editorPress(ed: EditorPane, e: MouseButtonEvent, cx: Context): v
 
   cx.stop_propagation();
 
-  if (url) followLink(ed, url, cx);
+  if (url !== null && url !== "") followLink(ed, url, cx);
   else void definition(ed, cx);
 }

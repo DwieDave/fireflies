@@ -191,14 +191,14 @@ export function rootScript(markers: readonly string[]): string {
  *  (outermost: the highest inside the repository), else the repository, else
  *  the file's folder. */
 export function pickRoot(lang: string, output: string | null | undefined, dir: string): string {
-  const lines = Arr.flatMap(Str.split((output ?? ""), "\n"), (l) => (Str.trim(l) ? [Str.trim(l)] : []));
+  const lines = Arr.flatMap(Str.split((output ?? ""), "\n"), (l) => (Str.trim(l) !== "" ? [Str.trim(l)] : []));
   const isGit = (l: string): boolean => l === "git" || Str.startsWith("git ")(l);
   const git = lines.find(isGit)?.slice(3).trim() || null;
   const marked = Arr.filter(lines, (l) => !isGit(l));
-  const inside = git ? Arr.filter(marked, (d) => d === git || Str.startsWith(git + "/")(d)) : marked;
+  const inside = (git !== null && git !== "") ? Arr.filter(marked, (d) => d === git || Str.startsWith(git + "/")(d)) : marked;
   const outermost = inside.at(-1);
 
-  if (ROOTS.get(lang)?.outermost && outermost !== undefined) return outermost;
+  if (ROOTS.get(lang)?.outermost === true && outermost !== undefined) return outermost;
 
   return marked[0] ?? git ?? dir;
 }
@@ -295,7 +295,7 @@ export function colorOf(colors: SyntaxColors, name: string): Color | null {
   for (let i = parts.length; i > 0; i--) {
     const c = byName.get(Arr.join(parts.slice(0, i), "."));
 
-    if (c) return c;
+    if (c !== undefined) return c;
   }
 
   return null;
@@ -342,7 +342,7 @@ export interface HintState {
 export function hintList({ mode = null, vim = false, vimMode = "normal", server = false, markdown = false, view = "split" }: HintState = {}): Hint[] {
   if (mode === "line") return [["enter", "go"], ["esc", "close"]];
 
-  if (mode) return [["enter", "next"], ["shift-enter", "prev"], ...(mode === "replace" ? [["cmd-enter", "replace all"] as const] : []), ["esc", "close"]];
+  if (mode !== null) return [["enter", "next"], ["shift-enter", "prev"], ...(mode === "replace" ? [["cmd-enter", "replace all"] as const] : []), ["esc", "close"]];
 
   if (vim && vimMode === "insert") return [["esc", "normal"], ["cmd-s", "save"], ["cmd-p", "files"], ["cmd-k ?", "keys"]];
 
@@ -485,7 +485,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
 
   const names = s.why === "missing" ? Arr.join(s.names, " or ") : "";
 
-  if (s.why !== "missing" || !names) {
+  if (s.why !== "missing" || names === "") {
     return lang && lang !== "text"
       ? { short: "", text: `No language server is set up for ${lang} files.`, fix: `settings.json: editor.languages.${lang}.server, its argv, adds one.` }
       : { short: "", text: "Plain text: no language server.", fix: null };
@@ -674,7 +674,7 @@ export function appBindings(list: readonly KeyBinding[] | null | undefined, mod:
 
       const chord = chordOf(b.keys);
 
-      if (own.has(chord) || !b.action) continue;
+      if (own.has(chord) || b.action === "") continue;
 
       if (!Str.startsWith("{")(b.action)) {
         out.set(chord, { command: b.action });
@@ -683,7 +683,7 @@ export function appBindings(list: readonly KeyBinding[] | null | undefined, mod:
 
       const o = parseJson(b.action, isObjectBinding);
 
-      if (o?.command) out.set(chord, o.args === undefined ? { command: o.command } : { command: o.command, args: o.args });
+      if (o?.command !== undefined && o?.command !== "") out.set(chord, o.args === undefined ? { command: o.command } : { command: o.command, args: o.args });
     }
   }
 

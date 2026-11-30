@@ -83,13 +83,13 @@ export function vimSettled(ed: EditorPane, on: boolean): void {
 
 /** A keystroke, before the editor sees it: vim's, or the editor's (false). */
 export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
-  if (ed.asking && askKey(ed, e, cx)) return true;
+  if (ed.asking !== null && askKey(ed, e, cx)) return true;
 
   // The Markdown commands' list (cmd-.): its letter runs one.
-  if (ed.mdMenu) return mdMenuKey(ed, e, cx);
+  if (ed.mdMenu !== null) return mdMenuKey(ed, e, cx);
 
   // A scratchpad's more menu: its letter runs an entry.
-  if (ed.moreMenu) return moreKey(ed, e, cx);
+  if (ed.moreMenu !== null) return moreKey(ed, e, cx);
 
   if (ed.markdown && isMdMenuKey(e)) {
     openMdMenu(ed, cx);
@@ -101,9 +101,9 @@ export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   if (appKey(ed, e)) return true;
 
-  if (ed.markdown && !ed.mode && imagePasteKey(ed, e, cx)) return true;
+  if (ed.markdown && ed.mode === null && imagePasteKey(ed, e, cx)) return true;
 
-  if (!ed.vimOn() || ed.state === "loading" || ed.mode) return false;
+  if (!ed.vimOn() || ed.state === "loading" || ed.mode !== null) return false;
 
   const k = token(e);
 
@@ -118,7 +118,7 @@ export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   vimApply(ed, r, doc, cx);
 
-  if (r.replay) {
+  if (r.replay !== undefined) {
     const now = vimDoc(ed, cx);
 
     vimApply(ed, play(ed.vim, r.replay.keys, now, r.replay.times), now, cx);
@@ -137,7 +137,7 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
   const v = ed.vim;
   const rendered = d?.view === "rendered" ? d.rendered : null;
 
-  if (!d || !rendered || v.mode !== "normal" || v.keys.length || v.ex !== null || v.pendingLeader || v.replaying) return false;
+  if (!d || !rendered || v.mode !== "normal" || v.keys.length || v.ex !== null || v.pendingLeader !== null || v.replaying) return false;
 
   const text = d.editor.value();
   const line = rendered.range.to;
@@ -159,7 +159,7 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
 
 /** The text as vim acts on it (vim.ts Doc): the text, the caret, the clipboard, the screen, the tabs. */
 export function vimDoc(ed: EditorPane, cx: Context): VimDoc {
-  if (!ed.text && ed.state === "ready") ed.text = ed.editor.value();
+  if (ed.text === "" && ed.state === "ready") ed.text = ed.editor.value();
 
   const lines = Math.max(4, Math.floor((ed.size.height - BAR - HINTS) / 20 / 2));
   let clipboard: string | null = null;
@@ -189,29 +189,29 @@ export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx
     const after = applyEdits(doc.text, r.edits);
     const d = editBetween(doc.text, after);
 
-    if (d) ed.editor.edit([d]);
+    if (d !== null) ed.editor.edit([d]);
 
     ed.text = after;
   }
 
   const multi = "multi" in r ? r.multi : undefined;
 
-  if (multi) ed.editor.set_selections(Arr.map(multi, (p) => ({ start: p, end: p })));
-  else if (r.selections) ed.editor.set_selections(Arr.map(r.selections, (s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
+  if (multi !== undefined) ed.editor.set_selections(Arr.map(multi, (p) => ({ start: p, end: p })));
+  else if (r.selections !== null && r.selections !== undefined) ed.editor.set_selections(Arr.map(r.selections, (s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
   // The key came from the editor that has the keyboard (the text, or the rendered view's block): it stays there.
-  else if (r.cursor) caretTo(ed.editor, r.cursor.line, r.cursor.col);
+  else if (r.cursor !== undefined) caretTo(ed.editor, r.cursor.line, r.cursor.col);
 
-  if (r.mode) ed.editor.set_cursor_shape(CARET[r.mode]);
+  if (r.mode !== undefined) ed.editor.set_cursor_shape(CARET[r.mode]);
 
-  if (r.clipboard) cx.write_to_clipboard(r.clipboard.text);
+  if (r.clipboard !== undefined) cx.write_to_clipboard(r.clipboard.text);
 
   if ("which" in r && r.which !== undefined) ed.which = r.which;
 
   if ("pending" in r && r.pending !== undefined) ed.pending = r.pending;
 
-  if (r.message) ed.say(r.message, /^E\d/.test(r.message) || Str.startsWith("not found")(r.message));
+  if (r.message !== undefined && r.message !== "") ed.say(r.message, /^E\d/.test(r.message) || Str.startsWith("not found")(r.message));
 
-  if ("search" in r && r.search) {
+  if ("search" in r && r.search !== "") {
     ed.searchMark = r.search;
     ed.find = ed.editor.find(Str.replace(/\\[<>]/g, "")(r.search), {});
   }
@@ -320,7 +320,7 @@ function tabVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | 
       const n = Number(arg);
       const d = ed.docs[n - 1];
 
-      if (!(n >= 1 && n <= ed.docs.length) || !d) {
+      if (!(n >= 1 && n <= ed.docs.length) || d === undefined) {
         ed.say(`E86: no tab ${arg ?? ""}`, true);
 
         return true;
@@ -501,7 +501,7 @@ export async function referencesNow(ed: EditorPane, cx: Context): Promise<void> 
 
   const loc = firstLocation(answer);
 
-  if (!loc) return;
+  if (loc === null) return;
 
   if (loc.path === ed.path) ed.goto(loc.line, loc.col, cx);
   else ed.openFile(loc.path, cx, { line: loc.line + 1, col: loc.col + 1 });
@@ -516,7 +516,7 @@ export function formatNow(ed: EditorPane, cx: Context): Promise<void> {
 export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
   const d = ed.shown();
 
-  if (d.opts.format) {
+  if (d.opts.format !== undefined) {
     await format(ed, d.editor.value(), cx, d);
     cx.notify();
 

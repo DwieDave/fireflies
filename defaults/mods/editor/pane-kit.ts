@@ -47,7 +47,7 @@ export const zoom = (): number => Number(settings().zoom) || 1;
 export function dither(color: Color, cell = 1): Element {
   const plain = flat(color, cell);
 
-  if (plain) return plain;
+  if (plain !== null) return plain;
 
   const dpr = appWindow().platform === "macos" ? 2 : 1;
 
@@ -78,7 +78,7 @@ export type WhereArgs = { pane?: string; on?: string };
 export function whereArgs(pane: string | null | undefined, on: string | null): WhereArgs {
   const out: WhereArgs = {};
 
-  if (pane) out.pane = pane;
+  if (pane !== null && pane !== undefined && pane !== "") out.pane = pane;
 
   if (on !== null) out.on = on;
 
@@ -214,7 +214,7 @@ export const errorText = (cause: unknown): string => (cause instanceof Error ? c
 
 /** `el` tracking `handle` (made in init; a pane put together without init has none). */
 export function focusOn(el: Element, handle: FocusHandle | null): Element {
-  return handle ? el.track_focus(handle) : el;
+  return handle !== null ? el.track_focus(handle) : el;
 }
 
 /** The herdr session a tab's server answers on (null: not running). */

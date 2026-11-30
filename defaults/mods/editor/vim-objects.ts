@@ -47,7 +47,7 @@ export function textObject(b: Buffer, p: Pos, around: boolean, kind: string, cou
 
   const pair = BRACKETS.get(kind);
 
-  if (pair) return bracketObject(b, p, around, count, line, pair);
+  if (pair !== undefined) return bracketObject(b, p, around, count, line, pair);
 
   if (kind === "t") return tagObject(b, p, around, count);
 
@@ -150,7 +150,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     if (levels > 0) q = b.prev(q);
   }
 
-  while (levels > 0 && q) {
+  while (levels > 0 && q !== null) {
     const ch = b.at(q);
 
     if (ch === c && cmp(q, p) !== 0) depth++;
@@ -166,14 +166,14 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     if (++n > 1e6) break;
   }
 
-  if (!open) return null;
+  if (open === null) return null;
 
   depth = 0;
   q = b.next(open);
 
   let close: Pos | null = null;
 
-  while (q) {
+  while (q !== null) {
     const ch = b.at(q);
 
     if (ch === o) depth++;
@@ -189,7 +189,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     q = b.next(q);
   }
 
-  if (!close) return null;
+  if (close === null) return null;
 
   if (around) return { start: open, end: b.next(close) ?? { line: close.line, col: close.col + 1 } };
 
@@ -240,7 +240,7 @@ function tagObject(b: Buffer, p: Pos, around: boolean, count: number): Span | nu
   const enclosing = Arr.filter(pairs, ([o, c]) => o.s <= at && at < c.e).sort((x, y) => x[1].e - x[0].s - (y[1].e - y[0].s));
   const pick = enclosing[Math.min(count, enclosing.length) - 1];
 
-  if (!pick) return null;
+  if (pick === undefined) return null;
 
   const [o, c] = pick;
 

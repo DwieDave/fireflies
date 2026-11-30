@@ -78,7 +78,7 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
     cx.notify();
   };
 
-  if (ed.on) {
+  if (ed.on !== null && ed.on !== "") {
     d.server = { status: "none", why: "remote" };
 
     return;
@@ -122,12 +122,12 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
   const pick = at >= 0 ? candidates[at] : undefined;
   const path = paths[at] ?? null;
 
-  if (!pick && env.kind === "ready" && env.cached && !fresh) return ed.startServer(cx, true, d);
+  if (pick === undefined && env.kind === "ready" && env.cached && !fresh) return ed.startServer(cx, true, d);
 
   // Not there: why, for the bar and the hover card (logic.ts serverNote).
   const envNote = envNoteOf(env);
 
-  if (!pick || path === null) {
+  if (pick === undefined || path === null) {
     d.server = { status: "none", why: "missing", names, ...envNote };
     redraw();
 
@@ -207,7 +207,7 @@ function serverReady(ed: EditorPane, d: Doc, s: { readonly argv: readonly string
   // The server's work is the server's: tabs sharing it share what's under way.
   const sibling = ed.allDocs().find((x) => x !== d && serverId(x.server) === id);
 
-  if (sibling) {
+  if (sibling !== undefined) {
     d.progress = sibling.progress;
     d.lastWork = sibling.lastWork;
   } else {
@@ -256,7 +256,7 @@ export function listen(ed: EditorPane, id: number, cx: Context): void {
 
         const d = on().find((x) => uri(x.path) === params.uri);
 
-        if (d) {
+        if (d !== undefined) {
           // Each diagnostic as LSP has it; one in another shape is left out.
           ed.setProblems(diagnostics(Arr.filter(params.diagnostics, (x) => isLspDiagnostic(x))), d);
           cx.notify();
@@ -292,7 +292,7 @@ export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, 
   const docs = Arr.filter(ed.allDocs(), (d) => serverId(d.server) === id);
   const d0 = docs.find((d) => d === ed.cur) ?? docs[0] ?? ed.cur;
 
-  if (!d0) return;
+  if (d0 === null) return;
 
   const progress = d0.progress;
   const token = String(params.token);
@@ -311,7 +311,7 @@ export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, 
   } else if (v.kind === "report") {
     const work = progress.get(token);
 
-    if (!work) return;
+    if (work === undefined) return;
 
     if (v.message !== undefined) work.message = v.message;
 
@@ -393,7 +393,7 @@ export async function request<T>(ed: EditorPane, method: string, guard: Guard<T>
   flush(ed);
 
   const at = line === null ? ed.editor.cursor() : { line, col: col ?? 0 };
-  const answer = await lspRequest(id, method, { textDocument: { uri: uri(ed.path) }, position: { line: at.line, character: at.col }, ...extra }, key ? { key } : undefined);
+  const answer = await lspRequest(id, method, { textDocument: { uri: uri(ed.path) }, position: { line: at.line, character: at.col }, ...extra }, (key !== null && key !== "") ? { key } : undefined);
 
   // An answer in another shape counts as none.
   return guard(answer) ? answer : null;
@@ -412,11 +412,11 @@ export async function definitionNow(ed: EditorPane, cx: Context): Promise<void> 
     if (!/cancelled/.test(errorText(cause))) ed.say(errorText(cause), true);
   }
 
-  if (!loc) {
+  if (loc === null) {
     // Still loading the workspace: say so, rather than "not found".
     const work = busy(ed.progress) ? progressWord(ed.progress) : null;
 
-    if (work) ed.say(`${serverName(ed.server) ?? "the server"} is busy: ${work}`);
+    if (work !== null && work !== "") ed.say(`${serverName(ed.server) ?? "the server"} is busy: ${work}`);
     else if (serverId(ed.server) !== null) ed.say("no definition found");
     else ed.say(ed.serverNote()?.short || "no language server");
 

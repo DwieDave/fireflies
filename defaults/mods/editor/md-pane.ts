@@ -43,10 +43,10 @@ export const WHOLE_BLOCK = new Set(["bullets", "numbers", "task", "tick", "quote
 export function focusText(ed: EditorPane): void {
   const d = ed.cur;
 
-  if (!d) return;
+  if (d === null) return;
 
   if (d.look) ed.lookHandle?.focus();
-  else if (d.markdown && d.view === "rendered" && d.rendered) d.rendered.focus();
+  else if (d.markdown && d.view === "rendered" && d.rendered !== null) d.rendered.focus();
   else d.editor.focus();
 }
 
@@ -78,7 +78,7 @@ export function blockKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const d = ed.cur;
   const taken = ed.vimKey(e, cx);
 
-  if (d?.rendered) {
+  if (d?.rendered !== null && d?.rendered !== undefined) {
     if (taken) d.rendered.pull(cx);
 
     d.rendered.block.set_cursor_shape(ed.vimOn() ? CARET[ed.vim.mode] : "bar");
@@ -110,7 +110,7 @@ export function mdMenuKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   if (!m.platform && !m.control) {
     const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : (Object.keys(MD_COMMANDS).find((n) => commandInfo(n)?.[1] === ch) ?? [...MD_IMAGE].find(([, entry]) => entry[1] === ch)?.[0]);
 
-    if (name) runMdCommand(ed, name, cx);
+    if (name !== undefined && name !== "") runMdCommand(ed, name, cx);
   }
 
   cx.notify();
@@ -124,7 +124,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const d = ed.cur;
 
-  if (!d?.markdown) return ed.say("the Markdown commands are for Markdown files");
+  if (d?.markdown !== true) return ed.say("the Markdown commands are for Markdown files");
 
   if (name === "image") return pickImage(ed, cx);
 
@@ -138,13 +138,13 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const rendered = d.view === "rendered" ? d.rendered : null;
   const text = d.editor.value();
-  let sel: Sel = rendered ? rendered.selection() : d.editor.selection();
+  let sel: Sel = rendered !== null ? rendered.selection() : d.editor.selection();
   // In the rendered view a caret stands for its whole block where a command
   // works line by line (a quote, a list, a code block); headings stay the caret's line.
   const caret = sel.start.line === sel.end.line && sel.start.col === sel.end.col ? sel.start : null;
   const whole = rendered && caret && WHOLE_BLOCK.has(name);
 
-  if (rendered && whole) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.split(text, "\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
+  if (rendered !== null && whole === true) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.split(text, "\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
 
   let r = mdCommand(name, text, sel);
 
@@ -160,7 +160,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const title = mdEntry(name)?.[0] ?? Str.replace("heading-", "heading ")(name);
 
-  if (!r) {
+  if (r === null) {
     ed.say(`${Str.toLowerCase(title)}: nothing to change here`);
     cx.notify();
 
@@ -169,7 +169,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const e = editBetween(text, r.text);
 
-  if (e) d.editor.edit([e]);
+  if (e !== null) d.editor.edit([e]);
 
   const { start, end } = r.sel;
 
@@ -177,7 +177,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
   else d.editor.set_cursor(start.line, start.col, end);
 
   // The rendered view follows the file's caret and selection (its block, edited in place).
-  if (rendered) {
+  if (rendered !== null) {
     rendered.pull(cx);
     rendered.focus();
   }
@@ -191,11 +191,11 @@ export function tickRendered(ed: EditorPane, line: number, cx: Context): void {
   const text = d.editor.value();
   const r = tickLine(text, line);
 
-  if (!r) return;
+  if (r === null) return;
 
   const e = editBetween(text, r.text);
 
-  if (e) d.editor.edit([e]);
+  if (e !== null) d.editor.edit([e]);
 
   ed.changed(cx, d);
 }
@@ -238,7 +238,7 @@ export function autosaveTimer(ed: EditorPane, ms: number, fn: () => Promise<void
   let off = false;
   const cx = ed.timerCx;
 
-  if (!cx) {
+  if (cx === null) {
     void fn();
 
     return () => {};
@@ -268,10 +268,10 @@ export function renderedView(ed: EditorPane, t: Theme): Element {
   const d = ed.shown();
   const rendered = d.rendered;
 
-  if (!rendered) return div();
+  if (rendered === null) return div();
 
   const empty =
-    d.scratch && !Str.trim(d.editor.value())
+    d.scratch && Str.trim(d.editor.value()) === ""
       ? { title: `A page for ${noteName(d.path)}`, detail: "Kept under the app's folder, out of the repository; every worktree of it opens this one.", hint: `type, or ${ed.vimOn() ? "space ." : "cmd-."} for the Markdown commands` }
       : null;
 
@@ -289,7 +289,7 @@ export function renderedView(ed: EditorPane, t: Theme): Element {
 /** The Markdown commands' list, which-key style, by the lit block (rendered) or the bar. */
 export function mdMenuView(ed: EditorPane, t: Theme): Element {
   const d = ed.shown();
-  const sel = d.view === "rendered" && d.rendered ? d.rendered.selection() : d.editor.selection();
+  const sel = d.view === "rendered" && d.rendered !== null ? d.rendered.selection() : d.editor.selection();
   const on = mdActive(d.editor.value(), sel);
   const names: string[] = Object.keys(MD_COMMANDS);
   const row = (n: string): Element => mdRow(ed, t, n, on);
@@ -361,11 +361,11 @@ const MENU_H = 270;
 function mdAnchor(ed: EditorPane, d: Doc): Rect | null {
   const width = ed.size.width / zoom();
 
-  if (d.view === "rendered" && d.rendered) return { x: GUTTER_INSET, y: ed.textTop() + d.rendered.litTop, w: width - 2 * GUTTER_INSET, h: d.rendered.litHeight() };
+  if (d.view === "rendered" && d.rendered !== null) return { x: GUTTER_INSET, y: ed.textTop() + d.rendered.litTop, w: width - 2 * GUTTER_INSET, h: d.rendered.litHeight() };
 
   const b = ed.editor.bounds(ed.editor.cursor());
 
-  if (!b?.view) return null;
+  if (b?.view === undefined) return null;
 
   const z = zoom();
   const y = (b.y - b.view.y) / z;
@@ -381,9 +381,9 @@ function mdAnchor(ed: EditorPane, d: Doc): Rect | null {
 function mdMenuPlace(ed: EditorPane, d: Doc): Pt {
   const z = zoom();
   const room = { width: ed.size.width / z, height: ed.size.height / z - HINTS };
-  const at = ed.mdMenu?.chip ? null : mdAnchor(ed, d);
+  const at = ed.mdMenu?.chip === true ? null : mdAnchor(ed, d);
 
-  return at ? placeMenu({ width: MENU_W, height: MENU_H }, room, at) : { x: Math.max(8, room.width - 16 - MENU_W), y: ed.textTop() + 8 };
+  return at !== null ? placeMenu({ width: MENU_W, height: MENU_H }, room, at) : { x: Math.max(8, room.width - 16 - MENU_W), y: ed.textTop() + 8 };
 }
 
 /** A command's row: its letter, its title (lit when it's on at the caret), the mark it writes; a click runs it. */

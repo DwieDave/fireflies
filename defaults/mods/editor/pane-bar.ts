@@ -75,7 +75,7 @@ export function bar(ed: EditorPane, t: Theme): Element {
     return scratchBar(ed, t, {
       mode: () => modeChip(ed, t),
       problems: () => problemChips(ed, t),
-      message: () => (msg ? div().flex_none().text_color(msg.bad ? t.ansi1 : t.ansi2).truncate().max_w(260).child(msg.text) : null),
+      message: () => (msg !== null ? div().flex_none().text_color(msg.bad ? t.ansi1 : t.ansi2).truncate().max_w(260).child(msg.text) : null),
     });
   }
 
@@ -89,7 +89,7 @@ export function bar(ed: EditorPane, t: Theme): Element {
     .border_b(1)
     .border_color(edge(t))
     .when(vim, (el) => el.child(modeChip(ed, t)))
-    .when(vim && Boolean(recording), (el) => (recording ? el.child(div().flex_none().text_color(t.ansi1).child(`rec @${recording.reg}`)) : el))
+    .when(vim && Boolean(recording), (el) => (recording !== null ? el.child(div().flex_none().text_color(t.ansi1).child(`rec @${recording.reg}`)) : el))
     // One file (no strip): its unsaved mark and name are here, as before tabs.
     .when(!showStrip(ed.allDocs().length), (el) => el.children(oneFile(ed, t)))
     .when(ed.deleted, (el) => el.child(div().id("bar-deleted").flex_none().text_color(t.ansi1).child("deleted · cmd-s writes it again")))
@@ -102,7 +102,7 @@ export function bar(ed: EditorPane, t: Theme): Element {
         .child(narrow ? "" : tilde(dirname(ed.path), home())),
     )
     .when(Boolean(msg), (el) =>
-      msg
+      msg !== null
         ? el.child(
             div()
               .flex_none()
@@ -192,7 +192,7 @@ function serverWord(ed: EditorPane, t: Theme): readonly [Color, string] | null {
   const envKind = s && "envKind" in s ? s.envKind : undefined;
 
   const server: readonly [Color, string] | null =
-    s?.status === "ready" && work
+    s?.status === "ready" && (work !== null && work !== "")
       ? busy(ed.progress)
         ? [t.ansi3, work]
         : [t.ansi2, `${s.name} · ${work}`]
@@ -202,7 +202,7 @@ function serverWord(ed: EditorPane, t: Theme): readonly [Color, string] | null {
           ? [t.ansi3, word]
           : s?.status === "exited" || envKind === "failed"
             ? [t.ansi1, word]
-            : word
+            : word !== ""
               ? [t.dim, word]
               : null;
 
@@ -216,7 +216,7 @@ function fileChips(ed: EditorPane, t: Theme, narrow: boolean, vim: boolean): Ele
   const at = ed.state === "ready" || ed.state === "missing" ? ed.editor.cursor() : null;
   const out: Element[] = [];
 
-  if (server && !narrow) out.push(h_flex().id("bar-server").flex_none().gap(6).items_center().text_color(t.muted).child(div().size(6).bg(server[0])).child(server[1]));
+  if (server !== null && !narrow) out.push(h_flex().id("bar-server").flex_none().gap(6).items_center().text_color(t.muted).child(div().size(6).bg(server[0])).child(server[1]));
 
   if (!narrow) {
     out.push(
@@ -232,9 +232,9 @@ function fileChips(ed: EditorPane, t: Theme, narrow: boolean, vim: boolean): Ele
     );
   }
 
-  if (vim && ed.pending) out.push(div().flex_none().text_color(t.foreground).child(ed.pending));
+  if (vim && ed.pending !== "") out.push(div().flex_none().text_color(t.foreground).child(ed.pending));
 
-  if (at) out.push(div().flex_none().text_color(t.dim).child(`${at.line + 1}:${at.col + 1}`));
+  if (at !== null) out.push(div().flex_none().text_color(t.dim).child(`${at.line + 1}:${at.col + 1}`));
 
   return out;
 }
@@ -333,12 +333,12 @@ function mdChip(ed: EditorPane, t: Theme, vim: boolean): Element {
       .gap(6)
       .items_center()
       .border(1)
-      .border_color(ed.mdMenu ? t.accent : edge(t))
-      .text_color(ed.mdMenu ? t.accent : t.muted)
+      .border_color(ed.mdMenu !== null ? t.accent : edge(t))
+      .text_color(ed.mdMenu !== null ? t.accent : t.muted)
       .hover((s) => s.text_color(t.foreground).border_color(t.muted))
       .tooltip("bold, headings, lists, tasks, quotes, code: the Markdown commands")
       .on_click((_e, cx) => {
-        if (ed.mdMenu) {
+        if (ed.mdMenu !== null) {
           ed.mdMenu = null;
           focusText(ed);
           cx.notify();
@@ -385,12 +385,12 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
   const labels = Arr.map(tabLabels(Arr.map(docs, (d) => d.path)), (l, i) => {
     const d = docs[i];
 
-    return d?.scratch ? { ...l, name: "scratchpad", hint: noteName(d.path) } : l;
+    return d?.scratch === true ? { ...l, name: "scratchpad", hint: noteName(d.path) } : l;
   });
 
   const z = zoom();
   const room = ed.size.width / z - 8;
-  const active = ed.cur ? docs.indexOf(ed.cur) : -1;
+  const active = ed.cur !== null ? docs.indexOf(ed.cur) : -1;
   const widths = Arr.map(labels, (l) => tabWidth(l));
   const fit = visibleTabs(widths, active, room);
 
@@ -399,7 +399,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
   ed.tabW = (i) => (i < fit.from || i >= fit.to ? 0 : widths[i] ?? 0);
 
   const drag = ed.tabDrag;
-  const stake = drag ? stakeAt(docs.length, drag.from, dropIndex(docs.length, drag.from, drag.gap)) : null;
+  const stake = drag !== null ? stakeAt(docs.length, drag.from, dropIndex(docs.length, drag.from, drag.gap)) : null;
   // The landing place among the drawn tabs: one folded away stands at the edge.
   const stakeBefore = stake === null ? undefined : stake.before === null || stake.before >= fit.to ? null : Math.max(stake.before, fit.from);
 
@@ -487,14 +487,14 @@ function stripTab(ed: EditorPane, t: Theme, d: Doc, i: number, l: TabLabel, stak
       .when(on && !lifted, (el) => el.child(div().absolute().inset_0().opacity(0.45).child(dither(edge(t), 1))).child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
       // Dragged: lifted where it is (a plate edged in the accent, a dither shadow), behind its words.
       .when(lifted, (el) => el.child(div().absolute().left(5).right(-1).top(5).bottom(1).child(dither(edge(t), 1))).child(div().absolute().left(2).right(2).top(2).bottom(4).bg(t.background).border(1).border_color(t.accent)))
-      .when(!on && !drag, (el) => el.hover((s) => s.text_color(t.foreground)))
+      .when(!on && drag === null, (el) => el.hover((s) => s.text_color(t.foreground)))
       .on_mouse_down("left", (e) => {
         ed.tabPress = { index: i, x: e.position.x };
       })
       .on_mouse_move((e, cx) => dragOver(ed, gapAt(i, e.local_position.x, e.bounds.width), e, cx))
       // A click (no drag) shows the tab; a drag drops in the strip's mouse up.
       .on_click((_e, cx) => {
-        if (ed.tabDrag) return;
+        if (ed.tabDrag !== null) return;
 
         select(ed, d, cx);
         cx.notify();
@@ -511,7 +511,7 @@ function stripTab(ed: EditorPane, t: Theme, d: Doc, i: number, l: TabLabel, stak
         const l = e.local_position;
         const z = zoom();
 
-        openTabMenu(ed, cx, i, l ? { x: (ed.tabX?.(i) ?? 0) + l.x / z, y: l.y / z } : null);
+        openTabMenu(ed, cx, i, l !== undefined ? { x: (ed.tabX?.(i) ?? 0) + l.x / z, y: l.y / z } : null);
         cx.notify();
       })
       // Unsaved: the bar's yellow dithered square; nothing when clean.
@@ -527,7 +527,7 @@ function stripTab(ed: EditorPane, t: Theme, d: Doc, i: number, l: TabLabel, stak
       )
       .child(typeMark(ed, t, d, `editor-tab-icon-${i}`, on || lifted))
       .child(div().relative().flex_none().max_w(MAX_TAB_NAME).truncate().child(l.name))
-      .when(Boolean(hint), (el) => (hint ? el.child(div().relative().flex_none().max_w(120).truncate().text_color(t.dim).child(hint)) : el))
+      .when(Boolean(hint), (el) => ((hint !== null && hint !== "") ? el.child(div().relative().flex_none().max_w(120).truncate().text_color(t.dim).child(hint)) : el))
       .child(tabClose(ed, t, d, i, on))
       .when(stakeBefore === i, (el) => el.child(tabStake(t)))
   );

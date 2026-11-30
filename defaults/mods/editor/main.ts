@@ -316,7 +316,7 @@ export default class EditorPane extends TabFields {
 
   /** Every file record (a pane built without init has the one it was given). */
   allDocs(): Doc[] {
-    return this.docs.length ? this.docs : this.cur ? [this.cur] : [];
+    return this.docs.length ? this.docs : this.cur !== null ? [this.cur] : [];
   }
 
   /** Shows tab `d`: the card, find line and vim's pending keys go; read the

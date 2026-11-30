@@ -25,7 +25,7 @@ export function cardLinks(parts: readonly HoverPart[] | null | undefined): CardL
   const add = (label: string, url: string): void => {
     const u = Str.replace(/^<|>$/g, "")(Str.trim(url));
 
-    if (!u || Str.startsWith("#")(u) || seen.has(u)) return;
+    if (u === "" || Str.startsWith("#")(u) || seen.has(u)) return;
 
     seen.add(u);
     out.push({ label: label === url ? u : plain(label) || u, url: u });
@@ -38,7 +38,7 @@ export function cardLinks(parts: readonly HoverPart[] | null | undefined): CardL
     // Where each link starts, its words and its address.
     const found: [number, string, string][] = [];
 
-    for (const m of t.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)/g)) if (!m[1]) found.push([m.index, m[2] ?? "", m[3] ?? ""]);
+    for (const m of t.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)/g)) if ((m[1] === undefined || m[1] === "")) found.push([m.index, m[2] ?? "", m[3] ?? ""]);
 
     for (const m of t.matchAll(/^[ \t]*\[([^\]]+)\]:[ \t]*(\S+)/gm)) found.push([m.index, m[1] ?? "", m[2] ?? ""]);
 
@@ -73,7 +73,7 @@ export type LinkTarget =
 export function linkTarget(url: string | null | undefined, from: string | null | undefined): LinkTarget | null {
   const raw = Str.trim((url ?? ""));
 
-  if (!raw) return null;
+  if (raw === "") return null;
 
   // A place written after the path (`src/a.rs:12:5`), before follow() reads it as a scheme or a name.
   let place: { line: number; col: number | null } | null = null;
@@ -82,12 +82,12 @@ export function linkTarget(url: string | null | undefined, from: string | null |
 
   if (tail?.[1] !== undefined && !/^[a-z][a-z0-9+.-]*:\/\/[^/]*$/i.test(tail[1])) {
     href = tail[1];
-    place = { line: Number(tail[2]), col: tail[3] ? Number(tail[3]) : null };
+    place = { line: Number(tail[2]), col: (tail[3] !== undefined && tail[3] !== "") ? Number(tail[3]) : null };
   }
 
   const to = follow(href, from ?? "/");
 
-  if (!to || to.kind === "anchor") return null;
+  if (to === null || to.kind === "anchor") return null;
 
   if (to.kind === "web" || to.kind === "other") return { kind: to.kind, url: to.url };
 
@@ -102,14 +102,14 @@ export function linkTarget(url: string | null | undefined, from: string | null |
 
   const m = hash.match(/^L(\d+)(?:[,:C](\d+))?/i);
 
-  if (m) place = { line: Number(m[1]), col: m[2] ? Number(m[2]) : null };
+  if (m !== null) place = { line: Number(m[1]), col: (m[2] !== undefined && m[2] !== "") ? Number(m[2]) : null };
 
   return { kind: "file", path: to.path, line: place?.line ?? null, col: place?.col ?? null };
 }
 
 /** The short "where" beside a link's words: a web page's host, a file's name and line. */
 export function linkWhere(to: LinkTarget | null | undefined): string {
-  if (!to) return "";
+  if ((to === null || to === undefined)) return "";
 
   if (to.kind === "file") return `${Str.split(to.path, "/").pop() ?? ""}${to.line ? `:${to.line}` : ""}`;
 

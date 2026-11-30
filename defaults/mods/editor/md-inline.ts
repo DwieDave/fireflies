@@ -106,7 +106,7 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
       const a = l === s.start.line ? s.start.col : 0;
       const b = l === s.end.line ? s.end.col : line.length;
 
-      if (a < b && Str.trim(Str.slice(a, b)(line))) all.push([l, a, b]);
+      if (a < b && Str.trim(Str.slice(a, b)(line)) !== "") all.push([l, a, b]);
     }
 
     const on = all.length > 0 && Arr.every(all, ([l, a, b]) => spanCovering(lineAt(l), kind, a, b) !== null);
@@ -132,7 +132,7 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
   if (a === b) {
     const span = spanCovering(line, kind, a, a);
 
-    if (span) {
+    if (span !== null) {
       // Inside marked text: the marks come off.
       const r = unwrap(line, span);
       lines[l] = r;
@@ -143,7 +143,7 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
 
     const w = kind === "code" ? null : wordAt(line, a);
 
-    if (w) {
+    if (w !== null) {
       lines[l] = Str.slice(0, w[0])(line) + mark + Str.slice(w[0], w[1])(line) + mark + Str.slice(w[1])(line);
 
       return { text: Arr.join(lines, eol), sel: caret(pos(l, a + mark.length)) };
@@ -191,7 +191,7 @@ function inlineLine(line: string, from: number, to: number, mark: string, kind: 
   if (on) {
     const sp = spanCovering(line, kind, a, b);
 
-    if (!sp) return { line, a, b };
+    if (sp === null) return { line, a, b };
     const na = a <= sp.from + sp.open ? sp.from : a - sp.open;
     const nb = b >= sp.to - sp.close ? sp.to - sp.open - sp.close : b - sp.open;
 
@@ -228,7 +228,7 @@ export function links(line: string): LineLink[] {
   LINK.lastIndex = 0;
 
   for (let m = LINK.exec(line); m; m = LINK.exec(line)) {
-    if (m[1]) continue; // an image
+    if (m[1] !== undefined && m[1] !== "") continue; // an image
 
     const t0 = m.index + 1;
     const t1 = t0 + (m[2] ?? "").length;
@@ -259,7 +259,7 @@ export function link(text: string, s: Sel): Done | null {
   let b = s.end.col;
   const inside = links(line).find((k) => k.from <= a && b <= k.to && (a < k.to || a === b));
 
-  if (inside && a === b && a > inside.from && a < inside.to) {
+  if (inside !== undefined && a === b && a > inside.from && a < inside.to) {
     // On a link: back to its text.
     const label = Str.slice(inside.text[0], inside.text[1])(line);
     lines[l] = Str.slice(0, inside.from)(line) + label + Str.slice(inside.to)(line);
@@ -271,7 +271,7 @@ export function link(text: string, s: Sel): Done | null {
   if (a === b) {
     const w = wordAt(line, a);
 
-    if (w) [a, b] = w;
+    if (w !== null) [a, b] = w;
   }
 
   const label = Str.slice(a, b)(line);
@@ -289,5 +289,5 @@ export function link(text: string, s: Sel): Done | null {
   const u = a + 1 + body.length + 2;
 
   // The url is selected to type over; with nothing selected, the text first.
-  return { text: Arr.join(lines, eol), sel: label ? { start: pos(l, u), end: pos(l, u + 3) } : { start: pos(l, a + 1), end: pos(l, a + 1 + body.length) } };
+  return { text: Arr.join(lines, eol), sel: label !== "" ? { start: pos(l, u), end: pos(l, u + 3) } : { start: pos(l, a + 1), end: pos(l, a + 1 + body.length) } };
 }

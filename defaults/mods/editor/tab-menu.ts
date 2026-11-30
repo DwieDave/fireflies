@@ -26,7 +26,7 @@ import { Array as Arr } from "effect";
 export function openTabMenu(ed: EditorPane, cx: Context, index = ed.docs.indexOf(ed.shown()), near: Pt | null = null): void {
   const d = ed.docs[index];
 
-  if (!d) return;
+  if (d === undefined) return;
 
   const items = tabMenuItems({ count: ed.docs.length, index, others: Boolean(otherEditor(ed)), scratch: d.scratch });
 
@@ -37,7 +37,7 @@ export function openTabMenu(ed: EditorPane, cx: Context, index = ed.docs.indexOf
 }
 
 export function closeTabMenu(ed: EditorPane, cx: Context, refocus = true): void {
-  if (!ed.tabMenu) return;
+  if (ed.tabMenu === null) return;
 
   ed.tabMenu = null;
 
@@ -53,7 +53,7 @@ export function tabMenuAct(ed: EditorPane, act: MenuAct, cx: Context): void {
 
   closeTabMenu(ed, cx, act === "move-left" || act === "move-right");
 
-  if (!d) return;
+  if (d === undefined) return;
 
   const i = ed.docs.indexOf(d);
 
@@ -83,7 +83,7 @@ export function closeOthers(ed: EditorPane, cx: Context, d: Doc = ed.shown()): v
 export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
   const m = ed.tabMenu;
 
-  if (!m) return;
+  if (m === null) return;
 
   const r = tabMenuKey(m.items, m.at, e);
 
@@ -92,7 +92,7 @@ export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
   cx.stop_propagation();
   m.at = r.at;
 
-  if (r.act) return tabMenuAct(ed, r.act, cx);
+  if (r.act !== null) return tabMenuAct(ed, r.act, cx);
 
   if (r.close) return closeTabMenu(ed, cx);
 
@@ -115,7 +115,7 @@ const MENU_ROW = 22;
 export function tabMenuView(ed: EditorPane, t: Theme): Element {
   const m = ed.tabMenu;
 
-  if (!m) return div();
+  if (m === null) return div();
 
   const z = zoom();
   const room = { width: ed.size.width / z, height: ed.size.height / z };
@@ -155,9 +155,9 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
 export function dragOver(ed: EditorPane, gap: Gap, e: MouseMoveEvent, cx: Context): void {
   const p = ed.tabPress;
 
-  if (!p) return;
+  if (p === null) return;
 
-  if (!ed.tabDrag) {
+  if (ed.tabDrag === null) {
     if (Math.abs(e.position.x - p.x) < DRAG_START) return;
 
     ed.tabDrag = { from: p.index, gap: null, out: false };
@@ -165,7 +165,7 @@ export function dragOver(ed: EditorPane, gap: Gap, e: MouseMoveEvent, cx: Contex
 
   const g = ed.tabDrag.gap;
 
-  if (g && g.index === gap.index && g.after === gap.after && !ed.tabDrag.out) return;
+  if (g !== null && g.index === gap.index && g.after === gap.after && !ed.tabDrag.out) return;
 
   ed.tabDrag.gap = gap;
   ed.tabDrag.out = false;
@@ -179,7 +179,7 @@ export function dropTab(ed: EditorPane, cx: Context): void {
   ed.tabDrag = null;
   ed.tabPress = null;
 
-  if (!d) return;
+  if (d === null) return;
 
   moveTab(ed, d.from, dropIndex(ed.docs.length, d.from, d.gap), cx);
   cx.notify();
@@ -188,7 +188,7 @@ export function dropTab(ed: EditorPane, cx: Context): void {
 /** The pointer left the strip with a tab dragged: over the pane it's
  *  dropped out (popped into a pane of its own); off the pane it ends. */
 export function leaveStrip(ed: EditorPane, cx: Context): void {
-  if (!ed.tabDrag) {
+  if (ed.tabDrag === null) {
     ed.tabPress = null;
 
     return;
@@ -201,12 +201,12 @@ export function leaveStrip(ed: EditorPane, cx: Context): void {
 
 /** A tab dragged off the strip, let go over the pane: popped out beside. */
 export function dropOut(ed: EditorPane, cx: Context): void {
-  const d = ed.tabDrag ? ed.docs[ed.tabDrag.from] : undefined;
+  const d = ed.tabDrag !== null ? ed.docs[ed.tabDrag.from] : undefined;
 
   ed.tabDrag = null;
   ed.tabPress = null;
 
-  if (d) popOut(ed, cx, d, "beside");
+  if (d !== undefined) popOut(ed, cx, d, "beside");
 
   cx.notify();
 }
@@ -215,7 +215,7 @@ export function dropOut(ed: EditorPane, cx: Context): void {
 export function dropZone(ed: EditorPane, t: Theme): Element {
   const drag = ed.tabDrag;
 
-  if (!drag) return div();
+  if (drag === null) return div();
 
   const d = ed.docs[drag.from];
 

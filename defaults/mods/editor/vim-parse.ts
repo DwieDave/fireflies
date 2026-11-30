@@ -38,7 +38,7 @@ function countAt(keys: readonly string[], from: number): CountAt {
 
   while (i < keys.length && /[0-9]/.test(keys[i] ?? "") && !(s === "" && keys[i] === "0")) s += keys[i++] ?? "";
 
-  return { count: s ? Number(s) : null, next: i };
+  return { count: s !== "" ? Number(s) : null, next: i };
 }
 
 export function parseVisual(keys: readonly string[]): Command | null | false {

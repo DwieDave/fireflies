@@ -118,7 +118,7 @@ export function lineNotes(list: readonly Problem[], colors: SeverityColors): Lin
   for (const d of list) {
     const was = byLine.get(d.line);
 
-    if (!was || RANK[d.severity] < RANK[was.severity]) byLine.set(d.line, d);
+    if (was === undefined || RANK[d.severity] < RANK[was.severity]) byLine.set(d.line, d);
   }
 
   return Arr.map([...byLine.values()], (d) => ({
@@ -226,7 +226,7 @@ export function splitMarkdown(md: string): HoverPart[] {
   for (let m = re.exec(md); m; m = re.exec(md)) {
     const before = Str.trim(Str.slice(at, m.index)(md));
 
-    if (before) out.push({ text: before });
+    if (before !== "") out.push({ text: before });
 
     out.push({ code: Str.replace(/\n$/, "")((m[2] ?? "")), lang: Str.trim((m[1] ?? "")) || null });
     at = re.lastIndex;
@@ -234,7 +234,7 @@ export function splitMarkdown(md: string): HoverPart[] {
 
   const rest = Str.trim(Str.slice(at)(md));
 
-  if (rest) out.push({ text: Str.trim(Str.replace(/^---+$/gm, "")(rest)) });
+  if (rest !== "") out.push({ text: Str.trim(Str.replace(/^---+$/gm, "")(rest)) });
 
   return Arr.filter(out, (p) => Str.trim(partText(p)) !== "");
 }
@@ -243,7 +243,7 @@ export function splitMarkdown(md: string): HoverPart[] {
 export function parseGoto(s: string | null | undefined): { line: number; col: number } | null {
   const m = Str.trim((s ?? "")).match(/^:?(\d+)(?:[:,.](\d+))?$/);
 
-  if (!m) return null;
+  if (m === null) return null;
 
   return { line: Math.max(1, Number(m[1])), col: Math.max(1, Number(m[2] ?? 1)) };
 }
@@ -269,13 +269,13 @@ export interface Place {
 export function firstLocation(result: Guarded<typeof isLocations> | undefined): Place | null {
   const l = isList(result) ? result[0] : result;
 
-  if (!l || isList(l)) return null;
+  if ((l === null || l === undefined) || isList(l)) return null;
 
   const u = l.targetUri ?? l.uri;
   const r = l.targetSelectionRange ?? l.targetRange ?? l.range;
   const path = u === undefined ? null : pathOf(u);
 
-  return path ? { path, line: r?.start.line ?? 0, col: r?.start.character ?? 0 } : null;
+  return (path !== null && path !== "") ? { path, line: r?.start.line ?? 0, col: r?.start.character ?? 0 } : null;
 }
 
 // Work a server reports that its answers wait on (rust-analyzer: the
@@ -320,12 +320,12 @@ export function progressWord(progress: ReadonlyMap<string, Work> | null | undefi
 
   const p = [...(progress?.values() ?? [])].sort((a, b) => rank(a) - rank(b))[0];
 
-  if (!p) return null;
+  if (p === undefined) return null;
 
   const title = Str.trim(Str.replace(/\s+/g, " ")(Str.toLowerCase((p.title ?? "working"))));
   const count = (p.message ?? "").match(/\b(\d+\/\d+)\b/)?.[1];
   const tail = count ?? (p.percentage !== undefined && Number.isFinite(p.percentage) ? `${Math.round(p.percentage)}%` : "");
-  const word = tail ? `${title} ${tail}` : `${title}…`;
+  const word = tail !== "" ? `${title} ${tail}` : `${title}…`;
 
   return word.length > 34 ? Str.slice(0, 33)(word) + "…" : word;
 }

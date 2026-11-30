@@ -22,17 +22,17 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   const p = b.cursor;
   const n = cmd.count;
 
-  if (cmd.op) {
+  if (cmd.op !== undefined) {
     let r: Span;
 
-    if (cmd.line) {
+    if (cmd.line === true) {
       const e = Math.min(b.last, p.line + n - 1);
 
       r = { start: { line: p.line, col: 0 }, end: { line: e, col: b.len(e) }, linewise: true };
     } else if (cmd.obj !== undefined) {
       const o = textObject(b, p, cmd.around === true, cmd.obj, n);
 
-      if (!o) return false;
+      if (o === null) return false;
 
       r = o;
     } else {
@@ -49,21 +49,21 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
         let q = { ...p };
         let nn: Pos | null;
 
-        while ((nn = b.next(q)) && b.at(nn) !== "\n" && cls(b.at(nn), big) === k) q = nn;
+        while ((nn = b.next(q)) !== null && b.at(nn) !== "\n" && cls(b.at(nn), big) === k) q = nn;
 
         if (n > 1) q = wordEnd(b, q, big, n - 1);
 
         m = { to: q, inclusive: true };
       } else m = motion(b, vim, key, n, cmd.arg, cmd.has);
 
-      if (!m) return false;
+      if (m === null) return false;
 
       r = rangeOf(b, p, m);
 
       if ((key === "j" || key === "k") && m.to.line === p.line && n > 0 && key === "j" && p.line === b.last) return false;
     }
 
-    if (cmp(r.start, r.end) === 0 && !r.linewise && cmd.op !== "c") return false;
+    if (cmp(r.start, r.end) === 0 && r.linewise !== true && cmd.op !== "c") return false;
 
     applyOperator(b, vim, cmd.op, r, cmd.reg, out);
 
@@ -83,18 +83,18 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   if (MOTIONS.has(key)) {
     const m = motion(b, vim, key, n, cmd.arg, cmd.has);
 
-    if (!m) return false;
+    if (m === null) return false;
 
-    if (m.jump) vim.marks.set("`", { ...p });
+    if (m.jump === true) vim.marks.set("`", { ...p });
 
-    if (m.keepGoal) {
+    if (m.keepGoal === true) {
       vim.goal ??= p.col;
       out.keepGoal = true;
     }
 
     b.cursor = m.to;
 
-    if (m.eol) {
+    if (m.eol === true) {
       vim.goal = 1e9;
       out.keepGoal = true;
     }
@@ -322,7 +322,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
       const s = vim.marks.get("<");
       const e = vim.marks.get(">");
 
-      if (!s) return false;
+      if (s === undefined) return false;
 
       vim.mode = vim.lastVisual ?? "visual";
       vim.anchor = s;
@@ -336,7 +336,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
 
       return false;
     case "q": {
-      if (vim.recording) return false;
+      if (vim.recording !== null) return false;
 
       if (!/[a-z0-9"]/i.test(arg)) return false;
 
@@ -350,7 +350,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
       const r = arg === "@" ? vim.lastMacro : arg;
       const reg = r === null ? undefined : vim.registers.get(r);
 
-      if (!reg) return false;
+      if (reg === undefined) return false;
 
       vim.lastMacro = r;
       out.replay = { keys: tokens(reg.text), times: n };
@@ -440,9 +440,9 @@ function editorCommand(cmd: Command, b: Buffer, out: FeedResult, p: Pos, n: numb
       const re = /-?\d+/g;
       let m = re.exec(line);
 
-      while (m && m.index + m[0].length <= p.col) m = re.exec(line);
+      while (m !== null && m.index + m[0].length <= p.col) m = re.exec(line);
 
-      if (!m) return false;
+      if (m === null) return false;
 
       const v = Number(m[0]) + (key === "<C-a>" ? n : -n);
 

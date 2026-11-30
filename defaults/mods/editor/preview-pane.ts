@@ -82,7 +82,7 @@ export function setView(ed: EditorPane, view: EditorView, cx: Context): void {
 
 /** Copies the document's local images where they can be drawn. */
 export function loadPreviewImages(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
-  if (ed.on) return;
+  if (ed.on !== null && ed.on !== "") return;
 
   for (const part of d.preview.parts) {
     if (part.kind !== "images") continue;
@@ -120,7 +120,7 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
   const m = e.modifiers;
   const mac = appWindow().platform === "macos";
   const cmdV = e.key === "v" && (mac ? m.platform && !m.control : m.control && !m.platform) && !m.alt && !m.shift;
-  const vimP = ed.vimOn() && ed.vim.mode === "normal" && !ed.vim.keys.length && !ed.vim.pendingLeader && ed.vim.ex === null && (e.key === "p" || e.key_char === "P") && !m.platform && !m.control && !m.alt && !ed.imagePassP;
+  const vimP = ed.vimOn() && ed.vim.mode === "normal" && !ed.vim.keys.length && ed.vim.pendingLeader === null && ed.vim.ex === null && (e.key === "p" || e.key_char === "P") && !m.platform && !m.control && !m.alt && !ed.imagePassP;
 
   if (!cmdV && !vimP) return false;
 
@@ -134,7 +134,7 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
 
   if (cmdV && !maybeCopiedImage(text)) return false;
 
-  if (vimP && text && !maybeCopiedImage(text)) return false;
+  if (vimP && (text !== null && text !== "") && !maybeCopiedImage(text)) return false;
 
   cx.spawn(async (cx) => {
     const done = await pasteImageBlock(ed, cx, { quiet: true });
@@ -164,7 +164,7 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
 export function typeText(ed: EditorPane, text: string, cx: Context): void {
   const d = ed.shown();
   const rendered = d.view === "rendered" ? d.rendered : null;
-  const s = rendered ? rendered.selection() : d.editor.selection();
+  const s = rendered !== null ? rendered.selection() : d.editor.selection();
 
   d.editor.edit([{ start: s.start, end: s.end, text }]);
 
@@ -175,7 +175,7 @@ export function typeText(ed: EditorPane, text: string, cx: Context): void {
   // The keyboard stays where the paste came from (the rendered view's block, else the text).
   caretTo(d.editor, line, col);
 
-  if (rendered) rendered.pull(cx);
+  if (rendered !== null) rendered.pull(cx);
 
   ed.changed(cx, d);
 }
@@ -185,7 +185,7 @@ export function typeText(ed: EditorPane, text: string, cx: Context): void {
 export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = false }: { readonly quiet?: boolean } = {}): Promise<boolean> {
   const d = ed.cur;
 
-  if (!d?.markdown || !d.path || ed.on) {
+  if (d?.markdown !== true || d.path === "" || (ed.on !== null && ed.on !== "")) {
     if (!quiet) ed.say("pasting a picture works in a Markdown file on this machine", true);
 
     return false;
@@ -197,7 +197,7 @@ export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = fal
 
   const got = await readClipboardImage(herdr.exec, appWindow().platform, tmp);
 
-  if (!got) {
+  if (got === null) {
     if (!quiet) ed.say("the clipboard holds no picture");
 
     cx.notify();
@@ -229,12 +229,12 @@ export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = fal
 export function pickImage(ed: EditorPane, cx: Context): void {
   const d = ed.cur;
 
-  if (!d?.path || ed.on) return ed.say("pick a picture in a file on this machine", true);
+  if ((d?.path === undefined || d?.path === "") || (ed.on !== null && ed.on !== "")) return ed.say("pick a picture in a file on this machine", true);
 
   cx.spawn(async (cx) => {
     const file = await herdr.pickFile({ prompt: "Insert" }).catch(() => null);
 
-    if (!file) return;
+    if ((file === null || file === "")) return;
 
     if (!isImagePath(file)) {
       ed.say(`not a picture: ${basename(file)}`, true);
@@ -253,17 +253,17 @@ export function insertImageBlock(ed: EditorPane, md: string, cx: Context): void 
   const d = ed.shown();
   const rendered = d.view === "rendered" ? d.rendered : null;
   const text = d.editor.value();
-  const caret = rendered ? rendered.selection().end.line : d.editor.cursor().line;
+  const caret = rendered !== null ? rendered.selection().end.line : d.editor.cursor().line;
   // After the caret's whole block (the lit lines; in the text view the unit holding the caret).
   const end = rendered && caret >= rendered.range.from && caret <= rendered.range.to ? (rendered.unit.kind !== "blank" ? rendered.range.to : caret) : unitFor(liveUnits(text), caret).to;
   const r = insertImage(text, caret, md, end);
   const e = editBetween(text, r.text);
 
-  if (e) d.editor.edit([e]);
+  if (e !== null) d.editor.edit([e]);
 
   d.editor.set_cursor(r.line, 0);
 
-  if (rendered) {
+  if (rendered !== null) {
     rendered.pull(cx);
     rendered.focus();
   }
@@ -275,18 +275,18 @@ export function insertImageBlock(ed: EditorPane, md: string, cx: Context): void 
 export function loadImageSrcs(ed: EditorPane, srcs: readonly string[], cx: Context): void {
   const d = ed.cur;
 
-  if (!d || ed.on) return;
+  if (d === null || (ed.on !== null && ed.on !== "")) return;
 
   for (const src of srcs) copyImage(ed, src, cx, d);
 }
 
 export function imageOf(ed: EditorPane, src: string): Picture {
-  if (!isLocalSource(src) || ed.on) return { abs: null, name: null };
+  if (!isLocalSource(src) || (ed.on !== null && ed.on !== "")) return { abs: null, name: null };
 
   const abs = join(dirname(ed.path), decodeURI(Str.split(src, /[?#]/)[0] ?? ""));
   const name = ed.images.get(abs);
 
-  return { abs, name: name ? `cache/${MOD}/${name}` : name };
+  return { abs, name: (name !== null && name !== undefined && name !== "") ? `cache/${MOD}/${name}` : name };
 }
 
 /** A preview link: a heading here, another Markdown file in the editor,
@@ -294,7 +294,7 @@ export function imageOf(ed: EditorPane, src: string): Picture {
 export function previewLink(ed: EditorPane, href: string, cx: Context): void {
   const to = follow(href, ed.path);
 
-  if (!to) return;
+  if (to === null) return;
 
   const here = (anchor: string): void => {
     const d = ed.shown();
@@ -321,16 +321,16 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
   if (to.kind === "anchor") here(to.anchor);
   else if (to.kind === "markdown") {
     if (to.path === ed.path) {
-      if (to.anchor) here(to.anchor);
+      if (to.anchor !== undefined && to.anchor !== "") here(to.anchor);
     } else ed.openFile(to.path, cx);
   } else if (to.kind === "web") run("app.open_url", { url: to.url });
   else if (to.kind === "file" && PREVIEWED.test(to.path)) ed.openLooked(to.path, cx);
   else if (to.kind === "file" && languageOf(to.path)) ed.openFile(to.path, cx);
-  else if (!ed.on) {
+  else if ((ed.on === null || ed.on === "")) {
     const platform = appWindow().platform;
     const opener = platform === "windows" ? null : platform === "macos" ? "open" : "xdg-open";
 
-    if (opener) exec(opener, [to.kind === "file" ? to.path : to.url]).catch(() => null);
+    if (opener !== null) exec(opener, [to.kind === "file" ? to.path : to.url]).catch(() => null);
   }
 
   cx.notify();
@@ -340,7 +340,7 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
 export function tick(ed: EditorPane, line: number, cx: Context): void {
   const edit = taskToggle(ed.text, line);
 
-  if (!edit) return;
+  if (edit === null) return;
 
   ed.editor.edit([{ start: { line, col: edit.col }, end: { line, col: edit.col + 1 }, text: edit.text }]);
   ed.changed(cx);
@@ -371,7 +371,7 @@ export function previewKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
 
     const go = PREVIEW_LEADER.get(seq);
 
-    if (go) {
+    if (go !== undefined && go !== "") {
       ed.command(go, cx);
       cx.stop_propagation();
       cx.notify();
@@ -429,7 +429,7 @@ export function previewView(ed: EditorPane, t: Theme): Element {
         image: (src) => imageOf(ed, src),
         // A drawn picture: a drawn tab here (through the open record, answered with a context in render).
         onImage: (abs) => {
-          if (ed.slot && abs) writeShared(setShared, OPEN_KEY, { slot: ed.slot, path: abs, look: true, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
+          if ((ed.slot !== null && ed.slot !== "") && (abs !== null && abs !== "")) writeShared(setShared, OPEN_KEY, { slot: ed.slot, path: abs, look: true, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
         },
         dither: (color) => dither(color, 1),
         focused,
@@ -473,7 +473,7 @@ export async function closePane(ed: EditorPane): Promise<void> {
 
   const slot = ed.slot;
 
-  if (slot) {
+  if (slot !== null && slot !== "") {
     const titles = readSharedMap(shared, TITLES_KEY);
 
     if (titles.has(slot)) writeSharedMap(setShared, TITLES_KEY, new Map(Arr.filter([...titles], ([k]) => k !== slot)));

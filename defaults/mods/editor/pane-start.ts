@@ -87,7 +87,7 @@ export function startFields(ed: EditorPane, pr: PaneProps, cx: AsyncContext): vo
   const findInput = InputState.new({ placeholder: "find" });
 
   findInput.on("change", (_e, cx) => search(ed, cx));
-  findInput.on("submit", (e, cx) => step(ed, e.shift ? -1 : 1, cx));
+  findInput.on("submit", (e, cx) => step(ed, e.shift === true ? -1 : 1, cx));
 
   const replaceInput = InputState.new({ placeholder: "replace with" });
 
@@ -123,8 +123,8 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
 
   const keptText = stored("tabs");
   const movedText = stored("moved");
-  const keptTabsNote = keptText ? (parseJson(keptText, isKeptTabsNote) ?? null) : null;
-  const start = restoreTabs(keptTabsNote, pr.path ?? "", movedText ? (parseJson(movedText, isMovedNote) ?? null) : null);
+  const keptTabsNote = (keptText !== null && keptText !== "") ? (parseJson(keptText, isKeptTabsNote) ?? null) : null;
+  const start = restoreTabs(keptTabsNote, pr.path ?? "", (movedText !== null && movedText !== "") ? (parseJson(movedText, isMovedNote) ?? null) : null);
   const keptAny = (keptTabsNote?.paths?.length ?? 0) > 0;
   // The props' file opened to be looked at (a terminal's link: `look`) starts drawn.
   const req = readShared(shared, OPEN_KEY, null);
@@ -136,7 +136,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
 
   const first = ed.docs[start.active] ?? ed.docs[0];
 
-  if (!first) throw new Error("restoreTabs gives a tab at least");
+  if (first === undefined) throw new Error("restoreTabs gives a tab at least");
 
   ed.cur = first;
 
@@ -149,7 +149,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   }
 
   // An "edit" from the Markdown viewer asked for the preview (editor-route.ts: slot null).
-  if (asked?.view && asked.path === ed.cur.path && ed.cur.markdown) ed.cur.view = asked.view;
+  if (asked?.view !== undefined && asked.path === ed.cur.path && ed.cur.markdown) ed.cur.view = asked.view;
 
   select(ed, ed.cur, cx, go, true);
   // The tabs it restored, told to the routing now: shared PATHS outlives a
@@ -160,7 +160,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
 
 /** What runs for the pane's life: another machine's files polled, the keyboard taken at the start, the commands. */
 export function runLoops(ed: EditorPane, cx: AsyncContext): void {
-  if (ed.on) {
+  if (ed.on !== null && ed.on !== "") {
     cx.timer.every(POLL, (cx) => {
       for (const d of ed.docs) if (d.state !== "unloaded" && d.state !== "loading") loadDoc(ed, cx, null, true, d);
     });
@@ -196,7 +196,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   // The app's editor.open on a file one of the tabs holds: that tab, at the line asked for.
   // Only the pane the app focused for it: another editor on the same file (a pinned copy out of
   // sight, a second pane on the scratchpad) leaves the keyboard where it is.
-  if (goto && goto.n !== ed.seenGoto && Arr.some(ed.allDocs(), (d) => d.path === goto.path)) {
+  if (goto !== null && goto.n !== ed.seenGoto && Arr.some(ed.allDocs(), (d) => d.path === goto.path)) {
     ed.seenGoto = goto.n;
     cx.timer.after(0, (cx) => {
       if (!focusedHere(ed)) return;
@@ -209,7 +209,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   // A file sent to this editor as a tab (editor-route.ts: the files pane, the picker, the Markdown viewer).
   const req: OpenRequest | null = readShared(shared, OPEN_KEY, null);
 
-  if (req && req.slot === ed.slot && ed.slot && req.n !== ed.seenOpen) {
+  if (req !== null && req.slot === ed.slot && (ed.slot !== null && ed.slot !== "") && req.n !== ed.seenOpen) {
     ed.seenOpen = req.n;
     cx.timer.after(0, (cx) => {
       ed.openFile(req.path, cx, { line: req.line ?? null, col: req.col ?? null, view: req.view ?? null, look: req.look === true });
@@ -218,7 +218,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   }
 
   // The shown drawn tab's viewer, made once: a nested view, so its reading redraws only it.
-  if (ed.cur?.look) mountViewer(ed, cx);
+  if (ed.cur?.look === true) mountViewer(ed, cx);
 
   // The editor that last had the keyboard, for the files pane and the picker to send files to.
   const slot = ed.slot;
@@ -226,7 +226,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   // The rendered view's block holds it there (the file's editor isn't drawn).
   const typing = ed.editor.focused() || (ed.view === "rendered" && ed.cur?.rendered?.focused() === true);
 
-  if (slot && (typing || (ed.look && ed.lookHandle?.is_focused() === true)) && readShared(shared, LAST_KEY, null) !== slot) {
+  if ((slot !== null && slot !== "") && (typing || (ed.look && ed.lookHandle?.is_focused() === true)) && readShared(shared, LAST_KEY, null) !== slot) {
     cx.timer.after(0, () => {
       if (readShared(shared, LAST_KEY, null) !== slot) writeShared(setShared, LAST_KEY, slot);
     });
