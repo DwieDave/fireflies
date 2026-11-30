@@ -198,6 +198,13 @@ export function chip(t: Theme, id: string, label: string | Element, on: boolean,
     .child(div().relative().child(label));
 }
 
+/** A field's box (an input's): a 1 px line in `color`, square in nocturne, rounded in a plain layout. */
+export function fieldBox(el: Element, color: Color): Element {
+  const box = el.border(1).border_color(color);
+
+  return dithered() ? box : box.rounded(6);
+}
+
 /** A kind's badge: its two letters in a 1 px box, in its colour (rounded in a plain layout). */
 export function kindBadge(t: Theme, kind: Kind): Element {
   const color = { postgres: t.ansi4, mysql: t.ansi3, sqlite: t.ansi6, libsql: t.ansi10 }[kind];
