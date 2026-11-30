@@ -14,51 +14,79 @@
 // Opened by the nocturne pane header's ▦ button and the pane menu's
 // "Even out panes…" (props { pane, overlay }); without a pane it works on the
 // focused one. The palette and keys run pane.equalize directly.
+//
+// On Effect (docs/effect-mods.md): its props through a Schema, the panes and
+// the command it runs through the kit's services. Nothing waits: a render
+// reads and a pick runs through the runtime at once (`runtime.now`).
 
-import { View, div, svg, PathBuilder, Background } from "gpui-kit";
-import type { AsyncContext, Color, Element, FocusHandle } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
+import type { AsyncContext, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, keys, panes, props, run, settings, theme, window as appWindow } from "herdr";
-import type { Guarded } from "./guard.ts";
-import { isString, object } from "./guard.ts";
+import { Array as Arr, Effect, Layer, Option, Schema } from "effect";
+import { Commands, Workspace, modRuntime } from "@fireflies/kit";
+import { CommandsLive, WorkspaceLive } from "@fireflies/kit/live";
+import { closeOverlay, keys, props, theme } from "herdr";
+import type { Theme } from "herdr";
+import { dithered, frameBox, kbd, lit, pick, rule } from "@fireflies/look";
 import type { ScopeRow } from "./scopes.ts";
 import { rows, shortcut } from "./scopes.ts";
-import { edge } from "@fireflies/tones";
-import { flat } from "@fireflies/layout-look";
 
 const ROW = 26;
 const HERE = "mods/equalize-panes";
 
-/** What it is opened with (see the top); other props are no props. */
-const isEqualizeProps = object({}, { pane: isString, overlay: isString });
+/** What it is opened with (see the top); props of another shape are no props. */
+const EqualizePropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String), overlay: Schema.optionalKey(Schema.String) });
 
-type EqualizeProps = Guarded<typeof isEqualizeProps>;
+type EqualizeProps = typeof EqualizePropsSchema.Type;
 
-const equalizeProps = (): EqualizeProps => {
-  const p = props();
+const readProps = Schema.decodeUnknownOption(EqualizePropsSchema);
 
-  return isEqualizeProps(p) ? p : {};
-};
+const equalizeProps = (): EqualizeProps => Option.getOrElse(readProps(props()), () => ({}));
 
-// The dither fill, copied from ../nocturne/kit.ts (a mod can't import another mod's files).
-const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+/** What the popup uses of the app. */
+type EqualizeApp = Commands | Workspace;
 
-function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
+let runtime = modRuntime<EqualizeApp>(Layer.mergeAll(CommandsLive, WorkspaceLive));
 
-  if (plain) return plain;
-
-  const zoom = settings().zoom || 1;
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom * dpr)))).absolute().top(0).left(0).size_full();
+/** The runtime runs on `layer`'s services from now on (a test's: the kit's test layers). */
+export function useServices(layer: Layer.Layer<EqualizeApp>): void {
+  runtime = modRuntime(layer);
 }
 
 /** The pane the popup works on (null: none) and how many panes its tab has. */
 interface Target {
   readonly pane: string | null;
   readonly count: number;
+}
+
+/** The pane it's for: the one it was opened on, else the focused one. */
+const target = (wanted: string | undefined): Effect.Effect<Target, never, Workspace> => Effect.map(Workspace.use((w) => w.panes), (all) => {
+  const p = Option.orElse(Arr.findFirst(all, (x) => wanted !== undefined && x.pane === wanted), () => Arr.findFirst(all, (x) => x.focused));
+
+  return Option.match(p, {
+    onNone: () => ({ pane: null, count: 0 }),
+    onSome: (x) => ({ pane: x.pane, count: Arr.filter(all, (y) => y.tab === x.tab).length }),
+  });
+});
+
+/** A row's key: the keys bound to it, else its letter; a chip in a plain layout. */
+function hintOf(t: Theme, hint: string, on: boolean, off: boolean): Element {
+  if (!dithered() && hint !== "") return kbd(t, hint);
+
+  return div().relative().flex_none().text_size(11).text_color(on && !off ? t.accent : t.dim).child(hint);
+}
+
+/** A key that moves the cursor: +1, -1, or 0 for any other. */
+function step(e: KeyEvent): number {
+  const k = e.key;
+  const shift = e.modifiers.shift;
+
+  if (k === "down" || k === "j" || (k === "tab" && !shift)) return 1;
+
+  if (k === "up" || k === "k" || (k === "tab" && shift)) return -1;
+
+  return 0;
 }
 
 export default class EqualizePanes extends View {
@@ -72,98 +100,89 @@ export default class EqualizePanes extends View {
     handle.focus();
   }
 
-  /** The pane it's for: the one it was opened on, else the focused one. */
-  target(): Target {
-    const all = panes();
-    const wanted = equalizeProps().pane;
-    const p = all.find((x) => x.pane === wanted) ?? all.find((x) => x.focused);
-
-    return { pane: p?.pane ?? null, count: p ? all.filter((x) => x.tab === p.tab).length : 0 };
-  }
-
+  /** Closes the popup (the overlay it was opened as). */
   override close() {
     const id = equalizeProps().overlay;
 
-    if (id) closeOverlay(id);
+    if (id !== undefined && id !== "") closeOverlay(id);
   }
 
   pick(row: ScopeRow | undefined) {
-    if (!row || row.off) return;
+    if (row === undefined || row.off) return;
 
     this.close();
-    run(row.command, row.args);
+    runtime.now(Commands.use((c) => c.run(row.command, row.args)));
+  }
+
+  /** The popup's keys: move, run, close, or a row's letter. */
+  key(e: KeyEvent, live: readonly ScopeRow[], current: ScopeRow | undefined): "moved" | "done" {
+    const by = step(e);
+
+    if (by !== 0 && live.length > 0) {
+      this.cursor = (this.cursor + by + live.length) % live.length;
+
+      return "moved";
+    }
+
+    const k = e.key;
+
+    if (k === "enter" || k === "space") this.pick(current);
+    // q closes too, as in every menu (no row is q's).
+    else if (k === "escape" || (k === "q" && !e.modifiers.shift && !Arr.some(live, (r) => r.key === "q"))) this.close();
+    else this.pick(Option.getOrUndefined(Arr.findFirst(live, (r) => r.key === k)));
+
+    return "done";
+  }
+
+  row(t: Theme, r: ScopeRow, live: readonly ScopeRow[], current: ScopeRow | undefined, bound: ReturnType<typeof keys>): Element {
+    const on = r === current;
+    const hint = shortcut(bound, r.scope);
+    const base = h_flex().id(`eq-${r.scope}`).relative().h(ROW).px(12).gap(10).items_center().flex_none().text_size(pick(12, 12.5));
+    const placed = dithered() ? base : base.mx(4);
+
+    return placed
+      .text_color(r.off ? t.dim : on ? t.foreground : t.muted)
+      .when(!r.off, (el) => el.on_hover((h, cx) => {
+        if (h) {
+          this.cursor = Option.getOrElse(Arr.findFirstIndex(live, (x) => x === r), () => 0);
+          cx.notify();
+        }
+      }))
+      .on_click(() => this.pick(r))
+      .when(on, (el) => lit(t, el, true))
+      .child(svg(`${HERE}/${r.icon}.svg`).relative().size(14).flex_none().text_color(r.off ? t.dim : t.accent))
+      .child(div().relative().flex_1().min_w(0).truncate().child(r.name))
+      .child(hintOf(t, hint === "" ? r.key : hint, on, r.off));
   }
 
   override render() {
     const t = theme();
-    const { pane, count } = this.target();
+    const { pane, count } = runtime.now(target(equalizeProps().pane));
     const list = rows(pane, count);
     const bound = keys();
-    const live = list.filter((r) => !r.off);
+    const live = Arr.filter(list, (r) => !r.off);
 
     this.cursor = Math.min(this.cursor, Math.max(0, live.length - 1));
 
     const current = live[this.cursor];
+    const root = frameBox(t, v_flex().id("nocturne-equalize").size_full().bg(t.background)).pb(4);
 
-    const row = (r: ScopeRow) => {
-      const on = r === current;
-      const hint = shortcut(bound, r.scope) || r.key;
-
-      return h_flex().id(`eq-${r.scope}`).relative().h(ROW).px(12).gap(10).items_center().flex_none().text_size(12)
-        .text_color(r.off ? t.dim : on ? t.foreground : t.muted)
-        .when(!r.off, (el) => el.on_hover((h, cx) => {
-          if (h) {
-            this.cursor = live.indexOf(r);
-            cx.notify();
-          }
-        }))
-        .on_click(() => this.pick(r))
-        .when(on, (el) => el
-          .child(dither(edge(t), 1))
-          .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
-        .child(svg(`${HERE}/${r.icon}.svg`).relative().size(14).flex_none().text_color(r.off ? t.dim : t.accent))
-        .child(div().relative().flex_1().min_w(0).truncate().child(r.name))
-        .child(div().relative().flex_none().text_size(11).text_color(on && !r.off ? t.accent : t.dim).child(hint));
-    };
-
-    const root = v_flex().id("nocturne-equalize").size_full().bg(t.background).border(1).border_color(edge(t)).pb(4);
-
-    return (this.handle ? root.track_focus(this.handle) : root)
+    return (this.handle === null ? root : root.track_focus(this.handle))
       .on_key_down((e, cx) => {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
 
-        const k = e.key, shift = e.modifiers.shift;
-        const down = k === "down" || k === "j" || (k === "tab" && !shift), up = k === "up" || k === "k" || (k === "tab" && shift);
-
-        if ((down || up) && live.length) {
-          this.cursor = (this.cursor + (down ? 1 : -1) + live.length) % live.length;
+        if (this.key(e, live, current) === "moved") {
           cx.stop_propagation();
           cx.notify();
-
-          return;
         }
-
-        if (k === "enter" || k === "space") {
-          this.pick(current);
-
-          return;
-        }
-
-        // q closes too, as in every menu (no row is q's).
-        if (k === "escape" || (k === "q" && !shift && !live.some((r) => r.key === "q"))) {
-          this.close();
-
-          return;
-        }
-
-        this.pick(live.find((r) => r.key === k));
       })
       .child(h_flex().relative().h(26).mb(2).flex_none().px(12).items_center()
-        .child(div().relative().text_size(11).text_color(t.foreground).child("Even out"))
+        .child(div().relative().text_size(pick(11, 12.5)).text_color(t.foreground).child("Even out"))
         .child(div().flex_1())
-        .child(div().relative().text_size(11).text_color(t.dim).child(count < 2 ? "one pane" : `${count} panes`))
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1))))
-      .children(list.map(row))
-      .child(div().px(12).pt(4).flex_none().text_size(10).text_color(t.dim).child("fixed widths stay"));
+        .child(div().relative().text_size(pick(11, 11.5)).text_color(t.dim).child(count < 2 ? "one pane" : `${count} panes`))
+        .child(rule(t, "bottom")))
+      .children(Arr.map(list, (r) => this.row(t, r, live, current, bound)))
+      .child(div().px(12).pt(4).flex_none().text_size(pick(10, 11)).text_color(t.dim).child("fixed widths stay"));
   }
 }
+

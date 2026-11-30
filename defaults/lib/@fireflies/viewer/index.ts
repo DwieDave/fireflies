@@ -14,4 +14,4 @@ export type { ViewerProps } from "./viewer-state.ts";
 
 export type { Size } from "./image.ts";
 
-export { hasDatabases, openInDatabases } from "./viewer-table.ts";
+export { databasesInstalled, hasDatabases, openInDatabases } from "./viewer-table.ts";

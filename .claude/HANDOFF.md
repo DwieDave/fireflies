@@ -1,126 +1,92 @@
-# Handoff: the batch of 2026-11-16
+# Handoff: the Effect batch of 2026-11-30
 
-Written by the orchestrator when Developer stopped the batch at 20% weekly
-usage. His words: "ship what is there and leave docs (commited) for the rest
-to be picked up by a fresh orchestrator". Read CLAUDE.md first; this file is
-the state it does not hold. Delete it when the open work below is done.
+Written by the orchestrator at launch and kept current at every merge. Read
+CLAUDE.md first; this file is the state it does not hold. Delete it when the
+"Left" list below is empty.
 
-## The sidebar regression of the first ship (fixed)
+Developer's words for this batch: "no usage threshhold. you can go nuts. but
+use opus 5.6 high still for the /orchestrate fireflies. Make sure to make the
+job resumeable in case anything runs out or crashes. In the end the worktrees
+should be combined and any conflicts resolved." (`claude-opus-5-6` is not a
+model the CLI accepts, tried 2026-11-30: the fireflies run on
+`claude-opus-5-5` at high effort, with code mode.)
 
-After the first ship Developer's nocturne sidebar showed "could not be
-re-rendered · interrupted" with no spaces and no fireflies. Cause: every
-`labelsOf()` in nocturne/kit.ts asked the app for the whole terminal listing
-(each terminal with its argv; his fireflies carried their briefs there), once
-per agent row and again in every comparison of the sidebar's sort, so a draw
-with a dozen agents ran past the render's 50 ms budget, every time. The batch
-added a schema decode to every dither() (layout-look) on top. Fixed: the
-sidebar draws with one listing (`oneListing`), the sort looks labels up once,
-and layout-look decodes the layout's name only when it changes. Measured in a
-scratch app with 18 labelled agents (debug build): the sort 23 ms -> 1 ms, the
-sidebar's draw 41-49 ms -> 9-16 ms. The reproduction is `/var/tmp/sb-run.sh`
-(not kept in the repository): a copy of the app home, three spaces, six
-labelled fake agents each. Lesson: a scratch app with one space and no agents
-proves nothing about the sidebar; shoot with a dozen agents.
+## The goal
 
-## Shipped with this commit
+Every mod on Effect (docs/effect-mods.md, 'What "done" means'), with its plain
+look and placed context menus, all of it merged into `integrate`, green,
+shipped to main, and the worktrees removed. Then tick "Effectify the mods" in
+his scratchpad (~/.config/fireflies/app/scratchpad/fireflies-c6ebf457.md) and
+bring its table up to date.
 
-On main, green on every justfile test line:
+## The fireflies
 
-| area | what | branch (merged) |
-| --- | --- | --- |
-| databases | a connection's sslmode, the form's `ssl` toggle; fireflies-k8s sends `sslmode: "disable"` for forwards (pushed there, 8b200c1) | feat/sslmode |
-| browser | page fullscreen, mouse back/forward, two-finger swipe; pinned tabs' own status, pinning one tab | feat/fullscreen-nav, feat/browser-pins |
-| scratchpad | block editing, toolbar A, focus thieves, copy path, blank lines on top | feat/scratchpad-edit |
-| editor | mod files type-check in the editor (committed defaults/types, scripts/tsconfig.json, the home tsconfig); scroll kept on reload | feat/mod-types, feat/editor-reload |
-| preview | previewable files open in a reused, zoomable preview pane (wheel, pinch) | feat/preview-open |
-| menus | one placement helper: at the pointer, beside the cursor's element, centered for global keys | feat/menus |
-| pip | the popped-out player drags by its whole area | feat/pip-drop |
-| themes | mods draw with theme names only; pickers: moonfly, graphite, paper; the look follows the layout (flat dither in plain layouts); `layout:main` window keys; @fireflies/look (concept A, cards) with scripts as its reference | feat/themes |
-| Chromium | CEF panes behind the cargo feature `chromium` (off by default): Settings → Web enables and downloads it, engine per tab, the chip, the video policy, DevTools over an in-app bridge | feat/chrome-panes |
-| Effect | library modules in the engine, @fireflies/kit (+ batch 1), the Effect lint, the usage mod as pilot, wave 0: 13 shared libraries under defaults/lib/@fireflies | feat/effect-kit, feat/fx-0a, feat/fx-0b |
+Launched 2026-11-30 from the orchestrator's terminal t2d4, as tabs in the
+space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
+`briefs/_common.md` + the rules block of `.claude/agent-brief.md`.
 
-Developer has not yet run `darwin-rebuild`; the lists of what only his hands
-can check are in each `/Volumes/data/coding/fireflies-wt/<name>-report.md`
-("not verified").
-
-## His scratchpad (~/.config/fireflies/app/scratchpad/fireflies-c6ebf457.md)
-
-Ticked: fullscreen, mouse buttons, pinned-tab status, pinning one tab, the
-five scratchpad items, editor type checking, PiP drag. Tick an item when its
-work is merged and green (memory: scratchpad-check-off). Still open:
-
-- **Context menus**: merged, but three gaps are left: right-click menus for
-  GitHub cards, notifications' entries, agent-graph's nodes. They are in the
-  fx-github and fx-panes briefs. Tick when those merge.
-- **Chrome panes**: merged, not ticked: CEF's macOS sandbox is off (with it
-  on every helper dies in a CHECK and Chromium ends the app; likely because
-  the helpers live outside the app bundle). Needs its own agent. Until then
-  Chromium is for trusted pages only and must not become the default engine.
-  The nix patch that turns the feature on in his build:
-  `/Volumes/data/coding/fireflies-wt/chrome-panes-nix.patch` (he applies it;
-  aarch64 only; the deps and app tiers were not built under nix).
-- **Make it themeable**: colors and the layout-driven look are in. Left: the
-  plain look (concept A) applied per mod, by the conversion fireflies, from
-  `docs/plain-look.md`'s per-mod checklist.
-- **Effectify the mods**: phase 1 and wave 0 are in. Waves 1 and 2 and the
-  k8s mod are open (below).
-
-## The Effect conversion: where it stopped
-
-The plan is `docs/effect-mods.md` (kit patterns, lint, per-mod inventory,
-waves, "done"). Developer's decisions: every Effect rule stays on and every
-finding is fixed ("yes youre expected to fix all findings too"); fresh agents
-per wave; k8s is converted too ("k8s too!"); the conversion fireflies also
-apply the look ("can the themes agent brief effect agents to include the
-theme work too??").
-
-**Wave 1 was launched and paused about 15 minutes in.** Six worktrees under
-`/Volumes/data/coding/fireflies-wt/`, branches `feat/<name>`, each with
-uncommitted work in progress (do not remove them):
-
-| firefly | terminal | mods | commits ahead of integrate | uncommitted files |
+| firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
 | --- | --- | --- | --- | --- |
-| fx-nocturne | t135 | nocturne | 1 | 36 |
-| fx-github | t136 | github | 0 | 11 |
-| fx-databases | t137 | databases | 2 | 15 |
-| fx-editor | t138 | editor, markdown, finder | 1 | 3 |
-| fx-panes | t139 | preview, file-tree, agent-graph, notifications, browser | 0 | 19 |
-| fx-git | t13b | git | 0 | 13 |
+| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | nothing yet |
+| fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | nothing yet |
+| fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | nothing yet |
+| fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | nothing yet |
+| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | nothing yet |
+| fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | nothing yet (its own repository: merged into its main) |
 
-Their briefs (task part) are in `.claude/handoff/briefs/`. If the terminals
-are still live (`fireflies get <t>`), a message resumes each with its context; if
-not, start fresh agents in the same worktrees from those briefs and tell
-them to read their own diff first.
+Choices the orchestrator made for Developer, which he may overrule: browser
+is converted now instead of waiting for the Chromium panes; nocturne runs in
+parallel with the rest but is merged on its own, after a look at its draw
+tests; fx-k8s builds against the kit as integrate's binary writes it.
 
-**Not yet told to them** (sending it resumes them, so it was held): kit batch
-1 and two fixes are merged. The notice, with exact names and signatures, is
-`.claude/handoff/kit-batch-1-notice.md`. Add to it: the test loader now
-follows re-exports (scripts/mod-source.ts, 304ab3b), so a mod importing
-@fireflies/look loads in tests (fx-editor and fx-panes were blocked on that).
+## Resuming after a crash or a usage stop
 
-**The kit's owner** (effect-kit, t12z, worktree `effect-kit`, 2 uncommitted
-files) was working on two requests from fx-editor: (7) Files read/write/list
-on another machine (`{ on }`), (8) `Files.watch(dir)` for watchFolder. The
-rule that held the wave together: a conversion firefly never patches the kit
-or a library; it sends one line, the owner fixes it once, you merge and tell
-all six. Owners: kit and scripts/mod-source.ts: effect-kit; @fireflies/viewer
-and /markdown: fx-0b (t134); the 11 libraries of wave 0a: fx-0a (t133);
-@fireflies/look and docs/plain-look.md: themes (t12y).
+Nothing lives only in an agent's head: every firefly commits after each green
+step and keeps "Where I am" at the top of its report
+(`/Volumes/data/coding/fireflies-wt/<name>-report.md`; fx-k8s:
+`/Volumes/data/coding/fireflies-k8s-wt/fx-k8s-report.md`), and every brief
+tells its reader to check `git status`, its commits and that section first.
 
-**After wave 1**: wave 2 (one firefly: procs, scripts, pip, diff,
-equalize-panes) and fireflies-k8s (its own repository,
-`/Volumes/data/coding/fireflies-k8s`; "Mods outside this repository" in
-docs/effect-mods.md is its contract).
+1. Which are alive: `for t in t2d5 t2d6 t2d7 t2d8 t2d9 t2db; do fireflies get $t | jq -r '[.id, .state, (.status.state // "-")] | @tsv'; done`.
+2. Live and stopped (out of usage, an error, idle): `fireflies send <t> "Continue: read Where I am in your report and go on from there."`
+3. Gone: `.claude/handoff/launch.sh <name>` relaunches it in its worktree from
+   its brief and prints the new terminal id (fx-k8s:
+   `.claude/handoff/launch.sh fx-k8s /Volumes/data/coding/fireflies-k8s-wt/fx-k8s`).
+   Put the new id in the table above. A reply address in the old agents'
+   briefs is the old orchestrator's: tell each live one your `$HC_TERMINAL_ID`.
+4. A watcher per working firefly, as a background command:
+   `.claude/handoff/watch.sh <name> <t>`.
+5. What is merged is in the table's last column and in
+   `git -C /Volumes/data/coding/fireflies-wt/integrate log --merges --since=2026-11-30`;
+   what a branch still holds: `git log --oneline integrate..feat/<name>`.
 
-**Cost**: Developer stopped here because of it. Measured: wave 0 (7.9k lines,
-1,240 findings) cost about 3 to 4 points of weekly usage; wave 1 is 80.5k
-lines and 15.5k findings. The orchestrator's estimate for all that is left
-was 45 to 70 points. Its advice, which he has not answered: resume one
-mid-sized mod first (git: 9.2k lines, 2,187 findings) to measure the cost per
-mod before resuming the rest. Ask him for a usage threshold before resuming
-anything; the watcher that paused at 20% read
-`~/.cache/fireflies/usage-claude.json` (`.answer.week.used`) once a minute
-and ran `fireflies interrupt` on every working agent.
+## The merge loop for this batch
+
+As CLAUDE.md, with these additions:
+
+- A firefly reports mod by mod and has merged `integrate` before each report,
+  so its merge into `integrate` should be clean. The files several append to
+  (the justfile's `effect_sources` and `bun test` lines,
+  tests/mods_over_limits.txt, the tables in docs/effect-mods.md and
+  docs/plain-look.md) merge as a union.
+- A "kit: …" line from a converter goes to effect-kit, quoted. When its fix
+  is merged and green, tell every converter that asked.
+- When effect-kit's `Files.watch` and remote Files are merged: tell fx-editor.
+- Never merge into `integrate` while a test run is going there.
+- Update the table's last column and commit this file with each merge.
+
+## Left when the last firefly has reported
+
+- Ship (CLAUDE.md, steps 4 and 5) and the push to Developer's phone.
+- fireflies-k8s: merge feat/fx-k8s into its main, in its own repository;
+  pushing it is Developer's yes.
+- Remove the worktrees whose branches are on main (CLAUDE.md, Cleanup), look
+  at untracked files first.
+- Nothing shipped on 2026-11-23 or in this batch was looked at on screen (no
+  scratch apps since 2026-11-18): the list of what only Developer's eyes can
+  check comes from the reports' "Not verified".
+
+## Carried over from the batch of 2026-11-16
 
 ## Questions he has not answered
 

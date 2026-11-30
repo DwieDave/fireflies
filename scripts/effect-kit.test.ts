@@ -3,7 +3,7 @@
 // fakes: an in-memory server (httpTest) and, for the curl transport, a
 // local Bun server reached by the real curl. No request leaves the machine.
 import { test, expect, afterAll } from "bun:test";
-import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { DecodeError, Exec, Files, Hc, Workspace, curlClient, decodeJson, decodeJsonOption, execJson, execOk, filesService, hcJson, hcOk, here, hereOf, listOf, localStamp, localTime, mapOf, modRuntime, policy, readShared, retryAfter, sharedKey, Shared, writeShared } from "@fireflies/kit";
@@ -135,6 +135,55 @@ test("Files.list: a folder's names sorted, none when it isn't there, a FileError
   expect((await Effect.runPromise(Effect.flip(denied.list("/etc")))).message).toBe("outside the mod's roots");
   // A library handed only read and write: list fails saying so.
   expect((await Effect.runPromise(Effect.flip(filesService(() => Promise.resolve(null), () => Promise.resolve()).list("/x"))))._tag).toBe("FileError");
+});
+
+test("Files.read on another machine: { on } reads that machine's file, this one's when null or left out", async () => {
+  const fs = filesTest(new Map([["/r/a.md", "here"]]), new Set(), { machines: new Map([["box", new Map([["/r/a.md", "there"]])]]) });
+  const read = (path: string, on?: string | null) => Effect.runPromise(Effect.provide(Files.use((f) => f.read(path, on === undefined ? undefined : { on })), fs.layer));
+  expect(await read("/r/a.md")).toEqual(Option.some("here"));
+  expect(await read("/r/a.md", null)).toEqual(Option.some("here"));
+  expect(await read("/r/a.md", "box")).toEqual(Option.some("there"));
+  expect(await read("/r/b.md", "box")).toEqual(Option.none());
+  expect(await read("/r/a.md", "gone")).toEqual(Option.none());
+  // The live shape hands `on` to the app's readTextFile as it came.
+  const asked: unknown[] = [];
+  const live = filesService((path, options) => {
+    asked.push([path, options]);
+    return Promise.resolve(options?.on === "box" ? "there" : null);
+  }, () => Promise.resolve());
+  expect(await Effect.runPromise(live.read("/r/a.md", { on: "box" }))).toEqual(Option.some("there"));
+  expect(await Effect.runPromise(live.read("/r/a.md"))).toEqual(Option.none());
+  expect(asked).toEqual([["/r/a.md", { on: "box" }], ["/r/a.md", undefined]]);
+});
+
+test("Files.watch: the folder's batches in order, until its fiber ends; a folder that can't be watched is a FileError", async () => {
+  const fs = filesTest(new Map(), new Set(["/w"]), { unwatchable: new Set(["/huge"]) });
+  const batches = await Effect.runPromise(Effect.provide(Effect.gen(function* () {
+    const files = yield* Files;
+    const seen = yield* Effect.forkChild(Stream.runCollect(Stream.take(files.watch("/w"), 2)));
+    yield* fs.changed("/w", ["/w/a.ts"]);
+    yield* fs.changed("/other", ["/other/x"]);
+    yield* fs.changed("/w", ["/w"]);
+    return yield* Fiber.join(seen);
+  }), fs.layer));
+  expect(batches).toEqual([["/w/a.ts"], ["/w"]]);
+  const huge = await Effect.runPromise(Effect.flip(Effect.provide(Files.use((f) => Stream.runDrain(f.watch("/huge"))), fs.layer)));
+  expect(huge._tag).toBe("FileError");
+  // The live shape: one watchFolder call per batch, the next only once the batch is taken; a rejection ends the stream as a FileError.
+  let calls = 0;
+  const live = filesService(() => Promise.resolve(null), () => Promise.resolve(), {
+    exists: () => Promise.resolve(true),
+    names: () => Promise.resolve([]),
+    watch: (dir) => {
+      calls += 1;
+      return calls <= 2 ? Promise.resolve([`${dir}/${calls}`]) : Promise.reject(new Error("watch limit reached"));
+    },
+  });
+  expect(await Effect.runPromise(Stream.runCollect(Stream.take(live.watch("/l"), 2)))).toEqual([["/l/1"], ["/l/2"]]);
+  expect(calls).toBe(2);
+  expect((await Effect.runPromise(Effect.flip(Stream.runDrain(live.watch("/l"))))).message).toBe("watch limit reached");
+  // A library handed only read and write: watch fails saying so.
+  expect((await Effect.runPromise(Effect.flip(Stream.runDrain(filesService(() => Promise.resolve(null), () => Promise.resolve()).watch("/x")))))._tag).toBe("FileError");
 });
 
 const space = (over: Record<string, unknown>) => ({ id: "s1", active: true, machine: null, attached: false, folder: "", tabs: [{ id: "tb1", active: true }], ...over });
