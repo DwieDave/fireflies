@@ -55,8 +55,8 @@ interface Controls {
   readonly move: Element;
   /** ↻: read it again. */
   readonly refresh: Element;
-  /** ✕: a window's close. */
-  readonly close: Element;
+  /** ✕: a window's close (made only where it's drawn). */
+  readonly close: () => Element;
 }
 
 /** The top bar's controls (see Controls). */
@@ -67,7 +67,7 @@ function controls(t: Theme, v: DbView): Controls {
     move: h_flex().id("db-move-tip").relative().flex_none().tooltip(win ? "Into a pane · ctrl-t" : "Out to a window · ctrl-t")
       .child(chip(t, "db-move", glyph(win ? "◧" : "⧉", win ? "panel-left" : "app-window"), false, () => v.move())),
     refresh: h_flex().id("db-refresh-tip").relative().flex_none().tooltip("Read it again · r").child(chip(t, "db-refresh", glyph("↻", "refresh-cw"), false, (cx) => v.act("window", "refresh", cx))),
-    close: h_flex().id("db-close-tip").relative().flex_none().tooltip("Close · q, esc").child(chip(t, "db-close", glyph("✕", "x"), false, () => v.closeWindow())),
+    close: () => h_flex().id("db-close-tip").relative().flex_none().tooltip("Close · q, esc").child(chip(t, "db-close", glyph("✕", "x"), false, () => v.closeWindow())),
   };
 }
 
@@ -82,7 +82,7 @@ function plainHeader(t: Theme, v: DbView, live: boolean, narrow: boolean): Eleme
     div().flex_1(),
     ...(live && !narrow ? [div().relative().flex_none().text_color(t.dim).child(`${v.catalog.tables.length} tables`)] : []),
     move, refresh,
-    ...(isWindow(v) ? [close] : []),
+    ...(isWindow(v) ? [close()] : []),
   ]);
 }
 
@@ -109,7 +109,7 @@ function header(t: Theme, v: DbView): Element {
     .when(live && !narrow, (el) => el.child(div().relative().flex_none().text_color(t.dim).child(`${v.catalog.tables.length} tables`)))
     .child(move)
     .child(refresh)
-    .when(Boolean(v.overlay), (el) => el.child(close));
+    .when(Boolean(v.overlay), (el) => el.child(close()));
 }
 
 /** The key bar: what the focused place's keys do, the note, ? keys. */
