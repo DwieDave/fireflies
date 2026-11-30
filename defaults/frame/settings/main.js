@@ -785,6 +785,8 @@ export default class Settings extends View {
   // open, and `chromium_video` what a Chromium tab does with a video it can't play.
   web(t) {
     const c = chromiumStatus();
+    // Once Chromium runs: why it runs without its sandbox, if it does (docs/security.md).
+    const unsandboxed = (s) => s.sandbox && s.sandbox.on === false ? ` Runs without its sandbox: ${s.sandbox.why}.` : "";
     const mb = (b) => `${Math.round((b ?? 0) / 1e6)} MB`;
     const primary = (id, label, f) =>
       this.ring(div().id(id).px(12).py(5).rounded(7).cursor_pointer().bg(t.accent).text_color(t.accent_foreground).text_size(13).font_semibold().hover((s) => s.opacity(0.9)).on_click(f).child(label), id, { go: f });
@@ -803,8 +805,15 @@ export default class Settings extends View {
       control = h_flex().gap(10).items_center()
         .when(c.phase === "downloading", (el) => el.child(bar(c.done ?? 0, c.total ?? 1)))
         .child(this.button(t, "st-cr-cancel", "Cancel", () => run("chromium.cancel")));
+    } else if (c.bundled) {
+      // Inside the app (built or installed with it): nothing to download or remove.
+      status = c.sandbox && c.sandbox.on === false
+        ? `Chromium ${c.version} \u00b7 inside Fireflies.` + unsandboxed(c)
+        : `Chromium ${c.version} \u00b7 inside Fireflies, its pages sandboxed.`;
+      control = div();
     } else if (c.installed) {
       status = `Chromium ${c.version} \u00b7 ${mb(c.engineBytes)} on disk, its logins and cache ${mb(c.dataBytes)}.`
+        + unsandboxed(c)
         + (this.removed && c.started ? " Restart Fireflies to finish removing it." : "");
       control = this.button(t, "st-cr-remove", "Remove", (_e, cx) => { this.removed = true; run("chromium.remove"); cx?.notify(); });
     } else {
