@@ -9,7 +9,9 @@
 //
 // line and col are one-based (as the bar shows them). Prints a timeline and,
 // last, one JSON line with the phases' times (ms from the start).
-import { projectEnv, lookup, wrap, forgetEnvs } from "@fireflies/envrc";
+import { Effect, Layer, Option } from "effect";
+import { Exec, ExecError } from "@fireflies/kit";
+import { projectEnvIn, lookupIn, wrap, forgetEnvs } from "@fireflies/envrc";
 import { serverCandidates, languageSettings, ROOTS, rootScript, pickRoot, uri, languageId } from "../defaults/mods/editor/logic.ts";
 
 const [file, lineArg, colArg, ...rest] = process.argv.slice(2);
@@ -36,16 +38,24 @@ async function exec(cmd: string, args: string[] = [], o: { cwd?: string; timeout
   return { code, stdout, stderr };
 }
 
+/** The same exec as the kit's Exec: what envrc's Effect entries run programs with. */
+const programs = Layer.succeed(Exec, Exec.of({
+  run: (command, args, options) => Effect.tryPromise({
+    try: () => exec(command, [...args], { cwd: options?.cwd, timeout: options?.timeout }),
+    catch: (cause) => ExecError.make({ command, message: String(cause) }),
+  }),
+}));
+
 const lang = /\.rs$/.test(file) ? "rust" : /\.tsx$/.test(file) ? "tsx" : /\.ts$/.test(file) ? "typescript" : /\.m?js$/.test(file) ? "javascript" : "text";
 const dir = file.slice(0, file.lastIndexOf("/"));
 mark("open");
 forgetEnvs();
-const env = await projectEnv(exec, dir, { loading: () => mark("envrc loading") });
+const env = await Effect.runPromise(Effect.provide(projectEnvIn(dir, { loading: () => mark("envrc loading") }), programs));
 mark("env", env.kind);
 const inEnv = env.kind === "ready" ? env.env : null;
 const candidates = serverCandidates(lang, languageSettings({}, lang));
 let pick: any = null, path: string | null = null;
-for (const c of candidates) { path = await lookup(exec, c.argv[0], inEnv); if (path) { pick = c; break; } }
+for (const c of candidates) { path = Option.getOrNull(await Effect.runPromise(Effect.provide(lookupIn(c.argv[0], inEnv), programs))); if (path) { pick = c; break; } }
 mark("lookup", path ?? "none");
 if (!pick) process.exit(1);
 const r = await exec("sh", ["-c", rootScript(ROOTS.get(lang)?.markers ?? []), "root", dir]);
