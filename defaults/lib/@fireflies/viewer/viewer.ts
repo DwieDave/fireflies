@@ -28,21 +28,22 @@ import { Commands, causeMessage, decodeJsonOption, redraw } from "@fireflies/kit
 import type { LookKind } from "./kinds.ts";
 import { route } from "./kinds.ts";
 import type { Size, View as Look } from "./image.ts";
-import { clampPan } from "./image.ts";
 import type { Table } from "./table.ts";
 import type { Patch } from "./diff.ts";
 import { fileStarts } from "./diff.ts";
 import type { TextLook, Db, ViewerProps, Done, How, Info, Copy, PdfFacts, Chip, Drag, Wrapped, NativeEvent } from "./viewer-state.ts";
-import { held, viewerProps, POLL, sh, CACHE, nativeViews, NativeEventSchema, MOD, pointOf } from "./viewer-state.ts";
+import { held, viewerProps, POLL, sh, CACHE, nativeViews, NativeEventSchema, MOD } from "./viewer-state.ts";
 import { drawCopy, failWith, listFolder, loadPath, openPath, rasterPageOf, runRead, titleOf } from "./viewer-load.ts";
 import { scrollLook, wrappedRows, maxScroll } from "./viewer-text.ts";
 import { colStartsOf, gutterOf, pickTableOf, tableWidthOf, visibleRowsOf } from "./viewer-table.ts";
 import { NativeEventsEnded, actNative, onNativeEvent } from "./viewer-native.ts";
-import { current, editFile, imgOf, pannable, resized } from "./viewer-pan.ts";
+import { current, editFile, imgOf } from "./viewer-pan.ts";
 import { keyDown, pinchBy, runCommand, wheelBy } from "./viewer-keys.ts";
 import { drawKeysStrip, drawLookBar, drawStrip, drawToolbar } from "./viewer-bars.ts";
-import { innerView, pressAt } from "./viewer-views.ts";
+import { frameOf, innerView } from "./viewer-views.ts";
 import { runtime } from "./viewer-fx.ts";
+import { phoneViewer } from "./viewer-phone.ts";
+import { phone } from "@fireflies/look";
 import type { ViewerFx } from "./viewer-fx.ts";
 
 const readEvent = decodeJsonOption(NativeEventSchema);
@@ -368,6 +369,9 @@ export default class Viewer extends View {
   }
 
   override render(cx: Context): Element {
+    // The pane on a phone draws its own sheet from the same state (viewer-phone.ts); embedded, the host's look.
+    if (!this.embedded && phone()) return phoneViewer(this);
+
     const t = theme();
 
     // Embedded: what the host's props ask is applied from a timer (render can't load).
@@ -394,35 +398,7 @@ export default class Viewer extends View {
     const bar = this.embedded ? this.lookBar(t) : drawToolbar(this, t);
     const strip = this.error !== null || this.busy !== null || this.embedded ? null : drawStrip(this, t);
     const inner = innerView(this, t, focused);
-    const frame = div().id("preview-view").relative().flex_1().min_h(0).overflow_hidden();
-
-    const body = (pannable(this) ? (this.drag === null ? frame.cursor_grab() : frame.cursor_grabbing()) : frame)
-      .on_size_change((size, cx) => resized(this, size, cx))
-      .on_scroll_wheel((e, cx) => this.wheel(e, cx))
-      .on_pinch((e, cx) => this.pinch(e, cx))
-      .on_mouse_down("left", (e, cx) => pressAt(this, e, cx))
-      .on_mouse_move((e, cx) => {
-        const at = pointOf(e);
-        const d = this.drag;
-
-        if (d === null || at === null || this.view === null) return;
-
-        this.view = clampPan({ ...this.view, fit: false, x: d.x + at.x - d.from.x, y: d.y + at.y - d.from.y }, this.img(), this.port);
-        cx.notify();
-      })
-      .on_mouse_up("left", (_e, cx) => {
-        if (this.drag !== null) {
-          this.drag = null;
-          cx.notify();
-        }
-      })
-      .on_hover((over, cx) => {
-        if (!over && this.drag !== null) {
-          this.drag = null;
-          cx.notify();
-        }
-      })
-      .children(inner);
+    const body = frameOf(this, inner);
 
     if (this.embedded) return v_flex().id("look").size_full().bg(t.background).text_color(t.foreground).child(bar).child(body);
 

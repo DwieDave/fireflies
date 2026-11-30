@@ -10,13 +10,13 @@ import { home } from "herdr";
 import type { Theme } from "herdr";
 import { noun } from "./kinds.ts";
 import type { View as Look } from "./image.ts";
-import { placed } from "./image.ts";
+import { clampPan, placed } from "./image.ts";
 import type { Patch, PatchRow } from "./diff.ts";
 import { unzoom, ROW, pointOf, checker, tilde, code } from "./viewer-state.ts";
 import { mdView, textView } from "./viewer-text.ts";
 import { rowCount, shownRange, tableView, rowRails } from "./viewer-table.ts";
 import { nativeId } from "./viewer-native.ts";
-import { actual, current, fit, pannable } from "./viewer-pan.ts";
+import { actual, current, fit, pannable, resized } from "./viewer-pan.ts";
 import { emptyView, oneLineView, standIn } from "./viewer-bars.ts";
 import type { default as Viewer } from "./viewer.ts";
 import { edge as edgeTone } from "@fireflies/tones";
@@ -213,4 +213,37 @@ export function pressAt(view: Viewer, e: { readonly click_count: number; readonl
     view.drag = { from: at, x: v.x, y: v.y };
     cx.notify();
   }
+}
+
+/** The file's place: its size, the wheel and a pinch, a press (a row, a double click, a drag that pans). */
+export function frameOf(view: Viewer, inner: readonly Element[]): Element {
+  const frame = div().id("preview-view").relative().flex_1().min_h(0).overflow_hidden();
+
+  return (pannable(view) ? (view.drag === null ? frame.cursor_grab() : frame.cursor_grabbing()) : frame)
+    .on_size_change((size, cx) => resized(view, size, cx))
+    .on_scroll_wheel((e, cx) => view.wheel(e, cx))
+    .on_pinch((e, cx) => view.pinch(e, cx))
+    .on_mouse_down("left", (e, cx) => pressAt(view, e, cx))
+    .on_mouse_move((e, cx) => {
+      const at = pointOf(e);
+      const d = view.drag;
+
+      if (d === null || at === null || view.view === null) return;
+
+      view.view = clampPan({ ...view.view, fit: false, x: d.x + at.x - d.from.x, y: d.y + at.y - d.from.y }, view.img(), view.port);
+      cx.notify();
+    })
+    .on_mouse_up("left", (_e, cx) => {
+      if (view.drag !== null) {
+        view.drag = null;
+        cx.notify();
+      }
+    })
+    .on_hover((over, cx) => {
+      if (!over && view.drag !== null) {
+        view.drag = null;
+        cx.notify();
+      }
+    })
+    .children(inner);
 }
