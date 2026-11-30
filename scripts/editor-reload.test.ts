@@ -8,7 +8,9 @@
 // top, set_cursor reveals the caret (and, without an end, focuses), and the
 // first frame after the selection's place in the text changed scrolls to the
 // caret when it's out of view. mock.module is process-wide: this file runs alone.
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Effect } from "effect";
+import { editorHerdr, editorServices, hostContext, newHost, resetHost, settle } from "./editor-host.ts";
 
 class El {
   kids: any[] = [];
@@ -29,20 +31,9 @@ class El {
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr
-const files: Record<string, string> = {};
-let propsNow: any = { path: "/p/a.ts", slot: "s1" };
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1, editor: { vim: false } }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => propsNow, theme: () => theme, run: () => null,
-  keys: () => [], panes: () => [], shared: () => null, setShared: () => {},
-  readTextFile: async (p: string) => files[p] ?? null,
-  writeTextFile: async (p: string, t: string) => { files[p] = t; return null; },
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  exec: () => new Promise(() => {}), languageOf: (p: string) => (/\.md$/.test(p) ? "markdown" : /\.ts$/.test(p) ? "typescript" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: () => {}, lspRequest: () => Promise.resolve(null),
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: () => {}, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: { vim: false } };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 
@@ -100,42 +91,51 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const files = new Proxy({} as Record<string, string>, {
+  get: (_t, k: string) => host.files.get(k), set: (_t, k: string, v: string) => { host.files.set(k, v); return true; },
+  deleteProperty: (_t, k: string) => host.files.delete(k), ownKeys: () => [...host.files.keys()], getOwnPropertyDescriptor: (_t, k: string) => (host.files.has(k) ? { value: host.files.get(k), enumerable: true, configurable: true, writable: true } : undefined),
+});
 const { lineAfter } = await import("../defaults/mods/editor/keep-place.ts");
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    stop_propagation() {}, notify() {},
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => false }),
-    read_from_clipboard: () => null, write_to_clipboard() {},
-  };
-}
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+const { cx: hostCx, drain, reset } = hostContext({ focus_handle: () => ({ focus() {}, is_focused: () => false }) });
+const cx = (): any => hostCx;
+/** Every timer fired (editor-host's drain). */
+const tick = () => drain;
 
-beforeEach(() => { later = []; store = {}; for (const k of Object.keys(files)) delete files[k]; });
 
-async function pane(path: string, text: string, view = "text"): Promise<any> {
+beforeEach(() => { resetHost(host); host.settings = { zoom: 1, editor: { vim: false } }; reset(); store = {}; });
+/** Every pane a test opened: closed at its end. */
+const opened: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of opened.splice(0)) p.close();
+  yield* settle;
+})));
+
+const pane = (path: string, text: string, view = "text") => Effect.gen(function* () {
   files[path] = text;
-  propsNow = { path, slot: "s1" };
+  host.props = { path, slot: "s1" };
   store = { preview: view };
   const p: any = new EditorPane();
+  opened.push(p);
   p.init({}, cx());
-  await flush();
+  yield* settle;
   p.size = { width: 900, height: 700 };
-  tick();
+  yield* tick();
   return p;
-}
+});
 const ed = (p: any): Ed => p.cur.editor;
 /** The file changed on disk and the watcher read it again; a frame drawn, the timers run. */
-async function changeOnDisk(p: any, text: string) {
+const changeOnDisk = (p: any, text: string) => Effect.gen(function* () {
   files[p.cur.path] = text;
   p.load(cx(), null, true, p.cur);
-  await flush();
+  yield* settle;
   ed(p).paint();
-  tick();
-}
+  yield* tick();
+});
 const numbered = (n: number, word = "line") => Array.from({ length: n }, (_, i) => `${word} ${i}`);
 const lineAt = (p: any, l: number) => ed(p).value().split("\n")[l];
 
@@ -161,34 +161,34 @@ test("a line's place in the new text: before the change, after it, inside it, go
 
 // ---- the text
 
-test("the text: the same line at the top, the caret on its text, lines added above, no keyboard taken", async () => {
-  const p = await pane("/p/a.ts", numbered(200).join("\n"));
+test("the text: the same line at the top, the caret on its text, lines added above, no keyboard taken", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/a.ts", numbered(200).join("\n"));
   ed(p).set_cursor(45, 3, { line: 45, col: 3 });
   ed(p).scroll_to_line(40.5);
   ed(p).paint();
   ed(p).focusedNow = false;
   // Before: set_value went back to line 0 and set_cursor jumped to the caret (and took the keyboard).
-  await changeOnDisk(p, ["// added", "// by", "// an agent", ...numbered(200)].join("\n"));
+  yield* changeOnDisk(p, ["// added", "// by", "// an agent", ...numbered(200)].join("\n"));
   expect(lineAt(p, Math.floor(ed(p).top_line()))).toBe("line 40");
   expect(ed(p).top_line()).toBeCloseTo(43.5);
   expect(ed(p).cursor()).toEqual({ line: 48, col: 3 });
   expect(ed(p).focusedNow).toBe(false);
   // Lines taken away above: up again by as many.
-  await changeOnDisk(p, numbered(200).slice(10).join("\n"));
+  yield* changeOnDisk(p, numbered(200).slice(10).join("\n"));
   expect(lineAt(p, Math.floor(ed(p).top_line()))).toBe("line 40");
   expect(ed(p).cursor()).toEqual({ line: 35, col: 3 });
   // A change below the view leaves everything where it was.
-  await changeOnDisk(p, [...numbered(200).slice(10, 150), "tail", ...numbered(200).slice(150)].join("\n"));
+  yield* changeOnDisk(p, [...numbered(200).slice(10, 150), "tail", ...numbered(200).slice(150)].join("\n"));
   expect(ed(p).top_line()).toBeCloseTo(30.5);
   expect(ed(p).cursor()).toEqual({ line: 35, col: 3 });
-});
+})));
 
-test("the text: a caret out of view doesn't pull the view to it, a selection stays on its text", async () => {
-  const p = await pane("/p/a.ts", numbered(200).join("\n"));
+test("the text: a caret out of view doesn't pull the view to it, a selection stays on its text", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/a.ts", numbered(200).join("\n"));
   ed(p).set_cursor(5, 0, { line: 6, col: 4 });
   ed(p).scroll_to_line(120);
   ed(p).paint();
-  await changeOnDisk(p, ["// one", "// two", ...numbered(200)].join("\n"));
+  yield* changeOnDisk(p, ["// one", "// two", ...numbered(200)].join("\n"));
   // The frame after the reload scrolled to the moved caret; the line went back to the top.
   expect(ed(p).top_line()).toBe(122);
   expect(ed(p).selection().start).toEqual({ line: 7, col: 0 });
@@ -199,41 +199,41 @@ test("the text: a caret out of view doesn't pull the view to it, a selection sta
   ed(p).paint();
   const now = ed(p).value().split("\n");
   now[130] = "ab";
-  await changeOnDisk(p, now.join("\n"));
+  yield* changeOnDisk(p, now.join("\n"));
   expect(ed(p).cursor()).toEqual({ line: 130, col: 2 });
   expect(ed(p).top_line()).toBe(125);
-});
+})));
 
-test("cmd-r reads the file again and keeps the place too", async () => {
-  const p = await pane("/p/a.ts", numbered(200).join("\n"));
+test("cmd-r reads the file again and keeps the place too", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/a.ts", numbered(200).join("\n"));
   ed(p).set_cursor(70, 1, { line: 70, col: 1 });
   ed(p).scroll_to_line(60);
   ed(p).paint();
   files["/p/a.ts"] = ["x", ...numbered(200)].join("\n");
   p.command("reload", cx());
-  await flush();
+  yield* settle;
   ed(p).paint();
-  tick();
+  yield* tick();
   expect(lineAt(p, ed(p).top_line())).toBe("line 60");
   expect(ed(p).cursor()).toEqual({ line: 71, col: 1 });
-});
+})));
 
 // ---- Markdown: the preview and the rendered view
 
 const paras = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i} of the notes.`).join("\n\n");
 
-test("the preview: the same text at its top after lines were added above", async () => {
-  const p = await pane("/p/n.md", paras(80), "preview");
+test("the preview: the same text at its top after lines were added above", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/n.md", paras(80), "preview");
   const doc = p.cur.preview;
   doc.viewH = 400;
   doc.setScroll(doc.yOfLine(60) - 4);
   const before = doc.lineAtY(doc.scrollY + 4);
-  await changeOnDisk(p, "# Added\n\nAn agent's intro.\n\n" + paras(80));
+  yield* changeOnDisk(p, "# Added\n\nAn agent's intro.\n\n" + paras(80));
   expect(doc.lineAtY(doc.scrollY + 4)).toBeCloseTo(before + 4, 0);
-});
+})));
 
-async function renderedKeeps(path: string) {
-  const p = await pane(path, paras(80), "rendered");
+const renderedKeeps = (path: string) => Effect.gen(function* () {
+  const p = yield* pane(path, paras(80), "rendered");
   const R = p.cur.rendered;
   R.viewH = 400;
   // The caret in paragraph 10 (line 20), the view scrolled to paragraph 50 (line 100).
@@ -247,7 +247,7 @@ async function renderedKeeps(path: string) {
   p.renderedView(theme);
   expect(R.topAt).toEqual({ line: 100, dy: expect.any(Number) });
   const dy = R.topAt.dy;
-  await changeOnDisk(p, "# Added\n\nAn agent's intro.\n\n" + paras(80));
+  yield* changeOnDisk(p, "# Added\n\nAn agent's intro.\n\n" + paras(80));
   p.renderedView(theme);
   // Paragraph 50 is at line 104 now, still at the top; the caret's block lit, not scrolled to.
   expect(R.topAt).toEqual({ line: 104, dy });
@@ -257,12 +257,12 @@ async function renderedKeeps(path: string) {
   R.reveal = true;
   p.renderedView(theme);
   expect(R.topAt.line).toBeLessThanOrEqual(24);
-}
-
-test("the rendered view: the same block at the top after lines were added above, the caret's block lit", async () => {
-  await renderedKeeps("/p/n.md");
 });
 
-test("a scratchpad note (the rendered view) keeps its place the same way", async () => {
-  await renderedKeeps("/tmp/app/scratchpad/app-0a1b2c3d.md");
-});
+test("the rendered view: the same block at the top after lines were added above, the caret's block lit", () => run(Effect.gen(function* () {
+  yield* renderedKeeps("/p/n.md");
+})));
+
+test("a scratchpad note (the rendered view) keeps its place the same way", () => run(Effect.gen(function* () {
+  yield* renderedKeeps("/tmp/app/scratchpad/app-0a1b2c3d.md");
+})));

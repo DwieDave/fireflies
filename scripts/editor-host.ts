@@ -244,10 +244,15 @@ export function hostContext(extra: Record<string, unknown> = {}) {
   /** Live timers waiting (a poll, a debounce). */
   const waiting = () => timers.filter((t) => t.live).length;
 
+  /** Every timer fired, and those they set (a wait after a wait), the runs turned over between (ten rounds at most: a poll would go on). */
+  const drain: Effect.Effect<void> = Effect.gen(function* () {
+    for (let i = 0; i < 10 && (i === 0 || waiting() > 0); i++) yield* advance(1_000_000);
+  });
+
   /** Forgets every timer (a test's start). */
   const reset = () => { timers.length = 0; };
 
-  return { cx, advance, reset, waiting, clock: () => now };
+  return { cx, advance, drain, reset, waiting, clock: () => now };
 }
 
 /** A file on disk is `text` from now on (for a test that writes it). */
