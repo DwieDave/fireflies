@@ -76,6 +76,119 @@ thread_local! {
     static TRIAL_UNTIL: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
     /// The first start's steps (`startup_timings`).
     static STARTUP: RefCell<Vec<(&'static str, f64)>> = const { RefCell::new(Vec::new()) };
+    /// When the first start began: later steps (the first browser, its first paint) count from it.
+    static T0: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// Views waiting for Chromium's start (`defer`), told when it is done.
+    static WAITING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// A start is scheduled (`defer`, `warm_after`).
+    static SCHEDULED: Cell<bool> = const { Cell::new(false) };
+    /// New browsers' views, see-through until their first paint (`reveal`), with a time it happens anyway.
+    static HIDDEN: RefCell<HashMap<String, (Retained<NSView>, std::time::Instant)>> = RefCell::new(HashMap::new());
+}
+
+/// A step of the first start, at most once, in ms since it began.
+fn step(name: &'static str) {
+    let Some(t0) = T0.with(Cell::get) else { return };
+    STARTUP.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.iter().any(|(n, _)| *n == name) {
+            s.push((name, t0.elapsed().as_secs_f64() * 1000.0));
+        }
+    });
+}
+
+/// Whether a new Chromium view should wait for Chromium's start (not tried
+/// yet in this run). The start then runs on a later turn of the run loop, so
+/// the frame that asked for the view shows first with the mod's placeholder
+/// under it (the start itself holds the main thread: loading the framework,
+/// `initialize`). The view gets `chromium.starting`, then `chromium.started
+/// { ok, error }`; its mod draws again and the view is made then.
+pub fn defer(key: &str) -> bool {
+    if STARTED.with(Cell::get).is_some() {
+        return false;
+    }
+    let new = WAITING.with(|w| {
+        let mut w = w.borrow_mut();
+        let new = !w.iter().any(|k| k == key);
+        if new {
+            w.push(key.to_owned());
+        }
+        new
+    });
+    if new {
+        crate::macos::emit_event(key, 0, "chromium.starting", json!({}));
+    }
+    schedule(0.05);
+    true
+}
+
+/// Starts Chromium `seconds` from now if nothing has (the app warms it when
+/// new web panes open in Chromium, so the first one opens at once).
+pub fn warm_after(seconds: f64) {
+    if MainThreadMarker::new().is_some() && STARTED.with(Cell::get).is_none() && present() {
+        schedule(seconds);
+    }
+}
+
+fn schedule(seconds: f64) {
+    if SCHEDULED.with(|s| s.replace(true)) {
+        return;
+    }
+    let block = block2::RcBlock::new(|_t: std::ptr::NonNull<NSTimer>| {
+        SCHEDULED.with(|s| s.set(false));
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let r = ensure_started(mtm);
+        let waiting = WAITING.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        for key in waiting {
+            crate::macos::emit_event(&key, 0, "chromium.started", json!({ "ok": r.is_ok(), "error": r.as_ref().err() }));
+        }
+    });
+    let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(seconds, false, &block) };
+    unsafe {
+        let run_loop: Retained<AnyObject> = msg_send![objc2::class!(NSRunLoop), mainRunLoop];
+        let common = objc2_foundation::NSString::from_str("kCFRunLoopCommonModes");
+        let _: () = msg_send![&*run_loop, addTimer: &*timer, forMode: &*common];
+    }
+}
+
+/// How long a new page may stay see-through before it shows anyway.
+const REVEAL_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// A new browser's view stays see-through until its page has painted, so the
+/// mod's placeholder shows under it instead of Chromium's white, then fades in.
+fn hide_until_painted(key: &str, view: &Retained<NSView>) {
+    view.setAlphaValue(0.0);
+    HIDDEN.with(|h| h.borrow_mut().insert(key.to_owned(), (view.clone(), std::time::Instant::now() + REVEAL_AFTER)));
+}
+
+/// `key`'s page has painted (or loaded, failed, or waited long enough): it fades in.
+fn reveal(key: &str) {
+    let Some((view, _)) = HIDDEN.with(|h| h.borrow_mut().remove(key)) else { return };
+    step("first paint");
+    unsafe {
+        let ctx = objc2::class!(NSAnimationContext);
+        let _: () = msg_send![ctx, beginGrouping];
+        let current: Retained<AnyObject> = msg_send![ctx, currentContext];
+        let _: () = msg_send![&*current, setDuration: 0.16f64];
+        let animator: Retained<AnyObject> = msg_send![&*view, animator];
+        let _: () = msg_send![&*animator, setAlphaValue: 1.0f64];
+        let _: () = msg_send![ctx, endGrouping];
+    }
+}
+
+/// The pages that waited `REVEAL_AFTER` show anyway.
+fn reveal_overdue() {
+    let now = std::time::Instant::now();
+    let due: Vec<String> = HIDDEN.with(|h| h.borrow().iter().filter(|(_, (_, at))| now >= *at).map(|(k, _)| k.clone()).collect());
+    for k in due {
+        reveal(&k);
+    }
+}
+
+/// Forgets a view that goes before it was shown.
+pub fn forget(key: &str) {
+    HIDDEN.with(|h| h.borrow_mut().remove(key));
+    WAITING.with(|w| w.borrow_mut().retain(|k| k != key));
 }
 
 /// Where Chromium lives (`<app home>/chromium`, crate::cef_install): the
@@ -174,6 +287,7 @@ fn pump() {
     }
     do_message_loop_work();
     end_trial();
+    reveal_overdue();
     // What the DevTools frontends sent: to their pages, on this (CEF's UI) thread.
     for (token, message) in crate::devtools::take_inbox() {
         let Some(target) = crate::devtools::target_of(&token) else { continue };
@@ -254,8 +368,7 @@ pub fn started() -> bool {
 }
 
 fn start() -> Result<(), String> {
-    let t0 = std::time::Instant::now();
-    let step = |name: &'static str| STARTUP.with(|s| s.borrow_mut().push((name, t0.elapsed().as_secs_f64() * 1000.0)));
+    T0.with(|t| t.set(Some(std::time::Instant::now())));
     let place = place().ok_or("Chromium has no home folder")?;
     if !present() {
         return Err("Chromium isn't installed: enable it in Settings".into());
@@ -351,7 +464,8 @@ pub fn sandbox_state() -> Value {
 }
 
 /// How long the first start took, step by step, in ms since it began:
-/// `[{ step, ms }]` (helpers, framework, initialize). In `native.debug`.
+/// `[{ step, ms }]` (helpers, framework, initialize, browser: the first one
+/// made, first paint: its page painted). In `native.debug`.
 pub fn startup_timings() -> Value {
     STARTUP.with(|s| Value::Array(s.borrow().iter().map(|(n, ms)| json!({ "step": n, "ms": (ms * 10.0).round() / 10.0 })).collect()))
 }
@@ -446,8 +560,10 @@ pub fn create(
         None,
     )
     .ok_or("Chromium could not create a browser")?;
+    step("browser");
     watch_media(&browser);
     let view = browser_view(&browser)?;
+    hide_until_painted(key, &view);
     Ok((view, ChromiumView { key: key.to_owned(), browser, info, generation: gen_cell, devtools_token: None }))
 }
 
@@ -561,6 +677,7 @@ impl ChromiumView {
     }
 
     pub fn close(&self) {
+        forget(&self.key);
         if let Some(t) = &self.devtools_token {
             OBSERVERS.with(|o| o.borrow_mut().remove(t));
             crate::devtools::forget(t);
@@ -644,7 +761,19 @@ fn watch_media(browser: &Browser) {
     let Some(mut params) = dictionary_value_create() else { return };
     params.set_string(Some(&CefString::from("source")), Some(&CefString::from(MEDIA_SCRIPT)));
     host.execute_dev_tools_method(0, Some(&CefString::from("Page.addScriptToEvaluateOnNewDocument")), Some(&mut params));
+    let Some(mut paint) = dictionary_value_create() else { return };
+    paint.set_string(Some(&CefString::from("source")), Some(&CefString::from(PAINT_SCRIPT)));
+    host.execute_dev_tools_method(0, Some(&CefString::from("Page.addScriptToEvaluateOnNewDocument")), Some(&mut paint));
 }
+
+/// The top document has painted: two animation frames after its content is
+/// parsed. Said once per document (`{ type: "paint" }`); the view fades in.
+const PAINT_SCRIPT: &str = r#"(() => {
+  if (window.__firefliesPaint || window !== window.top) return; window.__firefliesPaint = true;
+  const M = "⁣fireflies:";
+  const tell = () => requestAnimationFrame(() => requestAnimationFrame(() => console.debug(M + JSON.stringify({ type: "paint" }))));
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", tell, { once: true }); else tell();
+})();"#;
 
 wrap_client! {
     struct FirefliesClient {
@@ -723,6 +852,10 @@ wrap_display_handler! {
             let Some(text) = message.map(|m| m.to_string()) else { return 0 };
             let Some(rest) = text.strip_prefix(MARK) else { return 0 };
             let Ok(v) = serde_json::from_str::<Value>(rest) else { return 1 };
+            if v["type"] == "paint" {
+                reveal(&self.key);
+                return 1;
+            }
             if v["type"] == "video" {
                 let has = v["has"].as_bool().unwrap_or(false);
                 self.info.lock().unwrap().video = has;
@@ -756,6 +889,9 @@ wrap_load_handler! {
                 i.can_forward = can_go_forward != 0;
                 page_state(&i)
             };
+            if is_loading == 0 {
+                reveal(&self.key);
+            }
             report(&self.key, &self.generation, if is_loading != 0 { "load.start" } else { "load.finish" }, state);
         }
         fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
@@ -790,6 +926,7 @@ wrap_load_handler! {
             if code == -3 {
                 return;
             }
+            reveal(&self.key);
             let mut state = page_state(&self.info.lock().unwrap());
             state["message"] = json!(error_text.map(|t| t.to_string()).unwrap_or_default());
             state["code"] = json!(code);
