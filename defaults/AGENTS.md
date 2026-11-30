@@ -2480,10 +2480,11 @@ The main ones:
   started and nothing played for 8 s: likely). The browser follows `chromium_video`.
   Chromium starts with the run's first Chromium view, on a later turn than the frame that asked
   for it (so the mod's children under the view show first): that view gets `chromium.starting`,
-  then `chromium.started { ok, error }` and is made when its mod draws again. When the app
-  starts, a throwaway `fireflies-cef-helper --fireflies-preload` loads the framework once (the
-  first load of a new framework file takes macOS seconds, later ones ms), so that start takes
-  about 0.15 s. With `web_engine` `"chromium"` it starts by itself a few seconds after the app. A new Chromium page stays
+  then `chromium.started { ok, error }` and is made when its mod draws again. With
+  `web_engine` `"chromium"`, at launch a throwaway `fireflies-cef-helper --fireflies-preload`
+  loads the framework once (the first load of a new framework file takes macOS seconds, later
+  ones ms) and Chromium starts by itself a few seconds after the app; with WebKit, nothing of
+  Chromium's runs until a Chromium view is made. A new Chromium page stays
   see-through until it has painted (the mod's children show under it), then fades in.
   Its pages run in CEF's sandbox only when Chromium is inside the app; the downloaded one runs
   without it (docs/security.md). `nativeViewCapabilities().chromium.sandbox` says which once it

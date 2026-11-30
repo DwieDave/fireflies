@@ -135,16 +135,15 @@ pub fn register_events(copy: u64, tx: async_channel::Sender<String>) {
     if !SINK_SET.with(|s| s.replace(true)) {
         // Chromium's framework, helpers and profile: the app's data folder.
         ensure_home();
-        // Chromium's framework loaded once by a throwaway process, so its
-        // first load in the app is quick; and with new web panes opening in
-        // Chromium, Chromium itself a few seconds after the app, so the first
-        // one opens at once (its start holds the main thread).
+        // New web panes open in Chromium: a throwaway process loads its
+        // framework once (a new framework file's first load costs macOS
+        // seconds), and Chromium itself starts a few seconds after the app,
+        // so the first one opens at once. With WebKit, nothing of Chromium's
+        // is touched at launch.
         #[cfg(all(target_os = "macos", feature = "chromium"))]
-        {
+        if readies_chromium(&crate::settings::get().web_engine) {
             fireflies_native_view::chromium::preload();
-            if matches!(crate::settings::get().web_engine, crate::settings::WebEngine::Chromium) {
-                fireflies_native_view::chromium::warm_after(4.0);
-            }
+            fireflies_native_view::chromium::warm_after(4.0);
         }
         fireflies_native_view::macos::set_event_sink(|ev| {
             let Some(copy) = copy_of(&ev.key) else { return };
@@ -161,6 +160,26 @@ pub fn register_events(copy: u64, tx: async_channel::Sender<String>) {
                 }
             });
         });
+    }
+}
+
+/// Whether the app readies Chromium at launch (the framework's preload and
+/// the start 4 s later): only when new web panes open in Chromium.
+#[cfg_attr(not(all(target_os = "macos", feature = "chromium")), allow(dead_code))]
+fn readies_chromium(engine: &crate::settings::WebEngine) -> bool {
+    matches!(engine, crate::settings::WebEngine::Chromium)
+}
+
+#[cfg(test)]
+mod chromium_launch_tests {
+    use super::readies_chromium;
+    use crate::settings::WebEngine;
+
+    #[test]
+    fn chromium_is_readied_at_launch_only_when_new_web_panes_open_in_it() {
+        assert!(readies_chromium(&WebEngine::Chromium));
+        assert!(!readies_chromium(&WebEngine::Webkit));
+        assert!(!readies_chromium(&WebEngine::default()), "the default (WebKit) touches nothing of Chromium's");
     }
 }
 
