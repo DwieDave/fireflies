@@ -24,6 +24,9 @@ import { causeMessage, Exec, execOk, FileError } from "@fireflies/kit";
 import { lspNotify, lspRelease } from "./lsp-client.ts";
 import { afterThis, nowMs, runtime } from "./fx.ts";
 
+/** What the bar says of each Markdown view as it's chosen. */
+const VIEW_WORDS = { rendered: "rendered: type into it", split: "preview beside the text", preview: "preview only (e: back to the text)", text: "text only" } as const satisfies Readonly<Record<EditorView, string>>;
+
 /** Typing pauses this long before the preview's blocks are cut again. */
 const PREVIEW_PAUSE = "40 millis";
 
@@ -83,7 +86,7 @@ export function setView(ed: EditorPane, view: EditorView, cx: Context): void {
   if (view === "preview") ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.previewHandle?.focus())), { key: "focus", redraw: false });
   else ed.focusText();
 
-  ed.say(view === "rendered" ? "rendered: type into it" : view === "split" ? "preview beside the text" : view === "preview" ? "preview only (e: back to the text)" : "text only");
+  ed.say(VIEW_WORDS[view]);
   cx.notify();
 }
 
@@ -260,7 +263,7 @@ export function insertImageBlock(ed: EditorPane, md: string, cx: Context): void 
   const text = d.editor.value();
   const caret = rendered !== null ? rendered.selection().end.line : d.editor.cursor().line;
   // After the caret's whole block (the lit lines; in the text view the unit holding the caret).
-  const end = rendered && caret >= rendered.range.from && caret <= rendered.range.to ? (rendered.unit.kind !== "blank" ? rendered.range.to : caret) : unitFor(liveUnits(text), caret).to;
+  const end = rendered !== null && caret >= rendered.range.from && caret <= rendered.range.to ? (rendered.unit.kind !== "blank" ? rendered.range.to : caret) : unitFor(liveUnits(text), caret).to;
   const r = insertImage(text, caret, md, end);
   const e = editBetween(text, r.text);
 
@@ -312,8 +315,9 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
     if (!ed.preview.scrollTo(anchor)) return;
 
     // The text goes there too: the heading's line.
-    const part = ed.preview.parts.find((p) => (p.kind === "md" && p.anchor === anchor) || p.anchors?.includes(anchor) || (p.kind === "footnotes" && Arr.some(p.notes, (n) => n.anchor === anchor)));
-    const line = (part?.kind === "footnotes" ? part.notes.find((n) => n.anchor === anchor)?.from : undefined) ?? part?.from;
+    const part = Option.getOrUndefined(Arr.findFirst(ed.preview.parts, (p) => (p.kind === "md" && p.anchor === anchor) || p.anchors?.includes(anchor) === true || (p.kind === "footnotes" && Arr.some(p.notes, (n) => n.anchor === anchor))));
+    const note = part?.kind === "footnotes" ? Option.getOrUndefined(Arr.findFirst(part.notes, (n) => n.anchor === anchor)) : undefined;
+    const line = note?.from ?? part?.from;
 
     if (line !== undefined && ed.view !== "preview") {
       ed.previewDrove = nowMs();
@@ -330,7 +334,7 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
     } else ed.openFile(to.path, cx);
   } else if (to.kind === "web") run("app.open_url", { url: to.url });
   else if (to.kind === "file" && PREVIEWED.test(to.path)) ed.openLooked(to.path, cx);
-  else if (to.kind === "file" && languageOf(to.path)) ed.openFile(to.path, cx);
+  else if (to.kind === "file" && (languageOf(to.path) ?? "") !== "") ed.openFile(to.path, cx);
   else if ((ed.on === null || ed.on === "")) {
     const opener = Match.value(appWindow().platform).pipe(
       Match.when("windows", () => null),

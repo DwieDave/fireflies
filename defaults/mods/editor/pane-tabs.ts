@@ -11,7 +11,7 @@ import { MarkdownDoc } from "@fireflies/markdown";
 import { Rendered } from "./rendered.ts";
 import { AutosaveFx, isNote } from "@fireflies/scratch";
 import type { Handover } from "./tabs.ts";
-import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, moved, placeTab, startsDrawn, stepTab, tabKind, unsavedNote } from "./tabs.ts";
+import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, keptTabsText, moved, placeTab, startsDrawn, stepTab, tabKind, unsavedNote } from "./tabs.ts";
 import { CARET } from "./vim.ts";
 import { EditorState } from "gpui-base";
 import type { Context } from "gpui-kit";
@@ -23,7 +23,7 @@ import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
 import { autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
-import { Array as Arr, Clock, Effect, Random, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, Random, String as Str } from "effect";
 import { lspNotify, lspRelease } from "./lsp-client.ts";
 import { saveDoc, stopRuns } from "./file-io.ts";
 import { afterThis, nowMs, runtime } from "./fx.ts";
@@ -32,7 +32,7 @@ import { afterThis, nowMs, runtime } from "./fx.ts";
 const FRAME = "16 millis";
 
 /** A new editor pane's slot (its shared records' key). */
-export const newSlot = (): string => runtime.now(Effect.map(Effect.all([Clock.currentTimeMillis, Random.nextIntBetween(0, 36 ** 6)]), ([at, salt]) => `ed-${at.toString(36)}-${Str.padStart(6, "0")(salt.toString(36))}`));
+export const newSlot = (): string => runtime.now(Effect.map(Effect.all([Clock.currentTimeMillis, Random.nextIntBetween(0, 36 ** 6)], { concurrency: 1 }), ([at, salt]) => `ed-${at.toString(36)}-${Str.padStart(6, "0")(salt.toString(36))}`));
 
 /** A file's record: its own code editor (text, undo, caret, scroll,
  *  folds), what's on disk, unsaved changes, its server document, problems
@@ -277,7 +277,7 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
     if (drawn !== null && drawn !== d.look) setDrawn(ed, d, drawn, cx, false);
   }
 
-  select(ed, d, cx, line && !d.look ? { line, col: col ?? 1 } : null);
+  select(ed, d, cx, line !== null && line !== undefined && line !== 0 && !d.look ? { line, col: col ?? 1 } : null);
   publish(ed);
 }
 
@@ -328,12 +328,14 @@ export function otherEditor(ed: EditorPane): { readonly pane: string; readonly s
   const eds = Arr.flatMap(panes(), (p) => {
     const pp = paneProps(p);
 
-    return p.mod === MOD && p.tab === me.tab && p.pane !== me.pane && !p.parked && pp.slot && (pp.on ?? null) === ed.on && !isScratchpad(p) ? [{ pane: p.pane, slot: pp.slot }] : [];
+    const slot = pp.slot ?? "";
+
+    return p.mod === MOD && p.tab === me.tab && p.pane !== me.pane && !p.parked && slot !== "" && (pp.on ?? null) === ed.on && !isScratchpad(p) ? [{ pane: p.pane, slot }] : [];
   });
 
   const last = readShared(shared, LAST_KEY, null);
 
-  return eds.find((p) => p.slot === last) ?? eds[0] ?? null;
+  return Option.getOrElse(Arr.findFirst(eds, (p) => p.slot === last), () => eds[0] ?? null);
 }
 
 /** Tab `d` goes from here without asking: it lives on elsewhere. */
@@ -473,7 +475,7 @@ export function releaseDoc(ed: EditorPane, d: Doc): void {
 
 /** This copy's own pane (found by its slot). */
 export function ownPane(ed: EditorPane): { readonly pane: string; readonly tab: string } | null {
-  return panes().find((p) => p.mod === MOD && paneProps(p).slot === ed.slot) ?? null;
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === MOD && paneProps(p).slot === ed.slot));
 }
 
 /** Whether the app has this pane focused, so the keyboard is meant for it. A copy out of sight
@@ -500,7 +502,7 @@ export function keepTabs(ed: EditorPane): void {
   if (ed.docs.length === 0) return;
 
   try {
-    localStorage.setItem("tabs", JSON.stringify(keptTabs(Arr.map(ed.docs, (d) => d.path), ed.docs.indexOf(ed.shown()))));
+    Option.map(keptTabsText(keptTabs(Arr.map(ed.docs, (d) => d.path), ed.docs.indexOf(ed.shown()))), (text) => localStorage.setItem("tabs", text));
   } catch {
     /* a nicety */
   }
@@ -513,11 +515,19 @@ export function publish(ed: EditorPane): void {
 
   if ((slot === null || slot === "")) return;
 
-  const live = new Set(Arr.flatMap(panes(), (p) => (p.mod === MOD && paneProps(p).slot ? [paneProps(p).slot] : [])));
+  const live = new Set(Arr.flatMap(panes(), (p) => {
+    const s = paneProps(p).slot;
+
+    return p.mod === MOD && s !== undefined && s !== "" ? [s] : [];
+  }));
+
   const was = editorPaths(shared);
   const mine = Arr.map(ed.allDocs(), (d) => d.path);
 
-  if (JSON.stringify(was.get(slot)) === JSON.stringify(mine) && Arr.every([...was.keys()], (k) => live.has(k) || k === slot)) return;
+  const known = was.get(slot);
+  const same = known !== undefined && Arr.isArray(known) && known.length === mine.length && Arr.every(mine, (p, i) => known[i] === p);
+
+  if (same && Arr.every([...was.keys()], (k) => live.has(k) || k === slot)) return;
 
   const next = new Map(Arr.filter([...was], ([k]) => live.has(k)));
 

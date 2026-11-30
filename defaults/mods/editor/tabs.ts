@@ -18,7 +18,7 @@ import type { KeyRow } from "@fireflies/keyhelp";
 import { ICON_SIZE } from "@fireflies/viewer/file-icons";
 import { kindOf } from "@fireflies/viewer/kinds";
 import { basename, dirname } from "./logic.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
 
 /** Where a file goes among the tabs: its index, and whether it's a new tab. */
 export interface Placed {
@@ -94,6 +94,12 @@ export type MovedNote = Guarded<typeof isMovedNote>;
 export function keptTabs(paths: readonly string[], active: number): KeptTabs {
   return { paths: [...paths], active };
 }
+
+/** localStorage `tabs` as written. */
+const KeptTabsSchema = Schema.Struct({ paths: Schema.Array(Schema.String), active: Schema.Finite });
+
+/** The kept tabs as localStorage's text (none: an active index that isn't a number). */
+export const keptTabsText = Schema.encodeOption(Schema.fromJsonString(KeptTabsSchema));
 
 /** A tab as closing the pane asks about it. */
 export interface UnsavedDoc {
