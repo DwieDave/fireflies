@@ -91,6 +91,12 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRt } = await import("../defaults/mods/editor/fx.ts");
+const { Effect: Fx } = await import("effect");
+/** The editor's runs turned over: each fiber that can move, moved (a save after its wait, a read). */
+const turns = () => editorRt.managed().runPromise(Fx.repeat(Fx.yieldNow, { times: 20 }));
+/** The runs turned over (a wait's timer set), the due timers fired, the runs turned over again. */
+const due = async () => { await turns(); tick(); await flush(); };
 
 let later: [number, (cx: any) => void][] = [];
 function cx(): any {
@@ -102,7 +108,7 @@ function cx(): any {
   };
 }
 function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); }
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await turns(); };
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 const NOTE = ["# Notes", "", "First **para**", "goes on.", "", "- one", "- two", "", "> said", "", "```", "x = 1", "```"].join("\n");
@@ -315,8 +321,7 @@ test("a scratchpad writes a moment after the typing, once for a burst, and at on
   block(p).type("abc", { line: 0, col: 3 });
   expect(writes).toEqual([]);
   // The waits that were cut short do nothing; the last one writes.
-  tick();
-  await flush();
+  await due();
   expect(writes).toEqual([[NOTE_PATH, "abc"]]);
   expect(p.saveState).toBe("saved");
   block(p).type("abcd", { line: 0, col: 4 });
@@ -332,8 +337,7 @@ test("a scratchpad that doesn't exist yet is created by its first write", async 
   tick();
   expect(p.state).toBe("missing");
   block(p).type("first", { line: 0, col: 5 });
-  tick();
-  await flush();
+  await due();
   expect(files[NOTE_PATH]).toBe("first");
 });
 

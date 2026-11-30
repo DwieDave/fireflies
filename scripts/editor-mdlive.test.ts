@@ -164,6 +164,12 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRt } = await import("../defaults/mods/editor/fx.ts");
+const { Effect: Fx } = await import("effect");
+/** The editor's runs turned over: each fiber that can move, moved (a save after its wait, a read). */
+const turns = () => editorRt.managed().runPromise(Fx.repeat(Fx.yieldNow, { times: 20 }));
+/** The runs turned over (a wait's timer set), the due timers fired, the runs turned over again. */
+const due = async () => { await turns(); tick(); await flush(); };
 const { KINDS } = await import("../defaults/mods/editor/rendered-units.ts");
 const { wrappedRows } = await import("../defaults/mods/editor/rendered-column.ts");
 
@@ -177,7 +183,7 @@ function cx(): any {
   };
 }
 function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); settle(); }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); settle(); };
+const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await turns(); settle(); };
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 const DOC = ["# Plan", "", "A paragraph that runs on.", "", "- one", "- two", "", "```", "code", "```", "", "Last words."].join("\n");
@@ -224,8 +230,7 @@ test("typing at speed into a paragraph, through autosaves and reloads: every cha
     typed += ch;
     if (i % 25 === 24) {
       // The autosave's wait runs out: it writes (the measure timers run too).
-      tick();
-      await flush();
+      await due();
     }
     if (i === 100) {
       // The watcher: the note read back while the write is under way (our own text): not news.
@@ -255,8 +260,7 @@ test("typing at speed into a paragraph, through autosaves and reloads: every cha
   expect(b.value()).toBe("A paragraph that runs on." + typed);
   expect(b.cursor()).toEqual({ line: 0, col: ("A paragraph that runs on." + typed).length });
   // It ends written, with nothing in between asking (no conflict line).
-  tick();
-  await flush();
+  await due();
   expect(files[NOTE]).toBe(main(p).value());
   expect(p.cur.conflict).toBe(false);
   expect(p.cur.saveState).toBe("saved");
@@ -274,18 +278,7 @@ test("a change on disk from elsewhere while typing never replaces what's typed a
   expect(p.cur.conflict).toBe(true);
 });
 
-test("the autosave says pending, not saved, when a key came while it wrote", async () => {
-  const { Autosave } = await import("@fireflies/scratch");
-  let release: () => void = () => {};
-  const timers: (() => any)[] = [];
-  const a = new Autosave({ write: () => new Promise<void>((r) => { release = r; }), timer: (_ms: number, fn: any) => { timers.push(fn); return () => {}; } });
-  a.touch();
-  const run = timers.shift()!();
-  a.touch(); // typed again while the write is under way
-  release();
-  await run;
-  expect(a.state).toBe("pending");
-});
+// The save's own states (pending when a key came while it wrote): scripts/scratch-autosave.test.ts (@fireflies/scratch's AutosaveFx).
 
 test("a key's work doesn't grow with the document: a long file stays well inside the frame's budget", async () => {
   const big = readFileSync("defaults/AGENTS.md", "utf8");
