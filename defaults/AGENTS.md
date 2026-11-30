@@ -850,7 +850,8 @@ the highlighted line shows where it will land.
   The Markdown viewer (`markdown`) is a pane of its own for whoever
   opens it on purpose: `markdown.open {path, anchor?, in?, pane?, on?}` from a
   mod or an agent, the files pane's `p`, another machine's file.
-  The viewer re-reads the file when it changes on disk, keeping its scroll;
+  The viewer re-reads the file when it changes on disk, keeping its scroll
+  (another machine's file, or one in a folder too big to watch, every 4 s);
   web links in it follow `links`, relative `.md` links open in the same viewer
   (‹ back), `#anchors` scroll, local images are drawn. Besides GitHub's
   Markdown (tables, task lists, strikethrough, autolinks) it draws, as every
@@ -865,7 +866,8 @@ the highlighted line shows where it will land.
   Obsidian's others, `> [!note]- Title`, MkDocs' `!!! note "Title"`);
   footnotes (`[^1]` as numbered links, the notes gathered at the end, ↩ back);
   front matter as a YAML block. Ticking a task box writes `[x]` into the file
-  (local files). A formula or diagram that can't be drawn shows its source and
+  (local files; written only over what was read: changed meanwhile, the file
+  shows as it is now, the tick not made). A formula or diagram that can't be drawn shows its source and
   why. Its bar: raw / rendered,
   edit (the viewer closes and the editor opens in its place with the preview
   split on, or as a tab of the tab's editor; another machine's file: $EDITOR in

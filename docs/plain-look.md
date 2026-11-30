@@ -479,7 +479,14 @@ checks each row off in its report.
 | `tab-menu.ts:tabMenuView` | menu ×1, lit ×1, fill ×2, box ×1 | `menuBox()`, `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `vim-ops.ts:applyOperator` | title ×1 | `titleBar()` / `heading()` |
 
-#### markdown (960 lines of its own, 5 functions)
+#### markdown (960 lines of its own, 5 functions): done
+
+Done on 2026-11-30: every row below. Nocturne's element tree is unchanged
+(recorded whole in eight states: a file, back with a link chosen, raw, the
+keys, can't show, reading, narrow, another machine; the dither's color and
+cell recorded too): the same calls, but for `children([x])` for `child(x)`
+(the moon that a plain layout leaves out). The shots are owed while scratch
+apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |

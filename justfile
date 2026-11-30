@@ -128,6 +128,8 @@ test:
     bun test scripts/finder-keys.test.ts
     # The picker's folder: one that was moved or deleted is passed over, and named when none is left.
     bun test scripts/finder-folder.test.ts
+    # The Markdown viewer on markdown-host.ts' stand-ins: reads, the folder's watch or a poll, a task's write, pictures, the opener, its commands and keys, close.
+    bun test scripts/markdown-view.test.ts
     # No mod's cleanup hook (an exported View's close()) closes its pane again.
     bun test scripts/mod-close-hook.test.ts
     # The keys bars end with their ? entry, with gpui stand-ins that record draw order.

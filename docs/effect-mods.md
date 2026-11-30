@@ -920,6 +920,37 @@ closed each:
 | `findFiles` / `grep` called from the view (no seam: each test file replaced the herdr module its own way, and waited with `setTimeout`) | main.ts, the tests | `Search`, its refusal a tagged `SearchFailed` handled by tag (the note); one stand-in (finder-host.ts) and no promise in the tests |
 | `Date.now()` twice per search | `searchNow` | `Clock` |
 
+**Wave 1: markdown, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/markdown`): its 143 findings fixed,
+its guard.ts gone. The file is read through `Files.read(path, { on })`, its
+folder followed with `Files.watch` (a poll every 4 s on another machine, or
+where the folder can't be watched), a ticked task written with `Files.write`
+over what was read, the pictures copied with @fireflies/markdown's
+`imageCopy` and the system's opener run through `Exec`. Each copy attaches
+to the mod's runtime (fx.ts, `useServices` for tests) in `init`; its reads
+(keyed: a newer one takes over), the watch or poll (keyed: a newer file's
+takes over), writes, copies and command loop are runs on it, ended by
+`close`. Failures with no line of their own (a refused write, an opener that
+can't open the file) are toasts. Its tests run on scripts/markdown-host.ts
+(the kit's `filesTest` with other machines and unwatchable folders, its
+`changed` for a folder's changes; a clock the test moves). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| A ticked task's write that failed for any reason (another program wrote the file, a full disk) reloaded silently | `tick` | `StaleFile`: the file as it is now, the tick not made; a `FileError`: the same, and the reason as a toast (test: the stale write) |
+| The system's opener for a link was `exec(…).catch(() => null)`: a file nothing opens did nothing, silently | `link` | `execOk` as a run: its last words as a toast (test) |
+| A folder that couldn't be watched (`watchFolder` refused) ended the watch: the page went stale for good | `watch` | `Files.watch`'s `FileError` falls back to the 4 s poll another machine's file has (test) |
+| The poll of another machine's file was a `cx.timer.every` set in `init`: nothing stopped it while the copy lived, and a local file opened from there by a link was polled and watched both | `init` | a keyed run per open (`watch`), interrupted by the next open and by `close` (test: "closing the viewer ends its runs") |
+| The watch loop and every read were `cx.spawn` promises guarded by a `gen` counter: an older read's work ran on | `load`, `watch` | keyed runs (`load`, `watch`): a newer one interrupts the older |
+| A read's failure (too big, not allowed) was a caught `Error` whatever it was | `load` | `Files.read`: none says "it isn't there", a `FileError` gives the app's reason on the page |
+| Pictures' copies through `cacheImage`, a promise per picture nobody held | `loadImages` | `imageCopy` runs on the copy (a picture that can't be copied shows as its link, said beside it) |
+| The commands loop (`cx.spawn` + `for (;;)`) never ended | `init` | a run on `Commands.next`, interrupted in `close()` |
+| A rename's follow-up was a `cx.timer.after(0)` from the render | `render` | a keyed run (`follow`) |
+| Props and the slot maps (`markdown.titles`, `markdown.paths`) read with guard.ts; `settings().zoom \|\| 1` let a negative zoom through | main.ts | `MarkdownPropsSchema`, the kit's `sharedKey` over `mapOf(Schema.String)` (entry by entry); a zoom that isn't positive is 1 |
+| gg's second press timed with `Date.now()` | `key` | the runtime's `Clock` |
+| The viewer's test evaluated its files' text with the imports dropped, with stand-ins for every import | scripts/markdown.test.ts | markdown-view.test.ts imports it for real on one stand-in |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings

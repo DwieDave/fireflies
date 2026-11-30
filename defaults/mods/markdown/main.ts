@@ -336,6 +336,7 @@ export default class Markdown extends View {
 
         this.images.set(abs, undefined);
         this.fx?.run(imageCopy(abs, IMAGES).pipe(
+          Effect.map((name) => (Str.isEmpty(name) ? null : name)),
           // Not there, not a picture, or no sh to copy it: the picture shows as its link.
           Effect.orElseSucceed(() => null),
           Effect.tap((name) => Effect.sync(() => this.images.set(abs, name))),
