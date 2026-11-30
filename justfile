@@ -331,6 +331,8 @@ test:
     bun test scripts/git-touch.test.ts
     # the files pane on a phone: the sheet at 393x852 in both looks (rows by depth, tap folds or opens, hold its menu, the filter and + file / + folder at the foot, the delete question a sheet), the desktop's trees as recorded before (scripts/file-tree-touch.desktop.json)
     bun test scripts/file-tree-touch.test.ts
+    # The Databases window on a phone (docs/touch-mods.md): the desktop's trees pinned in both looks, the sheet at 393x852 (head, chips, rows as cards, the query bar), taps, holds and sheets, every key's action given a place.
+    bun test scripts/databases-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
