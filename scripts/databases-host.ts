@@ -10,7 +10,7 @@ import { mock, setSystemTime } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
+import { Effect, Layer, ManagedRuntime, Option, Schema, Stream } from "effect";
 import type { ExecResult } from "herdr";
 import { Commands, Exec, ExecError, FileError, Files, Redraw, Shared, StaleFile } from "@fireflies/kit";
 import { commandsTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
@@ -60,6 +60,7 @@ export const diskFiles = Layer.succeed(Files, Files.of({
     });
   }),
   list: (dir) => Effect.try({ try: () => (existsSync(dir) ? Option.some(readdirSync(dir).sort()) : Option.none()), catch: (e) => FileError.make({ path: dir, message: String(e) }) }),
+  watch: () => Stream.never,
 }));
 
 /** The services an effect of the mod runs on for real (no Libsql: hrana's tests give their own). */
@@ -383,4 +384,5 @@ const filesOn = (h: DbHost) => Layer.succeed(Files, Files.of({
     return Effect.void;
   }),
   list: (dir) => Effect.sync(() => Option.none<readonly string[]>()),
+  watch: () => Stream.never,
 }));
