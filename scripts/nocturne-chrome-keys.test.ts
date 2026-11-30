@@ -237,7 +237,9 @@ test("a menu a key opens hangs from the cursor's thing (its ring's place); a cli
   more.go({ position: { x: 905, y: 50 }, local_position: { x: 5, y: 6 }, bounds: { x: 0, y: 0, width: 18, height: 18 } });
   expect(overlays.at(-1)).toMatchObject({ kind: "popup", at: { x: 900 + 18 - 260, y: 44 + 18 + 6 }, props: { tab: "pane" } });
   // A global key (cmd-n, nocturne.new: no cursor's key running): the middle.
-  queue.push("new");
+  // The sidebar's loop is waiting for its next command: handed over as the app would.
+  const w = waiting.shift();
+  if (w) w("new"); else queue.push("new");
   return new Promise((r) => setTimeout(r, 10)).then(() => {
     expect(overlays.at(-1)).toMatchObject({ kind: "dialog", props: { role: "new" } });
   });

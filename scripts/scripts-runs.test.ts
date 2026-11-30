@@ -22,6 +22,10 @@ mock.module("herdr", () => ({
 const { runs, word, tone, elapsed, runArgs, LABEL, start, stop, dismiss, restart, JOBS } = await import("../defaults/mods/scripts/runs.ts");
 const jobs = await import("../defaults/mods/nocturne/jobs.ts");
 const prompt = await import("../defaults/mods/nocturne/prompt.ts");
+// Nocturne's jobs and prompt watch are effects: run on its runtime over this file's herdr stand-in.
+const { runtime } = await import("../defaults/mods/nocturne/fx.ts");
+const runJobs = () => runtime.runtime.runPromise(jobs.runJobs);
+const watchPrompts = () => runtime.runtime.runPromise(prompt.watchPrompts);
 const reset = () => { store.clear(); calls.length = 0; ran.length = 0; notes.length = 0; terms = []; overlays.length = 0; closed.length = 0; reply = () => ({ code: 0, stdout: '{"address":"t9"}', stderr: "" }); };
 
 const term = (address: string, labels: Record<string, string>, more: Record<string, unknown> = {}) => ({ address, labels, state: "live", created_ms: 1000, ...more });
@@ -95,7 +99,7 @@ test("a pick runs hc run even though the deck is gone", async () => {
   // ...the deck closes here; nothing of it runs any more.
   expect(calls).toEqual([]);
   expect((store.get(JOBS) as any[]).length).toBe(1);
-  await jobs.runJobs();             // the strip, on its next render
+  await runJobs();             // the strip, on its next render
   expect(calls).toEqual([runArgs(s, "/repo", null)]);
   expect(store.get(JOBS)).toEqual([]);
   expect(Object.keys(store.get("scripts.track") as object)).toEqual(["t9"]);
@@ -105,7 +109,7 @@ test("a pick runs hc run even though the deck is gone", async () => {
 test("shift-enter also floats the new run", async () => {
   reset();
   start({ id: "x", name: "dev", runner: "bun", cmd: "bun run dev" }, "/repo", null, true);
-  await jobs.runJobs();
+  await runJobs();
   expect(ran).toEqual([["terminal.peek", { terminal: "t9", float: true }]]);
 });
 
@@ -120,7 +124,7 @@ test("restart, stop and dismiss go through the strip too, in order", async () =>
   // Dismissing forgets what the strip kept at once.
   expect(store.get("scripts.ended")).toEqual({});
   expect(calls).toEqual([]);
-  await jobs.runJobs();
+  await runJobs();
   expect(calls.map((a) => a.slice(0, 2))).toEqual([["kill", "t3"], ["rm", "t3"], ["run", "--bg"], ["kill", "t5"], ["rm", "t4"]]);
 });
 
@@ -128,17 +132,17 @@ test("a start that fails says why in a toast", async () => {
   reset();
   reply = (a) => (a[0] === "run" ? { code: 1, stdout: "", stderr: "error: no such folder\n" } : { code: 0, stdout: "", stderr: "" });
   start({ id: "x", name: "build", runner: "cargo", cmd: "cargo build" }, "/gone", null);
-  await jobs.runJobs();
+  await runJobs();
   expect(notes).toEqual([{ title: "couldn't start build", body: "error: no such folder", level: "error" }]);
 });
 
 test("jobs run once, even asked twice at once; stale ones are dropped", async () => {
   reset();
   start({ id: "x", name: "a", runner: "just", cmd: "just a" }, "/repo", null);
-  await Promise.all([jobs.runJobs(), jobs.runJobs()]);
+  await Promise.all([runJobs(), runJobs()]);
   expect(calls.length).toBe(1);
   store.set(JOBS, [{ at: Date.now() - 3600000, name: "old", steps: [{ hc: ["run", "old"], start: true }] }]);
-  await jobs.runJobs();
+  await runJobs();
   expect(calls.length).toBe(1);
   expect(jobs.pendingJobs()).toBe(false);
 });
@@ -172,7 +176,7 @@ test("a prompt opens one small window over the run's terminal, and output past i
   reset();
   terms = [sw("t5")];
   screens({ t5: `built /nix/store/x\n${P}` });
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(overlays.length).toBe(1);
   const spec = overlays[0];
   expect(spec).toMatchObject({ kind: "dialog", modal: true, width: prompt.PROMPT_W, height: prompt.PROMPT_H });
@@ -181,14 +185,14 @@ test("a prompt opens one small window over the run's terminal, and output past i
   expect(store.get(prompt.PROMPTS)).toEqual({ t5: { id: "ov1" } });
   // Still asking (a wrong password, asked again): no second window, none closed.
   screens({ t5: `${P}\nSorry, try again.` });
-  await prompt.watchPrompts();
+  await watchPrompts();
   screens({ t5: `${P}\nSorry, try again.\n${P}` });
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(overlays.length).toBe(1);
   expect(closed).toEqual([]);
   // The password was taken: the window goes, the run carries on.
   screens({ t5: `${P}\nsetting up /etc...` });
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(closed).toEqual(["ov1"]);
   expect(store.get(prompt.PROMPTS)).toEqual({});
 });
@@ -197,9 +201,9 @@ test("a run already floating gets no window, and nothing closes it", async () =>
   reset();
   terms = [sw("t5", { floating: true })];
   screens({ t5: P });
-  await prompt.watchPrompts();
+  await watchPrompts();
   screens({ t5: "setting up /etc..." });
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(overlays).toEqual([]);
   expect(closed).toEqual([]);
 });
@@ -208,9 +212,9 @@ test("a run that ends takes its window; a cancelled one doesn't come back", asyn
   reset();
   terms = [sw("t5")];
   screens({ t5: P });
-  await prompt.watchPrompts();
+  await watchPrompts();
   terms = [];
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(closed).toEqual(["ov1"]);
   expect(store.get(prompt.PROMPTS)).toEqual({});
   // The bar's cancel marks it closed: the prompt still showing until ctrl-c lands opens nothing.
@@ -218,13 +222,13 @@ test("a run that ends takes its window; a cancelled one doesn't come back", asyn
   terms = [sw("t6")];
   store.set(prompt.PROMPTS, { t6: { closed: true } });
   screens({ t6: P });
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(overlays).toEqual([]);
 });
 
 test("only switch runs are read, and nothing at all while none runs", async () => {
   reset();
   terms = [term("t1", lab("dev")), term("t2", {})];
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(calls).toEqual([]);
 });

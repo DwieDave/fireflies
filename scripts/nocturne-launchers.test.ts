@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 const files = new Map<string, string>();
 const shared = new Map<string, unknown>();
 const runs: { name: string; args: unknown }[] = [];
+const notes: { title: string; body?: string; level?: string }[] = [];
 
 mock.module("herdr", () => ({
   appHome: () => "/h",
@@ -14,17 +15,24 @@ mock.module("herdr", () => ({
   run: (name: string, args: unknown) => { runs.push({ name, args }); return null; },
   shared: (k: string) => shared.get(k) ?? null,
   setShared: (k: string, v: unknown) => { shared.set(k, v); return null; },
+  notify: (n: { title: string; body?: string; level?: string }) => { notes.push(n); },
 }));
 mock.module("fs/promises", () => ({
+  exists: () => Promise.resolve(true),
   readdir: () => Promise.resolve([...new Set([...files.keys()].map((p) => p.split("/")[3] ?? ""))]),
 }));
 
-const { readLaunchers, launchers, launcherPanels, launcherKey } = await import("../defaults/mods/nocturne/launchers.ts");
+const launcherMod = await import("../defaults/mods/nocturne/launchers.ts");
+const { launchers, launcherPanels, launcherKey } = launcherMod;
+// The read is an effect: on Nocturne's runtime, over this file's herdr and fs stand-ins.
+const { runtime } = await import("../defaults/mods/nocturne/fx.ts");
+const readLaunchers = () => runtime.runtime.runPromise(launcherMod.readLaunchers);
 
 beforeEach(() => {
   files.clear();
   shared.clear();
   runs.length = 0;
+  notes.length = 0;
 });
 
 describe("launchers", () => {
@@ -36,6 +44,10 @@ describe("launchers", () => {
     files.set("/h/mods/notes/mod.json", JSON.stringify({ launcher: { title: "Notes", pane: true } }));
     await readLaunchers();
     expect(launchers().map((l) => l.mod)).toEqual(["k8s", "notes"]);
+    // A launcher in another shape is said (once, however often the list is read); broken JSON is the file's own business.
+    expect(notes.map((n) => n.title)).toEqual(["odd: its launcher is left out"]);
+    await readLaunchers();
+    expect(notes.length).toBe(1);
   });
 
   test("window and pane: the plain pick opens the window, beside a pane, a tab its own", async () => {

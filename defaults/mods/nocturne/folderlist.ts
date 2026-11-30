@@ -11,7 +11,7 @@
 //   recent   folders spaces were made in or attached to here before
 // Home is never a row: "no folder" (a space starting in ~) is its own row.
 
-import { isString } from "./guard.ts";
+import { Array as Arr, String as Str, Predicate, Option } from "effect";
 
 /** Where a row comes from: a source, the typed path's folder (self), a folder in it
  *  (path), the typed path itself (typed), or the space's folder now (now). */
@@ -38,38 +38,38 @@ export const NEAR_MAX = 12;
 
 /** `p` with home as ~. */
 export function tilde(p: string, home: string): string {
-  if (!p) return p;
+  if (p === "") return p;
 
-  return p === home ? "~" : home && p.startsWith(home + "/") ? "~" + p.slice(home.length) : p;
+  return p === home ? "~" : home !== "" && Str.startsWith(home + "/")(p) ? "~" + Str.slice(home.length)(p) : p;
 }
 
 /** A typed folder as a path: ~ is home, a relative one is under home, no trailing /. */
 export function untilde(p: string, home: string): string {
-  let out = p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p) ? p : `${home}/${p}`;
+  let out = p === "~" ? home : Str.startsWith("~/")(p) ? home + Str.slice(1)(p) : Str.startsWith("/")(p) || /^[A-Za-z]:[\\/]/.test(p) ? p : `${home}/${p}`;
 
-  while (out.length > 1 && out.endsWith("/")) out = out.slice(0, -1);
+  while (out.length > 1 && Str.endsWith("/")(out)) out = Str.slice(0, -1)(out);
 
   return out;
 }
 
 /** A folder's last name: what a space made in it is called when nobody names it. */
 export function folderName(p: string | null | undefined, home: string): string {
-  if (!p || p === home) return "~";
-  const parts = p.replace(/\/+$/, "").split("/");
+  if (p == null || p === "" || p === home) return "~";
+  const parts = Str.split(Str.replace(/\/+$/, "")(p), "/");
 
   return parts.at(-1) || "/";
 }
 
 /** The parent folder of `p` ("/" at the top). */
 export function parentOf(p: string): string {
-  const s = p.replace(/\/+$/, "");
-  const i = s.lastIndexOf("/");
+  const s = Str.replace(/\/+$/, "")(p);
+  const i = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
 
-  return i <= 0 ? "/" : s.slice(0, i);
+  return i <= 0 ? "/" : Str.slice(0, i)(s);
 }
 
 /** Typing a path: the field starts with ~ or /. */
-export const isPath = (q: string): boolean => /^(~|\/)/.test(q.trim());
+export const isPath = (q: string): boolean => /^(~|\/)/.test(Str.trim(q));
 
 /** A typed path split: the folder to list, the name's prefix, the folder as typed. */
 export interface SplitPath {
@@ -82,13 +82,13 @@ export interface SplitPath {
  *  `prefix` of a name in it, and `shown`: the dir as typed, ending in /.
  *  "~/co" → { dir: home, prefix: "co", shown: "~/" }. */
 export function splitPath(q: string, home: string): SplitPath {
-  const s = q.trim();
+  const s = Str.trim(q);
 
   if (s === "~") return { dir: home, prefix: "", shown: "~/" };
-  const cut = s.lastIndexOf("/");
-  const shown = s.slice(0, cut + 1);
+  const cut = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
+  const shown = Str.slice(0, cut + 1)(s);
 
-  return { dir: untilde(shown || "/", home), prefix: s.slice(cut + 1), shown };
+  return { dir: untilde(shown || "/", home), prefix: Str.slice(cut + 1)(s), shown };
 }
 
 /**
@@ -97,10 +97,10 @@ export function splitPath(q: string, home: string): SplitPath {
  * count more; a short text more) and the matched letters' places.
  */
 export function fuzzy(q: string, text: string): { readonly score: number; readonly hits: number[] } | null {
-  const needle = q.toLowerCase();
-  const hay = text.toLowerCase();
+  const needle = Str.toLowerCase(q);
+  const hay = Str.toLowerCase(text);
 
-  if (!needle) return { score: 0, hits: [] };
+  if (needle === "") return { score: 0, hits: [] };
 
   const hits: number[] = [];
   let score = 0;
@@ -108,7 +108,7 @@ export function fuzzy(q: string, text: string): { readonly score: number; readon
   let last = -2;
 
   for (const ch of needle) {
-    const i = hay.indexOf(ch, from);
+    const i = Option.getOrElse(Option.map(Str.indexOf(ch)(Str.slice(from)(hay)), (k) => k + from), () => -1);
 
     if (i < 0) return null;
     hits.push(i);
@@ -149,22 +149,22 @@ export function sources({ here = null, spaces = [], near = [], recent = [], home
   const out: FolderRow[] = [];
 
   const add = (path: string, from: RowFrom, tag = "") => {
-    if (!path || seen.has(path)) return;
+    if (path === "" || seen.has(path)) return;
     seen.add(path);
     out.push({ path, name: folderName(path, home), from, tag });
   };
 
-  if (here) {
-    const path = isString(here) ? here : here.path;
+  if (here != null && here !== "") {
+    const path = Predicate.isString(here) ? here : here.path;
 
-    add(path, "here", (isString(here) ? null : here.branch) ?? (git.has(path) ? "git" : ""));
+    add(path, "here", (Predicate.isString(here) ? null : here.branch) ?? (git.has(path) ? "git" : ""));
   }
 
   for (const s of spaces) add(s.path, "spaces", s.branch ?? (git.has(s.path) ? "git" : ""));
   // At most NEAR_MAX near rows, counted after the folders already listed drop out.
   const before = out.length;
 
-  for (const n of near) if (out.length - before < NEAR_MAX) add(n.path, "near", n.worktree ? "worktree" : "git");
+  for (const n of near) if (out.length - before < NEAR_MAX) add(n.path, "near", n.worktree === true ? "worktree" : "git");
 
   for (const r of recent) add(r, "recent", git.has(r) ? "git" : "");
 
@@ -174,21 +174,19 @@ export function sources({ here = null, spaces = [], near = [], recent = [], home
 /** The rows matching `q`, best first: a match on the name beats one on the
  *  path; ties keep the sources' order. Each gets `hits` (places in its name). */
 export function rank(rows: readonly FolderRow[], q: string, home: string): RankedRow[] {
-  const s = q.trim();
+  const s = Str.trim(q);
 
-  if (!s) return rows.map((r) => ({ ...r, hits: [] }));
+  if (s === "") return Arr.map(rows, (r) => ({ ...r, hits: [] }));
 
-  return rows
-    .flatMap((r, i) => {
+  return Arr.map(Arr.flatMap(rows, (r, i) => {
       const name = fuzzy(s, r.name);
-      const path = name ? null : fuzzy(s, tilde(r.path, home));
+      const path = name != null ? null : fuzzy(s, tilde(r.path, home));
       // Path-only matches all rank alike: they keep the sources' order (here first).
-      const best = name ? { score: name.score + 10, hits: name.hits } : path && { score: 0, hits: [] };
+      const best = name != null ? { score: name.score + 10, hits: name.hits } : path != null ? { score: 0, hits: [] } : null;
 
-      return best ? [{ row: { ...r, hits: best.hits }, score: best.score, i }] : [];
+      return best != null ? [{ row: { ...r, hits: best.hits }, score: best.score, i }] : [];
     })
-    .sort((a, b) => b.score - a.score || a.i - b.i)
-    .map((x) => x.row);
+    .sort((a, b) => b.score - a.score || a.i - b.i), (x) => x.row);
 }
 
 /** A typed path's rows: the folder listed, as typed, and its rows. */
@@ -207,54 +205,54 @@ export interface PathView {
  */
 export function pathRows(q: string, home: string, names: readonly string[], git: ReadonlySet<string> = new Set()): PathView {
   const { dir, prefix, shown } = splitPath(q, home);
-  const p = prefix.toLowerCase();
-  const visible = names.filter((n) => p.startsWith(".") || !n.startsWith(".")).sort((a, b) => a.localeCompare(b));
-  const starts = visible.filter((n) => n.toLowerCase().startsWith(p));
-  const inside = p ? visible.filter((n) => !n.toLowerCase().startsWith(p) && n.toLowerCase().includes(p)) : [];
+  const p = Str.toLowerCase(prefix);
+  const visible = Arr.filter(names, (n) => Str.startsWith(".")(p) || !Str.startsWith(".")(n)).sort((a, b) => Str.localeCompare(b)(a));
+  const starts = Arr.filter(visible, (n) => Str.startsWith(p)(Str.toLowerCase(n)));
+  const inside = p !== "" ? Arr.filter(visible, (n) => !Str.startsWith(p)(Str.toLowerCase(n)) && Str.includes(p)(Str.toLowerCase(n))) : [];
 
   const row = (n: string): RankedRow => {
     const path = dir === "/" ? `/${n}` : `${dir}/${n}`;
-    const at = n.toLowerCase().indexOf(p);
+    const at = Option.getOrElse(Str.indexOf(p)(Str.toLowerCase(n)), () => -1);
 
-    return { path, name: n, from: "path", tag: git.has(n) ? "git" : "", hits: p ? [...p].map((_, k) => at + k) : [] };
+    return { path, name: n, from: "path", tag: git.has(n) ? "git" : "", hits: p !== "" ? Arr.map([...p], (_, k) => at + k) : [] };
   };
 
-  const self: RankedRow[] = !prefix && dir !== home ? [{ path: dir, name: folderName(dir, home), from: "self", tag: git.has(".") ? "git" : "", hits: [] }] : [];
+  const self: RankedRow[] = prefix === "" && dir !== home ? [{ path: dir, name: folderName(dir, home), from: "self", tag: git.has(".") ? "git" : "", hits: [] }] : [];
 
-  return { dir, shown, rows: [...self, ...starts.map(row), ...inside.map(row)] };
+  return { dir, shown, rows: [...self, ...Arr.map(starts, row), ...Arr.map(inside, row)] };
 }
 
 /** What tab makes of the field with `row` under the cursor: its path, ~'d, with a / to step inside. */
 export function complete(row: FolderRow | null | undefined, home: string): string | null {
-  if (!row?.path) return null;
+  if (row?.path == null || row?.path === "") return null;
   const t = tilde(row.path, home);
 
-  return t.endsWith("/") ? t : `${t}/`;
+  return Str.endsWith("/")(t) ? t : `${t}/`;
 }
 
 /** What the dim rest of the field shows: the cursor row's name past the typed prefix. */
 export function ghost(q: string, row: FolderRow | null | undefined, home: string): string {
-  if (!row?.path || !isPath(q)) return "";
+  if (row?.path == null || row?.path === "" || !isPath(q)) return "";
   const { prefix } = splitPath(q, home);
 
-  if (!prefix || row.from === "self" || row.from === "typed" || !row.name.toLowerCase().startsWith(prefix.toLowerCase())) return "";
+  if (prefix === "" || row.from === "self" || row.from === "typed" || !Str.startsWith(Str.toLowerCase(prefix))(Str.toLowerCase(row.name))) return "";
 
-  return `${row.name.slice(prefix.length)}/`;
+  return `${Str.slice(prefix.length)(row.name)}/`;
 }
 
 /** The field one folder up (shift-tab while typing a path): "~/a/b/" → "~/a/". */
 export function up(q: string): string {
-  const s = q.trim().replace(/\/+$/, "");
+  const s = Str.replace(/\/+$/, "")(Str.trim(q));
 
-  if (!s || s === "~" || s === "") return q;
-  const cut = s.lastIndexOf("/");
+  if (s === "" || s === "~" || s === "") return q;
+  const cut = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
 
-  return cut < 0 ? q : s.slice(0, cut + 1);
+  return cut < 0 ? q : Str.slice(0, cut + 1)(s);
 }
 
 /** The recent list with `path` first, at most RECENT_MAX. */
 export function remember(list: readonly string[] | null, path: string): string[] {
-  const old = (list ?? []).filter((p) => p !== path);
+  const old = Arr.filter((list ?? []), (p) => p !== path);
 
   return [path, ...old].slice(0, RECENT_MAX);
 }
@@ -266,10 +264,10 @@ export type NewSpaceArgs = { readonly name?: string; readonly folder: string; re
  *  and a typed `name` (its folder's name, or empty: unnamed, so Fireflies calls
  *  it after its folder). */
 export function newArgs(folder: string | null, name: string | null | undefined, home: string): NewSpaceArgs {
-  const n = (name ?? "").trim();
+  const n = Str.trim((name ?? ""));
   const path = folder ?? home;
 
-  return n && n !== folderName(path, home) ? { name: n, folder: path, machine: "" } : { folder: path, machine: "" };
+  return n !== "" && n !== folderName(path, home) ? { name: n, folder: path, machine: "" } : { folder: path, machine: "" };
 }
 
 /** The parents to look beside: each folder's and its repo's main checkout's, each once, home's own not. */
@@ -277,7 +275,7 @@ export function nearParents(folders: readonly (string | null | undefined)[], hom
   const out: string[] = [];
 
   for (const f of folders) {
-    if (!f || f === home) continue;
+    if (f == null || f === "" || f === home) continue;
     const p = parentOf(f);
 
     if (p !== "/" && !out.includes(p)) out.push(p);
@@ -288,10 +286,10 @@ export function nearParents(folders: readonly (string | null | undefined)[], hom
 
 /** `git worktree list --porcelain` → the worktree paths. */
 export function worktreePaths(stdout: string): string[] {
-  return stdout.split("\n").flatMap((l) => {
-    const path = l.startsWith("worktree ") ? l.slice(9).trim() : "";
+  return Arr.flatMap(Str.split(stdout, "\n"), (l) => {
+    const path = Str.startsWith("worktree ")(l) ? Str.trim(Str.slice(9)(l)) : "";
 
-    return path ? [path] : [];
+    return path !== "" ? [path] : [];
   });
 }
 
@@ -299,12 +297,12 @@ export function worktreePaths(stdout: string): string[] {
  *  a .git folder is a checkout, a .git file a linked worktree (`files`: the
  *  ones `-type f` found). */
 export function checkoutsFrom(stdout: string, files: ReadonlySet<string> = new Set()): Near[] {
-  return stdout.split("\n").flatMap((l) => {
-    const g = l.trim();
+  return Arr.flatMap(Str.split(stdout, "\n"), (l) => {
+    const g = Str.trim(l);
 
-    return g ? [{ path: g.replace(/\/\.git$/, ""), worktree: files.has(g) }] : [];
+    return g !== "" ? [{ path: Str.replace(/\/\.git$/, "")(g), worktree: files.has(g) }] : [];
   })
-    .sort((a, b) => a.path.localeCompare(b.path));
+    .sort((a, b) => Str.localeCompare(b.path)(a.path));
 }
 
 /** `s` at most `n` characters, its end kept: "…/coding/fireflies" (cut at a / when one is near). */
@@ -313,8 +311,8 @@ export function tail(s: string, n: number): string {
   const max = Math.max(4, n);
 
   if (str.length <= max) return str;
-  const rest = str.slice(str.length - (max - 1));
-  const cut = rest.indexOf("/");
+  const rest = Str.slice(str.length - (max - 1))(str);
+  const cut = Option.getOrElse(Str.indexOf("/")(rest), () => -1);
 
-  return `…${cut > 0 && cut < rest.length / 2 ? rest.slice(cut) : rest}`;
+  return `…${cut > 0 && cut < rest.length / 2 ? Str.slice(cut)(rest) : rest}`;
 }

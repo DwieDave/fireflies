@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { asJs, guard } from "./mod-source.ts";
 import * as folders from "../defaults/mods/nocturne/folders.ts";
 import { Element, loadFileTree, run, walk } from "./file-tree-host.ts";
+import * as Effect from "effect";
+import * as Kit from "@fireflies/kit";
 
 // file-tree on its one stand-in (file-tree-host.ts): the mod as the app
 // loads it, herdr and gpui answering from `world`, its services (programs,
@@ -23,7 +25,10 @@ function load(path: string, extra: Record<string, unknown> = {}): any {
     .replace(/^import .*;\n/gm, "")
     .replace(/^export default class (\w+)/m, (_m, n) => { names.push(`default: ${n}`); return `class ${n}`; })
     .replace(/^export (async function|function|const|class) (\w+)/gm, (_m, kind, n) => { names.push(n); return `${kind} ${n}`; });
-  const scope: Record<string, unknown> = { ...guard, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
+  // The Effect modules a mod file imports by these names (its imports are dropped above).
+  const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal, Schema: Effect.Schema, decodeJsonOption: Kit.decodeJsonOption, sharedKey: Kit.sharedKey, readShared: Kit.readShared, writeShared: Kit.writeShared, readNow: (key: any, fallback: unknown) => Kit.readShared(herdr.shared, key, fallback), writeNow: (key: any, value: unknown) => Kit.writeShared(herdr.setShared, key, value), randomId: () => "r1", nowMs: () => Date.now() };
+  // nocturne/files.ts reads its shared keys with the kit's (after guard.ts's names, which a loaded file of another mod may still use).
+  const scope: Record<string, unknown> = { ...guard, ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }
 
@@ -369,7 +374,7 @@ test("the header shows both filters, the search hint and a close button in a pan
 
 test("the panel toggle leaves files panes of their own alone", () => {
   const src = readFileSync(new URL("../defaults/mods/nocturne/files.ts", import.meta.url), "utf8");
-  expect(src).toContain("p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && p.props.path)");
+  expect(src).toContain('p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && (p.props.path ?? "") !== "")');
 });
 
 // ---- the keyboard, the folders visited, narrow widths

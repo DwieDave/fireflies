@@ -13,28 +13,30 @@
 
 import { div, svg } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
-import { terminals, openOverlay, closeOverlay, shared, setShared, exec } from "herdr";
+import { openOverlay, closeOverlay } from "herdr";
 import type { Theme } from "herdr";
-import { isNumber, isString, literal, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
-import type { Terminal } from "./guards.ts";
 import { ART, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
+import { Array as Arr, String as Str, Schema, Effect, Semaphore } from "effect";
+import { sharedKey } from "@fireflies/kit";
+import type { Terminal } from "./schemas.ts";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { act, nowMs } from "./fx.ts";
+import { Exec } from "@fireflies/kit";
 
 /** The deck's two tabs. */
-const isDeckTab = literal("procs", "ports");
+const DeckTabSchema = Schema.Literals(["procs", "ports"]);
 
-export type DeckTab = Guarded<typeof isDeckTab>;
+export type DeckTab = typeof DeckTabSchema.Type;
 
 export const DECK = "procs.deck";
 
 /** The open deck: { id, tab, beat }, and `want`: a tab the strip asks it to show (the procs mod reads it). */
-const DECK_KEY = sharedKey(DECK, nullable(object({ id: isString }, { tab: isDeckTab, beat: isNumber, want: isDeckTab })));
+const DECK_KEY = sharedKey(DECK, Schema.NullOr(Schema.Struct({ id: Schema.String, tab: Schema.optionalKey(DeckTabSchema), beat: Schema.optionalKey(Schema.Finite), want: Schema.optionalKey(DeckTabSchema) })));
 
 // { at, n }: listening ports in this app's terminals, from the deck or the strip.
 export const COUNT = "procs.count";
-const COUNT_KEY = sharedKey(COUNT, nullable(object({}, { at: isNumber, n: isNumber })));
+const COUNT_KEY = sharedKey(COUNT, Schema.NullOr(Schema.Struct({ at: Schema.optionalKey(Schema.Finite), n: Schema.optionalKey(Schema.Finite) })));
 export const DECK_W = 480;
 export const DECK_H = 560;
 const SEP = "@@procs@@";
@@ -55,16 +57,16 @@ export interface ProcsOpening {
 export function toggleProcs({ centered = false, at = null, wasOpen = false, tab = null }: ProcsOpening = {}): void {
   const open = procsOpen();
 
-  if (open) {
-    const d = readShared(shared, DECK_KEY, null);
+  if (open != null && open !== "") {
+    const d = readNow(DECK_KEY, null);
 
-    if (tab && d && d.tab !== tab) {
-      writeShared(setShared, DECK_KEY, { ...d, want: tab, beat: Date.now() });
+    if (tab != null && d != null && d.tab !== tab) {
+      writeNow(DECK_KEY, { ...d, want: tab, beat: nowMs() });
 
       return;
     }
 
-    writeShared(setShared, DECK_KEY, null);
+    writeNow(DECK_KEY, null);
     closeOverlay(open);
 
     return;
@@ -75,33 +77,33 @@ export function toggleProcs({ centered = false, at = null, wasOpen = false, tab 
   const props = { tab: tab ?? "procs" };
   const kind = centered ? "dialog" : "popup";
 
-  const id = openOverlay(keyedSpec(at && !centered
+  const id = openOverlay(keyedSpec(at != null && !centered
     ? { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, at, props }
     : { mod: "procs", kind, frame: "none", width: DECK_W, height: DECK_H, props }));
 
-  writeShared(setShared, DECK_KEY, { id, tab: tab ?? "procs", beat: Date.now() });
+  writeNow(DECK_KEY, { id, tab: tab ?? "procs", beat: nowMs() });
 }
 
 /** The open deck's overlay id, or null. The deck renews shared(DECK) every
  *  refresh, so a note left by an app restart doesn't swallow a press. */
 export function procsOpen(): string | null {
-  const d = readShared(shared, DECK_KEY, null);
+  const d = readNow(DECK_KEY, null);
 
-  return d?.id && Date.now() - (d.beat ?? 0) < 6000 ? d.id : null;
+  return d?.id != null && d?.id !== "" && nowMs() - (d.beat ?? 0) < 6000 ? d.id : null;
 }
 
 /** Listening ports whose process runs in one of `terms` (live local terminals' records). */
 export function countPorts(text: string | null | undefined, terms: readonly Terminal[]): number {
-  const [ps = "", lsof = ""] = (text ?? "").split(SEP);
+  const [ps = "", lsof = ""] = Str.split((text ?? ""), SEP);
   const parent = new Map<number, number>();
 
-  for (const line of ps.split("\n")) {
+  for (const line of Str.split(ps, "\n")) {
     const m = /^\s*(\d+)\s+(\d+)/.exec(line);
 
-    if (m) parent.set(Number(m[1]), Number(m[2]));
+    if (m != null) parent.set(Number(m[1]), Number(m[2]));
   }
 
-  const roots = new Set(terms.flatMap((t) => (t.pid && !t.address.includes("/") && t.state !== "finished" ? [t.pid] : [])));
+  const roots = new Set(Arr.flatMap(terms, (t) => (t.pid != null && t.pid !== 0 && !Str.includes("/")(t.address) && t.state !== "finished" ? [t.pid] : [])));
 
   const ours = (pid: number) => {
     const seen = new Set<number>();
@@ -118,52 +120,47 @@ export function countPorts(text: string | null | undefined, terms: readonly Term
   const ports = new Set<number>();
   let pid: number | null = null;
 
-  for (const line of lsof.split("\n")) {
-    if (line[0] === "p") pid = Number(line.slice(1));
+  for (const line of Str.split(lsof, "\n")) {
+    if (line[0] === "p") pid = Number(Str.slice(1)(line));
     else if (line[0] === "n" && pid != null && ours(pid)) {
       const m = /:(\d+)$/.exec(line);
 
-      if (m) ports.add(Number(m[1]));
+      if (m != null) ports.add(Number(m[1]));
     }
   }
 
   return ports.size;
 }
 
-let reading = false;
+/** One read of the count at a time. */
+const reading = Semaphore.makeUnsafe(1);
 
-/** The strip's read of the count, at most every 10 s, and none while the deck reads it. */
-export async function readCount(now = Date.now()): Promise<void> {
-  const c = readShared(shared, COUNT_KEY, null);
+/** The strip's read of the count, at most every 10 s, and none while the deck reads it. A probe that
+ *  couldn't run leaves the mark alone, without a count (the next read asks again). */
+export const readCount = (now = nowMs()): Effect.Effect<void, never, Exec> => Effect.suspend(() => {
+  const c = readNow(COUNT_KEY, null);
 
-  if (reading || (c && now - (c.at ?? 0) < 10000)) return;
+  if (c !== null && now - (c.at ?? 0) < 10000) return Effect.void;
 
-  reading = true;
-
-  try {
-    const r = await exec("sh", ["-c", PORTS_PROBE], { timeout: 10000 });
-
-    writeShared(setShared, COUNT_KEY, { at: Date.now(), n: countPorts(r.stdout, terminals().filter((t) => isTerminal(t))) });
-  } catch {
-    /* no count: the mark alone */
-  } finally {
-    reading = false;
-  }
-}
+  return Effect.asVoid(reading.withPermitsIfAvailable(1)(Exec.use((x) => x.run("sh", ["-c", PORTS_PROBE], { timeout: 10000 })).pipe(
+    Effect.tap((r) => Effect.sync(() => writeNow(COUNT_KEY, { at: nowMs(), n: countPorts(r.stdout, terminalsNow()) }))),
+    Effect.catchTag("ExecError", () => Effect.void),
+  )));
+});
 
 const dropAt = (e: MouseButtonEvent | undefined) => dropBelow(e, DECK_W);
 
 /** The strip's control: the tree mark and the port count. `tool` is the strip's icon button. */
 export function procsControl(t: Theme, tool: ToolButton): Element {
-  readCount();
+  act(readCount());
 
   const open = Boolean(procsOpen());
-  const n = readShared(shared, COUNT_KEY, null)?.n ?? 0;
-  const tip = n ? `Processes and ports · ${n} listening` : "Processes and ports";
+  const n = readNow(COUNT_KEY, null)?.n ?? 0;
+  const tip = n !== 0 ? `Processes and ports · ${n} listening` : "Processes and ports";
   const mark = svg(`${ART}/tree.svg`).size(9).text_color(open ? t.accent : t.muted);
   const press = (e: MouseButtonEvent | undefined, wasOpen: boolean) => toggleProcs({ at: dropAt(e), wasOpen });
 
-  return n
+  return n !== 0
     ? tool(t, "tab-procs", open, open ? null : tip, press, mark, div().text_size(11).text_color(t.ansi6).child(`:${n}`))
     : tool(t, "tab-procs", open, open ? null : tip, press, mark);
 }

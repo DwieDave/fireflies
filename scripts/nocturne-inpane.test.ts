@@ -151,7 +151,8 @@ test("databases: nocturne.databases toggles the window; a connection another mod
   ran = [];
   databasesCommand(`databases:${JSON.stringify(args)}`);
   expect(opened.length).toBe(before);
-  expect(ran).toEqual([["databases.connect:" + JSON.stringify(args), undefined]]);
+  // The same connection, its keys in the schema's order.
+  expect(ran.map(([c, a]: [string, unknown]) => [c.slice(0, "databases.connect:".length), JSON.parse(c.slice("databases.connect:".length)), a])).toEqual([["databases.connect:", args, undefined]]);
   // "as": a pane beside the focused one, the connection in its props.
   ran = [];
   databasesCommand(`databases:${JSON.stringify({ ...args, as: "pane" })}`);

@@ -26,11 +26,8 @@
 import { svg, div } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle } from "gpui-kit";
 import type { Props } from "gpui-shell";
-import { theme, props, run, terminals, keys, shared, setShared, spaces, panes, openOverlay, closeOverlay } from "herdr";
+import { theme, props, run, keys, spaces, panes, openOverlay, closeOverlay } from "herdr";
 import type { PaneInfo, SpaceInfo, TabInfo, Theme } from "herdr";
-import { arrayOf, isNumber, isString, literal, nullable, object, readShared, readSharedList, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import { keysView, keysKey, keysHeight } from "@fireflies/keyhelp";
 import { Popup, icon, popupHeight } from "./popup.ts";
 import type { MenuItem, PopupItem } from "./popup.ts";
@@ -41,18 +38,23 @@ import type { DropAt, PinTarget } from "./kit.ts";
 import { isDock } from "./dock.ts";
 import { onShelf, tabKey } from "./pins.ts";
 import { tabMove, SPACE_ROWS_KEY } from "./tabmove.ts";
-import { isHelpLine } from "./nav.ts";
+import { HelpLineSchema } from "./nav.ts";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
+import { firstValue } from "./kit.ts";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
 
 /** The keys bound to a command (pane.split:right style too), as keys.json spells them. */
 function shortcut(name: string, args: MenuArgs): string {
-  const value = Object.values(args)[0];
+  const value = firstValue(args);
 
-  return keys().find((b) => b.section === "global" && (b.action === name || b.action === `${name}:${String(value)}`))?.keys ?? "";
+  return Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.section === "global" && (b.action === name || b.action === `${name}:${String(value)}`)))?.keys ?? "";
 }
 
 function item(t: Theme, id: string, glyph: string, name: string, command: string, args: MenuArgs, color?: Color): MenuItem {
@@ -61,18 +63,18 @@ function item(t: Theme, id: string, glyph: string, name: string, command: string
 
 /** shared() key: { address, at } asks the sidebar to start naming that agent (its terminal: kit.ts NAME_LABEL). */
 export const NAME_AGENT = "nocturne.name-agent";
-export const NAME_AGENT_KEY = sharedKey(NAME_AGENT, object({ address: isString, at: isNumber }));
+export const NAME_AGENT_KEY = sharedKey(NAME_AGENT, Schema.Struct({ address: Schema.String, at: Schema.Finite }));
 
 /** shared() key: { terminal, at } asks that pane's header to start naming it. */
 export const NAME_PANE = "nocturne.name-pane";
-const NAME_PANE_KEY = sharedKey(NAME_PANE, object({ terminal: isString, at: isNumber }));
+const NAME_PANE_KEY = sharedKey(NAME_PANE, Schema.Struct({ terminal: Schema.String, at: Schema.Finite }));
 
 /** What the sidebar edits inline for a space. */
 export type SpaceEdit = "rename" | "folder" | "delete";
 
 /** shared() key: { id, kind: "rename" | "folder" | "delete", at } asks the sidebar to edit that space inline. */
 export const EDIT_SPACE = "nocturne.edit-space";
-export const EDIT_SPACE_KEY = sharedKey(EDIT_SPACE, object({ id: isString, kind: literal("rename", "folder", "delete"), at: isNumber }));
+export const EDIT_SPACE_KEY = sharedKey(EDIT_SPACE, Schema.Struct({ id: Schema.String, kind: Schema.Literals(["rename", "folder", "delete"]), at: Schema.Finite }));
 
 /** Up to this many places to move to in all, the "Move to" rows stay flat in
  *  the menu; past it they gather under one "Move to…" row (moveItems). */
@@ -95,23 +97,22 @@ export interface MoveTargets {
  * `count`, every place in all. Settled tabs aren't places. Null: no such pane.
  */
 export function moveTargets(pane: string | null | undefined, ps: readonly PaneInfo[] = panes(), all: readonly SpaceInfo[] = spaces()): MoveTargets | null {
-  const p = ps.find((x) => x.pane === pane);
+  const p = Option.getOrUndefined(Arr.findFirst(ps, (x) => x.pane === pane));
 
-  if (!p) return null;
+  if (p == null) return null;
 
-  const space = all.find((s) => s.tabs.some((c) => c.id === p.tab));
-  const here = (space?.tabs ?? []).filter((c) => c.id !== p.tab && !c.settled);
+  const space = Option.getOrUndefined(Arr.findFirst(all, (s) => Arr.some(s.tabs, (c) => c.id === p.tab)));
+  const here = Arr.filter(space?.tabs ?? [], (c) => c.id !== p.tab && !c.settled);
 
-  const others = all.filter((s) => s.id !== space?.id && (s.machine ?? null) === (space?.machine ?? null))
-    .flatMap((s) => {
-      const tabs = s.tabs.filter((c) => !c.settled);
+  const others = Arr.flatMap(Arr.filter(all, (s) => s.id !== space?.id && (s.machine ?? null) === (space?.machine ?? null)), (s: SpaceInfo) => {
+    const tabs = Arr.filter(s.tabs, (c) => !c.settled);
 
-      return tabs.length ? [{ space: s, tabs }] : [];
-    });
+    return tabs.length !== 0 ? [{ space: s, tabs }] : [];
+  });
 
-  const fresh = ps.filter((x) => x.tab === p.tab).length > 1;
+  const fresh = Arr.filter(ps, (x) => x.tab === p.tab).length > 1;
 
-  return { pane: p, here, spaces: others, fresh, count: here.length + others.reduce((n, x) => n + x.tabs.length, 0) + (fresh ? 1 : 0) };
+  return { pane: p, here, spaces: others, fresh, count: here.length + Arr.reduce(others, 0, (n, x) => n + x.tabs.length) + (fresh ? 1 : 0) };
 }
 
 const tabName = (c: TabInfo) => (c.named ? c.name : `tab ${c.index}`);
@@ -134,40 +135,40 @@ function tabRow(c: TabInfo, mark: Element, name: string, go: () => void): MenuIt
 export function moveItems(t: Theme, pane: string | null | undefined): PopupItem[] {
   const m = moveTargets(pane);
 
-  if (!m || !m.count) return [];
+  if (m == null || m.count === 0) return [];
 
-  const go = (tab: string | null) => () => run("pane.move", tab ? { pane: m.pane.pane, tab } : { pane: m.pane.pane });
+  const go = (tab: string | null) => () => run("pane.move", tab != null && tab !== "" ? { pane: m.pane.pane, tab } : { pane: m.pane.pane });
   const mark = (n: string) => icon(t, n);
 
   if (m.count <= MOVE_FLAT) {
     return [
       { rule: true },
-      ...m.here.map((c): PopupItem => ({ id: `move-${c.id}`, mark: mark("panel-right"), name: `Move to ${tabName(c)}`, hint: String(c.index), go: go(c.id) })),
-      ...m.spaces.flatMap(({ space: s, tabs }) => tabs.map((c): PopupItem => ({ id: `move-${c.id}`, mark: mark("layers"), name: `Move to ${s.name} / ${tabName(c)}`, hint: "", go: go(c.id) }))),
+      ...Arr.map(m.here, (c): PopupItem => ({ id: `move-${c.id}`, mark: mark("panel-right"), name: `Move to ${tabName(c)}`, hint: String(c.index), go: go(c.id) })),
+      ...Arr.flatMap(m.spaces, ({ space: s, tabs }) => Arr.map(tabs, (c): PopupItem => ({ id: `move-${c.id}`, mark: mark("layers"), name: `Move to ${s.name} / ${tabName(c)}`, hint: "", go: go(c.id) }))),
       ...(m.fresh ? [{ id: "move-new", mark: mark("plus"), name: "Move to a new tab", hint: "", go: go(null) }] : []),
     ];
   }
 
   // The levels are worked out when shown, so they follow tabs coming and going.
   const tabsOf = (sid: string) => (): PopupItem[] => {
-    const x = moveTargets(pane)?.spaces.find((y) => y.space.id === sid);
+    const x = Option.getOrUndefined(Arr.findFirst(moveTargets(pane)?.spaces ?? [], (y) => y.space.id === sid));
 
-    return (x?.tabs ?? []).map((c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id)));
+    return Arr.map(x?.tabs ?? [], (c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id)));
   };
 
   const level = (): PopupItem[] => {
     const now = moveTargets(pane);
 
-    if (!now) return [];
+    if (now == null) return [];
 
     return [
-      ...now.here.map((c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id))),
+      ...Arr.map(now.here, (c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id))),
       ...(now.fresh ? [{ id: "move-new", mark: mark("plus"), name: "a new tab", hint: "", go: go(null) }] : []),
-      ...(now.spaces.length && (now.here.length || now.fresh) ? [{ rule: true } as const] : []),
-      ...now.spaces.map(({ space: s, tabs }): PopupItem => {
+      ...(now.spaces.length !== 0 && (now.here.length !== 0 || now.fresh) ? [{ rule: true } as const] : []),
+      ...Arr.map(now.spaces, ({ space: s, tabs }): PopupItem => {
         const only = tabs.length === 1 ? tabs[0] : undefined;
 
-        return only
+        return only != null
           ? { id: `move-space-${s.id}`, mark: mark("layers"), name: s.name, hint: tabName(only), go: go(only.id) }
           : { id: `move-space-${s.id}`, mark: mark("layers"), name: s.name, hint: `${tabs.length} tabs`, title: `Move to ${s.name}`, sub: tabsOf(s.id) };
       }),
@@ -179,7 +180,7 @@ export function moveItems(t: Theme, pane: string | null | undefined): PopupItem[
 
 /** The layout:nocturne key for a Nocturne command ("nocturne.pin"), as keys.json spells it. */
 function layoutKey(action: string): string {
-  return keys().find((b) => b.section === "layout:nocturne" && b.action === action)?.keys ?? "";
+  return Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.section === "layout:nocturne" && b.action === action))?.keys ?? "";
 }
 
 /** The shelf's "+" tile (shelf.ts newTile): what can go into the dock (dock.ts),
@@ -187,15 +188,15 @@ function layoutKey(action: string): string {
  *  the shown tab, pinned whole where it is (kit.ts pinTab), unless it is already. */
 function dockItems(t: Theme): PopupItem[] {
   const f = focusedPane();
-  const p = f?.pane ? panes().find((x) => x.pane === f.pane) : undefined;
+  const p = f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === f.pane)) : undefined;
 
   const tab = shownTab();
   // The shown tab, whole, as a tile here (it stays in its space).
-  const tabRow = tab && !tabPinnedNow(tab) ? [{ id: "dock-tab", mark: icon(t, "pin"), name: "Pin the shown tab here", hint: layoutKey("nocturne.pin-tab"), go: () => pinTab(tab, true) }] : [];
+  const tabRow = tab != null && tab !== "" && !tabPinnedNow(tab) ? [{ id: "dock-tab", mark: icon(t, "pin"), name: "Pin the shown tab here", hint: layoutKey("nocturne.pin-tab"), go: () => pinTab(tab, true) }] : [];
   const first = [...(dockable(p) ? [{ id: "dock-this", mark: icon(t, "archive"), name: "Move the focused pane here", hint: "", go: () => dockPane(p) }] : []), ...tabRow];
 
   return [
-    ...(first.length ? [...first, { rule: true } as const] : []),
+    ...(first.length !== 0 ? [...first, { rule: true } as const] : []),
     { id: "dock-web", mark: icon(t, "monitor"), name: "New web pane", hint: "", go: () => dockWeb() },
     { id: "dock-shell", mark: icon(t, "terminal"), name: "New shell", hint: "", go: () => dockShell() },
     { id: "dock-files", mark: icon(t, "files"), name: "New files pane", hint: "", go: () => dockFiles() },
@@ -209,16 +210,16 @@ function dockItems(t: Theme): PopupItem[] {
 export function pinItems(t: Theme, p: PinTarget): PopupItem[] {
   const key = pinKey(p);
 
-  if (!key) return [];
+  if (key == null || key === "") return [];
 
   if (!panePinnedNow(p)) return [{ id: "pin", mark: icon(t, "pin"), name: "Pin to the top", hint: layoutKey("nocturne.pin"), go: () => pinPane(p, true) }];
 
   const all = jar();
-  const it = all.find((x) => x.key === key);
-  const group = it ? all.filter((x) => onShelf(x) === onShelf(it)) : [];
-  const i = it ? group.indexOf(it) : -1;
+  const it = Option.getOrUndefined(Arr.findFirst(all, (x) => x.key === key));
+  const group = it != null ? Arr.filter(all, (x) => onShelf(x) === onShelf(it)) : [];
+  const i = it != null ? group.indexOf(it) : -1;
   const shelf = Boolean(it && onShelf(it));
-  const glyph = (name: string) => svg(`${name.startsWith("chevron-up") ? ART : "mods/workspace-chrome"}/${name}.svg`).size(14).flex_none().text_color(t.accent);
+  const glyph = (name: string) => svg(`${Str.startsWith("chevron-up")(name) ? ART : "mods/workspace-chrome"}/${name}.svg`).size(14).flex_none().text_color(t.accent);
 
   return [
     { id: "unpin", mark: icon(t, "pin-off"), name: "Unpin", hint: layoutKey("nocturne.pin"), go: () => pinPane(p, false) },
@@ -233,10 +234,10 @@ export function pinItems(t: Theme, p: PinTarget): PopupItem[] {
 function webTabPinItems(t: Theme, p: PaneInfo | undefined): PopupItem[] {
   const tab = p?.mod === "browser" ? shownWebTab(p) : null;
 
-  if (!p || !tab) return [];
+  if (p == null || tab == null || tab === "") return [];
 
   const on = webTabPinnedNow(p, tab);
-  const hint = keys().find((b) => b.action === "browser.pin_tab")?.keys ?? "";
+  const hint = Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.action === "browser.pin_tab"))?.keys ?? "";
 
   return [{ id: "pin-web-tab", mark: icon(t, on ? "pin-off" : "pin"), name: on ? "Unpin this web tab" : "Pin this web tab to the shelf", hint, go: () => pinWebTab(p, tab, !on) }];
 }
@@ -245,9 +246,9 @@ function webTabPinItems(t: Theme, p: PaneInfo | undefined): PopupItem[] {
  *  there's a neighbor that way: "Move left" / "Move right". */
 function shelfMoves(t: Theme, key: string): PopupItem[] {
   const all = jar();
-  const it = all.find((x) => x.key === key);
-  const group = it ? all.filter((x) => onShelf(x) === onShelf(it)) : [];
-  const i = it ? group.indexOf(it) : -1;
+  const it = Option.getOrUndefined(Arr.findFirst(all, (x) => x.key === key));
+  const group = it != null ? Arr.filter(all, (x) => onShelf(x) === onShelf(it)) : [];
+  const i = it != null ? group.indexOf(it) : -1;
   const glyph = (name: string) => svg(`mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.accent);
 
   return [
@@ -272,14 +273,14 @@ export function tabPinItems(t: Theme, tab: string): PopupItem[] {
  *  move it there whole (tab.move {id, space}), 1 to 9 keyed. A space's last tab
  *  says first that its space closes. */
 export function toSpaceRows(t: Theme, tab: string): PopupItem[] {
-  const m = tabMove(tab, spaces(), readSharedList(shared, SPACE_ROWS_KEY));
+  const m = tabMove(tab, spaces(), readNow(SPACE_ROWS_KEY, []));
 
-  if (!m || !m.to.length) return [];
+  if (m == null || m.to.length === 0) return [];
 
   return [
     ...(m.last ? [{ note: `${m.from.name} closes: this is its last tab` }] : []),
-    ...m.to.map(({ space: s, depth }, i): PopupItem => {
-      const row = { id: `to-space-${s.id}`, mark: icon(t, depth ? "git-branch" : "layers"), name: depth ? `  ${s.name}` : s.name, hint: String(i + 1), go: () => run("tab.move", { id: tab, space: s.id }) };
+    ...Arr.map(m.to, ({ space: s, depth }, i): PopupItem => {
+      const row = { id: `to-space-${s.id}`, mark: icon(t, depth !== 0 ? "git-branch" : "layers"), name: depth !== 0 ? `  ${s.name}` : s.name, hint: String(i + 1), go: () => run("tab.move", { id: tab, space: s.id }) };
 
       return i < 9 ? { ...row, key: String(i + 1) } : row;
     }),
@@ -289,7 +290,7 @@ export function toSpaceRows(t: Theme, tab: string): PopupItem[] {
 /** "Move to space…": one row whose level lists the spaces (toSpaceRows). None
  *  when there's no other space on its machine. */
 export function tabMoveItems(t: Theme, tab: string): PopupItem[] {
-  if (!toSpaceRows(t, tab).length) return [];
+  if (toSpaceRows(t, tab).length === 0) return [];
 
   return [{ id: "to-space", mark: icon(t, "layers"), name: "Move to space…", hint: layoutKey("nocturne.tab-to-space"), title: "Move to space", sub: () => toSpaceRows(t, tab) }];
 }
@@ -301,7 +302,7 @@ export function tabTileMenu(tab: string, centered = false): void {
 
 /** nocturne.tab-to-space: the spaces a tab (default: the shown one) can move to, alone. */
 export function openToSpace(tab: string | null = shownTab()): void {
-  if (!tab || !tabMove(tab, spaces())?.to.length) return;
+  if (tab == null || tab === "" || (tabMove(tab, spaces())?.to.length ?? 0) === 0) return;
 
   openMenu({ tab: "tospace", target: { id: tab } }, { centered: true, width: 260 });
 }
@@ -310,18 +311,20 @@ export function openToSpace(tab: string | null = shownTab()): void {
  *  for the branch, checks it out in its own folder and opens it as a new
  *  space (indented under the repo's). */
 export function newWorktree(id: string | undefined): void {
-  if (!id || !spaces().some((x) => x.id === id)) return;
+  if (id == null || id === "" || !Arr.some(spaces(), (x) => x.id === id)) return;
 
   openWorktrees({ space: id, action: "new" });
 }
 
 /** What a menu's rows are for: which menu, and what it was opened on. */
-const isMenuTarget = object({}, { id: isString, address: isString, space: nullable(isString), pane: nullable(isString), terminal: nullable(isString) });
+const MenuTargetSchema = Schema.Struct({ id: Schema.optionalKey(Schema.String), address: Schema.optionalKey(Schema.String), space: Schema.optionalKey(Schema.NullOr(Schema.String)), pane: Schema.optionalKey(Schema.NullOr(Schema.String)), terminal: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
 /** A menu's props: which (tab, pane, fly, space, git), on what (`target`), and its overlay. */
-const isMenuProps = object({}, { tab: literal("tab", "pane", "fly", "space", "git", "dock", "jartab", "tospace"), target: isMenuTarget, overlay: isString, role: isString });
+const MenuPropsSchema = Schema.Struct({ tab: Schema.optionalKey(Schema.Literals(["tab", "pane", "fly", "space", "git", "dock", "jartab", "tospace"])), target: Schema.optionalKey(MenuTargetSchema), overlay: Schema.optionalKey(Schema.String), role: Schema.optionalKey(Schema.String) });
 
-export type MenuProps = Guarded<typeof isMenuProps>;
+const isMenuProps = Schema.is(MenuPropsSchema);
+
+export type MenuProps = typeof MenuPropsSchema.Type;
 
 /** How a menu opens (openMenu). */
 export interface MenuOpening {
@@ -339,25 +342,25 @@ export function openMenu(menu: MenuProps, { width = 220, centered = false, at = 
   const kind = centered ? "dialog" : "popup";
   const height = menuHeight(p);
 
-  return openOverlay(keyedSpec(at && !centered ? { mod: "nocturne", kind, frame: "none", width, height, at, props: p } : { mod: "nocturne", kind, frame: "none", width, height, props: p }));
+  return openOverlay(keyedSpec(at != null && !centered ? { mod: "nocturne", kind, frame: "none", width, height, at, props: p } : { mod: "nocturne", kind, frame: "none", width, height, props: p }));
 }
 
 // The git mark's menu (its ▾, a right-click on it, the strip's keys): the open
 // one's overlay id, so a second press closes it rather than opening it again.
-const GIT_MENU_KEY = sharedKey("nocturne.git-menu", nullable(isString));
+const GIT_MENU_KEY = sharedKey("nocturne.git-menu", Schema.NullOr(Schema.String));
 
 /** The git mark's menu is open. */
-export const gitMenuOpen = (): boolean => Boolean(readShared(shared, GIT_MENU_KEY, null));
+export const gitMenuOpen = (): boolean => Boolean(readNow(GIT_MENU_KEY, null));
 
 /** Opens the git mark's menu, or closes it when it's open. `wasOpen`: it was
  *  open when the ▾ was pressed (tabs.ts tool): that press closed it already (a
  *  popup closes on any press beside it), or closes it now; either way it stays
  *  closed, as "+ new" does (newmenu.ts openNewMenu). */
 export function toggleGitMenu({ centered = false, at = null, wasOpen = false }: { readonly centered?: boolean; readonly at?: DropAt | null; readonly wasOpen?: boolean } = {}): void {
-  const open = readShared(shared, GIT_MENU_KEY, null);
+  const open = readNow(GIT_MENU_KEY, null);
 
-  if (open) {
-    writeShared(setShared, GIT_MENU_KEY, null);
+  if (open != null && open !== "") {
+    writeNow(GIT_MENU_KEY, null);
     closeOverlay(open);
 
     return;
@@ -365,7 +368,7 @@ export function toggleGitMenu({ centered = false, at = null, wasOpen = false }: 
 
   if (wasOpen) return;
 
-  writeShared(setShared, GIT_MENU_KEY, openMenu({ tab: "git" }, { centered, at }));
+  writeNow(GIT_MENU_KEY, openMenu({ tab: "git" }, { centered, at }));
 }
 
 // The chrome's keys overview (role "keyshelp"): a dialog, since the sidebar,
@@ -378,7 +381,9 @@ export function openKeys(title: string, lines: readonly HelpLine[]): string {
 }
 
 /** The keys dialog's props (openKeys). */
-const isKeysProps = object({}, { title: isString, lines: arrayOf(isHelpLine), overlay: isString });
+const KeysPropsSchema = Schema.Struct({ title: Schema.optionalKey(Schema.String), lines: Schema.optionalKey(Schema.Array(HelpLineSchema)), overlay: Schema.optionalKey(Schema.String) });
+
+const isKeysProps = Schema.is(KeysPropsSchema);
 
 /** The dialog openKeys opens: ? esc q close it. */
 export class KeysDialog {
@@ -398,12 +403,12 @@ export class KeysDialog {
     const p = isKeysProps(raw) ? raw : {};
 
     const close = () => {
-      if (p.overlay) closeOverlay(p.overlay);
+      if (p.overlay != null && p.overlay !== "") closeOverlay(p.overlay);
     };
 
     return tracked(div().id("keys-dialog").relative().size_full().bg(t.background).border(1).border_color(edge(t)), this.handle)
       .on_key_down((e, cx) => {
-        if (keysKey(e, true)) {
+        if (keysKey(e, true) != null) {
           cx.stop_propagation();
           close();
         }
@@ -426,26 +431,26 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
     // in its tab takes the tab with it, and the row says so. A sub-agent
     // without a pane of its own has none to close.
     const ps = panes();
-    const mine = ps.find((x) => x.terminal === tg.address);
-    const alone = Boolean(mine) && ps.filter((x) => x.tab === mine?.tab).length === 1;
+    const mine = Option.getOrUndefined(Arr.findFirst(ps, (x) => x.terminal === tg.address));
+    const alone = Boolean(mine) && Arr.filter(ps, (x) => x.tab === mine?.tab).length === 1;
     const address = tg.address ?? "";
 
     return [
       item(t, "focus", "terminal", "Focus", "agent.focus", { terminal: address }),
-      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeShared(setShared, NAME_AGENT_KEY, { address, at: Date.now() }) },
+      { id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_AGENT_KEY, { address, at: nowMs() }) },
       ...pinItems(t, { pane: null, terminal: address }),
-      ...(mine ? moveItems(t, mine.pane) : []),
-      ...(mine ? [{ rule: true } as const, item(t, "close", "x", alone ? "Close pane & tab" : "Close pane", "pane.close", { pane: mine.pane }, t.blocked)] : []),
+      ...(mine != null ? moveItems(t, mine.pane) : []),
+      ...(mine != null ? [{ rule: true } as const, item(t, "close", "x", alone ? "Close pane & tab" : "Close pane", "pane.close", { pane: mine.pane }, t.blocked)] : []),
     ];
   }
 
   if (p?.tab === "space") {
     const id = tg.id ?? "";
-    const edit = (kind: SpaceEdit) => () => writeShared(setShared, EDIT_SPACE_KEY, { id, kind, at: Date.now() });
+    const edit = (kind: SpaceEdit) => () => writeNow(EDIT_SPACE_KEY, { id, kind, at: nowMs() });
 
     // The dock (dock.ts) stays tied to no folder and isn't deleted by a slip:
     // no folder, worktree or delete rows (`herdr-app do space.close` still closes it).
-    if (isDock(spaces().find((s) => s.id === id))) {
+    if (isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.id === id)))) {
       return [
         item(t, "select", "layers", "Show", "space.select", { id }),
         item(t, "new", "plus", "New tab here", "tab.new", { space: id }),
@@ -468,7 +473,7 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
   if (p?.tab === "git") {
     // The tab strip's git ▾: the git window, its review, its worktrees, the GitHub and Databases windows.
-    const bound = (cmd: string) => keys().find((b) => b.action === cmd)?.keys ?? "";
+    const bound = (cmd: string) => Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.action === cmd))?.keys ?? "";
 
     return [
       gitRow(t, "git", icon(t, "git-compare"), "Git", bound("nocturne.git") || bound("nocturne.lazygit"), "nocturne.git"),
@@ -507,9 +512,9 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
   if (p?.tab === "tospace") {
     const id = tg.id ?? "";
-    const c = spaces().flatMap((s) => s.tabs).find((x) => x.id === id);
+    const c = Option.getOrUndefined(Arr.findFirst(Arr.flatMap(spaces(), (s) => s.tabs), (x) => x.id === id));
 
-    return [{ section: `Move ${c ? (c.named ? c.name : `tab ${c.index}`) : "the tab"} to` }, ...toSpaceRows(t, id)];
+    return [{ section: `Move ${c != null ? (c.named ? c.name : `tab ${c.index}`) : "the tab"} to` }, ...toSpaceRows(t, id)];
   }
 
   return paneItems(t, tg);
@@ -517,22 +522,22 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
 
 /** A pane's menu ("pane": { pane, terminal }): rename, pin, dock, split, zoom,
  *  even out, park, right-clicks, send back, move, close. */
-function paneItems(t: Theme, tg: Guarded<typeof isMenuTarget>): PopupItem[] {
-  const all = terminals().filter((x) => isTerminal(x));
-  const term = all.find((x) => x.address === tg.terminal);
-  const parent = term?.parent ? all.find((x) => x.address === term.parent) : undefined;
+function paneItems(t: Theme, tg: typeof MenuTargetSchema.Type): PopupItem[] {
+  const all = terminalsNow();
+  const term = Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === tg.terminal));
+  const parent = term?.parent != null && term?.parent !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === term.parent)) : undefined;
   // Once right-clicks go to the program, Shift+right-click still opens this menu.
   const toProgram = term?.labels?.["herdr.right-click"] === "program";
   // Parking needs another pane left in place.
   const ps = panes();
-  const mine = ps.find((x) => x.pane === tg.pane);
-  const parkable = Boolean(mine) && !mine?.parked && ps.filter((x) => x.tab === mine?.tab && !x.parked).length > 1;
+  const mine = Option.getOrUndefined(Arr.findFirst(ps, (x) => x.pane === tg.pane));
+  const parkable = Boolean(mine) && mine?.parked !== true && Arr.filter(ps, (x) => x.tab === mine?.tab && !x.parked).length > 1;
   const pane = tg.pane ?? null;
 
   return [
-    ...(term ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeShared(setShared, NAME_PANE_KEY, { terminal: term.address, at: Date.now() }) }] : []),
+    ...(term != null ? [{ id: "rename", mark: icon(t, "square-pen"), name: "Rename", hint: "", go: () => writeNow(NAME_PANE_KEY, { terminal: term.address, at: nowMs() }) }] : []),
     // Any pane can be pinned to the top of the sky: an agent's, a shell's, a web page, an editor.
-    ...pinItems(t, { pane, terminal: term ? term.address : null }),
+    ...pinItems(t, { pane, terminal: term != null ? term.address : null }),
     // A web pane's shown tab, on its own (its other tabs: their menu in the pane's strip).
     ...webTabPinItems(t, mine),
     // Or kept in the dock (dock.ts: the space tied to no folder), pinned to the shelf.
@@ -540,13 +545,13 @@ function paneItems(t: Theme, tg: Guarded<typeof isMenuTarget>): PopupItem[] {
     item(t, "split-right", "panel-right", "Split right", "pane.split", { direction: "right", pane }),
     item(t, "split-down", "panel-bottom", "Split down", "pane.split", { direction: "down", pane }),
     item(t, "zoom", "square", "Zoom", "pane.zoom", { pane }),
-    ...(ps.filter((x) => x.tab === ps.find((y) => y.pane === pane)?.tab).length > 1
+    ...(Arr.filter(ps, (x) => x.tab === Option.getOrUndefined(Arr.findFirst(ps, (y) => y.pane === pane))?.tab).length > 1
       ? [{ id: "equalize", mark: svg("mods/equalize-panes/equalize.svg").size(14).flex_none().text_color(t.accent), name: "Even out panes…", hint: "", go: () => openEqualize(pane) }] : []),
     ...(parkable ? [item(t, "park-pane", "archive", "Park pane", "pane.park", { pane })] : []),
-    ...(term ? [toProgram
+    ...(term != null ? [toProgram
       ? item(t, "rc", "terminal", "Use Nocturne's right-click menu", "terminal.right_click", { terminal: term.address, to: "menu" })
       : item(t, "rc", "terminal", "Send right-clicks to the program", "terminal.right_click", { terminal: term.address, to: "program" })] : []),
-    ...(parent && term ? [item(t, "park", "archive", `Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
+    ...(parent != null && term != null ? [item(t, "park", "archive", `Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address })] : []),
     ...moveItems(t, pane),
     { rule: true },
     item(t, "close", "x", "Close pane", "pane.close", { pane }, t.blocked),
@@ -579,12 +584,14 @@ export default class Menu {
     const p = props();
     const id = isOverlayId(p) ? p.overlay : null;
 
-    if (id !== null && readShared(shared, GIT_MENU_KEY, null) === id) writeShared(setShared, GIT_MENU_KEY, null);
+    if (id !== null && readNow(GIT_MENU_KEY, null) === id) writeNow(GIT_MENU_KEY, null);
   }
 }
 
 /** A popup's props carry its overlay id. */
-const isOverlayId = object({ overlay: isString });
+const OverlayIdSchema = Schema.Struct({ overlay: Schema.String });
+
+const isOverlayId = Schema.is(OverlayIdSchema);
 
 /** The tab menu's height. */
 export function menuHeight(p: MenuProps): number {

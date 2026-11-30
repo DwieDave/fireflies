@@ -3,10 +3,8 @@
 // app's commands under the palette's names, what's focused or waiting now, every
 // layout; the commands that stay out (OUT) and why; the key bound to each.
 
-import { commands, layouts, run, window as win, panes, terminals, updates } from "herdr";
+import { commands, layouts, run, window as win, panes, updates } from "herdr";
 import type { PaneInfo } from "herdr";
-import { isString, object } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import { here, chromiumReady } from "./panels.ts";
 import { gitOpen } from "./git.ts";
 import { githubOpen } from "./github.ts";
@@ -14,6 +12,11 @@ import { togglePicker } from "./picker.ts";
 import type { Binding } from "./keymap.ts";
 
 import { openEntries } from "./palette-open.ts";
+import { Array as Arr, Option, String as Str, Schema, Record as Rec } from "effect";
+import { terminalsNow } from "./draw.ts";
+import { rawText } from "./schemas.ts";
+import { replaceWith } from "@fireflies/kit";
+import { firstValue } from "./kit.ts";
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 
@@ -21,7 +24,9 @@ const MARKDOWN = /\.(md|markdown|mdx)$/i;
 type PaneCommand = readonly [string, string, string, ((p: PaneInfo) => boolean)?];
 
 /** A pane's props, as far as Markdown goes: its file. */
-const isPathProps = object({}, { path: isString });
+const PathPropsSchema = Schema.Struct({ path: Schema.optionalKey(Schema.String) });
+
+const isPathProps = Schema.is(PathPropsSchema);
 
 /** The pane shows a Markdown file. */
 const onMarkdown = (p: PaneInfo): boolean => isPathProps(p.props) && MARKDOWN.test(p.props.path ?? "");
@@ -162,16 +167,16 @@ export interface Entry {
 /** The focused pane's own commands, as entries. */
 function paneEntries(): Entry[] {
   const h = here();
-  const p = h.pane ? panes().find((x) => x.pane === h.pane) : null;
+  const p = h.pane != null && h.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === h.pane)) : null;
   const mod = p?.mod;
-  const own = mod ? PANE.get(mod) : undefined;
+  const own = mod != null && mod !== "" ? PANE.get(mod) : undefined;
 
-  if (!p || !mod || !own) return [];
+  if (p == null || mod == null || mod === "" || own == null) return [];
 
   const [group, list] = own;
 
-  return list.flatMap(([c, title, words, when]) => {
-    if (when && !when(p)) return [];
+  return Arr.flatMap(list, ([c, title, words, when]) => {
+    if (when != null && !when(p)) return [];
 
     const name = `${mod}.${c}`;
 
@@ -184,12 +189,12 @@ function windowEntries(): Entry[] {
   const out: Entry[] = [];
   const add = (name: string, group: string, icon: string, title: string, words: string) => out.push({ name, args: {}, group, icon, title, words, go: () => run(name) });
 
-  if (gitOpen()) {
+  if ((gitOpen() ?? "") !== "") {
     add("git.refresh", "Git", "git-compare", "Git: refresh", "reload status reread");
     add("git.review", "Git", "eye", "Git: review the changes", "diff review files reviewed");
   }
 
-  if (githubOpen()) {
+  if ((githubOpen() ?? "") !== "") {
     const gh = "mods/nocturne/art/github.svg";
 
     add("github.prs", "GitHub", gh, "GitHub: pull requests", "prs tab list");
@@ -231,9 +236,9 @@ const NAMED: readonly (readonly [string, EntryArgs, string, string, string])[] =
   ["pane.zoom", {}, "Pane", "Zoom pane", "maximize fullscreen"],
   ["pane.park", {}, "Pane", "Park pane", "minimize dock bottom chip hide"],
   ["pane.unpark", {}, "Pane", "Unpark pane", "restore dock bottom chip show"],
-  ...DIRECTIONS.map((d) => ["pane.go", { direction: d }, "Pane", `Focus pane ${d}`, "move go"] as const),
-  ...DIRECTIONS.map((d) => ["pane.swap", { direction: d }, "Pane", `Swap pane ${d}`, "move"] as const),
-  ...DIRECTIONS.map((d) => ["pane.resize", { direction: d }, "Pane", `Resize pane ${d}`, "size grow shrink bigger smaller wider narrower taller shorter divider step"] as const),
+  ...Arr.map(DIRECTIONS, (d) => ["pane.go", { direction: d }, "Pane", `Focus pane ${d}`, "move go"] as const),
+  ...Arr.map(DIRECTIONS, (d) => ["pane.swap", { direction: d }, "Pane", `Swap pane ${d}`, "move"] as const),
+  ...Arr.map(DIRECTIONS, (d) => ["pane.resize", { direction: d }, "Pane", `Resize pane ${d}`, "size grow shrink bigger smaller wider narrower taller shorter divider step"] as const),
   ["pane.equalize", { scope: "all" }, "Pane", "Equalize panes", "even out balance same size grid all"],
   ["pane.equalize", { scope: "row" }, "Pane", "Equalize this row", "even out balance same width side by side"],
   ["pane.equalize", { scope: "column" }, "Pane", "Equalize this column", "even out balance same height stacked"],
@@ -285,8 +290,7 @@ const NAMED: readonly (readonly [string, EntryArgs, string, string, string])[] =
   ["app.quit", {}, "App", "Quit Fireflies", "exit"],
   // The shipped themes a person picks from (ink, moss and atom-one-dark still load
   // when named, but aren't offered): moonfly is Nocturne's, graphite herdr-app's default look.
-  ...([["moonfly", "moonfly", ""], ["graphite", "graphite (herdr-app default)", " herdr default"], ["paper", "paper (light)", " light"]] as const)
-    .map(([n, label, words]) => ["app.theme", { name: n }, "App", `Theme: ${label}`, `colors look${words}`] as const),
+  ...Arr.map(([["moonfly", "moonfly", ""], ["graphite", "graphite (herdr-app default)", " herdr default"], ["paper", "paper (light)", " light"]] as const), ([n, label, words]) => ["app.theme", { name: n }, "App", `Theme: ${label}`, `colors look${words}`] as const),
 ];
 
 // Commands (and keys.json actions) that stay out of the list, each with why:
@@ -388,7 +392,7 @@ export const OUT_FAMILIES = {
 } as const;
 
 /** The commands OUT names: what stays out (data looks a command up here). */
-const OUT_NAMES: ReadonlySet<string> = new Set(Object.keys(OUT));
+const OUT_NAMES: ReadonlySet<string> = new Set(Rec.keys(OUT));
 
 /** An entry's group and title. */
 interface Titled {
@@ -398,9 +402,9 @@ interface Titled {
 
 /** An entry's group and title from a command's name (one the palette has no words for). */
 function titleOf(name: string): Titled {
-  const [noun = "", verb = ""] = name.split(".");
+  const [noun = "", verb = ""] = Str.split(name, ".");
 
-  return { group: noun.charAt(0).toUpperCase() + noun.slice(1), title: `${verb.replace(/_/g, " ")} ${noun}`.replace(/^./, (c) => c.toUpperCase()) };
+  return { group: Str.toUpperCase(Str.slice(0, 1)(noun)) + Str.slice(1)(noun), title: replaceWith(/^./, (m) => Str.toUpperCase(m[0]))(`${Str.replace(/_/g, " ")(verb)} ${noun}`) };
 }
 
 /** Core commands for what's focused or waiting now: the focused pane and
@@ -409,24 +413,24 @@ function stateEntries(): Entry[] {
   const out: Entry[] = [];
   const h = here();
   const ps = panes();
-  const mine = h.pane ? ps.find((p) => p.pane === h.pane) : null;
+  const mine = h.pane != null && h.pane !== "" ? Option.getOrUndefined(Arr.findFirst(ps, (p) => p.pane === h.pane)) : null;
 
-  if (mine && ps.filter((p) => p.tab === mine.tab).length > 1) {
+  if (mine != null && Arr.filter(ps, (p) => p.tab === mine.tab).length > 1) {
     out.push({ name: "pane.move", args: {}, group: "Pane", title: "Move this pane to a new tab", words: "pane move tab own detach break out" });
   }
 
-  const all = terminals().filter((x) => isTerminal(x));
-  const term = h.terminal ? all.find((x) => x.address === h.terminal) : null;
+  const all = terminalsNow();
+  const term = h.terminal != null && h.terminal !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === h.terminal)) : null;
 
-  if (term) {
+  if (term != null) {
     const toProgram = term.labels?.["herdr.right-click"] === "program";
 
     out.push({ name: "terminal.right_click", args: { to: toProgram ? "menu" : "program", terminal: term.address }, group: "Terminal",
       title: toProgram ? "Right-clicks open the menu" : "Send right-clicks to the program", words: "mouse right click menu program tmux vim" });
 
-    const parent = term.parent ? all.find((x) => x.address === term.parent) : undefined;
+    const parent = term.parent != null && term.parent !== "" ? Option.getOrUndefined(Arr.findFirst(all, (x) => x.address === term.parent)) : undefined;
 
-    if (parent) {
+    if (parent != null) {
       out.push({ name: "terminal.park", args: { terminal: term.address }, group: "Agent",
         title: `Send back to ${parent.name || parent.address}`, words: "sub-agent subagent parent park return pane" });
     }
@@ -434,9 +438,9 @@ function stateEntries(): Entry[] {
 
   const u = updates();
 
-  if (u.app.ready) out.push({ name: "app.update", args: {}, group: "App", title: `Restart into ${u.app.ready}`, words: "update upgrade new version restart" });
+  if (u.app.ready != null && u.app.ready !== "") out.push({ name: "app.update", args: {}, group: "App", title: `Restart into ${u.app.ready}`, words: "update upgrade new version restart" });
 
-  if (u.core.ready && !u.core.managed) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update herdr-core to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
+  if (u.core.ready != null && u.core.ready !== "" && (u.core.managed == null || u.core.managed === "")) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update herdr-core to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
 
   if (u.checks !== false) out.push({ name: "app.check_updates", args: {}, group: "App", title: "Check for updates", words: "update upgrade new version release" });
 
@@ -467,46 +471,46 @@ export type Listed = Entry & { readonly id: string };
 
 /** Every entry for the state we're in now. */
 export function entries(): Listed[] {
-  const known = new Set(commands().map((c) => c.name));
+  const known = new Set(Arr.map(commands(), (c) => c.name));
   const mac = win().platform === "macos";
   const terminal = Boolean(here().terminal);
 
-  const named = NAMED.flatMap(([name, args, group, title, words]): Entry[] => {
-    if (!known.has(name) || (mac && name.startsWith("window.")) || (!mac && MAC_ONLY.has(name)) || (!terminal && NEEDS_TERMINAL.has(name))) return [];
+  const named = Arr.flatMap(NAMED, ([name, args, group, title, words]): Entry[] => {
+    if (!known.has(name) || (mac && Str.startsWith("window.")(name)) || (!mac && MAC_ONLY.has(name)) || (!terminal && NEEDS_TERMINAL.has(name))) return [];
 
     const instead = IN_PLACE.get(name);
 
-    return [instead ? { name, args, group, title, words, bind: instead, go: () => run(instead) } : { name, args, group, title, words }];
+    return [instead != null && instead !== "" ? { name, args, group, title, words, bind: instead, go: () => run(instead) } : { name, args, group, title, words }];
   });
 
   const list: Entry[] = [...findEntries(), ...paneEntries(), ...windowEntries(), ...openEntries(), ...named, ...stateEntries()];
 
   for (const l of layouts()) {
-    const t = LAYOUT_NAMES.get(l) ?? l.charAt(0).toUpperCase() + l.slice(1);
+    const t = LAYOUT_NAMES.get(l) ?? Str.toUpperCase(Str.slice(0, 1)(l)) + Str.slice(1)(l);
 
     list.push({ name: "layout.switch", args: { name: l }, group: "Layout", title: `Layout: ${t}`, words: `look ${l}` });
   }
 
   // Anything new in the app shows up too, until it gets a better name here.
-  const hasWords = new Set(NAMED.map(([n]) => n));
+  const hasWords = new Set(Arr.map(NAMED, ([n]) => n));
 
   for (const c of commands()) {
-    if (hasWords.has(c.name) || OUT_NAMES.has(c.name) || STATE.has(c.name) || c.args.some((a) => a.required && a.name !== "name")) continue;
+    if (hasWords.has(c.name) || OUT_NAMES.has(c.name) || STATE.has(c.name) || Arr.some(c.args, (a) => a.required && a.name !== "name")) continue;
 
     list.push({ name: c.name, args: {}, ...titleOf(c.name), words: c.about });
   }
 
-  return list.map((e) => ({ ...e, id: `${e.name}:${JSON.stringify(e.args)}` }));
+  return Arr.map(list, (e) => ({ ...e, id: `${e.name}:${rawText(e.args)}` }));
 }
 
 /** The keys.json sections in force now, strongest first: the focused pane's
  *  mod section (or `terminal` on a terminal), the layout's, then global. */
 export function sections(): string[] {
   const h = here();
-  const p = h.pane ? panes().find((x) => x.pane === h.pane) : null;
-  const own = p?.mod ? `mod:${p.mod}` : h.terminal ? "terminal" : null;
+  const p = h.pane != null && h.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === h.pane)) : null;
+  const own = p?.mod != null && p?.mod !== "" ? `mod:${p.mod}` : h.terminal != null && h.terminal !== "" ? "terminal" : null;
 
-  return own ? [own, "layout:nocturne", "global"] : ["layout:nocturne", "global"];
+  return own != null && own !== "" ? [own, "layout:nocturne", "global"] : ["layout:nocturne", "global"];
 }
 
 /** Each modifier as the palette spells it: glyphs on a Mac (Departure Mono has ⌘ and ⌥), words elsewhere. */
@@ -518,22 +522,22 @@ const HELD = ["ctrl", "alt", "shift", "cmd"] as const;
  *  keys.json), in macOS glyphs. A key a stronger section binds to something
  *  else isn't this entry's (cmd-p is the file picker in Nocturne, not Fireflies'). */
 export function keyOf(e: Pick<Entry, "name" | "args" | "bind">, bound: readonly Binding[], mac: boolean, order: readonly string[] = sections()): string | null {
-  const v = Object.values(e.args)[0];
+  const v = firstValue(e.args);
   const want = e.bind ?? (v === undefined ? e.name : `${e.name}:${String(v)}`);
   const rank = (b: Binding) => order.indexOf(b.section);
 
-  const k = bound.find((b) => rank(b) >= 0 && b.action === want
-    && !bound.some((o) => rank(o) >= 0 && rank(o) < rank(b) && o.keys.trim() === b.keys.trim() && o.action !== want))?.keys.trim();
+  const k = Option.getOrUndefined(Arr.findFirst(bound, (b) => rank(b) >= 0 && b.action === want
+    && !Arr.some(bound, (o) => rank(o) >= 0 && rank(o) < rank(b) && Str.trim(o.keys) === Str.trim(b.keys) && o.action !== want)))?.keys;
 
-  if (!k) return null;
+  if (k == null || k === "") return null;
 
   const names = mac ? MAC_NAMES : NAMES;
   const alias: ReadonlyMap<string, string> = new Map([["secondary", mac ? "cmd" : "ctrl"], ["super", "cmd"], ["win", "cmd"]]);
 
-  return k.split(/\s+/).map((stroke) => {
-    const parts = stroke.endsWith("--") ? [...stroke.slice(0, -2).split("-"), "-"] : stroke.split("-");
+  return Arr.join(Arr.map(Str.split(k, /\s+/), (stroke) => {
+    const parts = Str.endsWith("--")(stroke) ? [...Str.split(Str.slice(0, -2)(stroke), "-"), "-"] : Str.split(stroke, "-");
     let key = parts.pop() ?? "";
-    const held = new Set(parts.map((m) => alias.get(m.toLowerCase()) ?? m.toLowerCase()));
+    const held = new Set(Arr.map(parts, (m) => alias.get(Str.toLowerCase(m)) ?? Str.toLowerCase(m)));
 
     // shift-/ is ?, as the keys lists spell it.
     if (key === "/" && held.has("shift")) {
@@ -541,8 +545,8 @@ export function keyOf(e: Pick<Entry, "name" | "args" | "bind">, bound: readonly 
       held.delete("shift");
     }
 
-    const label = key.length === 1 ? key.toUpperCase() : key.toLowerCase();
+    const label = key.length === 1 ? Str.toUpperCase(key) : Str.toLowerCase(key);
 
-    return [...HELD.flatMap((m) => (held.has(m) ? [names.get(m) ?? m] : [])), label].join("");
-  }).join(" ");
+    return Arr.join([...Arr.flatMap(HELD, (m) => (held.has(m) ? [names.get(m) ?? m] : [])), label], "");
+  }), " ");
 }

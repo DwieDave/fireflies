@@ -18,8 +18,11 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import type { MotionEasing } from "gpui-shell";
-import { exec, window as appWindow } from "herdr";
+import { window as appWindow } from "herdr";
 import type { Status } from "herdr";
+import { Array as Arr, String as Str, Effect } from "effect";
+import { act, nowMs } from "./fx.ts";
+import { Exec } from "@fireflies/kit";
 
 /** A glow's flash: its opacity range, period and easing. */
 interface Glow {
@@ -55,7 +58,7 @@ const FLIGHT: Flights = {
 
 /** A status's flight, if it flies. */
 function flightOf(status: Status | null | undefined): Flying | null {
-  const f = status ? FLIGHT[status] : null;
+  const f = status != null ? FLIGHT[status] : null;
 
   return f?.x === undefined ? null : f;
 }
@@ -66,16 +69,23 @@ const ASK_EVERY = 60_000;
 
 /** Asks the system whether it wants less motion (macOS, GNOME), at most once a minute. */
 function askReduced(): void {
-  if (Date.now() - asked < ASK_EVERY) return;
-  asked = Date.now();
+  if (nowMs() - asked < ASK_EVERY) return;
+  asked = nowMs();
   const mac = appWindow().platform === "macos";
-  const ask = mac ? exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) : exec("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]);
+  const [cmd, args] = mac ? ["defaults", ["read", "com.apple.universalaccess", "reduceMotion"]] : ["gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]];
 
-  ask.then((r) => {
-    const out = r.stdout.trim();
+  act(Exec.use((x) => x.run(cmd, args)).pipe(
+    Effect.map((r) => {
+      const out = Str.trim(r.stdout);
 
-    reduced = mac ? r.code === 0 && out === "1" : r.code === 0 && out === "false";
-  }).catch(() => {});
+      return mac ? r.code === 0 && out === "1" : r.code === 0 && out === "false";
+    }),
+    // A system that can't be asked (no defaults, no gsettings) keeps the last answer; the next ask is in a minute.
+    Effect.catchTag("ExecError", () => Effect.succeed(reduced)),
+    Effect.tap((less) => Effect.sync(() => {
+      reduced = less;
+    })),
+  ));
 }
 
 /** The system asks for less motion (last answer). */
@@ -95,7 +105,7 @@ export function calm(): boolean {
 export function fly(el: Element, status: Status | null | undefined, h: number, still: boolean): Element {
   const f = flightOf(status);
 
-  if (!f || still || calm()) return el;
+  if (f == null || still || calm()) return el;
 
   const px = f.px + (h % 1300);
   const py = f.py + ((h >> 4) % 900);
@@ -108,9 +118,9 @@ export function fly(el: Element, status: Status | null | undefined, h: number, s
 /** The glow's flash, for an svg glow layer. Held still when calm (blocked
  *  still blinks under reduced motion while the window's in front). */
 export function flash(el: Element, status: Status | null | undefined, h: number): Element {
-  const f = status ? FLIGHT[status] : null;
+  const f = status != null ? FLIGHT[status] : null;
 
-  if (!f) return el;
+  if (f == null) return el;
 
   if (calm() && !(status === "blocked" && appWindow().active)) return el.opacity(f.glow[1] * (status === "idle" ? 0 : 0.8));
 
@@ -120,11 +130,11 @@ export function flash(el: Element, status: Status | null | undefined, h: number)
 /** A few pixels of dust where a flying firefly has been: tiny dithered
  *  specks around its slot that twinkle out of step. */
 export function dust(status: Status | null | undefined, h: number, dot: () => Element): Element[] {
-  if (!flightOf(status) || calm()) return [];
+  if (flightOf(status) == null || calm()) return [];
 
   const specks: readonly (readonly [number, number, number])[] = [[4, 30, 1300], [32, 6, 1900], [34, 28, 2500]];
 
-  return specks.map(([x, y, p], i) =>
+  return Arr.map(specks, ([x, y, p], i) =>
     dot().absolute().left(x).top(y).size(2).opacity(0)
       .loop("opacity", { from: 0, to: 0.7, period: p + ((h >> (i * 3)) % 700), easing: "ease-in" }));
 }

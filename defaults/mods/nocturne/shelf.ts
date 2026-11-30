@@ -6,10 +6,8 @@
 import { div, svg, image } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, focused, panes } from "herdr";
+import { focused, panes } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
-import { isString, object, readSharedMap, sharedMapKey } from "./guard.ts";
-import { isRawObject, mapOf } from "./guards.ts";
 import { cursorMark, dither, givenName, goToPin, cornerTicks, LOGO, shownWebTab, statusColor } from "./kit.ts";
 import { fileIcon, iconColor, iconSvg } from "@fireflies/viewer/file-icons";
 import { openMenu, tabTileMenu } from "./menu.ts";
@@ -20,13 +18,20 @@ import { stop, SHELF_PAD, TILE, TILE_GAP, BOARD, BOARD_GAP, paneOf } from "./sky
 import { pinActs } from "./sky-keys.ts";
 import type Sky from "./sky.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str, Schema, Predicate } from "effect";
+import { sharedKey, mapOf } from "@fireflies/kit";
+import { jsonMapOf, titlesKey } from "./schemas.ts";
+import { readNow } from "./draw.ts";
+import { firstOf } from "./kit.ts";
 
 /** A web pane's props, as far as its name goes: its slot and the address it opened on. */
-export const isWebProps = object({}, { slot: isString, url: isString });
+export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) });
+
+export const isWebProps = Schema.is(WebPropsSchema);
 
 /** The browser's page titles, by slot; its tabs' titles, by slot and tab. */
-export const TITLES = sharedMapKey("browser.titles", isString);
-export const TAB_TITLES = sharedMapKey("browser.tab-titles", isRawObject);
+export const TITLES = sharedKey("browser.titles", mapOf(Schema.String));
+export const TAB_TITLES = sharedKey("browser.tab-titles", mapOf(Schema.JsonObject));
 
 /** A web pane's name on the shelf: its page's title, if browser
  *  notes it by slot in shared `browser.titles` (as the viewers do
@@ -35,10 +40,10 @@ export const TAB_TITLES = sharedMapKey("browser.tab-titles", isRawObject);
 export function webName(p: { readonly props?: unknown } | null | undefined, tab: string | null = null): string {
   const pr = isWebProps(p?.props) ? p.props : {};
   const slot = pr.slot;
-  const tabs = slot === undefined || !tab ? undefined : readSharedMap(shared, TAB_TITLES).get(slot);
-  const title = slot === undefined ? null : tab ? (tabs ? mapOf(tabs).get(tab) : undefined) : readSharedMap(shared, TITLES).get(slot);
+  const tabs = slot === undefined || tab == null || tab === "" ? undefined : readNow(TAB_TITLES, new Map()).get(slot);
+  const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readNow(TITLES, new Map()).get(slot);
 
-  if (title) return String(title);
+  if (title != null && title !== "" && title !== 0) return String(title);
 
   try {
     return new URL(String(pr.url)).host || "Web";
@@ -48,8 +53,8 @@ export function webName(p: { readonly props?: unknown } | null | undefined, tab:
 }
 
 /** The browser's favicons (browser/favicons.ts): the shown tab's by slot; every tab's by slot, then by tab. */
-export const PAGE_ICONS = sharedMapKey("browser.icons", isString);
-export const TAB_ICONS = sharedMapKey("browser.tab-icons", isRawObject);
+export const PAGE_ICONS = sharedKey("browser.icons", mapOf(Schema.String));
+export const TAB_ICONS = sharedKey("browser.tab-icons", mapOf(Schema.JsonObject));
 
 /** A web pane's favicon on the shelf, as image() takes it (a file in the browser's
  *  cache folder): its shown tab's, or one tab's (`tab`, a tab pin). Null: none known
@@ -59,10 +64,10 @@ export function webIcon(p: { readonly props?: unknown } | null | undefined, tab:
 
   if (slot === undefined) return null;
 
-  const tabs = tab ? readSharedMap(shared, TAB_ICONS).get(slot) : undefined;
-  const icon = tab ? (tabs ? mapOf(tabs).get(tab) : undefined) : readSharedMap(shared, PAGE_ICONS).get(slot);
+  const tabs = tab != null && tab !== "" ? readNow(TAB_ICONS, new Map()).get(slot) : undefined;
+  const icon = tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readNow(PAGE_ICONS, new Map()).get(slot);
 
-  return isString(icon) && icon.startsWith("cache/browser-icons/") ? icon : null;
+  return Predicate.isString(icon) && Str.startsWith("cache/browser-icons/")(icon) ? icon : null;
 }
 
 /** The viewers whose tile wears their file's type mark (file-icons.ts): each
@@ -71,19 +76,21 @@ export function webIcon(p: { readonly props?: unknown } | null | undefined, tab:
 const FILE_VIEWERS: ReadonlySet<string> = new Set(["editor", "markdown", "preview"]);
 
 /** A viewer's props, as far as its file goes. */
-const isFileProps = object({}, { slot: isString, path: isString });
+const FilePropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), path: Schema.optionalKey(Schema.String) });
+
+const isFileProps = Schema.is(FilePropsSchema);
 
 /** The file a viewer pane shows (its name will do: the mark goes by its
  *  extension), or null: not a viewer. */
 export function shownFile(p: PaneInfo | null | undefined): string | null {
-  if (!p?.mod || !FILE_VIEWERS.has(p.mod)) return null;
+  if (p?.mod == null || p?.mod === "" || !FILE_VIEWERS.has(p.mod)) return null;
 
   const pr = isFileProps(p.props) ? p.props : {};
-  const title = pr.slot ? readSharedMap(shared, sharedMapKey(`${p.mod}.titles`, isString)).get(pr.slot) : undefined;
+  const title = pr.slot != null && pr.slot !== "" ? readNow(titlesKey(p.mod ?? ""), new Map()).get(pr.slot) : undefined;
 
-  if (title?.startsWith("Scratchpad · ")) return "scratchpad.md";
+  if (title !== undefined && Str.startsWith("Scratchpad · ")(title)) return "scratchpad.md";
 
-  return title?.replace(/ ●$/, "") || pr.path || (p.mod === "markdown" ? "note.md" : null);
+  return firstOf(title === undefined ? undefined : Str.replace(/ ●$/, "")(title), pr.path) ?? (p.mod === "markdown" ? "note.md" : null);
 }
 
 /** What a tile wears, `size` px, `bright` (lit, focused, under the pointer or
@@ -101,11 +108,11 @@ export function tileMark(t: Theme, it: JarItem, size: number, bright: boolean): 
   const id = `pin-icon-${it.key}`;
   const icon = p?.mod === "browser" ? webIcon(p, it.kind === "pane" ? (it.tab ?? null) : null) : null;
 
-  if (icon) return image(icon).id(id).size(size).flex_none().opacity(bright ? 1 : 0.75);
+  if (icon != null && icon !== "") return image(icon).id(id).size(size).flex_none().opacity(bright ? 1 : 0.75);
 
   const file = shownFile(p);
 
-  if (file) {
+  if (file != null && file !== "") {
     const kind = fileIcon(file);
 
     return svg(iconSvg(kind, "nocturne")).id(id).size(size).flex_none().text_color(iconColor(kind, t)).opacity(bright ? 1 : 0.75);
@@ -116,9 +123,9 @@ export function tileMark(t: Theme, it: JarItem, size: number, bright: boolean): 
   if (p?.mod === "file-tree") return svg("mods/workspace-chrome/folder.svg").id(id).size(size).flex_none().text_color(color);
 
   const prog = p?.program;
-  const tint = p?.status ? statusColor(t, p.status) : color;
+  const tint = p?.status != null ? statusColor(t, p.status) : color;
 
-  if (prog && !LOGO.has(prog.key) && prog.icon) {
+  if (prog != null && !LOGO.has(prog.key) && prog.icon != null && prog.icon !== "") {
     return (prog.tint ? svg(prog.icon).text_color(tint) : image(prog.icon).opacity(bright ? 1 : 0.75)).id(id).size(size).flex_none();
   }
 
@@ -131,7 +138,7 @@ export function tileMark(t: Theme, it: JarItem, size: number, bright: boolean): 
 /** A web tab's pin whose pane shows another tab now (kit.ts shownWebTab). A
  *  browser that doesn't say which tab it shows: not known, so not hidden. */
 export function tabHidden(it: JarItem): boolean {
-  if (it.kind !== "pane" || !it.tab) return false;
+  if (it.kind !== "pane" || it.tab == null || it.tab === "") return false;
 
   const shown = shownWebTab(it.pane);
 
@@ -145,7 +152,7 @@ export function pinLit(sky: Sky, it: JarItem): boolean {
 
   const p = paneOf(it);
 
-  return Boolean(p) && !p?.parked && sky.shownTabs.has(p?.tab ?? "") && !tabHidden(it);
+  return Boolean(p) && p?.parked !== true && sky.shownTabs.has(p?.tab ?? "") && !tabHidden(it);
 }
 
 /** It holds the focus: the focused pane (a web tab's pin: while its pane shows
@@ -166,7 +173,7 @@ export function pinName(it: JarItem): string {
 
   if (p?.mod === "browser") return webName(p, it.kind === "pane" ? (it.tab ?? null) : null);
 
-  if (p) return paneName(p);
+  if (p != null) return paneName(p);
 
   return givenName(it.key) ?? (it.kind === "terminal" ? it.terminal.name : null) ?? "shell";
 }
@@ -189,7 +196,7 @@ export function tabWhere(it: TabItem): string {
   const c = it.tabInfo;
   const n = c.panes + c.parked;
 
-  return ["tab", it.space.name, `${n} ${n === 1 ? "pane" : "panes"}`, c.settled ? "settled" : null].flatMap((x) => (x ? [x] : [])).join(" · ");
+  return Arr.join(Arr.flatMap(["tab", it.space.name, `${n} ${n === 1 ? "pane" : "panes"}`, c.settled ? "settled" : null], (x) => (x != null && x !== "" ? [x] : [])), " · ");
 }
 
 /** Where and what a tile is: its kind ("web", "editor", "shell"), its space when
@@ -199,11 +206,11 @@ export function pinWhere(sky: Sky, it: JarItem): string {
 
   const p = paneOf(it);
   const program = p?.program;
-  const kind = it.kind === "pane" ? modKind(p) : (program?.name && !program.shell ? program.name : "shell");
-  const space = p ? sky.tabSpace.get(p.tab) : null;
+  const kind = it.kind === "pane" ? modKind(p) : (program?.name != null && program?.name !== "" && !program.shell ? program.name : "shell");
+  const space = p != null ? sky.tabSpace.get(p.tab) : null;
 
-  return [kind && kind.toLowerCase() !== pinName(it).toLowerCase() ? kind : null,
-    space && space.id !== sky.shownSpace ? space.name : null, p?.parked ? "parked" : null].flatMap((x) => (x ? [x] : [])).join(" · ");
+  return Arr.join(Arr.flatMap([kind != null && kind !== "" && Str.toLowerCase(kind) !== Str.toLowerCase(pinName(it)) ? kind : null,
+    space != null && space.id !== sky.shownSpace ? space.name : null, p?.parked === true ? "parked" : null], (x) => (x != null && x !== "" ? [x] : [])), " · ");
 }
 
 /**
@@ -233,7 +240,7 @@ export function pinTile(sky: Sky, t: Theme, it: JarItem, size = TILE): Element {
   const bright = lit || on || focus || hot;
 
   return div().id(`pin-${it.key}`).relative().size(size).flex_none().flex().items_center().justify_center().pt(ear)
-    .tooltip(`${pinName(it)}${where ? ` · ${where}` : ""}`)
+    .tooltip(`${pinName(it)}${where !== "" ? ` · ${where}` : ""}`)
     .on_hover((h, cx) => {
       if (h ? sky.tileHover !== it.key : sky.tileHover === it.key) {
         sky.tileHover = h ? it.key : null;
@@ -245,7 +252,7 @@ export function pinTile(sky: Sky, t: Theme, it: JarItem, size = TILE): Element {
       cx.stop_propagation();
 
       if (it.kind === "tab") tabTileMenu(it.tabInfo.id);
-      else if (p) paneMenu(p);
+      else if (p != null) paneMenu(p);
     })
     .on_click(() => goToPin(it))
     .when(lit, (el) => el.child(div().absolute().top(ear + 1).left(1).w(size - 2).h(size - ear - 2).opacity(0.35).child(dither(t.ansi4, 1))))
@@ -319,7 +326,7 @@ export function newTile(sky: Sky, t: Theme, size = TILE): Element {
 export function shelfView(sky: Sky, t: Theme, kept: readonly JarItem[], w: number): Element {
   sky.tileOn = null;
 
-  const tiles = [...kept.map((it) => pinTile(sky, t, it)), newTile(sky, t)];
+  const tiles = [...Arr.map(kept, (it) => pinTile(sky, t, it)), newTile(sky, t)];
 
   return v_flex().id("shelf").w(w)
     .child(div().relative().h(BOARD).mx(4).mb(BOARD_GAP).opacity(0.7).child(dither(t.muted, 1)))

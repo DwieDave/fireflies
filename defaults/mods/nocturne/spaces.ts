@@ -30,11 +30,10 @@
 // (Nocturne-skinned) prompt and confirm dialogs, and the centered picker, do it instead.
 
 import { div, svg } from "gpui-kit";
-import type { Context, Element, KeyEvent, MouseButtonEvent } from "gpui-kit";
+import type { Context, Element, KeyEvent, MouseButtonEvent, AsyncContext } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, agents, run, exec, shared, setShared } from "herdr";
+import { spaces, panes, agents, run, setShared } from "herdr";
 import type { PaneInfo, SpaceInfo, Theme } from "herdr";
-import { readShared } from "./guard.ts";
 import { dither, pip, eyebrow, spaceFolder, navRow, navRing, cornerTicks, dropBelow, keyedAt } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
 import { chip, field, confirm } from "./inline.ts";
@@ -44,9 +43,17 @@ import type { Stop } from "@fireflies/form-keys";
 import { openSpacePicker, pickerOpen, WIDTH as PICKER_WIDTH } from "./newspace.ts";
 import { EDIT_SPACE_KEY, openMenu, newWorktree } from "./menu.ts";
 import { isDock } from "./dock.ts";
-import { SPACE_ROWS, spaceRowsOf } from "./tabmove.ts";
+import { SPACE_ROWS, SPACE_ROWS_KEY, spaceRowsOf } from "./tabmove.ts";
+import type { SpaceRowOf } from "./tabmove.ts";
 import type { Nav, NavActs } from "./nav.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str, Effect, Schema } from "effect";
+import { readNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
+import { Exec, redraw } from "@fireflies/kit";
+import type { Redraw } from "@fireflies/kit";
+import type { Fx } from "./fx.ts";
+import { attach } from "./fx.ts";
 
 // The shown space's plate and its corner ticks: this far in from the sidebar's edges.
 export const SHOWN_INSET = 8;
@@ -73,10 +80,10 @@ interface Repo {
  *  /.git): the folder's, a bare repo's without .git, or, for one hidden
  *  beside its worktrees (<project>/.bare), its project's. */
 export function repoName(main: string): string {
-  const parts = main.replace(/\/+$/, "").split("/");
+  const parts = Str.split(Str.replace(/\/+$/, "")(main), "/");
   const last = parts.at(-1) ?? "";
 
-  return last === ".bare" ? parts.at(-2) ?? last : last.replace(/\.git$/, "");
+  return last === ".bare" ? parts.at(-2) ?? last : Str.replace(/\.git$/, "")(last);
 }
 
 export type SpaceRow = { readonly s: SpaceInfo; readonly depth: number } | { readonly header: string; readonly key: string };
@@ -97,6 +104,24 @@ interface Pressed {
   readonly when: number;
 }
 
+/** A repo key's folder: what follows its machine ("<machine>|<folder>"). */
+const afterBar = (key: string): string => Str.slice(Option.getOrElse(Str.indexOf("|")(key), () => -1) + 1)(key);
+
+/** The same rows (published again only when they changed). */
+const sameRows = Schema.toEquivalence(SPACE_ROWS_KEY.schema);
+
+/** A folder's repo (its main checkout and its top), null when it isn't in one; none when git couldn't
+ *  run (asked again on the next scan). */
+const repoOf = (folder: string, on: string | null): Effect.Effect<Option.Option<Repo | null>, never, Exec> =>
+  Exec.use((x) => x.run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { cwd: folder, on })).pipe(
+    Effect.map((r) => {
+      const [common, top] = Str.split(Str.trim(r.stdout), "\n");
+
+      return Option.some(r.code === 0 && common != null && common !== "" && top != null && top !== "" ? { main: Str.replace(/\/\.git$/, "")(common), top } : null);
+    }),
+    Effect.catchTag("ExecError", () => Effect.succeedNone),
+  );
+
 export default class Spaces {
   mode: Mode | null = null;
   at: FormStop["id"] | null = null; // the inline form's stop with the keyboard (stops())
@@ -112,7 +137,7 @@ export default class Spaces {
   onDone: ((cx: Context) => void) | null = null;
   focusHost: (() => void) | null = null;
 
-  init(cx: Context): void {
+  init(cx: AsyncContext, fx: Fx = attach(cx)): void {
     this.mode = null;
     this.at = null;
 
@@ -123,18 +148,18 @@ export default class Spaces {
     this.pressed = null;
     this.repos = new Map();
     this.asking = new Set();
-    this.scan(cx);
-    cx.timer.every(SCAN, (later) => this.scan(later));
+    // Each space's repo (worktrees sit under their main one), looked up again every SCAN for new spaces.
+    fx.run(Effect.forever(Effect.andThen(this.scan(), Effect.sleep(SCAN))), { redraw: false });
     // A request from before this sidebar was made is old.
-    this.editAsked = readShared(shared, EDIT_SPACE_KEY, null)?.at ?? null;
+    this.editAsked = readNow(EDIT_SPACE_KEY, null)?.at ?? null;
   }
 
   /** A space's right-click menu (`centered`: opened from the keyboard). */
   menu(s: SpaceInfo, centered = false, e: MouseButtonEvent | null = null): void {
     // Where its Change folder… hangs: under the pressed row, or under the cursor's row (a key).
-    const row = e ? null : keyedAt();
+    const row = e != null ? null : keyedAt();
 
-    this.pressed = e ? { id: s.id, at: dropBelow(e, PICKER_WIDTH), when: Date.now() } : row ? { id: s.id, at: { x: Math.round(row.x), y: Math.round(row.y + row.h) }, when: Date.now() } : null;
+    this.pressed = e != null ? { id: s.id, at: dropBelow(e, PICKER_WIDTH), when: nowMs() } : row != null ? { id: s.id, at: { x: Math.round(row.x), y: Math.round(row.y + row.h) }, when: nowMs() } : null;
     openMenu({ tab: "space", target: { id: s.id } }, { centered });
   }
 
@@ -153,22 +178,22 @@ export default class Spaces {
 
   /** Answers the menu's rename / delete, once per request: inline, or with Fireflies' dialogs when folded. */
   answer(folded: boolean, cx: Context): void {
-    const ask = readShared(shared, EDIT_SPACE_KEY, null);
+    const ask = readNow(EDIT_SPACE_KEY, null);
 
-    if (!ask || ask.at === this.editAsked) return;
+    if (ask == null || ask.at === this.editAsked) return;
 
     this.editAsked = ask.at;
 
-    const s = spaces().find((x) => x.id === ask.id);
+    const s = Option.getOrUndefined(Arr.findFirst(spaces(), (x) => x.id === ask.id));
 
-    if (!s) return;
+    if (s == null) return;
 
     if (ask.kind === "folder") {
       // Hanging under the row right-clicked for it a moment ago; else centered (a key, the palette).
       const p = this.pressed;
 
       this.pressed = null;
-      this.folder(s, !folded && p?.id === s.id && Date.now() - p.when < 30000 ? p.at : null);
+      this.folder(s, !folded && p?.id === s.id && nowMs() - p.when < 30000 ? p.at : null);
 
       return;
     }
@@ -182,35 +207,29 @@ export default class Spaces {
   key(s: SpaceInfo, all: readonly PaneInfo[]): string | null {
     const folder = spaceFolder(s, all);
 
-    return folder ? `${s.machine ?? ""}|${folder}` : null;
+    return folder != null && folder !== "" ? `${s.machine ?? ""}|${folder}` : null;
   }
 
-  scan(cx: Context): void {
-    const all = panes();
+  /** Looks up the repo of every space not known yet; the sidebar redraws as each answers. */
+  scan(): Effect.Effect<void, never, Exec | Redraw> {
+    return Effect.suspend(() => {
+      const all = panes();
+      const ask = Arr.filter(Arr.map(spaces(), (s) => [s, this.key(s, all)] as const), ([, k]) => k != null && k !== "" && !this.repos.has(k) && !this.asking.has(k));
 
-    for (const s of spaces()) {
-      const k = this.key(s, all);
+      return Effect.forEach(ask, ([s, k]) => {
+        const key = k ?? "";
 
-      if (!k || this.repos.has(k) || this.asking.has(k)) continue;
+        this.asking.add(key);
 
-      this.asking.add(k);
-
-      const folder = k.slice(k.indexOf("|") + 1);
-
-      cx.spawn(async (later) => {
-        try {
-          const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { cwd: folder, on: s.machine ?? null });
-          const [common, top] = r.stdout.trim().split("\n");
-
-          this.repos.set(k, r.code === 0 && common && top ? { main: common.replace(/\/\.git$/, ""), top } : null);
-        } catch {
-          this.repos.set(k, null);
-        }
-
-        this.asking.delete(k);
-        later.notify();
-      });
-    }
+        return repoOf(afterBar(key), s.machine ?? null).pipe(
+          Effect.tap(Option.match({
+            onNone: () => Effect.void,
+            onSome: (repo) => Effect.andThen(Effect.sync(() => this.repos.set(key, repo)), redraw),
+          })),
+          Effect.ensuring(Effect.sync(() => this.asking.delete(key))),
+        );
+      }, { concurrency: "unbounded", discard: true });
+    });
   }
 
   /** The rows in display order: { s, depth } for spaces, { header } for a repo with no main space. */
@@ -222,7 +241,7 @@ export default class Spaces {
     const group = (s: SpaceInfo) => {
       const r = repoOf(s);
 
-      return r ? `${s.machine ?? ""}|${r.main}` : null;
+      return r != null ? `${s.machine ?? ""}|${r.main}` : null;
     };
 
     // Only a linked worktree nests; any other space, in a repo or not, is top level.
@@ -238,7 +257,7 @@ export default class Spaces {
     for (const s of sp) {
       const g = group(s);
 
-      if (!g) continue;
+      if (g == null || g === "") continue;
 
       if (!linked(s)) {
         if (!mains.has(g)) mains.set(g, s);
@@ -255,10 +274,10 @@ export default class Spaces {
     for (const s of sp) {
       const g = group(s);
 
-      if (!g || !linked(s)) {
+      if (g == null || g === "" || !linked(s)) {
         out.push({ s, depth: 0 });
 
-        if (g && mains.get(g) === s) for (const k of kids.get(g) ?? []) out.push({ s: k, depth: 1 });
+        if (g != null && g !== "" && mains.get(g) === s) for (const k of kids.get(g) ?? []) out.push({ s: k, depth: 1 });
 
         continue;
       }
@@ -274,7 +293,7 @@ export default class Spaces {
         continue;
       }
 
-      out.push({ header: repoName(g.slice(g.indexOf("|") + 1)), key: g });
+      out.push({ header: repoName(afterBar(g)), key: g });
 
       for (const k of list) out.push({ s: k, depth: 1 });
     }
@@ -285,30 +304,29 @@ export default class Spaces {
   }
 
   /** What `rows` gave last, as published (tabmove.ts SPACE_ROWS). */
-  published = "";
+  published: readonly SpaceRowOf[] | null = null;
 
   /** Publishes the rows' order and indents for the menus that list spaces
    *  (tabmove.ts: a tab moved to another space), when they changed. */
   publishRows(rows: readonly SpaceRow[]): void {
     const list = spaceRowsOf(rows);
-    const sig = JSON.stringify(list);
 
-    if (sig === this.published) return;
+    if (this.published !== null && sameRows(list, this.published)) return;
 
-    this.published = sig;
+    this.published = list;
     setShared(SPACE_ROWS, list);
   }
 
   /** nocturne.next / nocturne.prev: the next space down (or up) the rows, wrapping. */
   step(d: number): void {
-    const order = this.rows().flatMap((r) => ("s" in r ? [r.s] : []));
+    const order = Arr.flatMap(this.rows(), (r) => ("s" in r ? [r.s] : []));
 
-    if (!order.length) return;
+    if (order.length === 0) return;
 
-    const i = order.findIndex((s) => s.active);
+    const i = Option.getOrElse(Arr.findFirstIndex(order, (s) => s.active), () => -1);
     const next = order[(i + d + order.length) % order.length];
 
-    if (next) run("space.select", { id: next.id });
+    if (next != null) run("space.select", { id: next.id });
   }
 
   // ---- editing
@@ -343,7 +361,7 @@ export default class Spaces {
     this.mode = mode;
     this.at = this.stops()[0]?.id ?? null;
 
-    if (was && !mode) this.onDone?.(cx);
+    if (was != null && mode == null) this.onDone?.(cx);
 
     if (mode?.kind === "rename") {
       this.input?.set_value(mode.s.named ? mode.s.name : "");
@@ -358,7 +376,7 @@ export default class Spaces {
 
     if (m?.kind !== "rename") return;
 
-    run("space.rename", { id: m.s.id, name: this.input?.value().trim() ?? "" });
+    run("space.rename", { id: m.s.id, name: Str.trim(this.input?.value() ?? "") });
     this.start(null, cx);
   }
 
@@ -389,10 +407,10 @@ export default class Spaces {
   /** Tab / shift-tab in a field (inline.ts field). */
   tab(back: boolean, cx: Context): void {
     const stops = this.stops();
-    const i = stops.findIndex((s) => s.id === this.at);
+    const i = Option.getOrElse(Arr.findFirstIndex(stops, (s) => s.id === this.at), () => -1);
     const next = stops[(((i + (back ? -1 : 1)) % stops.length) + stops.length) % stops.length];
 
-    if (next) this.goStop(next.id);
+    if (next != null) this.goStop(next.id);
 
     cx.notify();
   }
@@ -403,7 +421,7 @@ export default class Spaces {
     const stops = this.stops();
     const mode = this.mode;
 
-    if (!stops.length || !mode) return false;
+    if (stops.length === 0 || mode == null) return false;
 
     const m = e.modifiers;
     const c = e.key_char ?? null;
@@ -416,19 +434,19 @@ export default class Spaces {
       return true;
     }
 
-    const i = Math.max(0, stops.findIndex((s) => s.id === this.at));
+    const i = Math.max(0, Option.getOrElse(Arr.findFirstIndex(stops, (s) => s.id === this.at), () => -1));
     const here = stops[i];
     const a = formKey(stops, i, e.key, m, c);
 
     // A field's own keys; its plain enter is the input's submit.
-    if (!here || !a || a.act === "type" || (a.act === "submit" && here.kind === "text" && !m.platform && !m.control)) return false;
+    if (here == null || a == null || a.act === "type" || (a.act === "submit" && here.kind === "text" && !m.platform && !m.control)) return false;
 
     const id = here.id;
 
     if (a.act === "move") {
       const to = stops[a.to];
 
-      if (to) this.goStop(to.id);
+      if (to != null) this.goStop(to.id);
     } else if (a.act === "cancel" || (a.act === "press" && (id === "cancel" || id === "keep"))) this.start(null, cx);
     else if (a.act === "submit" || a.act === "press") {
       if (del) this.remove(mode.s, cx);
@@ -457,7 +475,7 @@ export default class Spaces {
     const m = this.mode?.s.id === s.id ? this.mode : null;
     const input = this.input;
 
-    if (m?.kind === "rename" && input) {
+    if (m?.kind === "rename" && input != null) {
       return h_flex().id(id).h(24).px(16).gap(8).items_center()
         .when(depth > 0, (el) => el.child(this.indent(t)))
         .child(pip(t, s.status))
@@ -466,16 +484,16 @@ export default class Spaces {
     }
 
     if (m?.kind === "delete") {
-      const tabs = new Set(s.tabs.map((c) => c.id));
-      const terms = panes().filter((p) => tabs.has(p.tab) && p.terminal).length;
-      const ags = agents().filter((a) => a.space === s.id).length;
+      const tabs = new Set(Arr.map(s.tabs, (c) => c.id));
+      const terms = Arr.filter(panes(), (p) => tabs.has(p.tab) && p.terminal != null && p.terminal !== "").length;
+      const ags = Arr.filter(agents(), (a) => a.space === s.id).length;
       const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
       const at = this.at === "go" || this.at === "keep" ? this.at : null;
 
       return confirm(t, id, {
         title: `Delete ${s.name}?`,
         facts: [
-          terms ? [ags ? t.blocked : t.muted, `ends ${n(terms, "terminal", "terminals")}${ags ? `, ${n(ags, "agent", "agents")} among them` : ""}`]
+          terms !== 0 ? [ags !== 0 ? t.blocked : t.muted, `ends ${n(terms, "terminal", "terminals")}${ags !== 0 ? `, ${n(ags, "agent", "agents")} among them` : ""}`]
             : [t.muted, "nothing running in it"],
           [t.dim, "its folders and files stay"],
         ],
@@ -527,6 +545,6 @@ export default class Spaces {
             this.press = { e, open: pickerOpen() };
           })
           .when(open, (el) => el.bg(edge(t))), newOn)))
-      .children(this.rows().map((r) => ("s" in r ? this.row(t, r.s, r.depth, nav) : this.header(t, r))));
+      .children(Arr.map(this.rows(), (r) => ("s" in r ? this.row(t, r.s, r.depth, nav) : this.header(t, r))));
   }
 }

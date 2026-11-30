@@ -6,17 +6,20 @@ import type { Color, Context, MouseButtonEvent } from "gpui-kit";
 import { settings, window as appWindow } from "herdr";
 import type { AgentInfo, PaneInfo, Status } from "herdr";
 import * as herdrAll from "herdr";
-import { isNumber, sharedKey } from "./guard.ts";
 import { GLOW_SQUARE, atRest } from "./kit.ts";
 import type { JarItem } from "./pins.ts";
 import type { NavActs } from "./nav.ts";
 import type { GlowProps } from "./glow.ts";
+import { Array as Arr, String as Str, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
+import { localTime } from "@fireflies/kit";
+import { nowMs } from "./fx.ts";
 
 export const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const pad = (n: number) => String(n).padStart(2, "0");
+export const pad = (n: number) => Str.padStart(2, "0")(String(n));
 
 /** The time and date as the sky shows them. */
 export interface Clock {
@@ -26,9 +29,9 @@ export interface Clock {
 
 /** The time ("14:05") and date ("Fri 6 Nov") right now. */
 export function clock(): Clock {
-  const d = new Date();
+  const d = localTime(nowMs());
 
-  return { time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, date: `${DAYS[d.getDay()] ?? ""} ${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}` };
+  return { time: `${pad(d.hours)}:${pad(d.minutes)}`, date: `${DAYS[d.weekday] ?? ""} ${d.day} ${MONTHS[d.month - 1] ?? ""}` };
 }
 
 /** A lane of the meadow: its top and height (layout px), and whether it's in the jar. */
@@ -48,8 +51,8 @@ export interface Reach {
  *  (layout px): half the gap to its neighbour, so no strip between two
  *  agents is dead; the jar's lanes only to each other (its glass between). */
 export function laneReach(lanes: readonly Lane[]): Reach[] {
-  const order = lanes.map((_l, i) => i).sort((i, j) => (lanes[i]?.y ?? 0) - (lanes[j]?.y ?? 0));
-  const out: Reach[] = lanes.map(() => ({ up: 0, down: 0 }));
+  const order = Arr.map(lanes, (_l, i) => i).sort((i, j) => (lanes[i]?.y ?? 0) - (lanes[j]?.y ?? 0));
+  const out: Reach[] = Arr.map(lanes, () => ({ up: 0, down: 0 }));
 
   for (let k = 0; k + 1 < order.length; k++) {
     const ia = order[k] ?? 0;
@@ -59,7 +62,7 @@ export function laneReach(lanes: readonly Lane[]): Reach[] {
     const ra = out[ia];
     const rb = out[ib];
 
-    if (!a || !b || !ra || !rb || a.jar !== b.jar) continue;
+    if (a == null || b == null || ra == null || rb == null || a.jar !== b.jar) continue;
 
     const gap = Math.max(0, b.y - (a.y + a.h));
 
@@ -73,7 +76,7 @@ export function laneReach(lanes: readonly Lane[]): Reach[] {
 /** The shelf's height for `n` tiles in `w` px (layout px): the board and the
  *  rows of tiles (as many to a row as fit). A tile's name is its tooltip. */
 export function shelfHeight(n: number, w: number): number {
-  if (!n) return 0;
+  if (n === 0) return 0;
 
   const perRow = Math.max(1, Math.floor((w - 2 * SHELF_PAD + TILE_GAP) / (TILE + TILE_GAP)));
   const rows = Math.ceil(n / perRow);
@@ -96,11 +99,11 @@ export interface JarPlan {
  * sits in the middle with as much glass above as under it.
  */
 export function jarPlan(lanes: readonly number[], shelfH = 0): JarPlan {
-  const held = lanes.reduce((n, l) => n + l, 0) + (shelfH ? (lanes.length ? SHELF_ABOVE : 0) + shelfH : 0);
+  const held = Arr.reduce(lanes, 0, (n, l) => n + l) + (shelfH !== 0 ? (lanes.length !== 0 ? SHELF_ABOVE : 0) + shelfH : 0);
   const jarH = Math.max(JAR.min, JAR.top + held + JAR.bottom);
   let y = JAR.top + Math.floor((jarH - JAR.top - held - JAR.bottom) / 2);
 
-  const ys = lanes.map((l) => {
+  const ys = Arr.map(lanes, (l) => {
     const at = y;
 
     y += l;
@@ -108,7 +111,7 @@ export function jarPlan(lanes: readonly number[], shelfH = 0): JarPlan {
     return at;
   });
 
-  return { ys, shelfY: shelfH ? (lanes.length ? y + SHELF_ABOVE : y) : 0, jarH };
+  return { ys, shelfY: shelfH !== 0 ? (lanes.length !== 0 ? y + SHELF_ABOVE : y) : 0, jarH };
 }
 
 /** The shelf's inset from the jar's walls (layout px): its tiles start where a firefly's square does (its lane's mark at x 6, the glow's
@@ -116,9 +119,9 @@ export function jarPlan(lanes: readonly number[], shelfH = 0): JarPlan {
 export const SHELF_PAD = 6 + GLOW_SQUARE.at;
 
 export function moonPhase(list: readonly AgentInfo[]): number {
-  if (!list.length) return 8;
+  if (list.length === 0) return 8;
 
-  const rest = list.filter((a) => a.status === "idle" || a.status === "done").length;
+  const rest = Arr.filter(list, (a) => a.status === "idle" || a.status === "done").length;
 
   return Math.round((rest / list.length) * 8);
 }
@@ -168,7 +171,7 @@ export const RAIL_BELOW = 160;
 export const RAIL_RIDGE = 74;
 export const RAIL_GROUND_ONE = 4;
 export const RAIL_GROUND_MAX = 8;
-export const OPEN_WIDTH = sharedKey("nocturne.sidebar", isNumber);
+export const OPEN_WIDTH = sharedKey("nocturne.sidebar", Schema.Finite);
 export const OPEN_DEFAULT = 252;
 
 // How long a fold gets to land before its width is checked (ms).
@@ -291,7 +294,7 @@ interface Room {
 export function meadowPlan(list: readonly AgentInfo[], jarred: readonly AgentInfo[], kept: number, w: number, hgt: number): MeadowPlan {
   const room: Room = {
     list, jarred,
-    shelfH: kept ? shelfHeight(kept + 1, w - 2 * JAR_INSET) : 0,
+    shelfH: kept !== 0 ? shelfHeight(kept + 1, w - 2 * JAR_INSET) : 0,
     // above the far ridge (hills-rim), so labels stay on clear sky
     ground: hgt - 96,
   };
@@ -301,29 +304,29 @@ export function meadowPlan(list: readonly AgentInfo[], jarred: readonly AgentInf
 
 /** The roomy meadow, or null when it doesn't fit (crowdedPlan). */
 function roomyPlan({ list, jarred, shelfH, ground }: Room): MeadowPlan | null {
-  const inJar = new Set(jarred.map((a) => a.address));
-  const free = list.filter((a) => !inJar.has(a.address));
-  const awake = free.filter((a) => !atRest(a));
-  const resting = free.filter(atRest);
+  const inJar = new Set(Arr.map(jarred, (a) => a.address));
+  const free = Arr.filter(list, (a) => !inJar.has(a.address));
+  const awake = Arr.filter(free, (a) => !atRest(a));
+  const resting = Arr.filter(free, atRest);
   const lane = 40;
   const restLane = 28;
   const laneOf = (a: AgentInfo) => (a.status === "idle" ? restLane : lane);
   const jarOn = jarred.length > 0 || shelfH > 0;
-  const jar = jarOn ? jarPlan(jarred.map(laneOf), shelfH) : null;
+  const jar = jarOn ? jarPlan(Arr.map(jarred, laneOf), shelfH) : null;
 
   if ((jar?.jarH ?? 0) + awake.length * lane + resting.length * restLane + 16 > ground) return null;
 
   const placed: Placed[] = [];
 
-  jarred.forEach((a, i) => placed.push([a, jar?.ys[i] ?? 0, laneOf(a)]));
+  Arr.forEach(jarred, (a, i) => placed.push([a, jar?.ys[i] ?? 0, laneOf(a)]));
 
   const jarH = jar?.jarH ?? 0;
-  const top = jarH ? jarH + JAR.gap : 8;
+  const top = jarH !== 0 ? jarH + JAR.gap : 8;
   const restTop = ground - resting.length * restLane;
-  const step = awake.length ? Math.min(46, (restTop - top) / awake.length) : 0;
+  const step = awake.length !== 0 ? Math.min(46, (restTop - top) / awake.length) : 0;
 
-  awake.forEach((a, i) => placed.push([a, Math.round(top + i * step), lane]));
-  resting.forEach((a, i) => placed.push([a, restTop + i * restLane, restLane]));
+  Arr.forEach(awake, (a, i) => placed.push([a, Math.round(top + i * step), lane]));
+  Arr.forEach(resting, (a, i) => placed.push([a, restTop + i * restLane, restLane]));
 
   return { placed, jarH, shelfY: jar?.shelfY ?? 0, shelfH, more: 0, moreY: 0 };
 }
@@ -332,19 +335,19 @@ function roomyPlan({ list, jarred, shelfH, ground }: Room): MeadowPlan | null {
  *  the count of the rest, under the last lane or under the jar, whichever is lower. */
 function crowdedPlan({ list, jarred, shelfH, ground }: Room): MeadowPlan {
   const lane = 24;
-  const inJar = new Set(jarred.map((a) => a.address));
+  const inJar = new Set(Arr.map(jarred, (a) => a.address));
   const jarOn = jarred.length > 0 || shelfH > 0;
-  const jarRoom = jarOn ? JAR.top + JAR.bottom + JAR.gap + (jarred.length ? SHELF_ABOVE : 0) + shelfH - 8 : 0;
+  const jarRoom = jarOn ? JAR.top + JAR.bottom + JAR.gap + (jarred.length !== 0 ? SHELF_ABOVE : 0) + shelfH - 8 : 0;
   const fit = Math.max(1, Math.floor((ground - 8 - jarRoom - MORE_H) / lane));
-  const shown = [...jarred, ...list.filter((a) => !inJar.has(a.address))].slice(0, fit);
+  const shown = [...jarred, ...Arr.filter(list, (a) => !inJar.has(a.address))].slice(0, fit);
   const placed: Placed[] = [];
   let y = jarOn ? JAR.top : 8;
   let jarH = 0;
   let shelfY = 0;
 
   const closeJar = () => {
-    if (shelfH) {
-      shelfY = jarred.length ? y + SHELF_ABOVE : y;
+    if (shelfH !== 0) {
+      shelfY = jarred.length !== 0 ? y + SHELF_ABOVE : y;
       y = shelfY + shelfH;
     }
 
@@ -352,14 +355,14 @@ function crowdedPlan({ list, jarred, shelfH, ground }: Room): MeadowPlan {
     y = jarH + JAR.gap;
   };
 
-  shown.forEach((a, i) => {
+  Arr.forEach(shown, (a, i) => {
     if (i === jarred.length && jarOn) closeJar();
 
     placed.push([a, y, lane]);
     y += lane;
   });
 
-  if (jarOn && !jarH) closeJar();
+  if (jarOn && jarH === 0) closeJar();
 
   return { placed, jarH, shelfY, shelfH, more: list.length - shown.length, moreY: y };
 }

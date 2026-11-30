@@ -3,18 +3,19 @@
 // space's folder (else the focused pane's). The same key again closes it; the
 // other one switches the open picker to its mode in place, the query kept.
 
-import { spaces, panes, focused, openOverlay, closeOverlay, shared, setShared, run } from "herdr";
-import { isString, literal, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
+import { spaces, panes, focused, openOverlay, closeOverlay, run } from "herdr";
 import { folderCandidates } from "./folders.ts";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The picker's two modes: files, or grep. */
-const isPickerMode = literal("files", "grep");
+const PickerModeSchema = Schema.Literals(["files", "grep"]);
 
-export type PickerMode = Guarded<typeof isPickerMode>;
+export type PickerMode = typeof PickerModeSchema.Type;
 
 /** shared(): the open picker, { id, mode }, or null. */
-const KEY = sharedKey("nocturne.picker-open", nullable(object({ id: isString, mode: isPickerMode })));
+const KEY = sharedKey("nocturne.picker-open", Schema.NullOr(Schema.Struct({ id: Schema.String, mode: PickerModeSchema })));
 
 /** Where the picker searches (pickerFolder). */
 export interface PickerFolder {
@@ -29,11 +30,11 @@ export interface PickerFolder {
  *  be a space's folder. `folder`: the first; `space`: the space's own, which
  *  the picker names when none is there. */
 export function pickerFolder(): PickerFolder {
-  const space = spaces().find((s) => s.active);
+  const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const f = focused();
   const all = panes();
 
-  const pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
+  const pane = f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(all, (p) => p.pane === f.pane)) : null;
   const folders = folderCandidates(space, pane, f, all);
 
   return { folder: folders[0] ?? null, folders, space: space?.folder || null, on: space?.machine ?? null };
@@ -43,19 +44,19 @@ export function pickerFolder(): PickerFolder {
  *  in that mode, switches it when it's open in the other. Most of the window
  *  (a share of it): the list beside a preview that fills its height. */
 export function togglePicker(mode: PickerMode): void {
-  const open = readShared(shared, KEY, null);
+  const open = readNow(KEY, null);
 
-  if (open?.id) {
+  if (open?.id != null && open?.id !== "") {
     if (open.mode !== mode) {
       // The picker hears it on nextCommand() and keeps the note's mode current.
       run(`finder.${mode}`);
-      writeShared(setShared, KEY, { ...open, mode });
+      writeNow(KEY, { ...open, mode });
 
       return;
     }
 
     closeOverlay(open.id);
-    writeShared(setShared, KEY, null);
+    writeNow(KEY, null);
 
     return;
   }
@@ -65,5 +66,5 @@ export function togglePicker(mode: PickerMode): void {
   const id = openOverlay({ mod: "finder", kind: "dialog", frame: "none", width: 0.92, height: 0.88,
     props: { mode, folder, folders, space, on } });
 
-  writeShared(setShared, KEY, { id, mode });
+  writeNow(KEY, { id, mode });
 }

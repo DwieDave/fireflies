@@ -9,12 +9,13 @@
 // Pure functions: no herdr imports at run time, so the tests can load this file.
 
 import type { SpaceInfo } from "herdr";
-import { isNumber, isString, object, sharedListKey } from "./guard.ts";
 import type { SpaceRow } from "./spaces.ts";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey, listOf } from "@fireflies/kit";
 
 /** shared() key: the sidebar's space rows, [{ id, depth }]. */
 export const SPACE_ROWS = "nocturne.space-rows";
-export const SPACE_ROWS_KEY = sharedListKey(SPACE_ROWS, object({ id: isString, depth: isNumber }));
+export const SPACE_ROWS_KEY = sharedKey(SPACE_ROWS, listOf(Schema.Struct({ id: Schema.String, depth: Schema.Finite })));
 
 /** A sidebar row as published: a space and its indent. */
 export interface SpaceRowOf {
@@ -44,20 +45,20 @@ export interface TabMove {
  * spaces it doesn't list after them in `all`'s order. Null: no such tab.
  */
 export function tabMove(tab: string | null | undefined, all: readonly SpaceInfo[], rows: readonly SpaceRowOf[] = []): TabMove | null {
-  const from = all.find((s) => s.tabs.some((c) => c.id === tab));
+  const from = Option.getOrUndefined(Arr.findFirst(all, (s) => Arr.some(s.tabs, (c) => c.id === tab)));
 
-  if (!from) return null;
+  if (from == null) return null;
 
   const machine = from.machine ?? null;
   const ok = (s: SpaceInfo) => s.id !== from.id && (s.machine ?? null) === machine;
-  const byId = new Map(all.map((s) => [s.id, s]));
+  const byId = new Map(Arr.map(all, (s) => [s.id, s]));
   const listed = new Set<string>();
   const to: SpaceTarget[] = [];
 
   for (const r of rows) {
     const s = byId.get(r.id);
 
-    if (!s || listed.has(s.id)) continue;
+    if (s == null || listed.has(s.id)) continue;
 
     listed.add(s.id);
 
@@ -71,5 +72,5 @@ export function tabMove(tab: string | null | undefined, all: readonly SpaceInfo[
 
 /** The rows to publish for the sidebar's spaces ({ s, depth } rows; headers skipped). */
 export function spaceRowsOf(rows: readonly SpaceRow[]): SpaceRowOf[] {
-  return rows.flatMap((r) => ("s" in r ? [{ id: r.s.id, depth: r.depth }] : []));
+  return Arr.flatMap(rows, (r) => ("s" in r ? [{ id: r.s.id, depth: r.depth }] : []));
 }
