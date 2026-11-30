@@ -32,7 +32,7 @@ space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
 | fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder, markdown (da8d5588) |
 | fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | nothing yet |
 | fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | diff, equalize-panes, pip (8d5fa089); win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
-| fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | nothing yet (its own repository: merged into its main) |
+| fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | done: 71113b1, fast-forwarded into its local main on 2026-11-30, not pushed (built against integrate 75230270's kit) |
 
 Choices the orchestrator made for Developer, which he may overrule: browser
 is converted now instead of waiting for the Chromium panes; nocturne runs in

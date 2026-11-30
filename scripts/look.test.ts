@@ -25,6 +25,8 @@ const make = (kind: string) => (...a: unknown[]): any => {
 const tree = (v: unknown): unknown => (isRec(v) ? { kind: v.kind, calls: v.calls.map(([k, a]) => [k, a.map(tree)]) } : Array.isArray(v) ? v.map(tree) : v);
 
 let LAYOUT: unknown = null;
+/** How often the library asked the app for shared("layout"). */
+let layoutReads = 0;
 let NAME = "nocturne";
 const theme: Record<string, string> = {
   background: "#080808", foreground: "#c6c6c6", input: "#323437", border: "#323437", accent: "#80a0ff", muted: "#949494", dim: "#5F6D6D",
@@ -35,13 +37,14 @@ mock.module("gpui-kit", () => ({ div: make("div"), svg: make("svg"), image: make
 mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex") }));
 mock.module("herdr", () => ({
   settings: () => ({ zoom: 0.9, ui_font_family: "Departure Mono" }), window: () => ({ platform: "macos" }), theme: () => theme,
-  layout: () => LAYOUT, shared: (k: string) => (k === "layout" ? NAME : null),
+  layout: () => LAYOUT, shared: (k: string) => { if (k === "layout") layoutReads += 1; return k === "layout" ? NAME : null; },
 }));
 (globalThis as any).window = { paint_path: (...a: unknown[]) => make("paint_path")(...a.map((x) => (isRec(x) ? x.kind : x))) };
 
 const fs = await import("node:fs");
 const shipped = (n: string) => JSON.parse(fs.readFileSync(`${import.meta.dir}/../defaults/layouts/${n}.json`, "utf8"));
 const look = await import("@fireflies/look");
+const { Effect } = await import("effect");
 const gitDraw = await import("../defaults/mods/git/draw.ts");
 const t: any = theme;
 
@@ -117,6 +120,29 @@ test("the plain line icons look() names are shipped, with Lucide's license", () 
   for (const n of names) expect([n, fs.existsSync(`${import.meta.dir}/../defaults/mods/nocturne/plain/${n}.svg`)]).toEqual([n, true]);
   expect(fs.existsSync(`${import.meta.dir}/../defaults/mods/nocturne/plain/LICENSE-lucide.txt`)).toBe(true);
 });
+
+test("one draw asks the app for the layout once, however many parts ask; the next call into the mod asks again", () => Effect.runPromise(Effect.gen(function* () {
+  nocturne();
+  // A fresh turn of the engine (it runs the queued microtasks after every call into a mod).
+  yield* Effect.yieldNow;
+  layoutReads = 0;
+  // A sidebar of 85 rows: each a fill, a rule, a band and a look check.
+  for (let i = 0; i < 85; i++) {
+    look.fill(t.muted, 1);
+    look.rule(t, "top");
+    look.lit(t, make("div")(), i % 2 === 0);
+    look.dithered();
+  }
+  expect(layoutReads).toBe(1);
+  // The app switches the layout between two calls: this draw keeps its look, the next call has the new one.
+  main();
+  expect(look.dithered()).toBe(true);
+  yield* Effect.yieldNow;
+  layoutReads = 0;
+  expect(look.dithered()).toBe(false);
+  expect(look.square()).toBe(false);
+  expect(layoutReads).toBe(1);
+})));
 
 test("text widths: the pixel font's 7 px a character at 11 px; Geist proportional", () => {
   expect(look.textWidth("abcdefghij", 11, "Departure Mono")).toBe(70);

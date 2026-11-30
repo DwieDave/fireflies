@@ -11,7 +11,7 @@ import { settings } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
 import { hint, keysHint } from "@fireflies/keyhelp";
-import { dithered, dot, edge as edgeTone, fill, heading, icon, panel as card, rule } from "@fireflies/look";
+import { boxed, dithered, dot, edge as edgeTone, fill, heading, icon, panel as card, rule } from "@fireflies/look";
 import type { Tone } from "./model.ts";
 
 export { ART, fill as dither, lit, veil, radius, pick, dithered, glyph, icon } from "@fireflies/look";
@@ -90,6 +90,11 @@ export function pip(t: Theme, tone: Tone | null | undefined, size = 7): Element 
 
   return el;
 }
+
+/** `el` with a 1 px border: nocturne's square one in `nocturne` (exactly the calls it replaces,
+ *  `.border(1).border_color(c)`), a plain layout's rounded one in `plain` (null: the border tone):
+ *  look's boxed() with a color for each look. */
+export const ring = (t: Theme, el: Element, nocturne: Color, plain: Color | null = null): Element => boxed(t, el, dithered() ? nocturne : plain);
 
 /** A section's label: nocturne's small caps, upstream's heading. */
 export function eyebrow(t: Theme, text: string): Element {
