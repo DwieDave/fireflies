@@ -4,6 +4,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { keys, commands, props, closeOverlay, theme } from "herdr";
+import { phone } from "@fireflies/look";
+import { phoneHelp } from "./phone.ts";
 
 const GROUPS = [
   ["spaces", /^space\./],
@@ -23,32 +25,50 @@ function label(action, about = new Map()) {
   return arg ? `${words}${said ? ":" : ""} ${arg}` : words;
 }
 
+/** The keys the filter lets through, by group: [name, keys], the empty groups left out. */
+function shown(filter, about) {
+  const f = filter.toLowerCase();
+  const all = keys().filter((k) => !f || k.keys.includes(f) || label(k.action, about).toLowerCase().includes(f));
+  const seen = new Set();
+  return GROUPS.map(([name, re]) => {
+    const rows = all.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
+    return [name, rows];
+  }).filter(([, rows]) => rows.length > 0);
+}
+
 export default class Help extends View {
   init(_props, cx) {
     this.filter = "";
     this.input = InputState.new({ placeholder: "Type to filter…" });
     this.input.on("change", (_e, cx) => { this.filter = this.input.value(); cx.notify(); });
-    this.input.focus();
-    cx.timer.after(600, () => this.input.focus());
+    // On a phone the list shows first: the field waits for a tap (the screen's keyboard would cover the list).
+    const finger = phone();
+    if (!finger) {
+      this.input.focus();
+      cx.timer.after(600, () => this.input.focus());
+    }
     this.handle = cx.focus_handle();
+    if (finger) this.handle.focus();
+  }
+
+  close() {
+    closeOverlay(props().overlay);
+  }
+
+  key(e) {
+    if (e.key === "escape") return this.close();
   }
 
   render(cx) {
     const t = theme();
-    const f = this.filter.toLowerCase();
     const about = new Map(commands().map((c) => [c.name, c.about]));
-    const all = keys().filter((k) => !f || k.keys.includes(f) || label(k.action, about).toLowerCase().includes(f));
-    const seen = new Set();
-    const groups = GROUPS.map(([name, re]) => {
-      const rows = all.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
-      return [name, rows];
-    }).filter(([, rows]) => rows.length > 0);
+    const groups = shown(this.filter, about);
+    // On a phone: a sheet, the filter at the foot (phone.ts).
+    if (phone()) return phoneHelp(this, groups.map(([name, rows]) => [name, rows.map((k) => ({ words: label(k.action, about), keys: k.keys, section: k.section }))]));
     return v_flex()
       .id("help")
       .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") return closeOverlay(props().overlay);
-      })
+      .on_key_down((e) => this.key(e))
       .size_full()
       .min_h(0)
       .p(18)

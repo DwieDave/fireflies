@@ -346,6 +346,28 @@ finger-driven tablet, the one-column layout to a phone).
     session's own steps, the next working agent (w), every agent's share (s),
     the terminal (f), zoom in / out / fit (+ - 0). The sessions are chips
     only when there are two or more. No swipes.
+59. dialogs: each draws over the whole box the app gives its overlay (on a
+    phone the screen; the app places it, menu-place's rule): the menu and
+    the questions bring their own veil, and the menu stands at the foot of
+    that box (393x852 until the box says its size).
+60. menu: its first line names what it is for (`pane · claude`, `tab ·
+    code`, `space · fireflies`, `Fireflies` for the window's); entries
+    that end something (close, remove worktree) are marked ✕ in the blocked
+    tone, new ones +; every desktop entry stays, Change folder… too (the
+    folder picker is the host's).
+61. confirm: cancel and confirm side by side, confirm in the blocked tone
+    (the dialog asks before something destructive); the veil cancels.
+62. prompt: cancel and save, save solid; the field is focused at open (a
+    name is what it's for, the screen's keyboard comes up), its return
+    saves; the veil cancels.
+63. toast: a line 56 tall in the look's menu frame where the app puts it
+    (above the sheet's bar is the app's to place); a tap runs its action and
+    dismisses it, as a click does; a login's command shows whole (the
+    desktop's tooltip) with copy as a button. No ✕: it goes on its timeout.
+64. help: a sheet whose ‹ closes it; the keys are a hardware keyboard's, so
+    the filter in the bar isn't focused at open (the screen's keyboard
+    would cover the list); each key a row: its words, its section when not
+    global, the keys at the end in the accent.
 
 ## The checklist, per mod
 
@@ -363,7 +385,7 @@ the tests included. Each firefly ticks its rows in its report.
 | viewers (2) | markdown, preview, finder | no | 3 h |
 | done (touch-editor) | editor | no | done |
 | done (touch-agents) | notifications, agent-graph | alerts: yes (a-reach.html) | done |
-| dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
+| dialogs (2) | menu, confirm, prompt, toast, help | no | done |
 | none | the rest | | desktop only |
 
 #### github (13469 lines; R3 H21 K1): done
@@ -469,10 +491,17 @@ the tests included. Each firefly ticks its rows in its report.
   phone-acts.ts (`PLACES` by KEYS), scripts/agent-graph-touch.test.ts;
   `forms` in mod.json.
 
-#### menu, confirm, prompt, toast, help (each under 210 lines)
+#### menu, confirm, prompt, toast, help (each under 210 lines): done
 
 The app's dialog mods (`openOverlay`): on a phone `heldMenu` and
 `footSheet` drawings of the same answers; toast as a line above the bar.
+✓ done (touch-dialogs): menu/phone.ts (a hold's menu), confirm/phone.ts and
+prompt/phone.ts (sheets at the foot), toast/phone.ts (a line), help/phone.ts
+(a sheet, the filter in the bar); each with `PLACES` walked against the
+desktop's key handler by scripts/<mod>-touch.test.ts (one stand-in,
+scripts/dialogs-host.ts; the desktop states in scripts/dialogs-states.ts);
+`forms` in each mod.json. They stay JavaScript (main.js) with a typed
+phone.ts beside it, handed what it draws.
 
 #### Desktop only (no `forms`, nothing to do)
 

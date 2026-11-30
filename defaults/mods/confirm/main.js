@@ -5,6 +5,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
+import { phone } from "@fireflies/look";
+import { phoneConfirm } from "./phone.ts";
 
 export default class Confirm extends View {
   init(_props, cx) {
@@ -18,20 +20,28 @@ export default class Confirm extends View {
     run(p.command.name, p.command.args ?? {});
   }
 
+  no() {
+    closeOverlay(props().overlay);
+  }
+
+  key(e, cx) {
+    if (e.key === "enter") this.yes();
+    else if (e.key === "escape") this.no();
+    else return;
+    cx.stop_propagation();
+  }
+
   render(cx) {
     const t = theme();
     const p = props() ?? {};
+    // On a phone: a sheet at the foot (phone.ts).
+    if (phone()) return phoneConfirm(this, { title: p.title ?? "Are you sure?", detail: p.detail ?? "" });
     const button = (id, label, bg, fg, onClick) =>
       h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(id === "no" ? t.input : bg).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
     return v_flex()
       .id("confirm")
       .track_focus(this.handle)
-      .on_key_down((e, cx) => {
-        if (e.key === "enter") this.yes();
-        else if (e.key === "escape") closeOverlay(props().overlay);
-        else return;
-        cx.stop_propagation();
-      })
+      .on_key_down((e, cx) => this.key(e, cx))
       .size_full()
       .min_h(0)
       .p(18)

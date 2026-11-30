@@ -6,6 +6,8 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, home, pickFolder } from "herdr";
+import { phone } from "@fireflies/look";
+import { phoneMenu } from "./phone.ts";
 
 // Worktrees live in the git window (git's Worktrees tab): new asks
 // for a branch and opens its checkout as a space, open lists the repo's,
@@ -157,9 +159,21 @@ export default class Menu extends View {
     else run(it[1], it[2]);
   }
 
+  // ↑/↓ move, Enter runs, Esc closes (a phone's hardware keyboard too).
+  key(e, cx, list) {
+    if (e.key === "down") this.at = (this.at + 1) % list.length;
+    else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+    else if (e.key === "enter") this.choose(this.at, cx);
+    else if (e.key === "escape") closeOverlay(props().overlay);
+    else return;
+    cx.notify();
+  }
+
   render(cx) {
     const t = theme();
     const list = items(props(), this.git);
+    // On a phone: a hold's menu at the foot (phone.ts).
+    if (phone()) return phoneMenu(this, list);
     return v_flex()
       .id("menu")
       .track_focus(this.handle)
@@ -170,14 +184,7 @@ export default class Menu extends View {
       .p(5)
       .bg(t.popover)
       .text_size(12.8)
-      .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(this.at, cx);
-        else if (e.key === "escape") closeOverlay(props().overlay);
-        else return;
-        cx.notify();
-      })
+      .on_key_down((e, cx) => this.key(e, cx, list))
       .children(
         list.map((it, i) =>
           v_flex()

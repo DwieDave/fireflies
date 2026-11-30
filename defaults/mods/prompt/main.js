@@ -2,6 +2,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, props, closeOverlay, theme } from "herdr";
+import { phone } from "@fireflies/look";
+import { phonePrompt } from "./phone.ts";
 
 export default class Prompt extends View {
   init(_props, cx) {
@@ -24,6 +26,10 @@ export default class Prompt extends View {
     run(p.command.name, { ...(p.command.args ?? {}), name: this.text });
   }
 
+  cancel() {
+    closeOverlay(props().overlay);
+  }
+
   key(e, cx) {
     if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); }
   }
@@ -31,6 +37,9 @@ export default class Prompt extends View {
   render() {
     const t = theme();
     const p = props() ?? {};
+    const title = (p.title ?? "").replace(/^./, (c) => c.toUpperCase());
+    // On a phone: a sheet at the foot (phone.ts).
+    if (phone()) return phonePrompt(this, { title, hint: p.hint ?? "" });
     const label = (text) => div().pt(16).pb(7).text_size(11.5).text_color(t.dim).child(text);
     const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8)
       .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
