@@ -28,7 +28,7 @@ import { SLOW, linksIn } from "./model.ts";
 import type { Pieces, Piece } from "./cache.ts";
 import { repoKey, newest, LIMITS } from "./cache.ts";
 import type { Hint } from "./kit.ts";
-import { dither, empty, ART } from "./kit.ts";
+import { dither, empty, icon } from "./kit.ts";
 import type { Board, Choices, Detail, Field, Item, ProjectList, ScopeProblem, StoredBoard, View } from "./board.ts";
 import type { At, Carry, Layout, Lane } from "./board-layout.ts";
 import type { Op } from "./board-edits.ts";
@@ -589,9 +589,10 @@ export default class Projects {
 
     if (this.scope !== null) {
       const can = this.scope.need === "project" ? "change" : "read";
+      const moon = icon("moon-1", null);
 
       return v_flex().size_full().items_center().justify_center().gap(10).text_size(11)
-        .child(svg(`${ART}/moon-1.svg`).w(40).h(40).text_color(t.muted).opacity(0.6))
+        .child(moon === null ? div() : svg(moon).w(40).h(40).text_color(t.muted).opacity(0.6))
         .child(div().text_color(t.foreground).child("Projects need another permission"))
         .child(div().text_center().max_w(420).text_color(t.muted).child(`gh's token can't ${can} GitHub Projects. Run this in a terminal, then press r here:`))
         .child(h_flex().relative().px(10).h(24).items_center().text_size(12).child(dither(edge(t), 1)).child(div().relative().text_color(t.accent).child(this.scope.command)));
