@@ -1,7 +1,7 @@
 // The finder's tests, in one place:
-// - its services: fff's search answering from the test (Search), `test -d`
-//   and git from the folders the test says are there (Exec), the preview's
-//   files from a Map (Files), the window the test sets (Workspace), and the
+// - its services: fff's search answering from the test (Search), git (Exec:
+//   never a repository), the folders the test says are there and the
+//   preview's files from a Map (Files), the window the test sets (Workspace), and the
 //   key commands nocturne's opener sends (Commands: `run("finder.grep")` on
 //   the herdr stand-in reaches the picker's command loop);
 // - the one stand-in for herdr, for what the view still reads from the app
@@ -17,7 +17,7 @@
 import { Effect, Layer, Option, Queue, Stream } from "effect";
 import { Commands, Exec, Files } from "@fireflies/kit";
 import type { FileError } from "@fireflies/kit";
-import { filesTest, workspaceTest } from "@fireflies/kit/testing";
+import { workspaceTest } from "@fireflies/kit/testing";
 // Types only: search.ts reads herdr, so the test imports it after its stand-in (finderServices takes it).
 import type { FilesAnswer, GrepAnswer } from "../defaults/mods/finder/search.ts";
 import type * as SearchModule from "../defaults/mods/finder/search.ts";
@@ -33,7 +33,7 @@ export interface FinderHost {
   zoom: number | undefined;
   /** The bound keys (herdr `keys()`). */
   keys: unknown[];
-  /** Folders on disk: `test -d` says so, and fff searches only these (another root is refused, as fff refuses a missing folder). null: every folder is there. */
+  /** Folders on disk: `Files.list` finds them, and fff searches only these (another root is refused, as fff refuses a missing folder). null: every folder is there. */
   there: Set<string> | null;
   /** fff's answers by query ("f:main", "g:needle"); none: nothing found. An effect answers when it ends (a Deferred: a slow search). */
   readonly answers: Map<string, FilesAnswer | GrepAnswer | Effect.Effect<FilesAnswer | GrepAnswer>>;
@@ -42,6 +42,8 @@ export interface FinderHost {
   readonly roots: string[];
   /** The preview's files. */
   readonly files: Map<string, string>;
+  /** Every program the picker ran (command and args). */
+  readonly execs: string[][];
   /** Every overlay opened and closed, every run(name, args). */
   readonly opened: any[];
   readonly closed: string[];
@@ -53,14 +55,14 @@ export interface FinderHost {
 /** A host with nothing in it: no spaces, at home in /home/me, zoom 0.9, every folder there. */
 export const newHost = (): FinderHost => ({
   props: null, shared: {}, spaces: [], panes: [], focused: null, home: "/home/me", zoom: 0.9, keys: [], there: null,
-  answers: new Map(), searched: [], roots: [], files: new Map(), opened: [], closed: [], commands: [], calls: {},
+  answers: new Map(), searched: [], roots: [], execs: [], files: new Map(), opened: [], closed: [], commands: [], calls: {},
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
 export function resetHost(host: FinderHost): void {
   Object.assign(host, { props: null, shared: {}, spaces: [], panes: [], focused: null, keys: [], there: null, zoom: 0.9 });
 
-  for (const list of [host.searched, host.roots, host.opened, host.closed, host.commands]) list.length = 0;
+  for (const list of [host.searched, host.roots, host.execs, host.opened, host.closed, host.commands]) list.length = 0;
 
   host.answers.clear();
   host.files.clear();
@@ -127,11 +129,21 @@ function searchOver(host: FinderHost, { Search, SearchFailed }: typeof SearchMod
 
 /** The picker's services for a test, over `host` (`search`: finder/search.ts, imported after the herdr stand-in). */
 export function finderServices(host: FinderHost, search: typeof SearchModule) {
-  // `test -d`: the folder is there or not; git: not a repository.
+  // git: not a repository; `execs` records each program (the picker runs no other).
   const exec = Layer.succeed(Exec, Exec.of({
-    run: (command, args) => Effect.sync(() => (command === "test"
-      ? { code: isThere(host, args[1] ?? "") ? 0 : 1, stdout: "", stderr: "" }
-      : { code: 128, stdout: "", stderr: "fatal: not a git repository" })),
+    run: (command, args) => Effect.sync(() => {
+      host.execs.push([command, ...args]);
+
+      return { code: 128, stdout: "", stderr: "fatal: not a git repository" };
+    }),
+  }));
+
+  // The preview's files from the Map; a folder is there when the host says so.
+  const files = Layer.succeed(Files, Files.of({
+    read: (path) => Effect.sync(() => Option.fromUndefinedOr(host.files.get(path))),
+    write: () => Effect.void,
+    list: (dir) => Effect.sync(() => (isThere(host, dir) ? Option.some<readonly string[]>([]) : Option.none())),
+    watch: () => Stream.empty,
   }));
 
   const commands = Layer.succeed(Commands, Commands.of({
@@ -141,7 +153,7 @@ export function finderServices(host: FinderHost, search: typeof SearchModule) {
 
   const workspace = workspaceTest({ spaces: () => host.spaces, panes: () => host.panes, focused: () => host.focused });
 
-  return Layer.mergeAll(exec, commands, filesTest(host.files).layer, workspace.layer, Layer.succeed(search.Search, searchOver(host, search)));
+  return Layer.mergeAll(exec, commands, files, workspace.layer, Layer.succeed(search.Search, searchOver(host, search)));
 }
 
 /** Files that refuse every read (too big, not allowed). */

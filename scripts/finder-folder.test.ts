@@ -78,6 +78,8 @@ test("a space folder that's gone isn't searched: the pane's live folder is", () 
   expect(p.root).toBe("/Users/me/src/proj");
   expect(host.roots).toEqual(["/Users/me/src/proj"]);
   expect(p.note).toBe(null);
+  // Which folders are there is read, not run: the only program is git's look for the repository's top.
+  expect(host.execs.map((x) => x[0])).toEqual(["git"]);
 })));
 
 test("from a mod pane (the editor) a gone space folder is passed over for the file's folder", () => run(Effect.gen(function* () {
