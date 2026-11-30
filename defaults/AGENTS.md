@@ -143,7 +143,9 @@ step's last lines (its run's jobs and log read on the window's tick);
 "full log" opens that log on Actions, "re-run failed" asks first. A board's
 columns are chips; a hold moves a card to another column (it lands on top).
 Asks, menus, a comment, a draft or a value are sheets at the foot; a form
-takes the whole sheet with review and send in the bar.
+takes the whole sheet with review and send in the bar, its fields at a finger's
+sizes (phone-forms.ts: 48 tall, text 14; toggles rows of 44; a list field's
+list a sheet at the foot).
 The window also lives in a normal pane, beside terminals: props `{slot,
 folder, on?}` (`slot` unique: the pane finds itself and keeps its tab and
 each tab's selection across restarts). In a pane it has no frame or ✕, esc
