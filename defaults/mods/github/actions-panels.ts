@@ -14,7 +14,7 @@ import type { LogLine, Run, Step, Tone } from "./model.ts";
 import type { PickRow } from "./host.ts";
 import type { ShownLine } from "./log-fold.ts";
 import { tone, duration, ago } from "./model.ts";
-import { dither, pip, panel, empty, lit, TONE_WORD, sweep, stop, unzoom, unzoomSize, chip, within } from "./kit.ts";
+import { dither, pip, panel, empty, lit, TONE_WORD, sweep, stop, unzoom, unzoomSize, chip, within, hoverTone } from "./kit.ts";
 import { canvas, layout, NW, NH } from "./graph.ts";
 import type { default as Actions } from "./actions.ts";
 import { ROW, STEP, LINE } from "./actions.ts";
@@ -26,7 +26,7 @@ export function runRow(t: Theme, r: Run, sel: boolean, active: boolean, now: num
   const live = k === "working" || k === "queued";
 
   return v_flex().id(`run-${r.id}`).relative().h(ROW).w_full().pl(10).pr(8).justify_center().flex_none().overflow_hidden()
-    .hover((s) => s.bg(`${edge(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .when(sel, (el) => lit(t, el, active))
     .when(k === "working", (el) => el.child(sweep(t, t.working, 420)))
     .child(h_flex().relative().gap(7).items_center().text_size(12)
@@ -213,7 +213,7 @@ export function stepsPanel(v: Actions, t: Theme): Element {
     const k = tone(s.status, s.conclusion), sel = s === cur;
 
     return h_flex().id(`step-${s.number}`).relative().h(STEP).px(10).gap(8).items_center().flex_none().text_size(11).overflow_hidden()
-      .hover((st) => st.bg(`${edge(t)}55`))
+      .hover((st) => st.bg(hoverTone(t)))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         v.focus = "steps";
