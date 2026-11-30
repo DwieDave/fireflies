@@ -7,26 +7,22 @@
 // .envrc, the app's PATH, as before. A library (docs/effect-mods.md): the app
 // serves this one copy to editor and databases by name.
 //
-//   probe(exec, folder)             the nearest .envrc's folder, direnv, its allow state, what it watches
-//   projectEnv(exec, folder, ...)   what that means for servers (kinds below)
-//   lookup(exec, program, env)      the program's path in that environment, or null
+//   probeIn(folder)                 the nearest .envrc's folder, direnv, its allow state, what it watches
+//   projectEnvIn(folder, options)   what that means for servers (ProjectEnv's kinds)
+//   lookupIn(program, env)          the program's path in that environment, or none
 //   wrap(argv, path, env)           argv that runs it there (`env` sets the variables)
+//   keptEnvsIn(path)                the environments kept on disk, one file per folder
 //
-// `exec` is herdr's (passed in, so tests fake it); the work runs on the kit's
-// `Exec` (imported here as `Programs`: `Exec` is the type of herdr's exec) (`probeIn`, `projectEnvIn`, `lookupIn`: what a mod on the kit calls;
-// its kept environments `keptEnvsIn(path)`, on the kit's `Files`).
+// All on the kit's services: `Exec` (imported here as `Programs`), and `Files`
+// for the kept environments; a test gives the kit's test layers.
 // A first load of a flake's shell can take minutes; it runs once per folder
 // while the editor stays usable, and is kept on disk (`cache`) keyed by the
 // files direnv watches, so the next app start has it at once without running
 // nix: it's refreshed behind the scenes then, and replaced when it changed.
 
 import { Array as Arr, Deferred, Effect, Option, Record as Rec, Schema, String as Str } from "effect";
-import { DecodeError, Exec as Programs, ExitError, Files, execService, fileError } from "@fireflies/kit";
+import { DecodeError, Exec as Programs, ExitError, Files } from "@fireflies/kit";
 import type { ExecError, FileError, StaleFile } from "@fireflies/kit";
-import type * as Herdr from "herdr";
-
-/** herdr's exec (a test's stand-in). */
-export type Exec = typeof Herdr.exec;
 
 // What decides a direnv environment besides the .envrc: a flake, a classic
 // nix shell, devenv. A change to any of them is a new environment.
@@ -105,18 +101,6 @@ export function keptEnvsIn(path: (dir: string) => string): KeptEnvs {
   };
 }
 
-/** The disk's environments by folder, as promises (code not on Effect yet: projectEnv). */
-export interface EnvCache {
-  read(dir: string): Promise<KeptEnv | null>;
-  write(dir: string, value: KeptEnv): Promise<void>;
-}
-
-/** A promise cache as effects (projectEnv's). */
-const fromPromises = (cache: EnvCache): KeptEnvs<never> => ({
-  read: (dir) => Effect.map(Effect.tryPromise({ try: () => cache.read(dir), catch: fileError(dir) }), Option.fromNullOr),
-  write: (dir, value) => Effect.tryPromise({ try: () => cache.write(dir, value), catch: fileError(dir) }),
-});
-
 /** Why a load failed: direnv exited non-zero, said something that isn't an environment, or couldn't run. */
 type LoadError = ExitError | DecodeError | ExecError;
 
@@ -188,18 +172,6 @@ export const probeIn = Effect.fnUntraced(function* (folder: string) {
 
   return probeOf(Option.match(r, { onNone: () => "", onSome: (x) => x.stdout }));
 });
-
-/** The probe's findings: { dir } (null: no .envrc), { direnv } (false: not
- *  installed), { allowed } (direnv: 0 allowed, 1 not yet, 2 denied, null:
- *  unknown), { key } (the watched files' checksums). */
-export function probe(exec: Exec, folder: string): Promise<Probe> {
-  return Effect.runPromise(Effect.provideService(probeIn(folder), Programs, execService(exec)));
-}
-
-/** The folder holding the nearest .envrc above `folder` (up to the repository), or null. */
-export function envrcDir(exec: Exec, folder: string): Promise<string | null> {
-  return probe(exec, folder).then((p) => p.dir);
-}
 
 /** What a folder's environment is for its language servers (kinds below). */
 export type ProjectEnv =
@@ -334,26 +306,6 @@ export const projectEnvIn = Effect.fnUntraced(function* <R = never>(folder: stri
   );
 });
 
-/**
- * What a folder's environment is for its language servers:
- *   { kind: "none" }                      no .envrc: the app's PATH
- *   { kind: "no-direnv", dir }            an .envrc, and no direnv to load it
- *   { kind: "blocked", dir, denied }      direnv hasn't been allowed there (or was denied)
- *   { kind: "ready", dir, env, cached }   loaded: env is direnv's change ({ NAME: value | null });
- *                                         cached: from the disk, a refresh runs behind it
- *   { kind: "failed", dir, note }         direnv tried and failed (its last words)
- * Options:
- *   loading(dir)     a load starts that the editor will wait on
- *   cache            { read(dir) -> {key, env} | null, write(dir, {key, env}) }: the disk's
- *   fresh            skip what's kept (a cached shell whose server is gone: garbage-collected)
- *   refreshed(env)   the refresh behind a cached environment found it changed
- */
-export function projectEnv(exec: Exec, folder: string, options: Omit<ProjectEnvOptions, "cache"> & { readonly cache?: EnvCache | null } = {}): Promise<ProjectEnv> {
-  const cache = options.cache === undefined || options.cache === null ? null : fromPromises(options.cache);
-
-  return Effect.runPromise(Effect.provideService(projectEnvIn(folder, { ...options, cache }), Programs, execService(exec)));
-}
-
 /** The program's absolute path in `env`'s PATH (else the app's), or none; a lookup that
  *  couldn't run finds nothing (the server is then "not found", as when it isn't there). */
 export const lookupIn = Effect.fnUntraced(function* (program: string, env: EnvVars | null = null) {
@@ -365,11 +317,6 @@ export const lookupIn = Effect.fnUntraced(function* (program: string, env: EnvVa
 
   return Str.startsWith("/")(found) ? Option.some(found) : Option.none<string>();
 });
-
-/** The program's absolute path in `env`'s PATH (else the app's), or null. */
-export function lookup(exec: Exec, program: string, env: EnvVars | null = null): Promise<string | null> {
-  return Effect.runPromise(Effect.provideService(Effect.map(lookupIn(program, env), Option.getOrNull), Programs, execService(exec)));
-}
 
 /** argv that runs the server at `path` with `env`'s variables (null: unset). */
 export function wrap(argv: readonly string[], path: string, env: EnvVars | null = null): string[] {
