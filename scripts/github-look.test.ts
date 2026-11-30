@@ -221,6 +221,27 @@ const states = () => Effect.gen(function* () {
 
 const FIXTURE = `${import.meta.dir}/fixtures/github/nocturne.json`;
 
+/** What a plain layout must not draw, by state: a fine checker (a coarse one, a picture's transparency, stays), nocturne's art, a text glyph, a caps name. */
+function nocturneLeft(v: unknown): string[] {
+  const out: string[] = [];
+  walk(v, (r) => {
+    if (r.kind.startsWith("svg(") && r.kind.includes("mods/nocturne/art/")) out.push(r.kind);
+    for (const [k, a] of r.calls) {
+      for (const x of a) {
+        if (typeof x === "object" && x !== null && "checker" in x) {
+          const px = (x as { checker: unknown[] }).checker[1];
+          if (typeof px !== "number" || px <= 2) out.push(`checker ${JSON.stringify(x)}`);
+        }
+      }
+      if (k === "child" && typeof a[0] === "string" && /^[✕↻◧⧉]$|^GITHUB$/.test(a[0])) out.push(`text ${a[0]}`);
+    }
+    // A whole border is a box: upstream's are rounded (boxed, frameBox, menuBox, button, a card).
+    const ids = r.calls.filter(([k]) => k === "id").map(([, a]) => String(a[0]));
+    if (r.calls.some(([k]) => k === "border") && !r.calls.some(([k]) => k === "rounded")) out.push(`square box ${ids[0] ?? r.kind}`);
+  });
+  return [...new Set(out)];
+}
+
 /** A drawn tree's pin: its JSON's SHA-256 and length. */
 const pin = (v: unknown) => {
   const json = JSON.stringify(v);
@@ -237,4 +258,17 @@ test("nocturne: every state draws what integrate drew", () => run(Effect.gen(fun
   if (changed.length > 0) writeFileSync(`${tmpdir()}/github-look-now.json`, JSON.stringify(now, null, 1));
   expect(Object.keys(pins)).toEqual(Object.keys(before));
   expect(changed).toEqual([]);
+})));
+
+test("plain (main): cards, line icons, upstream's popovers; no checker, no nocturne art, no text glyphs", () => run(Effect.gen(function* () {
+  use("main");
+  const now = yield* states();
+  const left = Object.fromEntries(Object.entries(now).map(([k, v]) => [k, nocturneLeft(v)]).filter(([, l]) => l.length > 0));
+  expect(left).toEqual({});
+  // The window: the shared title bar (GitHub, its line icon); a pane: the tabs row, no title.
+  const texts = (v: unknown) => { const o: string[] = []; walk(v, (r) => { for (const [k, a] of r.calls) if (k === "child" && typeof a[0] === "string") o.push(a[0]); }); return o; };
+  expect(texts(now.window)).toContain("GitHub");
+  expect(texts(now.pane)).not.toContain("GitHub");
+  expect(texts(now.pane)).toContain("Pull requests");
+  use("nocturne");
 })));

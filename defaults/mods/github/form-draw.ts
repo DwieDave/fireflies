@@ -7,7 +7,8 @@ import type { Context, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
-import { dither, stop, lit, sweep, empty, unzoom, within } from "./kit.ts";
+import { dither, stop, lit, sweep, empty, unzoom, within, ring, dithered, glyph } from "./kit.ts";
+import { hairline, heading, menuBox } from "@fireflies/look";
 import { submitKey } from "@fireflies/form-keys";
 import type { Cell, Layout, Row as LayoutRow } from "./form-layout.ts";
 import { cellOf, pickerHeight, pickerPlace, LABEL, LABEL_GAP, CONTROL, ERROR, TOGGLE, JOIN, FOOTER, PICK_HEAD, PICK_ROW, PICK_ROW_SUB } from "./form-layout.ts";
@@ -71,17 +72,17 @@ function footer<R>(f: Form<R>, t: Theme, pad: number, summary: string, buttons: 
   const sending = f.stage === "sending";
 
   return h_flex().id("form-foot").relative().h(FOOTER).flex_none().px(pad).gap(8).items_center()
-    .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(sending ? t.working : edgeTone(t), 1)))
+    .child(dithered() ? div().absolute().left(0).right(0).top(0).h(2).child(dither(sending ? t.working : edgeTone(t), 1)) : div().absolute().left(0).right(0).top(0).h(1).bg(sending ? t.working : t.border))
     .when(sending, (el) => el.child(div().absolute().left(0).right(0).top(0).h(2).overflow_hidden().child(sweep(t, t.working, f.width))))
     .child(div().relative().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(summary))
     .children(buttons);
 }
 
-/** A section's eyebrow over a dithered rule. */
+/** A section's eyebrow over a dithered rule (upstream's heading over a line in a plain layout). */
 function section(t: Theme, r: LayoutRow<Field> & { readonly kind: "section" }, lay: Layout<Field>): Element {
   return h_flex().absolute().left(lay.pad).top(r.y).w(lay.inner).h(r.h).gap(8).items_center()
-    .child(div().flex_none().text_size(10).text_color(t.muted).child(Str.toUpperCase(r.title)))
-    .child(div().relative().flex_1().h(1).child(dither(edgeTone(t), 1)));
+    .child(dithered() ? div().flex_none().text_size(10).text_color(t.muted).child(Str.toUpperCase(r.title)) : heading(t, r.title).flex_none())
+    .child(dithered() ? div().relative().flex_1().h(1).child(dither(edgeTone(t), 1)) : hairline(t));
 }
 
 /** One field at its place in the column: its label line (label, *, hint), the control, what's wrong under it. */
@@ -109,7 +110,7 @@ function fieldCell<R>(form: Form<R>, t: Theme, c: Cell<Field>, lay: Layout<Field
   if (f.kind === "toggle") {
     return cell
       .child(h_flex().id(`ff-${f.id}`).relative().h(TOGGLE).gap(8).items_center().cursor_pointer().on_mouse_down("left", click)
-        .child(div().relative().size(12).flex_none().border(1).border_color(on ? t.accent : f.value ? t.foreground : t.muted)
+        .child(ring(t, div().relative().size(12).flex_none(), on ? t.accent : f.value ? t.foreground : t.muted, on ? t.accent : f.value ? t.foreground : null)
           .when(f.value, (el) => el.child(div().absolute().top(2).left(2).size(6).bg(on ? t.accent : t.foreground))))
         .child(div().flex_none().text_size(12).text_color(on || f.value ? t.foreground : t.muted).child(f.label))
         .when(Boolean(f.note), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(f.note ?? ""))))
@@ -124,7 +125,7 @@ function fieldCell<R>(form: Form<R>, t: Theme, c: Cell<Field>, lay: Layout<Field
   let control: Element;
 
   if (isText(f)) {
-    const box = div().id(`ff-${f.id}`).relative().w_full().border(1).border_color(edge).px(7)
+    const box = ring(t, div().id(`ff-${f.id}`).relative().w_full(), edge, err !== "" ? t.blocked : on ? t.accent : null).px(7)
       .when(on, (el) => el.child(div().absolute().inset_0().opacity(0.35).child(dither(edgeTone(t), 1))))
       .on_mouse_down("left", (_e, cx) => {
         cx.stop_propagation();
@@ -143,7 +144,7 @@ function fieldCell<R>(form: Form<R>, t: Theme, c: Cell<Field>, lay: Layout<Field
     const open = form.picker?.field === f;
     const shown = list !== null && list.length > 0 ? null : text !== "" ? text : f.placeholder !== undefined && f.placeholder !== "" ? f.placeholder : list === null ? "pick one" : "none";
 
-    control = h_flex().id(`ff-${f.id}`).relative().w_full().h(CONTROL).px(7).gap(6).items_center().border(1).border_color(open ? t.accent : edge).cursor_pointer()
+    control = ring(t, h_flex().id(`ff-${f.id}`).relative().w_full().h(CONTROL).px(7).gap(6).items_center(), open ? t.accent : edge, open || on ? t.accent : err !== "" ? t.blocked : null).cursor_pointer()
       .hover((s) => s.border_color(on ? t.accent : t.muted))
       .when(on, (el) => el.child(div().absolute().inset_0().opacity(0.35).child(dither(edgeTone(t), 1))))
       .on_mouse_down("left", click)
@@ -152,7 +153,7 @@ function fieldCell<R>(form: Form<R>, t: Theme, c: Cell<Field>, lay: Layout<Field
       .when(shown !== null, (el) => el.child(div().relative().flex_1().min_w(0).truncate().text_size(12)
         .text_color(text === "" ? t.dim : t.foreground).child(shown ?? "")))
       .child(div().relative().flex_none().text_size(10).text_color(on || open ? t.accent : t.dim)
-        .child(list === null ? (on ? "‹ › ▾" : "▾") : `${list.length === 0 ? "" : list.length} ▾`));
+        .child(list === null ? glyph(on ? "‹ › ▾" : "▾", "chevron-down", 12) : `${list.length === 0 ? "" : list.length} ▾`));
   }
 
   return cell.child(label).child(div().h(LABEL_GAP)).child(control).when(Boolean(err), (el) => el.child(errLine()));
@@ -258,7 +259,7 @@ function pickerBox<R>(form: Form<R>, t: Theme, lay: Layout<Field>): Element[] {
       form.pick(f, r, cx);
       cx.notify();
     })
-    .when(f.kind === "multi", (el) => el.child(div().relative().size(10).flex_none().border(1).border_color(chosen(r) ? t.accent : t.muted)
+    .when(f.kind === "multi", (el) => el.child(ring(t, div().relative().size(10).flex_none(), chosen(r) ? t.accent : t.muted, chosen(r) ? t.accent : null)
       .when(chosen(r), (e2) => e2.child(div().absolute().top(2).left(2).size(4).bg(t.accent)))))
     .child(v_flex().relative().flex_1().min_w(0)
       .child(div().truncate().text_size(12).text_color(i === p.at ? t.foreground : r.typed === true ? t.accent : t.muted).child(r.label))
@@ -280,10 +281,10 @@ function pickerBox<R>(form: Form<R>, t: Theme, lay: Layout<Field>): Element[] {
         form.focusField(cx);
         cx.notify();
       }),
-    v_flex().id("form-picker-box").absolute().left(place.x).top(place.y).w(place.w).h(place.h).overflow_hidden().bg(t.background).border(1).border_color(t.accent)
+    menuBox(t, v_flex().id("form-picker-box").absolute().left(place.x).top(place.y).w(place.w).h(place.h).overflow_hidden())
       .on_mouse_down("left", stop)
       .child(h_flex().relative().h(PICK_HEAD - 1).flex_none().px(8).gap(6).items_center()
-        .child(div().text_size(11).text_color(t.accent).child("›"))
+        .child(div().text_size(11).text_color(t.accent).child(glyph("›", "chevron-right", 12)))
         .child(Input.new(p.query).flex_1().h_full().text_size(12).text_color(t.foreground))
         .child(div().flex_none().text_size(10).text_color(t.dim).child(count)))
       .child(div().h(1).flex_none().bg(edgeTone(t)))
@@ -295,7 +296,7 @@ function pickerBox<R>(form: Form<R>, t: Theme, lay: Layout<Field>): Element[] {
 /** A chosen value in a list field: a small dithered chip. */
 function chipOf(t: Theme, id: string, word: string): Element {
   return div().id(id).relative().flex_none().h(18).px(5).flex().items_center().text_size(11).text_color(t.foreground)
-    .child(div().absolute().inset_0().child(dither(edgeTone(t), 1)))
+    .child(dithered() ? div().absolute().inset_0().child(dither(edgeTone(t), 1)) : div().absolute().inset_0().rounded(4).bg(t.raised))
     .child(div().relative().child(word));
 }
 
@@ -305,8 +306,7 @@ function chipOf(t: Theme, id: string, word: string): Element {
 export function button(t: Theme, id: string, word: string, key: string, main: boolean, action: (cx: Context) => void, off = false, focused = false): Element {
   const filled = focused && main;
 
-  return h_flex().id(id).relative().h(24).px(10).gap(8).flex_none().items_center().text_size(11).border(1)
-    .border_color(off ? edgeTone(t) : focused || main ? t.accent : t.muted)
+  return ring(t, h_flex().id(id).relative().h(24).px(10).gap(8).flex_none().items_center().text_size(11), off ? edgeTone(t) : focused || main ? t.accent : t.muted, focused || main ? t.accent : t.input)
     .when(!off, (el) => el.cursor_pointer().hover((s) => s.border_color(t.foreground)))
     .when(main && !off && !focused, (el) => el.child(div().absolute().inset_0().opacity(0.5).child(dither(edgeTone(t), 1))))
     .when(filled, (el) => el.bg(t.accent))
