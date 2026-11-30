@@ -1,0 +1,296 @@
+# The mods on a phone: one code base, two forms
+
+Developer, 2026-11-30:
+
+> Also make the mods themeable and prepare them for the ios release so that
+> the fireflies ios mods reuse the code and we can use the fireflies repo as
+> submodule in the ios repo.
+
+And from his plan for the iOS app (rows d and e):
+
+> d) supports the bundled mods via touch-optimized versions of them (should
+> extend the current mods code to let them support a touch optimized ui/ux
+> inside the mods)
+> e) the mods should be bundled into the ios app too to share code.
+
+So: one code base per mod. The iOS app (GPUI, the same QuickJS engine, its
+own `herdr` module over ssh) runs `defaults/mods/<mod>/main.ts` as it is; the
+mod asks what it runs on and draws a phone layout from the same state, reads
+and actions. No fork of a mod, no `ios/` copy. The design is concept A
+(picked 2026-11-22), in
+~/Documents/personal/coding/fireflies-ios/prototypes/ios-concept: README.md,
+concept-a.html (git), a-panes.html (browser, GitHub, databases, k8s),
+a-states.html (the reach and safe-area map), their PNGs in `shots/`.
+
+git and file-tree are the two model mods. This page is how the others follow,
+and the checklist each firefly works from: one firefly per group in the table
+below, this page and the two model mods enough on their own.
+
+## How a mod goes on a phone
+
+### 1. Pin the desktop first
+
+The desktop must not change in look or behaviour. Before touching the mod,
+record its desktop element trees, every state its draw tests know, in both
+looks (nocturne, main), and commit their hashes: the test compares them ever
+after. The models: `scripts/git-touch.test.ts` (`GT_RECORD=<file>` records)
+and `scripts/file-tree-touch.test.ts` (`FTT_RECORD=<file>`). Record twice
+and `cmp` the two: a tree that differs from run to run (a temp path, an age)
+is normalised before hashing, or the pin is worthless.
+
+### 2. Branch at the top of the render
+
+```ts
+import { phone } from "@fireflies/look";
+import { phoneWindow } from "./phone.ts";
+
+override render() {
+  return drawing(() => (phone() ? phoneWindow(this) : this.drawWindow()));
+}
+```
+
+`phone()` is false on the desktop (the app's `herdr.device()` says
+`"desktop"`, and an app without `device()` is a desktop), so the desktop
+runs the same code as before. The phone's draw goes in files of its own
+(`phone.ts`, `phone-rows.ts`, `phone-popups.ts`, `phone-acts.ts`): the
+big mods' `main.ts` are near the size limit (tests/mods_over_limits.txt
+never grows). What the phone keeps beside the view's state (a press, the
+held menu, a field) is one small object (git's `Touch`) or a `WeakMap` by
+view (file-tree's presses), not a dozen new fields.
+
+### 3. Draw the sheet from the look's touch parts
+
+`@fireflies/look` (density.ts, touch.ts) draws each part in both looks at
+the device's density: `density()` gives the sizes (rows 56, text 14, targets
+44, the bar's buttons 48 by finger; the desktop's 28, 12, 22, 28).
+
+| part | what it is (concept A) |
+| --- | --- |
+| `sheetHead(t, d, {id, title, sub, art, plain, back, more})` | the title over its second line; ‹ back one level inside the mod, ⋯ the actions that belong to no row |
+| `chipRow(t, d, id, tabs)` | the tabs as chips, scrolling sideways; each chip's target is 44 tall |
+| `groupHead(t, d, label, act)` | a group's caps name and its one action ("stage all") |
+| `touchRow(t, d, row)` | a row: mark, title, second line, value; `lit`, `indent`, `slide` + `under` |
+| `slideUnder(t, d, slide, right, left, ready)` | what a swiped row uncovers (stage ✓ in the done tone, discard in the blocked one) |
+| `actionBar(t, d, id, rows)`, `barButton`, `field` | the bar at the foot: a field, a line of buttons, the main one solid |
+| `hintLine(t, d, text)` | the dim line that says what a finger can do there |
+| `heldMenu(t, d, menu, room)` | a hold's menu: at the foot across the view, its first line naming the row |
+| `footSheet(t, d, id, kids, close)` | a question or a small form at the foot over the veil |
+
+Read git's `phone.ts` for the whole: `phoneWindow` is the head, the chips,
+a scrolling list (`overflow_y_scroll`) and the bar, a popup or a held menu
+over it.
+
+### 4. Gestures: tap, hold, swipe
+
+`pressable(el, presses, id, { tap, hold, swipe })` on a row and
+`pressRoot(root, presses)` on the sheet's root (its moves and release end a
+press); `presses` is a `Presses<Context>` from `@fireflies/menu-place`.
+A tap is the row's first act (git: open the diff; file-tree: fold or open);
+a hold opens its menu (`heldMenu`); a sideways swipe, only where the
+concept gives one (git's stage and discard), runs the common act. A
+destructive act asks first, as on the desktop.
+
+What a finger sends (docs/ios-submodule.md, Touch): the phone host feeds
+GPUI's gesture arena, which sends a tap as a down and an up at once, a swipe
+as `on_scroll_wheel` touch phases (`Presses.wheel`; a vertical one is left
+to the list) and a hold as `on_long_press` ("started", GPUI's 500 ms;
+`Presses.longPress`). `pressable` also reads mouse events for a host that
+sends them (down, moves with the left button held, up; the hold on its own
+450 ms timer). Whichever hold comes first opens the menu; the other opens no
+second one.
+
+### 5. Every action gets a place
+
+Nothing may need a hover, a right-click or a key: every action a key
+reaches today gets a drawn control on the phone, in one of four places:
+
+- the **action bar** at the foot: the screen's main acts (commit, run,
+  re-run failed, + file);
+- the row's **hold menu**: what the desktop's right-click menu lists, and the
+  rest of that row's keys;
+- the head's **⋯ menu**: what belongs to no row (push, pull, filters,
+  refresh);
+- a **finger's own** way, no control: scroll for j/k and paging, the chips
+  for panels and tabs, ‹ for esc and back, a tap for enter.
+
+Declare it as data beside the key table and test it. git's
+`phone-acts.ts` is the model: `BY_FINGER` (action → the words saying how a
+finger does it), `holdActions(ctx)`, `moreActions()`, `BAR_ACTS`, and
+`scripts/git-touch.test.ts` walks keys.ts so no action is left without a
+place. A mod with no key table (file-tree) lists its keys from its header's
+key list in the checklist below and draws each.
+
+What the desktop draws only on hover (a row's chips, a tooltip, a hover
+card) is drawn on the phone where a finger reaches it: in the row itself,
+the hold menu, or the head.
+
+### 6. Popups are sheets
+
+A mod's own popups keep their state and answers (git's `Popups`): the
+phone draws a menu as `heldMenu` (no keys shown) and a confirm, a prompt or
+a form as `footSheet` with its buttons (cancel, and the yes: solid, or red
+when it destroys). An app overlay a mod opens with `openOverlay` is the
+app's to place; `@fireflies/menu-place`'s rule by finger: a hold opens it,
+at the foot (`placeHeld`).
+
+### 7. Insets, keys, the look
+
+- The bar keeps clear of `insets.bottom` (the home indicator) and the sides
+  of `insets.left` / `right` (landscape); the top inset belongs to the iOS
+  app's sheet (its grabber and swipe-down), which the mod doesn't draw.
+- No key hints by finger (`keysShown()` is false): no options bar, no `?`,
+  no keys in menus. A hardware keyboard still reaches `on_key_down`.
+- Both looks on both densities: nocturne square and dithered (1 CSS px
+  dither on a phone is the app's scale), plain rounded and flat. The parts
+  do it; a mod's own drawing uses `dithered()` as on the desktop.
+
+### 8. The manifest
+
+`"forms": ["desktop", "phone"]` in `mod.json`: the iOS app bundles only
+the mods whose forms include its own. Left out: the desktop only. Add
+`"tablet"` only once someone drew it (today the touch sizes apply to a
+finger-driven tablet, the one-column layout to a phone).
+
+### 9. Tests: the bar
+
+- `scripts/<mod>-touch.test.ts`, its own justfile line (it stands in for
+  herdr: process-wide mocks): the desktop's pinned trees; the phone sheet at
+  `PHONE_SIZE` (393x852) with `deviceTest()` from `@fireflies/kit/testing`
+  (its `device` in the herdr stand-in, its `layer` for effects), in both
+  looks; rows 56, targets 44, the bar's `pb` 12 + 34; each gesture driven
+  through the recorded handlers (`on_mouse_down` on the row, `on_mouse_up` on
+  the root; a hold by the host clock's `advance(450)`); the action-place walk.
+- Under "Not verified" in the report: anything only a finger can tell (scroll
+  against swipe, the keyboard pushing the bar up, long lists' speed).
+
+## Decisions where the concept is silent (made in its spirit)
+
+1. Density follows the pointer: a coarse pointer gets the touch sizes;
+   the one-column layout follows `form === "phone"`.
+2. Key hints hide by finger; the device contract has no keyboard field, so a
+   tablet with a keyboard attached hides them too.
+3. A hold's menu docks at the foot of the view across its width (the k8s
+   shot), its first line naming the held row, not at the press.
+4. Only the bar pads for `insets.bottom`, the sides for left/right; the top
+   inset is the app's sheet's.
+5. A mod.json without `forms` is desktop-only.
+6. Under the arena a hold is GPUI's long press (500 ms); on the mouse path
+   450 ms; drift 10 px, a swipe acts past 72 px and slides at most 112.
+7. git's chips: the concept's four, then the window's other tabs.
+8. git: on a Staged row a swipe left unstages.
+9. git: no +/− line counts (the window reads no numstat).
+10. git's bar: "commit N" (a message typed, something staged), "push ↑N"
+    when nothing is staged and the branch is ahead; no one-press commit and
+    push.
+11. git: a tap on a changed file opens the staging view (its lines) with
+    discard / hunk-line / stage in the bar; pinch to fit isn't built.
+12. file-tree (no screen in the concept): rows by depth, tap folds or opens,
+    hold its menu plus Mark, ⋯ the root's menu with the filters, ‹ back,
+    the filter and + file / + folder in the bar, a new name typed there, the
+    delete question a sheet; no swipes; no preview split on a phone.
+
+## The checklist, per mod
+
+Counts are code sites today: R right-click handlers, H hover styles and
+hover cards, K key handlers. "Concept" says whether a-panes.html /
+concept-a.html draw it. Estimates are a firefly's hours, the desktop pin and
+the tests included. Each firefly ticks its rows in its report.
+
+| firefly (wave) | mods | concept | estimate |
+| --- | --- | --- | --- |
+| done (ios-touch) | git, file-tree | git: yes; files: flow only | done |
+| github (1) | github | yes: a PR's checks | 3 h |
+| databases (1) | databases | yes: rows as cards, the query bar at the foot | 3 h |
+| decks (1) | procs, scripts, usage | no (usage only in the flow) | 3 h |
+| viewers (2) | markdown, preview, finder | no | 3 h |
+| editor (2) | editor | no | 4 h |
+| agents (2) | notifications, agent-graph | alerts: yes (a-reach.html) | 3 h |
+| dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
+| none | the rest | | desktop only |
+
+#### github (13469 lines; R3 H21 K1)
+
+- Draws: Pull requests / Actions / Projects as lazygit panels; forms (a new
+  PR, a workflow dispatch); the links list; cards on boards.
+- Key-only today: `1 2 3 [ ]` (tabs), `r`, `p F` (fork and back), `L`,
+  `n` (new PR / dispatch), every key of window-keys.ts and
+  projects-keys.ts; drag between panels (resize). Hover: PR rows' chips,
+  cards' hover states.
+- Phone (a-panes.html "GitHub"): a PR's sheet: head `#214 ios concept`,
+  repo and branch; chips PRs · checks · files · review; checks as rows with
+  the desktop's coloured squares; the failing job unfolds to its failing
+  step's lines; bar: full log (a pane) · re-run failed (solid, asks).
+  Projects: a board's columns as chips, cards as rows, a hold moves a card.
+  Forms as foot sheets.
+
+#### databases (12909 lines; R6 H30 K1; look-rest owns it now)
+
+- Draws: connections, tables, structure, the rows grid, query tabs, the log;
+  forms (a connection), the k8s hand-over.
+- Key-only today: keys.ts (`?`), `m` (the menu), the WHERE line, paging.
+- Phone (a-panes.html "Databases"): head `orders`, the connection and the
+  k8s forward; chips tables · rows · query; filters as chips (`status =
+  'open' ×`, `+ filter`, `sort ▾`); rows as cards (a column per line);
+  tap a card: edit in a form; rotate: the desktop's grid; the query field and
+  run at the foot. Key table: phone-acts.ts like git's.
+
+#### procs (4566 lines; R4 H11 K1), scripts (2965; R2 H7 K1), usage (607; H3 K1)
+
+- procs: processes and ports, readings graphs, a row's chips on hover; keys.ts.
+  Phone: chips processes · ports, rows (name, cpu, mem, port), hold: kill
+  (asks), open the port in a web pane; readings as one line under the head.
+- scripts: runs and scripts; a run's chips (watch, again, remove/stop) show
+  on hover or the cursor: on the phone in the hold menu; run in the bar.
+- usage: the candle, moon and path; providers segmented: chips. Phone: the
+  sky as the head, one provider at a time, nothing to act on but the chips.
+
+#### markdown (1038; K1), preview (119 + @fireflies/viewer), finder (1210; H3 K1)
+
+- markdown: rendered text; links; task boxes tick on click; ‹ back through
+  .md links. Phone: the text at the phone's width, ‹ in the head, ⋯: edit
+  (editor), copy path; a tap on a box ticks it.
+- preview: pictures, PDFs (native view: the desktop's; iOS has its own),
+  tables, patches, fonts, clips. Phone: pinch zoom where the arena gives it;
+  native kinds desktop-only until the iOS app's native views exist.
+- finder: files / grep palette, keys up/down/enter. Phone: the query field at
+  the foot (the concept's URL-bar rule), results as rows, tap opens.
+
+#### editor (16585 lines; R3 H34 K6)
+
+- Draws: file tabs, the code editor, find, problems, Markdown preview, the
+  scratchpad.
+- Key-only today: vim keys, every `space` chord, `:` commands, tab
+  moves (`]B [B`), find.
+- Phone: read and small edits: tabs as chips, the code at 12.5 px, find in
+  the bar, save in the bar (solid when unsaved), ⋯: the commands; vim keys
+  stay for a hardware keyboard. Large: a firefly of its own.
+
+#### notifications (3890; R2 H6 K2), agent-graph (2854; R2 H14 K1)
+
+- notifications: bell, overview, ask blocks. Phone (a-reach.html): the
+  iOS app's own lock-screen and alert sheet are native; the mod's overview
+  and ask as a sheet: requests as rows by group, tap answers in full, the
+  answer buttons in the bar.
+- agent-graph: the graph, a node's details, right-click a node's menu.
+  Phone: the graph scaled to the width, tap a node: its details as a sheet,
+  hold: its menu; chips pick the session.
+
+#### menu, confirm, prompt, toast, help (each under 210 lines)
+
+The app's dialog mods (`openOverlay`): on a phone `heldMenu` and
+`footSheet` drawings of the same answers; toast as a line above the bar.
+
+#### Desktop only (no `forms`, nothing to do)
+
+- pip (a native picture-in-picture window; iOS has its own), win98 (a whole
+  layout), browser (native WebKit views as they are; the concept's browser
+  pane is the iOS app's own web view), equalize-panes (panes are the
+  desktop's), nocturne (the layout: on a phone the iOS app draws its home,
+  the sky, itself).
+- The stock layouts' chrome: agents, spaces, tabs, pane, peek, picker,
+  new-menu, terminals-bar, terminals-pane, workspace-chrome,
+  workspace-status, machine-add (the iOS app has its own hosts screen),
+  changes and files (stock helpers).
+- diff and worktree are stubs that hand over to git: they may say `"phone"`
+  once git's phone hand-over (`pane.split` there means a sheet) is the iOS
+  app's.

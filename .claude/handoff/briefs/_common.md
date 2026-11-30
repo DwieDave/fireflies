@@ -18,11 +18,12 @@ To keep that true:
 
 | firefly | owns |
 | --- | --- |
-| chrome-sandbox | native/fireflies-native-view (Chromium: chromium.rs, cef_install.rs, the helper), scripts/install-fork-macos, defaults/mods/browser |
-| look-rest | defaults/mods/databases, defaults/mods/usage |
-| ios-seam | src/ (except what chrome-sandbox needs for Chromium), vendor/, crates/, build.rs, Cargo.*, defaults/herdr.d.ts, defaults/types, docs/ios-submodule.md, scripts/host-surface* |
-| ios-touch | defaults/lib/@fireflies/kit, look, menu-place; defaults/mods/git, defaults/mods/file-tree; docs/touch-mods.md |
-| look-k8s | the fireflies-k8s repository |
+| chrome-sandbox | native/fireflies-native-view (Chromium), scripts/install-fork-macos, defaults/mods/browser, defaults/frame/settings |
+| ios-seam | src/, vendor/, crates/, build.rs, Cargo.*, defaults/herdr.d.ts, defaults/types, docs/ios-submodule.md, scripts/host-surface* |
+| ios-touch | defaults/lib/@fireflies/kit, look, menu-place; defaults/mods/git, defaults/mods/file-tree; the how-to of docs/touch-mods.md |
+| touch-github, touch-databases, touch-decks, touch-viewers, touch-editor, touch-agents, touch-dialogs | the mods their names say (docs/touch-mods.md's table), and their rows there |
+
+look-rest and look-k8s are finished (the plain look of every mod is on integrate).
 
 Each also owns its mods' tests and stand-ins under scripts/. Everything else belongs to someone else: if you need a change there, send one line, `fireflies send <orchestrator> "need: <what, where, the signature you want>"`, go on with other files, and wait to be told it is on integrate.
 
