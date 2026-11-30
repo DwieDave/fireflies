@@ -35,9 +35,13 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { ScrollHandle, v_flex } from "gpui-base";
-import { closeOverlay, nextCommand, shared, setShared, theme } from "herdr";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Commands, here, readShared, redraw, writeShared } from "@fireflies/kit";
+import { toast } from "@fireflies/kit/live";
+import { closeOverlay, shared, setShared, theme } from "herdr";
 import type { Theme } from "herdr";
-import { readShared, readSharedMap, writeShared } from "./guard.ts";
+import { nowMs, runtime } from "./fx.ts";
+import type { ScriptsFx } from "./fx.ts";
 import type { Script } from "./detect.ts";
 import { rank } from "./detect.ts";
 import type { Sys } from "./nix.ts";
@@ -57,7 +61,6 @@ import type { RunMenu } from "./run-menu.ts";
 import { openRunMenu, runMenuKey, runMenuLayer } from "./run-menu.ts";
 import { deckHeight, headHeight, inPane, move as moveDeck, quit, takeHandover, toPane, toWindow, unzoom } from "./place.ts";
 import { frameBox, titleShown } from "@fireflies/look";
-import { shownFolder } from "./here.ts";
 
 /** What ? lists (`cmd`: ⌘ or ctrl-): every key onKey() takes, the keys entry last. */
 export const deckKeys = (cmd: string): KeyRow[] => [
@@ -74,6 +77,8 @@ export default class ScriptsDeck extends View {
   static bound = false;
 
   bar: PasswordBar | null = null;
+  /** This copy's handle on the mod's runtime (init). */
+  fx: ScriptsFx | null = null;
   /** Over the tab (the overlay's id), or null: a pane (place.ts). */
   overlay: string | null = null;
   /** A pane's own id (props.slot). */
@@ -115,6 +120,9 @@ export default class ScriptsDeck extends View {
 
   override init(_p: Props | undefined, cx: AsyncContext) {
     const p = deckProps();
+    const fx = runtime.attach(cx, toast("Scripts"));
+
+    this.fx = fx;
 
     if (p.password !== undefined) {
       this.bar = { address: p.password, name: p.name ?? "switch" };
@@ -124,22 +132,22 @@ export default class ScriptsDeck extends View {
 
     this.overlay = p.overlay ?? null;
     this.slot = p.slot ?? null;
-    // No folder given (mod.open, a pane): the shown space's, as nocturne's opener finds it (here.ts).
-    const where = p.folder === undefined ? shownFolder() : { folder: p.folder, on: p.on ?? null };
+    // No folder given (mod.open, a pane): the shown space's, as nocturne's opener finds it (the kit's here).
+    const shownHere = p.folder === undefined ? runtime.now(here) : null;
 
-    this.folder = where.folder;
-    this.on = where.on;
+    this.folder = shownHere === null ? (p.folder ?? null) : Option.getOrNull(shownHere.folder);
+    this.on = shownHere === null ? (p.on ?? null) : shownHere.on;
     this.key = `${this.on ?? ""}:${this.folder ?? ""}`;
-    this.scripts = readSharedMap(shared, FOUND).get(this.key) ?? null;
+    this.scripts = readShared(shared, FOUND, new Map()).get(this.key) ?? null;
     this.cursor = p.focus === "runs" ? 0 : -1;
     takeHandover(this);
     // Opened by nocturne.scripts-again: runs this folder's last script once it's found.
     this.again = p.again ?? false;
 
     // Opened from a failure's toast: straight to that run's output.
-    const shown = p.show === undefined ? undefined : allRuns().find((r) => r.address === p.show);
+    const shown = p.show === undefined ? Option.none() : Arr.findFirst(allRuns(), (r) => r.address === p.show);
 
-    if (shown && !shown.live) showOutput(this, shown, cx);
+    if (Option.isSome(shown) && !shown.value.live) showOutput(this, shown.value, cx);
 
     // The deck has the keyboard, again a moment later in case the overlay's
     // frame took it back while the deck loaded.
@@ -149,20 +157,9 @@ export default class ScriptsDeck extends View {
     handle.focus();
 
     // A pane takes the keyboard as panes do (a click, pane.go): no grabbing it back.
-    if (!inPane(this)) for (const ms of [60, 250, 600]) cx.timer.after(ms, () => handle.focus());
+    if (!inPane(this)) fx.run(Effect.forEach([60, 190, 350], (ms) => Effect.andThen(Effect.sleep(ms), Effect.sync(() => handle.focus())), { concurrency: 1, discard: true }), { redraw: false });
 
-    // scripts.focus (overlay.focus hands it): the keyboard back here.
-    // scripts.keys: its ? list, as ? (or cmd-k ?) shows it.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const c = (await nextCommand()).replace(/^scripts\./, "");
-
-        if (c === "focus") handle.focus();
-        else if (c === "keys") { this.help = !this.help; cx.notify(); }
-        else if (c === "to-pane") toPane(this, cx);
-        else if (c === "to-window") toWindow(this, cx);
-      }
-    });
+    fx.run(this.commands(handle));
 
     // Esc is the overlay's (it closes it) before any key handler sees it:
     // bound to an action in the deck's key context, it's the deck's.
@@ -175,18 +172,33 @@ export default class ScriptsDeck extends View {
 
     this.beat();
     // Elapsed times tick; the strip learns the deck is still open.
-    cx.timer.every(1000, (cx) => {
+    fx.run(Effect.forever(Effect.andThen(Effect.sleep(1000), Effect.gen({ self: this }, function* () {
       this.beat();
 
-      if (allRuns().some((r) => r.live)) cx.notify();
-    });
-    lookForScripts(this, cx);
+      if (Arr.some(allRuns(), (r) => r.live)) yield* redraw;
+    }))), { redraw: false });
+    fx.run(lookForScripts(this));
+  }
+
+  /** The key commands: scripts.focus (overlay.focus hands it) the keyboard back here, scripts.keys its ? list, the moves. */
+  commands(handle: FocusHandle) {
+    return Effect.forever(Effect.gen({ self: this }, function* () {
+      const next = yield* Commands.use((x) => x.next);
+      const c = Str.replace(/^scripts\./, "")(next);
+
+      if (c === "focus") handle.focus();
+      else if (c === "keys") this.help = !this.help;
+      else if (c === "to-pane") toPane(this);
+      else if (c === "to-window") toWindow(this);
+
+      yield* redraw;
+    }));
   }
 
   beat() {
     const id = deckProps().overlay;
 
-    if (id !== undefined) writeShared(setShared, DECK, { id, beat: Date.now() });
+    if (id !== undefined) writeShared(setShared, DECK, { id, beat: nowMs() });
   }
 
   dismissDeck() {
@@ -195,9 +207,11 @@ export default class ScriptsDeck extends View {
     if (id !== undefined) closeOverlay(id);
   }
 
-  /** The overlay is going, however it goes. */
-  override async close() {
+  /** The overlay is going, however it goes: the strip learns it, the copy's runs end. */
+  override close() {
     if (readShared(shared, DECK, null)?.id === deckProps().overlay) writeShared(setShared, DECK, null);
+
+    return this.fx?.close();
   }
 
   act(what: Act, r: Run, cx: Context) {
@@ -213,47 +227,67 @@ export default class ScriptsDeck extends View {
     return footBar(this, t, cur);
   }
 
-  // Not `key`: that's the folder's cache key (init), and a method by that
-  // name was shadowed by it, so no key ever reached here.
-  onKey(e: KeyEvent, cx: Context, items: readonly Item[]) {
-    const m = e.modifiers;
-    const k = e.key.toLowerCase();
-    const ch = e.key_char ?? "";
-    const n = items.length;
-    const cur = items[this.cursor];
-    const cmd = m.platform || m.control;
-    const move = (d: number) => { if (n) this.cursor = Math.max(0, Math.min(n - 1, this.cursor + d)); };
-    const done = () => { cx.stop_propagation(); cx.notify(); };
+  /** cmd-k ? (the keys from anywhere, the filter too, where ? types, as the
+   *  editor's), and the ? list while it's open (? esc q or enter close it):
+   *  "done" taken and redrawn, "kept" taken quietly, "none" not these. */
+  chordKey(e: KeyEvent, k: string, cmd: boolean): "done" | "kept" | "none" {
+    if (cmd && !e.modifiers.alt && k === "k") {
+      this.chord = nowMs();
 
-    // cmd-k ?: the keys from anywhere, the filter too (where ? types), as the editor's.
-    if (cmd && !m.alt && k === "k") {
-      this.chord = Date.now();
-
-      return done();
+      return "done";
     }
 
-    if (this.chord && Date.now() - this.chord < 2000 && ch === "?") {
+    if (this.chord > 0 && nowMs() - this.chord < 2000 && e.key_char === "?") {
       this.chord = 0;
       this.help = !this.help;
 
-      return done();
+      return "done";
     }
 
     this.chord = 0;
 
-    if (this.help) {
-      if (keysKey(e, true) || k === "enter") {
-        this.help = false;
+    if (!this.help) return "none";
 
-        return done();
-      }
+    if (keysKey(e, true) !== null || k === "enter") {
+      this.help = false;
+
+      return "done";
+    }
+
+    return "kept";
+  }
+
+  // Not `key`: that's the folder's cache key (init), and a method by that
+  // name was shadowed by it, so no key ever reached here.
+  onKey(e: KeyEvent, cx: Context, items: readonly Item[]) {
+    const m = e.modifiers;
+    const k = Str.toLowerCase(e.key);
+    const ch = e.key_char ?? "";
+    const n = items.length;
+    const cur = items[this.cursor];
+    const cmd = m.platform || m.control;
+
+    const move = (d: number) => {
+      if (n > 0) this.cursor = Math.max(0, Math.min(n - 1, this.cursor + d));
+    };
+
+    const done = () => {
+      cx.stop_propagation();
+      cx.notify();
+    };
+
+    // cmd-k ?, and the ? list open: those keys first.
+    const chord = this.chordKey(e, k, cmd);
+
+    if (chord !== "none") {
+      if (chord === "done") done();
 
       return;
     }
 
     const o = this.output;
 
-    if (o && !this.typing && !cmd && !m.alt) {
+    if (o !== null && !this.typing && !cmd && !m.alt) {
       if (outputKey(this, o, e, cx)) done();
 
       return;
@@ -279,15 +313,15 @@ export default class ScriptsDeck extends View {
 
     if (k === "tab") {
       const starts = groups(items);
-      const next = m.shift ? [...starts].reverse().find((i) => i < this.cursor) : starts.find((i) => i > this.cursor);
+      const next = m.shift ? Arr.findLast(starts, (i) => i < this.cursor) : Arr.findFirst(starts, (i) => i > this.cursor);
 
-      if (next !== undefined) this.cursor = next;
+      if (Option.isSome(next)) this.cursor = next.value;
 
       return done();
     }
 
     if (m.control && k === "t") {
-      moveDeck(this, cx);
+      moveDeck(this);
 
       return done();
     }
@@ -312,7 +346,8 @@ export default class ScriptsDeck extends View {
     else if (k === "k") move(-1);
     else if (k === "end" || (k === "g" && m.shift)) move(n);
     else if (k === "home" || k === "g") move(-n);
-    else if ((k === "w" || k === "m") && cur?.kind === "run") void (k === "w" ? this.act("watch", cur.r, cx) : openRunMenu(this, this.cursor));
+    else if (k === "w" && cur?.kind === "run") this.act("watch", cur.r, cx);
+    else if (k === "m" && cur?.kind === "run") openRunMenu(this, this.cursor);
     else if (k === "x" && cur?.kind === "run") this.act(cur.r.live ? "stop" : "dismiss", cur.r, cx);
     else if (k === "r" && m.shift && cur?.kind === "run") this.act("again", cur.r, cx);
     else if (k === "q") {
@@ -321,8 +356,10 @@ export default class ScriptsDeck extends View {
       return quit(this);
     }
     else if (ch === "?") this.help = true;
-    else if (k === "/" || ch === "/") { this.output = null; this.typing = true; }
-    else return;
+    else if (k === "/" || ch === "/") {
+      this.output = null;
+      this.typing = true;
+    } else return;
 
     done();
   }
@@ -335,27 +372,27 @@ export default class ScriptsDeck extends View {
   override render() {
     const t = theme();
 
-    if (this.bar) return passwordBar(t, this.bar);
+    if (this.bar !== null) return passwordBar(this, t, this.bar);
 
     const all = allRuns();
-    const rows = this.scripts ? rank(this.scripts, this.query, recent(this)) : [];
-    const items: Item[] = [...all.map((r) => ({ kind: "run" as const, r })), ...rows.map((row) => ({ kind: "script" as const, row }))];
+    const rows = this.scripts === null ? [] : rank(this.scripts, this.query, recent(this));
+    const items: Item[] = [...Arr.map(all, (r) => ({ kind: "run" as const, r })), ...Arr.map(rows, (row) => ({ kind: "script" as const, row }))];
 
     // The cursor starts on the first script that needs no password: a stray
     // enter shouldn't ask for one.
     if (this.cursor < 0 || this.cursor >= items.length) {
-      const safe = rows.findIndex((r) => !r.s.admin);
+      const safe = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.s.admin === undefined), () => 0);
 
-      this.cursor = rows.length ? all.length + Math.max(0, safe) : Math.max(0, Math.min(this.cursor, items.length - 1));
+      this.cursor = rows.length > 0 ? all.length + safe : Math.max(0, Math.min(this.cursor, items.length - 1));
     }
 
     // The run whose output shows keeps the cursor.
     const o = this.output;
 
-    if (o && !o.placed) {
-      const i = all.findIndex((r) => r.address === o.r.address);
+    if (o !== null && !o.placed) {
+      const i = Arr.findFirstIndex(all, (r) => r.address === o.r.address);
 
-      if (i >= 0) this.cursor = i;
+      if (Option.isSome(i)) this.cursor = i.value;
 
       o.placed = true;
     }
@@ -363,10 +400,10 @@ export default class ScriptsDeck extends View {
     this.items = items;
 
     const cur = items[this.cursor];
-    const runningIds = new Set(all.flatMap((r) => (r.live && r.folder === this.folder ? [r.id] : [])));
+    const runningIds = new Set(Arr.flatMap(all, (r) => (r.live && r.folder === this.folder ? [r.id] : [])));
 
     // The runs: up to RUNS_SHOWN rows tall; the rest scroll.
-    const runsH = all.length ? SECTION + Math.min(all.length, RUNS_SHOWN) * ROW + 4 : 0;
+    const runsH = all.length > 0 ? SECTION + Math.min(all.length, RUNS_SHOWN) * ROW + 4 : 0;
     const listH = Math.max(ROW, deckHeight(this) - 2 - headHeight(this) - runsH - INPUT - FOOT - 4);
 
     this.page = Math.max(1, Math.floor(listH / ROW) - 1);
@@ -375,10 +412,10 @@ export default class ScriptsDeck extends View {
 
     const list: Element[] = [];
 
-    rows.forEach((r, i) => {
+    for (const [i, r] of rows.entries()) {
       const top = tops[i];
 
-      if (!top) return;
+      if (top === undefined) continue;
 
       const { head, title, row } = top;
       const vis = (a: number, b: number) => b > this.scroll && a < this.scroll + listH;
@@ -391,21 +428,21 @@ export default class ScriptsDeck extends View {
       }
 
       if (vis(row, row + ROW)) list.push(at(div().id(`r-${i}`), row, row + ROW).child(scriptRow(this, t, r, all.length + i, this.cursor === all.length + i, runningIds.has(r.s.id))));
-    });
+    }
 
     const handle = this.handle;
     // Over the tab it draws its frame; a pane has the pane's.
     const root = v_flex().id("scripts-deck").size_full().bg(t.background);
     const deck = inPane(this) ? root : frameBox(t, root);
 
-    return (handle ? deck.track_focus(handle) : deck)
+    return (handle === null ? deck : deck.track_focus(handle))
       .key_context(CONTEXT)
       .on_action(ESCAPE, (_e, cx) => escapeKey(this, cx))
       // A click anywhere in it (a row too) leaves the keyboard here.
       .on_mouse_down("left", () => handle?.focus())
       .on_mouse_move(() => { this.moved = true; })
       // A run's menu (run-menu.ts) has every key while it's open.
-      .on_key_down((e, cx) => (this.runMenu ? runMenuKey(this, this.runMenu, e, cx) : this.onKey(e, cx, items)))
+      .on_key_down((e, cx) => (this.runMenu === null ? this.onKey(e, cx, items) : runMenuKey(this, this.runMenu, e, cx)))
       .on_size_change((drawn, cx) => {
         const h = unzoom(drawn.height);
 
@@ -420,12 +457,12 @@ export default class ScriptsDeck extends View {
       .when(all.length > 0, (el) => el
         .child(section(t, "runs", tally(this, t, all)))
         .child(v_flex().id("runs").h(Math.min(all.length, RUNS_SHOWN) * ROW).flex_none().overflow_y_scroll().track_scroll(this.runsScroll)
-          .children(all.map((r, i) => runRow(this, t, r, i, this.cursor === i))))
+          .children(Arr.map(all, (r, i) => runRow(this, t, r, i, this.cursor === i))))
         .child(div().h(4).flex_none()))
       .when(this.help, (el) => el.child(this.helpView(t, INPUT + 4 + listH)))
-      .when(!this.help && o !== null, (el) => (o ? el.child(outputView(this, t, INPUT + 4 + listH, o)) : el))
-      .when(!this.help && !o, (el) => el.child(filterLine(this, t, rows.length)))
-      .child(rows.length
+      .when(!this.help && o !== null, (el) => (o === null ? el : el.child(outputView(this, t, INPUT + 4 + listH, o))))
+      .when(!this.help && o === null, (el) => el.child(filterLine(this, t, rows.length)))
+      .child(rows.length > 0
         ? div().id("scripts").relative().h(listH).flex_none().overflow_hidden().mt(4)
           .on_scroll_wheel((e, cx) => {
             this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, max));
