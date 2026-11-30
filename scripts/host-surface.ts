@@ -64,6 +64,37 @@ export const herdrCalls = (source: string, functions: ReadonlySet<string>): Set<
   return found;
 };
 
+/** Functions in the libraries that read the `herdr` namespace handed to them
+ *  (`readDevice(herdr)`): name → the functions they reach through that parameter. */
+export const forwarders = (files: string[], functions: ReadonlySet<string>): Map<string, Set<string>> => {
+  const index = new Map<string, Set<string>>();
+  for (const file of files) {
+    const source = code(readFileSync(file, "utf8"));
+    const heads = /(?:function\s+(\w+)\s*(?:<[^>]*>)?\s*\(\s*(\w+)|const\s+(\w+)\s*=\s*(?:<[^>]*>)?\s*\(\s*(\w+))/g;
+    for (const m of source.matchAll(heads)) {
+      const name = (m[1] ?? m[3])!;
+      const param = (m[2] ?? m[4])!;
+      const rest = source.slice(m.index);
+      const end = rest.search(/\n(?:export |function |const )/);
+      const body = end > 0 ? rest.slice(0, end) : rest;
+      const calls = herdrCalls(`import * as ${param} from "herdr";\n${body}`, functions);
+      if (calls.size > 0) index.set(name, new Set([...(index.get(name) ?? []), ...calls]));
+    }
+  }
+  return index;
+};
+
+/** What a file reaches by handing its `herdr` namespace to one of `index`'s functions. */
+export const forwardedCalls = (source: string, index: ReadonlyMap<string, Set<string>>): Set<string> => {
+  const found = new Set<string>();
+  for (const m of source.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*["']herdr["']/g)) {
+    for (const call of source.matchAll(new RegExp(`\\b(\\w+)\\(\\s*${m[1]}\\s*[,)]`, "g"))) {
+      for (const f of index.get(call[1]!) ?? []) found.add(f);
+    }
+  }
+  return found;
+};
+
 /** The names a file imports from a module specifier (value and type imports alike). */
 const importsFrom = (source: string, specifier: RegExp): { module: string; names: string[] }[] =>
   [...source.matchAll(new RegExp(`import\\s+(?:type\\s+)?\\{([^}]*)\\}\\s*from\\s*["'](${specifier.source})["']`, "g"))].map((m) => ({
@@ -77,16 +108,18 @@ export const libraryImports = (source: string): Set<string> =>
 
 /** The kit's services (`class X extends Context.Service`) and the `herdr`
  *  functions each one's Live layer calls (live.ts `XLive = Layer.succeed(X, …)`). */
-export const kitServices = (kitDir: string, functions: ReadonlySet<string>): Map<string, Set<string>> => {
+export const kitServices = (kitDir: string, functions: ReadonlySet<string>, index: ReadonlyMap<string, Set<string>> = new Map()): Map<string, Set<string>> => {
   const services = new Map<string, Set<string>>();
   for (const file of sources(kitDir)) {
     for (const m of readFileSync(file, "utf8").matchAll(/export class (\w+) extends Context\.Service/g)) services.set(m[1]!, new Set());
   }
-  const live = readFileSync(join(kitDir, "live.ts"), "utf8");
+  const live = code(readFileSync(join(kitDir, "live.ts"), "utf8"));
   const blocks = live.split(/\n(?=export const )/);
   for (const block of blocks) {
     const m = /^export const (\w+)Live = Layer\.succeed\((\w+)/.exec(block);
-    if (m && services.has(m[2]!)) services.set(m[2]!, herdrCalls(`import * as herdr from "herdr";\n${block}`, functions));
+    if (!m || !services.has(m[2]!)) continue;
+    const withNs = `import * as herdr from "herdr";\n${block}`;
+    services.set(m[2]!, new Set([...herdrCalls(withNs, functions), ...forwardedCalls(withNs, index)]));
   }
   return services;
 };
@@ -134,7 +167,7 @@ export interface Surface {
 export const code = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'\`\\])\/\/.*$/gm, "$1");
 
-const scan = (name: string, dir: string, functions: ReadonlySet<string>, services: ReadonlyMap<string, unknown>, self?: string): Unit => {
+const scan = (name: string, dir: string, functions: ReadonlySet<string>, services: ReadonlyMap<string, unknown>, index: ReadonlyMap<string, Set<string>>, self?: string): Unit => {
   const unit: Unit = { name, direct: new Set(), services: new Set(), libraries: new Set(), reaches: new Set() };
   // The kit offers every service; its Live layers are counted per service.
   if (self === "kit") for (const s of services.keys()) unit.services.add(s);
@@ -143,6 +176,7 @@ const scan = (name: string, dir: string, functions: ReadonlySet<string>, service
     // The kit's own live.ts is what its services are made of, counted per service.
     if (self === "kit" && file.endsWith("live.ts")) continue;
     for (const f of herdrCalls(source, functions)) unit.direct.add(f);
+    for (const f of forwardedCalls(source, index)) unit.direct.add(f);
     for (const s of kitUses(source, services)) unit.services.add(s);
     for (const lib of libraryImports(source)) if (lib !== "kit" && lib !== self) unit.libraries.add(lib);
   }
@@ -153,12 +187,13 @@ const scan = (name: string, dir: string, functions: ReadonlySet<string>, service
 export const surface = (root: string): Surface => {
   const functions = declared(readFileSync(join(root, "defaults/herdr.d.ts"), "utf8"));
   const known = new Set(functions);
-  const kit = kitServices(join(root, "defaults/lib/@fireflies/kit"), known);
   const libDir = join(root, "defaults/lib/@fireflies");
+  const index = forwarders(sources(libDir), known);
+  const kit = kitServices(join(libDir, "kit"), known, index);
   const modDir = join(root, "defaults/mods");
   const dirs = (dir: string) => readdirSync(dir).sort().filter((n) => statSync(join(dir, n)).isDirectory());
-  const libraries = dirs(libDir).map((n) => scan(n, join(libDir, n), known, kit, n));
-  const mods = dirs(modDir).map((n) => scan(n, join(modDir, n), known, kit));
+  const libraries = dirs(libDir).map((n) => scan(n, join(libDir, n), known, kit, index, n));
+  const mods = dirs(modDir).map((n) => scan(n, join(modDir, n), known, kit, index));
   const byName = new Map(libraries.map((l) => [l.name, l]));
   const reach = (unit: Unit, seen: Set<string>): Set<string> => {
     if (unit.reaches.size > 0 || seen.has(unit.name)) return unit.reaches;

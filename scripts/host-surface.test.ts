@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DOC, KINDS, code, declared, herdrCalls, kitUses, render, surface, withTable } from "./host-surface.ts";
+import { DOC, KINDS, code, declared, forwardedCalls, herdrCalls, kitUses, render, surface, withTable } from "./host-surface.ts";
 
 const root = join(import.meta.dir, "..");
 const dts = readFileSync(join(root, "defaults/herdr.d.ts"), "utf8");
@@ -36,6 +36,19 @@ describe("the host surface", () => {
     const source = code('// import { exec } from "herdr";\n/* import * as h from "herdr"; h.panes() */\nconst url = "https://example.org";');
     expect(herdrCalls(source, functions).size).toBe(0);
     expect(source).toContain("https://example.org");
+  });
+
+  test("the namespace handed to a library function counts what that function reads of it", () => {
+    const index = new Map([["readDevice", new Set(["device"])]]);
+    expect([...forwardedCalls('import * as herdr from "herdr";\nconst d = readDevice(herdr);', index)]).toEqual(["device"]);
+    expect(forwardedCalls('import * as herdr from "herdr";\nconst d = readDevice(other);', index).size).toBe(0);
+  });
+
+  test("the kit's Device service reaches herdr.device through readDevice", () => {
+    const s = surface(root);
+    const kit = s.libraries.find((l) => l.name === "kit")!;
+    expect(kit.services.has("Device")).toBe(true);
+    expect(kit.reaches.has("device")).toBe(true);
   });
 
   test("kit services: named ones, a Live layer's service, Live for all, toast for Notify", () => {
