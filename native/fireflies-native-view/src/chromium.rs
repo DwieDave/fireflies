@@ -122,6 +122,33 @@ pub fn defer(key: &str) -> bool {
     true
 }
 
+/// Has a throwaway helper process load the framework once, on a thread, so
+/// the app's own load (on the main thread, when Chromium starts) is quick.
+/// The first load of a framework file the system hasn't loaded before takes
+/// seconds (2.3 s measured for CEF 156 on an M-series Mac; later loads, in
+/// any process, 25 ms): its one-time checks of a new 330 MB binary. Once per
+/// run, when Chromium is there and not started.
+pub fn preload() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    if started() || !present() {
+        return;
+    }
+    let Some(p) = place() else { return };
+    let helper = if p.bundled { cef_layout::helper_exe(&p.frameworks, "") } else { match helper_source() { Some(h) => h, None => return } };
+    let lib = p.frameworks.join(FRAMEWORK).join(cef_layout::FRAMEWORK_BINARY);
+    ONCE.call_once(|| {
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new(&helper)
+                .arg(cef_layout::PRELOAD_SWITCH)
+                .arg(&lib)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
+    });
+}
+
 /// Starts Chromium `seconds` from now if nothing has (the app warms it when
 /// new web panes open in Chromium, so the first one opens at once).
 pub fn warm_after(seconds: f64) {

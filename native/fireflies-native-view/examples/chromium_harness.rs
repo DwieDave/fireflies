@@ -9,7 +9,9 @@
 //! as an app of its own (`open -n -W`), never started from a terminal that
 //! an agent runs in: the chrome-sandbox report has the commands.
 //!
-//! `--url <address>` (https://example.com), `--seconds <n>` (12),
+//! `--url <address>` (https://example.com), `--seconds <n>` (12, from the
+//! view), `--after <n>` (0: seconds before the view is made; the framework's
+//! preload runs from the start, as the app's does from its own),
 //! `--home <folder>` (Chromium's profile and log; a fresh one under /tmp).
 
 #[cfg(target_os = "macos")]
@@ -26,9 +28,10 @@ fn main() {
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let url = arg("--url").unwrap_or_else(|| "https://example.com".into());
     let seconds: f64 = arg("--seconds").and_then(|s| s.parse().ok()).unwrap_or(12.0);
+    let after: f64 = arg("--after").and_then(|s| s.parse().ok()).unwrap_or(0.0);
     let home = arg("--home").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("ff-chromium-harness-{}", std::process::id())));
     cef_install::set_home(home.clone());
-    println!("harness: {url} for {seconds} s, home {}", home.display());
+    println!("harness: {url} for {seconds} s after {after} s, home {}", home.display());
 
     let mtm = MainThreadMarker::new().expect("main thread");
     let app = NSApplication::sharedApplication(mtm);
@@ -53,6 +56,8 @@ fn main() {
     content.addSubview(&stand_in);
     window.orderFrontRegardless();
 
+    // As the app does when its mods start (src/native_view.rs).
+    fireflies_native_view::chromium::preload();
     let t0 = Instant::now();
     macos::set_event_sink(move |ev| println!("{:>8.1} ms  {} {}", t0.elapsed().as_secs_f64() * 1000.0, ev.name, ev.data));
     let ptr = Retained::as_ptr(&stand_in) as *mut std::ffi::c_void;
@@ -60,7 +65,7 @@ fn main() {
     let said = std::cell::Cell::new(false);
     let done = std::cell::Cell::new(false);
     let block = block2::RcBlock::new(move |_t: std::ptr::NonNull<NSTimer>| {
-        if done.get() {
+        if done.get() || t0.elapsed().as_secs_f64() < after {
             return;
         }
         if let Err(e) = macos::ensure("1:web", ptr, &props)
@@ -70,7 +75,7 @@ fn main() {
         }
         macos::painted("1:web", Rect { x: 0.0, y: 0.0, w, h });
         macos::frame_end(ptr, &|_| true, &|_| true, false, &|_| (Vec::new(), false));
-        if t0.elapsed().as_secs_f64() >= seconds {
+        if t0.elapsed().as_secs_f64() >= after + seconds {
             done.set(true);
             println!("chromium: {}", serde_json::to_string_pretty(&macos::debug()["chromium"]).unwrap_or_default());
             macos::dispose("1:web");

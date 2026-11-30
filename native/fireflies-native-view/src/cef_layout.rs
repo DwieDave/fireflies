@@ -39,6 +39,8 @@ pub const SEATBELT_CLIENT: &str = "--seatbelt-client=";
 
 /// The installers' mode of the helper executable (never a Chromium switch).
 pub const BUNDLE_SWITCH: &str = "--fireflies-bundle";
+/// The helper's mode that loads the framework once and quits (crate::chromium::preload).
+pub const PRELOAD_SWITCH: &str = "--fireflies-preload";
 
 /// The `.app` an executable at `…/X.app/Contents/MacOS/<exe>` belongs to.
 pub fn app_bundle_of(exe: &Path) -> Option<PathBuf> {
