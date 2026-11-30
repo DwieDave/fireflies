@@ -88,6 +88,8 @@ export interface GhHost {
   listKeys: string[];
   /** The input that has the keyboard. */
   focusedInput: StandInput | null;
+  /** Every refusal of a cx used after its call returned (the engine throws; a run's failure would only show as a note). */
+  readonly refused: string[];
   /** The view draws now (`drawing`): an input made now throws. */
   rendering: boolean;
   /** A virtual list's item renderer runs now: a handler or cx.notify() throws. */
@@ -138,7 +140,7 @@ export function standIn(options: StandInOptions = {}) {
   const notify = notifyTest();
   const h: GhHost = {
     shared: {}, props: null, panes: [], spaces: [], focused: null, zoom: 1, platform: "linux", appHome: options.appHome ?? "/tmp/herdr-test",
-    reply: () => NONE, queue: [], files: new Map(), execs: [], commands: [], writes: [], opened: [], closed: [], stores: new Map(),
+    reply: () => NONE, queue: [], files: new Map(), execs: [], commands: [], writes: [], opened: [], closed: [], stores: new Map(), refused: [],
     overlayN: 0, clipboard: "", urls: [], drawn: [], listKeys: [], focusedInput: null, rendering: false, inRenderer: false, notes: notify.posted,
   };
   const theme: any = new Proxy({}, { get: (_t, k) => (String(k).startsWith("ansi") ? "#808080" : "#c0c0c0") });
@@ -175,7 +177,13 @@ export function standIn(options: StandInOptions = {}) {
   /** A context: `gen` null for init's (good for as long as the copy lives), else a handler call's (refused once it returned). */
   const makeCx = (gen: number | null): any => {
     const check = (what: string) => {
-      if (gen !== null && gen !== live) throw new Error(`cx is no longer valid (${what}): it was captured during an earlier call and used later`);
+      if (gen === null || gen === live) return;
+
+      const said = `cx is no longer valid (${what}): it was captured during an earlier call and used later`;
+
+      h.refused.push(said);
+
+      throw new Error(said);
     };
 
     return {
@@ -431,7 +439,7 @@ export function standIn(options: StandInOptions = {}) {
   /** A copy's close, to its end (the app's promise, at the edge). */
   const closing = (view: { close(): Promise<void> }): Effect.Effect<void, Error> => Effect.tryPromise({ try: () => view.close(), catch: (e) => new Error(String(e)) });
 
-  return { h, theme, el, cx, call, drawing, forget, now: () => now, advance, until, flush, services, run, closing, tabHost, settled };
+  return { h, theme, el, cx, call, drawing, forget, later, now: () => now, advance, until, flush, services, run, closing, tabHost, settled };
 }
 
 /** What `drawn` gave `child` as text. */

@@ -760,9 +760,11 @@ the forms' reads and sends (pr-form-reads.ts, dispatch-form-reads.ts,
 `FormSpec.send` an effect), the Projects edits and every gh action
 (`Host.act`) are runs on it, ended by `close`. The cache write runs on the
 mod's runtime so a close still waits for it. The tests run the window's
-effects through one shared stand-in, scripts/github-host.ts (`runOn`: redrawn
-through the test's cx, its sleeps on that cx's timers). What a read of it
-showed, and what closed each:
+effects through one shared stand-in, scripts/github-host.ts (`standIn`: the
+herdr and gpui stand-ins, the kit's services given with `useServices`, the
+view's context on a clock the test moves; `tabHost` for a tab made on its
+own; `until`, `flush`, `advance` and `settled` are effects a test returns
+through `run`). What a read of it showed, and what closed each:
 
 | weakness | where | now |
 |---|---|---|
@@ -780,9 +782,8 @@ showed, and what closed each:
 | A pane's slot from `Date.now` and `Math.random` | place.ts | `randomId` on the runtime's Clock and Random (as git's) |
 | Kept state compared and written as JSON text | lastview.ts, place.ts | Schema equivalence and encode |
 | Its own copy of "the folder for a window opened without one" | main.ts | the kit's `hereOf` |
-
-Left for later: the github tests (scripts/github*.test.ts) still drive the
-window with their own async herdr stand-ins; github-host.ts is where they go.
+| The new pull request's push toggle was added only when GitHub's answer came after the clone's branches: with git second, the form offered no push for a branch GitHub didn't have | pr-form-reads.ts readLocal, prForm.ts syncPush | both answers sync the toggle; one already shown keeps its value (github-forms.test.ts, both orders) |
+| Eight test files each carried their own herdr, gpui and cx copies, async exec stand-ins, `setTimeout` / `setImmediate` waits and promise queues; an exec stand-in that answered at once let a key finish a whole gh write before it returned | scripts/github-*.test.ts | github-host.ts (2026-11-30): one stand-in, the kit's services, an exec that answers on a later turn as the app's does, the test's clock; no async, await or promise in a test |
 
 **Wave 1: notifications, done (2026-11-23).** The whole mod in the Effect
 pass (`effect_sources` names `defaults/mods/notifications`): its findings
