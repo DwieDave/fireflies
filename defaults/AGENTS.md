@@ -420,6 +420,24 @@ window waits for the port (kubectl's own words when it fails), then connects;
 a pod that's gone is said, with the Kubernetes window offered to pick it
 again; a port another program holds is said, with another local port offered.
 The keychain is macOS's; elsewhere a typed password is asked each time.
+On a phone (the iOS app, `"forms": ["desktop", "phone"]`) the same window is a
+sheet for a finger (phone.ts): the head names the shown table (or query, or
+connection) over the connection, its state and its k8s forward; the chips
+are the panels (connections, tables, rows, query, structure, log), a
+panel's tabs chips under them (tables / views / schemas / databases,
+columns / indexes / keys / value). The rows are cards, a column per line,
+the filter (`where … ✕`), `+ filter` and `sort ▾` as chips over them, the
+pager after them; a tap opens the row as a form, a tap on a value changes it
+(a sheet: the value, NULL, keep), staged until save in the bar (the review
+first, as on the desktop). The WHERE line and run (rows), or the query's
+editor with run and run all (query), sit in the bar; + connection and the
+find in theirs. A hold on a row or a value opens the desktop's own menu for
+it at the foot (a pinned connection's adds move up and down); ⋯ the
+window's (read again, the connection's menu, the server's databases,
+history, new query tab, save, discard, the tab's menu). The ask, the
+password, a rename, the review, the port-forward's ask and the connection
+and export forms are sheets at the foot. Turned sideways, the rows are the
+desktop's grid. Every key's place is phone-acts.ts.
 
 **Window mods in panes.** Git, GitHub, the script runner, the processes deck and Databases open as
 their floating window or as a normal pane that stays beside terminals and
