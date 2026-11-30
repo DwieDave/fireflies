@@ -137,7 +137,7 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
   const v = ed.vim;
   const rendered = d?.view === "rendered" ? d.rendered : null;
 
-  if (!d || !rendered || v.mode !== "normal" || v.keys.length || v.ex !== null || v.pendingLeader !== null || v.replaying) return false;
+  if (d === null || rendered === null || v.mode !== "normal" || v.keys.length > 0 || v.ex !== null || v.pendingLeader !== null || v.replaying) return false;
 
   const text = d.editor.value();
   const line = rendered.range.to;
@@ -185,7 +185,7 @@ export function vimDoc(ed: EditorPane, cx: Context): VimDoc {
 /** What vim decided: one undoable edit for all its edits, the caret,
  *  selections, the mode's caret shape, the clipboard, commands. */
 export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx: Context): void {
-  if (r.edits?.length) {
+  if (r.edits?.length !== undefined && r.edits?.length > 0) {
     const after = applyEdits(doc.text, r.edits);
     const d = editBetween(doc.text, after);
 
@@ -252,13 +252,13 @@ function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string |
       return true;
     case "save-quit":
       void save(ed, cx).then(() => {
-        if (!edited().length) closeHere(false);
+        if (edited().length === 0) closeHere(false);
         else ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")}`, true);
       });
 
       return true;
     case "quit":
-      if (edited().length) {
+      if (edited().length > 0) {
         ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")} (:q! discards them)`, true);
 
         return true;
@@ -490,7 +490,7 @@ export async function referencesNow(ed: EditorPane, cx: Context): Promise<void> 
 
   const count = isList(answer) ? answer.length : 0;
 
-  if (!count) {
+  if (count === 0) {
     ed.say("no references");
     cx.notify();
 
@@ -530,7 +530,7 @@ export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
   try {
     const edits = await lspRequest(id, "textDocument/formatting", { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } });
 
-    if (isTextEdits(edits) && edits.length) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+    if (isTextEdits(edits) && edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
 
     ed.say("formatted");
   } catch (cause) {

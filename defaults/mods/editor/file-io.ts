@@ -220,7 +220,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     if (hand !== null) {
       d.editor.set_cursor(hand.caret.line, hand.caret.col);
 
-      if (hand.top) d.editor.scroll_to_line(hand.top);
+      if (hand.top !== 0) d.editor.scroll_to_line(hand.top);
     }
 
     noteUnsaved(ed);

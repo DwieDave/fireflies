@@ -378,7 +378,7 @@ function endsList(v: Rendered, c: Pos): boolean {
   const line = Str.split(v.piece, "\n")[c.line] ?? "";
   const lead = leadOf(line);
 
-  if (!lead || c.col < lead || Str.trim(Str.slice(lead)(line)) !== "" || c.line !== v.range.to - v.range.from) return false;
+  if (lead === 0 || c.col < lead || Str.trim(Str.slice(lead)(line)) !== "" || c.line !== v.range.to - v.range.from) return false;
 
   const next = v.lines()[v.range.to + 1];
 

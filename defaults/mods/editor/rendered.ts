@@ -266,7 +266,7 @@ export class Rendered {
   askImages(cx: Context | null | undefined): void {
     const srcs = Arr.flatMap(this.all, (u) => (u.kind === "image" ? Arr.map(u.images, (im) => im.src) : []));
 
-    if (srcs.length && (cx !== null && cx !== undefined)) this.host.loadImages?.(srcs, cx);
+    if (srcs.length > 0 && (cx !== null && cx !== undefined)) this.host.loadImages?.(srcs, cx);
   }
 
   /** The units drawn (every one outside the lit lines), and the lit lines' kind as they are now. */
@@ -572,7 +572,7 @@ export class Rendered {
   /** Whether the lit block offers the kinds: an empty one made here (enter, a +), or an empty
    *  document; not a blank line vim's j passes over (the layout stays still there). */
   offersKinds(): boolean {
-    return this.unit.kind === "blank" && (this.made === this.range.from || !this.all.length);
+    return this.unit.kind === "blank" && (this.made === this.range.from || this.all.length === 0);
   }
 
   localSel(): Sel {
@@ -637,7 +637,7 @@ export class Rendered {
 
       const gap = prev === null ? 0 : prev.kind === "item" && u.kind === "item" ? TIGHT : GAP;
 
-      out.push({ u, lit: isLit, key: n ? `${base}-${n}` : base, gap });
+      out.push({ u, lit: isLit, key: n !== 0 ? `${base}-${n}` : base, gap });
       prev = u;
     };
 

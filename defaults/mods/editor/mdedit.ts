@@ -126,7 +126,7 @@ function edits(text: string, s: Sel, change: (line: string, l: number) => LineEd
     done.set(l, c);
   }
 
-  if (!done.size) return null;
+  if (done.size === 0) return null;
 
   const move = (p: Pos): Pos => {
     const c = done.get(p.line);
@@ -185,7 +185,7 @@ function setLevels(text: string, s: Sel, want: (l: number, lines: readonly strin
     const indent = h !== null ? (h[1] ?? "") : (/^\s*/.exec(line)?.[0] ?? "");
     const startOld = h !== null ? h[0].length : indent.length;
     const body = (h !== null ? Str.replace(/[ \t]+#+[ \t]*$/, "")(Str.slice(startOld)(line)) : Str.slice(startOld)(line));
-    const prefix = n ? `${indent}${Str.repeat(n)("#")} ` : indent;
+    const prefix = n !== 0 ? `${indent}${Str.repeat(n)("#")} ` : indent;
     lines[l] = prefix + body;
 
     if (setext) drop.push(l + 1);
@@ -311,7 +311,7 @@ function tick(text: string, s: Sel): Done | null {
   const { out, at } = texted(text, s);
   const tasks = Arr.filter(out, (l) => TASK.test(at(l)));
 
-  if (!tasks.length) return null;
+  if (tasks.length === 0) return null;
 
   const check = Arr.some(tasks, (l) => TASK.exec(at(l))?.[4] === " ");
 
@@ -503,7 +503,7 @@ export function active(text: string, sel: Sel): Set<string> {
 
   const lv = headingLevel(lines, l);
 
-  if (lv) on.add(`heading-${lv}`);
+  if (lv !== 0) on.add(`heading-${lv}`);
   const t = TASK.exec(line);
 
   if (t !== null) {

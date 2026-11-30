@@ -191,7 +191,7 @@ function findHint(t: Theme, k: string, what: string): Element {
 
 /** The find (or go to line) row: its field, the count, case, previous / next, its keys. */
 function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element {
-  const count = ed.find.count ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : ed.findInput?.value() ? "none" : "";
+  const count = ed.find.count !== 0 ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : ed.findInput?.value() ? "none" : "";
   const input = line ? ed.lineInput : ed.findInput;
 
   return (
@@ -220,7 +220,7 @@ function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element
           .child(
             div()
               .flex_none()
-              .text_color(ed.find.count ? t.foreground : t.dim)
+              .text_color(ed.find.count !== 0 ? t.foreground : t.dim)
               .child(count),
           )
           .child(

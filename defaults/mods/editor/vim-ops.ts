@@ -144,12 +144,12 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
         const line = b.line(l);
 
         if (op === ">") {
-          if (line.length) b.replace({ line: l, col: 0 }, { line: l, col: 0 }, Str.repeat(vim.shiftCount)(unit));
+          if (line.length > 0) b.replace({ line: l, col: 0 }, { line: l, col: 0 }, Str.repeat(vim.shiftCount)(unit));
         } else {
           const n = Math.min((line.match(/^ */)?.[0] ?? "").length, unit.length * vim.shiftCount);
           const tabs = Str.startsWith("\t")(line) ? 1 : 0;
 
-          if (n || tabs) b.replace({ line: l, col: 0 }, { line: l, col: n || tabs }, "");
+          if (n !== 0 || tabs !== 0) b.replace({ line: l, col: 0 }, { line: l, col: n || tabs }, "");
         }
       }
 
@@ -214,7 +214,7 @@ export function put(b: Buffer, vim: Vim, reg: string | null, after: boolean, cou
       b.cursor = b.firstNonBlank(b.cursor.line);
     }
   } else {
-    const at = after && b.len(b.cursor.line) ? { line: b.cursor.line, col: b.cursor.col + 1 } : b.cursor;
+    const at = after && b.len(b.cursor.line) !== 0 ? { line: b.cursor.line, col: b.cursor.col + 1 } : b.cursor;
     const end = b.replace(at, at, text);
 
     b.cursor = Str.includes("\n")(text) ? at : b.clamp({ line: end.line, col: end.col - 1 });
@@ -227,7 +227,7 @@ export function repeat(vim: Vim, out: FeedResult, count: number | null): Outcome
 
   if (last === null) return false;
 
-  const keys: Key[] = count ? stripCount(last.keys, count) : [...last.keys];
+  const keys: Key[] = (count !== null && count !== 0) ? stripCount(last.keys, count) : [...last.keys];
 
   out.replay = { keys: last.inserted === null ? keys : [...keys, { insert: last.inserted }, "<esc>"], times: 1, repeat: true };
 

@@ -77,7 +77,7 @@ export function closeOthers(ed: EditorPane, cx: Context, d: Doc = ed.shown()): v
 
   if (ed.cur !== d) select(ed, d, cx);
 
-  if (kept.length) ed.say(`${kept.length} kept: unsaved changes (${Arr.join(Arr.map(kept, (x) => basename(x.path)), ", ")})`);
+  if (kept.length > 0) ed.say(`${kept.length} kept: unsaved changes (${Arr.join(Arr.map(kept, (x) => basename(x.path)), ", ")})`);
 }
 
 export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {

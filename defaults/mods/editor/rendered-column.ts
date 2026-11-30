@@ -204,7 +204,7 @@ export function columnView(v: Rendered, o: ViewOptions): Element {
   const lastUnit = rows.at(-1)?.u ?? null;
   const empty = o.empty;
   // "add a block" under the last block (not under an empty one that offers its kinds already).
-  const adds = !(lastUnit?.kind === "blank" && v.offersKinds()) && (!shown.length || shown.at(-1) === rows.length - 1);
+  const adds = !(lastUnit?.kind === "blank" && v.offersKinds()) && (shown.length === 0 || shown.at(-1) === rows.length - 1);
 
   return div()
     .id("editor-rendered")
@@ -273,7 +273,7 @@ export function measureBlock(v: Rendered, cx: Context): void {
   if (b.height > 4) v.rowH = b.height / z;
 
   const a0 = v.block.bounds({ line: 0, col: 0 });
-  const a1 = first.length ? v.block.bounds({ line: 0, col: 1 }) : null;
+  const a1 = first.length > 0 ? v.block.bounds({ line: 0, col: 1 }) : null;
 
   if (a0 !== null && a1 !== null && a1.y === a0.y && a1.x > a0.x) v.cw = (a1.x - a0.x) / z;
 

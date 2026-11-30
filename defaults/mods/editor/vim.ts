@@ -652,7 +652,7 @@ export function play(vim: Vim, keys: readonly Key[], doc: Doc, times = 1): Playe
 
         absorb(res, r);
 
-        if (r.edits?.length) text = applyEdits(text, r.edits);
+        if (r.edits?.length !== undefined && r.edits?.length > 0) text = applyEdits(text, r.edits);
 
         if (r.cursor !== undefined) cursor = r.cursor;
 
@@ -661,7 +661,7 @@ export function play(vim: Vim, keys: readonly Key[], doc: Doc, times = 1): Playe
 
           absorb(res, nested);
 
-          if (nested.edits.length) text = applyEdits(text, nested.edits);
+          if (nested.edits.length > 0) text = applyEdits(text, nested.edits);
 
           cursor = nested.cursor;
         }
@@ -679,9 +679,9 @@ export function play(vim: Vim, keys: readonly Key[], doc: Doc, times = 1): Playe
 }
 
 function absorb(res: Played, r: Pick<FeedResult, "edits" | "commands" | "selections" | "clipboard" | "message">): void {
-  if (r.edits?.length) res.edits.push(...r.edits);
+  if (r.edits?.length !== undefined && r.edits?.length > 0) res.edits.push(...r.edits);
 
-  if (r.commands.length) res.commands.push(...r.commands);
+  if (r.commands.length > 0) res.commands.push(...r.commands);
 
   if (r.selections !== undefined) res.selections = r.selections;
 

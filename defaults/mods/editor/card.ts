@@ -101,7 +101,7 @@ export function cardState(ed: EditorPane, cx: Context): void {
 
     if (!coming) card.pending = false;
 
-    if (!coming && !card.keyboard && !card.problems.length) ed.card = null;
+    if (!coming && !card.keyboard && card.problems.length === 0) ed.card = null;
 
     return;
   }
@@ -139,7 +139,7 @@ export function ask(ed: EditorPane, card: Card, cx: Context): void {
     const answer: HoverAnswer | null = error === null ? { parts: hoverParts(hover?.contents), more: hover?.canIncreaseVerbosityLevel === true } : null;
 
     // Something to say: kept for the place, and into the card open there.
-    if (answer?.parts.length) {
+    if (answer?.parts.length !== undefined && answer?.parts.length > 0) {
       ed.hovers.set(key, answer);
 
       const open = ed.card;
@@ -172,8 +172,8 @@ export function ask(ed: EditorPane, card: Card, cx: Context): void {
 
     card.pending = false;
 
-    if (card.keyboard && !card.problems.length) card.note = { text: `${serverName(ed.server) ?? "The language server"} didn't answer${error ? `: ${error}` : "."}`, fix: null };
-    else if (!card.problems.length) ed.card = null;
+    if (card.keyboard && card.problems.length === 0) card.note = { text: `${serverName(ed.server) ?? "The language server"} didn't answer${error ? `: ${error}` : "."}`, fix: null };
+    else if (card.problems.length === 0) ed.card = null;
 
     cx.notify();
   });
@@ -207,7 +207,7 @@ export function answered(ed: EditorPane, card: Card, answer: HoverAnswer, cx: Co
   card.link = null;
 
   // Nothing here: asked for, the card says so; passing over, it goes.
-  if (!card.parts.length && !card.problems.length) {
+  if (card.parts.length === 0 && card.problems.length === 0) {
     if (card.keyboard) card.note = serverNoteOf(ed, true);
     else if (ed.card === card) ed.card = null;
   }
@@ -303,7 +303,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   // A card asked for with the keyboard: tab / shift-tab ring its links, enter follows the ringed one.
   const links = c.links;
 
-  if (c.keyboard && links.length && k === "tab" && !m.platform && !m.control && !m.alt) {
+  if (c.keyboard && links.length > 0 && k === "tab" && !m.platform && !m.control && !m.alt) {
     const n = links.length;
 
     c.link = c.link === null ? (m.shift ? n - 1 : 0) : (c.link + (m.shift ? n - 1 : 1)) % n;
@@ -323,7 +323,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const page = Math.max(40, Math.round((c.viewH ?? 200) * 0.6));
   const scroll = m.control && !m.platform && !m.alt && (k === "d" || k === "u") ? (k === "d" ? page : -page) : plain && (k === "pagedown" || k === "pageup") ? (k === "pagedown" ? page : -page) : 0;
 
-  if (scroll && cardOverflows(ed)) {
+  if (scroll !== 0 && cardOverflows(ed)) {
     c.scroll = Math.max(0, Math.min((c.contentH ?? 0) - (c.viewH ?? 0), c.scroll + scroll));
     cx.notify();
 

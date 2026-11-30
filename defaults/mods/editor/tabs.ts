@@ -64,7 +64,7 @@ export function restoreTabs(kept: KeptTabsNote | null | undefined, path: string 
   // The paths one by one: a name that isn't a file's is left out.
   const list = Arr.filter((kept?.paths ?? []), (p): p is string => isString(p) && p !== "");
 
-  if (!list.length) return { paths: [first], active: 0 };
+  if (list.length === 0) return { paths: [first], active: 0 };
 
   const unique = [...new Set(list)];
   const shown = kept?.active;
@@ -126,7 +126,7 @@ export function tabLabels(paths: readonly string[]): TabLabel[] {
     const name = names[i] ?? "untitled";
     const same = Arr.filter(paths, (_q, j) => j !== i && names[j] === name);
 
-    if (!same.length) return { name, hint: null };
+    if (same.length === 0) return { name, hint: null };
 
     // The shortest tail of the folder that no twin shares.
     const parts = Arr.filter(Str.split(dirname(p), "/"), Boolean);
@@ -178,7 +178,7 @@ export interface Visible {
 export function visibleTabs(widths: readonly number[], active: number, room: number): Visible {
   const n = widths.length;
 
-  if (!n) return { from: 0, to: 0, before: 0, after: 0 };
+  if (n === 0) return { from: 0, to: 0, before: 0, after: 0 };
 
   const total = widths.reduce((a, b) => a + b, 0);
 

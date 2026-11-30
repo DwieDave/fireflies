@@ -36,7 +36,7 @@ export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
   const d = ed.cur;
   const path = d?.look === true ? d.path : null;
 
-  if (path === ed.viewerProps.path && !Object.keys(change).length) return;
+  if (path === ed.viewerProps.path && Object.keys(change).length === 0) return;
 
   ed.viewerProps = { ...ed.viewerProps, path, on: ed.on, ...change };
   ed.viewer?.set_props(viewerPropsOf(ed.viewerProps));

@@ -303,7 +303,7 @@ export function drawerView(ed: EditorPane, t: Theme): Element {
   const sevColor = severityColors(t);
   const at = ed.editor.cursor();
   const s = ed.server;
-  const empty = !ed.problems.length;
+  const empty = ed.problems.length === 0;
   const none = s?.status === "ready" ? "No problems." : s?.status === "exited" ? s.note : s?.status === "starting" ? "The language server is starting…" : "No language server for this file.";
 
   return v_flex()

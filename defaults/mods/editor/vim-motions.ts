@@ -179,7 +179,7 @@ function paragraph(b: Buffer, p: Pos, dir: number, count: number): Pos {
     l = Math.max(0, Math.min(b.last, l + dir));
   }
 
-  return { line: l, col: dir > 0 && l === b.last && b.len(l) ? b.len(l) - 1 : 0 };
+  return { line: l, col: dir > 0 && l === b.last && b.len(l) !== 0 ? b.len(l) - 1 : 0 };
 }
 
 function findChar(b: Buffer, p: Pos, kind: FindKind, ch: string, count: number): Pos | null {

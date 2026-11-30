@@ -276,7 +276,7 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
 
 /** The card's box, placed at `place`: its content scrolled inside, its foot; the pointer leaving a pointer's card closes it. */
 function cardBox(ed: EditorPane, t: Theme, c: Card, place: CardPlace, content: Element, foot: Element): Element {
-  const waiting = c.pending && !c.problems.length;
+  const waiting = c.pending && c.problems.length === 0;
 
   return v_flex()
     .id("editor-card")

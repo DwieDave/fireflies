@@ -21,7 +21,7 @@ export function exKey(vim: Vim, ex: string, key: Key, doc: Doc, out: FeedResult)
   }
 
   if (key === "<bs>") {
-    vim.ex = !ex.length || ex === "/" || ex === "?" ? null : Str.slice(0, -1)(ex);
+    vim.ex = ex.length === 0 || ex === "/" || ex === "?" ? null : Str.slice(0, -1)(ex);
     out.ex = vim.ex;
 
     return out;
@@ -397,7 +397,7 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
 
       if (pat !== "") vim.search = { pattern: pat, back: false };
 
-      if (!count) {
+      if (count === 0) {
         out.message = `pattern not found: ${pat}`;
 
         return out;

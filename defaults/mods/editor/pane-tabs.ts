@@ -242,12 +242,12 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
   if (path === "") return;
 
   // A scratchpad's pane is the note's own: other files open in an editor beside it.
-  if (ed.docs.length && Arr.every(ed.docs, (d) => d.scratch) && !isNote(path, appHome())) {
+  if (ed.docs.length > 0 && Arr.every(ed.docs, (d) => d.scratch) && !isNote(path, appHome())) {
     const me = ownPane(ed);
 
     const where = whereArgs(me?.pane, null);
 
-    run("editor.open", line ? { path, line, col: col ?? 1, ...where } : { path, ...where });
+    run("editor.open", (line !== null && line !== 0) ? { path, line, col: col ?? 1, ...where } : { path, ...where });
 
     return;
   }
@@ -495,7 +495,7 @@ export function focusedHere(ed: EditorPane): boolean {
 
 /** The tabs as kept for a restart (localStorage). */
 export function keepTabs(ed: EditorPane): void {
-  if (!ed.docs.length) return;
+  if (ed.docs.length === 0) return;
 
   try {
     localStorage.setItem("tabs", JSON.stringify(keptTabs(Arr.map(ed.docs, (d) => d.path), ed.docs.indexOf(ed.shown()))));

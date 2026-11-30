@@ -305,7 +305,7 @@ function paraFrom(ls: readonly string[], i: number): Unit {
     j++;
   }
 
-  return setext ? { kind: "heading", from: i, to: j, level: setext } : { kind: "para", from: i, to: j };
+  return setext !== 0 ? { kind: "heading", from: i, to: j, level: setext } : { kind: "para", from: i, to: j };
 }
 
 /** The unit holding `line` (index), or -1 when it's a blank line between them. */

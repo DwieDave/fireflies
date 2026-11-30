@@ -143,7 +143,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   // The props' line goes to the props' file (editor.open opened this pane on it).
   let go: Go | null = null;
 
-  if (pr.line) {
+  if (pr.line !== undefined && pr.line !== 0) {
     ed.cur = ed.docs.find((x) => x.path === pr.path) ?? first;
     go = { line: pr.line, col: pr.col ?? 1 };
   }

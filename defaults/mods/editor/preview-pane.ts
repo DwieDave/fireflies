@@ -120,7 +120,7 @@ export function imagePasteKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean
   const m = e.modifiers;
   const mac = appWindow().platform === "macos";
   const cmdV = e.key === "v" && (mac ? m.platform && !m.control : m.control && !m.platform) && !m.alt && !m.shift;
-  const vimP = ed.vimOn() && ed.vim.mode === "normal" && !ed.vim.keys.length && ed.vim.pendingLeader === null && ed.vim.ex === null && (e.key === "p" || e.key_char === "P") && !m.platform && !m.control && !m.alt && !ed.imagePassP;
+  const vimP = ed.vimOn() && ed.vim.mode === "normal" && ed.vim.keys.length === 0 && ed.vim.pendingLeader === null && ed.vim.ex === null && (e.key === "p" || e.key_char === "P") && !m.platform && !m.control && !m.alt && !ed.imagePassP;
 
   if (!cmdV && !vimP) return false;
 
@@ -356,7 +356,7 @@ export function previewKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
   const doc = ed.preview;
   const page = Math.max(80, doc.viewH / 2);
 
-  if (ed.leaderAt && Date.now() - ed.leaderAt < 1500) {
+  if (ed.leaderAt !== 0 && Date.now() - ed.leaderAt < 1500) {
     const seq = ed.leaderKeys + k;
 
     if (seq === "m") {

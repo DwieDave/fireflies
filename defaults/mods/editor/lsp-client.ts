@@ -86,7 +86,7 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
 
   const candidates = serverCandidates(d.lang, d.opts);
 
-  if (!candidates.length) {
+  if (candidates.length === 0) {
     d.server = { status: "none", why: d.opts.server === false ? "off" : "unknown" };
     cx.notify();
 
@@ -243,7 +243,7 @@ export function listen(ed: EditorPane, id: number, cx: Context): void {
         return;
       }
 
-      if (!ed.listening.has(id) || !on().length) {
+      if (!ed.listening.has(id) || on().length === 0) {
         ed.listening.delete(id);
 
         return;

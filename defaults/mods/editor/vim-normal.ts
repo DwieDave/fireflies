@@ -122,7 +122,7 @@ function insertCommand(vim: Vim, b: Buffer, p: Pos, key: string): Outcome | null
     case "I":
       b.cursor = b.firstNonBlank(p.line);
 
-      if (b.len(p.line) && Str.trim(b.line(p.line)) === "") b.cursor = { line: p.line, col: b.len(p.line) };
+      if (b.len(p.line) !== 0 && Str.trim(b.line(p.line)) === "") b.cursor = { line: p.line, col: b.len(p.line) };
 
       enterInsert(vim, b);
 
@@ -164,7 +164,7 @@ function changeCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Po
   switch (key) {
     case "x":
     case "<del>": {
-      if (!b.len(p.line)) return false;
+      if (b.len(p.line) === 0) return false;
 
       const e = Math.min(b.len(p.line), p.col + n);
 
@@ -174,7 +174,7 @@ function changeCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Po
     }
 
     case "X": {
-      if (!p.col) return false;
+      if (p.col === 0) return false;
 
       applyOperator(b, vim, "d", { start: { line: p.line, col: Math.max(0, p.col - n) }, end: p }, cmd.reg, out);
 
