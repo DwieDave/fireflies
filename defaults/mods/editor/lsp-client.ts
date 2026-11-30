@@ -3,10 +3,10 @@
 // it (requests, go to definition).
 
 import type { EnvNote, ServerCandidate, ServerCaps } from "./logic.ts";
-import type { EnvCache, EnvVars, KeptEnv, ProjectEnv } from "@fireflies/envrc";
+import type { EnvVars, ProjectEnv } from "@fireflies/envrc";
 import type EditorPane from "./main.ts";
 import { editorPaths, filesOf } from "@fireflies/editor-route";
-import { cacheName, keptEnv, keptEnvText, lookupIn, projectEnvIn, wrap } from "@fireflies/envrc";
+import { cacheName, keptEnvsIn, lookupIn, projectEnvIn, wrap } from "@fireflies/envrc";
 import type { Guard } from "./guard.ts";
 import { isString, object, oneOf } from "./guard.ts";
 import { isJsonObject, isList } from "./guards.ts";
@@ -15,7 +15,7 @@ import type { Problem, ProgressParams } from "./lsp-replies.ts";
 import { busy, diagnostics, firstLocation, isLocations, isLspDiagnostic, isProgressParams, isPublishedDiagnostics, lineNotes, progressWord } from "./lsp-replies.ts";
 import type { EditorState as EditorStateT } from "gpui-base";
 import type { Context } from "gpui-kit";
-import { appHome, panes, readTextFile, shared, theme, writeTextFile } from "herdr";
+import { appHome, panes, shared, theme } from "herdr";
 import type { Doc, LspExtra } from "./pane-kit.ts";
 import { MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
 import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
@@ -38,17 +38,8 @@ export const SERVER_IDLE = 15 * 60;
 // The project environments kept on disk (envrc.ts): a second app start runs no nix.
 export const envFile = (dir: string): string => `${appHome()}/cache/editor/${cacheName(dir)}`;
 
-export const envCache: EnvCache = {
-  async read(dir: string): Promise<KeptEnv | null> {
-    return keptEnv(await readTextFile(envFile(dir)), dir);
-  },
-  async write(dir: string, value: KeptEnv): Promise<void> {
-    const path = envFile(dir);
-    const was = await readTextFile(path).catch(() => null);
-
-    await writeTextFile(path, keptEnvText(dir, value), was).catch(() => null);
-  },
-};
+/** Those kept environments, on the kit's Files (a failed read loads with direnv, a failed write costs the next start a load). */
+export const envCache = keptEnvsIn(envFile);
 
 /** `$/exit`'s params: the server's last lines. */
 export const isExitParams = object({}, { stderr: oneOf(isList) });

@@ -235,8 +235,8 @@ export function keepMine(ed: EditorPane, _cx: Context | null): void {
     Effect.andThen(Effect.sync(() => {
       // A scratchpad writes yours over theirs by itself.
       if (d.scratch) {
-        ed.timerCx = ed.acx;
-        d.autosave?.touch();
+        if (d.autosave !== null) ed.fx?.run(d.autosave.touch);
+
         ed.say("yours is kept: written in a moment");
       } else ed.say("yours is kept: cmd-s writes it over theirs");
     })),

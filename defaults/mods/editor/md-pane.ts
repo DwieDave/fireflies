@@ -14,14 +14,16 @@ import { h_flex, v_flex } from "gpui-base";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
-import { readTextFile, settings, theme, writeTextFile } from "herdr";
+import { settings, theme } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { dither, errorText, GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
+import { dither, GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
 import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Files } from "@fireflies/kit";
+import type { FileError, StaleFile } from "@fireflies/kit";
 import { nowMs } from "./fx.ts";
 
 /** A Markdown command's entry in the list: [title, its letter after cmd-., what it writes]. */
@@ -202,19 +204,22 @@ export function tickRendered(ed: EditorPane, line: number, cx: Context): void {
 }
 
 /** A scratchpad's write: only over what was read (another pane on the same note
- *  may have written it); a note changed elsewhere asks as a file does. */
-export async function autosaveWrite(ed: EditorPane, d: Doc): Promise<void> {
+ *  may have written it); a note changed elsewhere asks as a file does. A write that
+ *  fails fails the save (its state says "not saved"; the next change tries again). */
+export const autosaveWrite = (ed: EditorPane, d: Doc): Effect.Effect<void, FileError | StaleFile, Files> => Effect.gen(function* () {
   const text = d.editor.value();
+  const files = yield* Files;
 
   d.writing = text;
 
-  try {
-    await writeTextFile(d.path, text, d.saved);
-  } catch (cause) {
+  const wrote = yield* Effect.result(files.write(d.path, text, d.saved));
+
+  if (wrote._tag === "Failure") {
     d.writing = null;
 
-    if (/changed outside/.test(errorText(cause))) {
-      const disk = await readTextFile(d.path).catch(() => null);
+    // Changed on disk since it was read: the same text (another pane wrote what's typed here) is saved; else a conflict.
+    if (wrote.failure._tag === "StaleFile") {
+      const disk = Option.getOrNull(yield* Effect.orElseSucceed(files.read(d.path), () => Option.none<string>()));
 
       if (disk === text) {
         d.saved = text;
@@ -225,44 +230,14 @@ export async function autosaveWrite(ed: EditorPane, d: Doc): Promise<void> {
       d.conflict = true;
     }
 
-    throw cause instanceof Error ? cause : new Error(String(cause));
+    return yield* wrote.failure;
   }
 
   d.saved = text;
   d.writing = null;
   d.state = "ready";
   d.deleted = false;
-}
-
-/** The autosave's wait: a timer from the last change's task; the write in a task of its own. */
-export function autosaveTimer(ed: EditorPane, ms: number, fn: () => Promise<void>): () => void {
-  let off = false;
-  const cx = ed.timerCx;
-
-  if (cx === null) {
-    void fn();
-
-    return () => {};
-  }
-
-  cx.timer.after(ms, (cx) => {
-    if (off) return;
-
-    cx.spawn(async (cx) => {
-      try {
-        await fn();
-      } catch {
-        /* the state says */
-      }
-
-      cx.notify();
-    });
-  });
-
-  return () => {
-    off = true;
-  };
-}
+});
 
 /** The rendered view of the shown tab. */
 export function renderedView(ed: EditorPane, t: Theme): Element {

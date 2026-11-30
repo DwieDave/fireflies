@@ -299,8 +299,6 @@ export default class EditorPane extends TabFields {
   /** A scratchpad's more menu (scratch-bar.ts), open. */
   moreMenu: { readonly at: number; readonly near?: Pt | null } | null = null;
 
-  /** The context of the last change, for the autosave's timer. */
-  timerCx: Context | null = null;
 
   /** The preview's own leader (space m …) and gg. */
   leaderAt = 0;

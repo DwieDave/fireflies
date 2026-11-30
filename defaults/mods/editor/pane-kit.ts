@@ -9,7 +9,8 @@ import type { ColorRun, LanguageOptions, ServerNote, ServerState } from "./logic
 import type { HoverPart, Problem, SeverityColors, Work } from "./lsp-replies.ts";
 import type { MarkdownDoc } from "@fireflies/markdown";
 import type { Rendered } from "./rendered.ts";
-import type { Autosave, AutosaveState } from "@fireflies/scratch";
+import type { AutosaveFx, AutosaveState } from "@fireflies/scratch";
+import type { FileError, Files, StaleFile } from "@fireflies/kit";
 import type { Handover, TabKind } from "./tabs.ts";
 import type { EditorFindState, EditorState as EditorStateT } from "gpui-base";
 import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
@@ -20,6 +21,9 @@ import { flat } from "@fireflies/layout-look";
 import { Array as Arr, String as Str } from "effect";
 
 export const MOD = "editor";
+
+/** A scratchpad's save as it's typed (its write over what was read, on the kit's Files). */
+export type Saver = AutosaveFx<FileError | StaleFile, Files>;
 
 // Each editor's file name by slot, for its pane header (nocturne/header.ts).
 export const TITLES = "editor.titles";
@@ -153,7 +157,7 @@ export interface Doc {
   editor: EditorStateT;
   rendered: Rendered | null;
   scratch: boolean;
-  autosave: Autosave | null;
+  autosave: Saver | null;
   saveState: AutosaveState;
   /** The text an autosave is writing now. */
   writing: string | null;

@@ -461,8 +461,7 @@ export function previewView(ed: EditorPane, t: Theme): Element {
 
 export function closePane(ed: EditorPane): Promise<void> {
   // A scratchpad writes what waits before it goes (a write that fails leaves the note as it was).
-  // TODO(effect-kit): @fireflies/scratch's Autosave on Effect: then this flush is a run, closed with the rest.
-  const flushes = Promise.all(Arr.map(ed.allDocs(), (d) => d.autosave?.flush()));
+  const flushes = Effect.forEach(ed.allDocs(), (d) => d.autosave?.flush ?? Effect.void, { concurrency: "unbounded", discard: true });
 
   const ids = new Set<number>();
 
@@ -498,7 +497,7 @@ export function closePane(ed: EditorPane): Promise<void> {
 
   // The scratchpad's waiting write, and every run of the pane ended; neither failing keeps it open.
   return runtime.managed().runPromise(Effect.all([
-    Effect.ignore(Effect.tryPromise({ try: () => flushes, catch: ended })),
+    flushes,
     fx === null ? Effect.void : Effect.ignore(Effect.tryPromise({ try: () => fx.close(), catch: ended })),
   ], { concurrency: "unbounded", discard: true }));
 }

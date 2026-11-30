@@ -7,11 +7,11 @@ import type { LanguageOptions, ServerState } from "./logic.ts";
 import type { Problem, Work } from "./lsp-replies.ts";
 import type { MarkdownDoc } from "@fireflies/markdown";
 import type { Rendered } from "./rendered.ts";
-import type { Autosave, AutosaveState } from "@fireflies/scratch";
+import type { AutosaveState } from "@fireflies/scratch";
 import type { TabKind } from "./tabs.ts";
 import type { EditorState as EditorStateT } from "gpui-base";
 import { View } from "gpui-kit";
-import type { Doc, DocState, FindCount, HoverAnswer } from "./pane-kit.ts";
+import type { Doc, DocState, FindCount, HoverAnswer, Saver } from "./pane-kit.ts";
 
 // What each tab keeps for its file (newDoc): the pane's `this.path`,
 // `this.editor`, `this.dirty`, ... are the shown tab's (the accessors below).
@@ -297,11 +297,11 @@ export abstract class TabFields extends View {
     this.shown().scratch = v;
   }
 
-  get autosave(): Autosave | null {
+  get autosave(): Saver | null {
     return this.shown().autosave;
   }
 
-  set autosave(v: Autosave | null) {
+  set autosave(v: Saver | null) {
     this.shown().autosave = v;
   }
 

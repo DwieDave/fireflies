@@ -9,7 +9,7 @@ import { readShared, writeShared, writeSharedMap } from "./guard.ts";
 import { basename, languageSettings, syntaxColors, uri } from "./logic.ts";
 import { MarkdownDoc } from "@fireflies/markdown";
 import { Rendered } from "./rendered.ts";
-import { Autosave, isNote } from "@fireflies/scratch";
+import { AutosaveFx, isNote } from "@fireflies/scratch";
 import type { Handover } from "./tabs.ts";
 import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, moved, placeTab, startsDrawn, stepTab, tabKind, unsavedNote } from "./tabs.ts";
 import { CARET } from "./vim.ts";
@@ -21,7 +21,7 @@ import * as herdr from "herdr";
 import type { Answer, Doc, Go } from "./pane-kit.ts";
 import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.ts";
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
-import { autosaveTimer, autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
+import { autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
 import { Array as Arr, Clock, Effect, Random, String as Str } from "effect";
 import { lspNotify, lspRelease } from "./lsp-client.ts";
@@ -157,11 +157,11 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   if (d.scratch) {
     d.view = "rendered";
     d.saveState = "saved";
-    d.autosave = new Autosave({
-      write: () => autosaveWrite(ed, d),
-      timer: (ms, fn) => autosaveTimer(ed, ms, fn),
+    d.autosave = new AutosaveFx({
+      write: autosaveWrite(ed, d),
       onState: (st) => {
         d.saveState = st;
+        ed.acx?.notify();
       },
     });
   }
@@ -399,7 +399,8 @@ export function closeTab(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, co
   }
 
   ed.asking = null;
-  void d.autosave?.flush();
+
+  if (d.autosave !== null) ed.fx?.run(d.autosave.flush);
 
   if (ed.docs.length <= 1) {
     d.dirty = false;
