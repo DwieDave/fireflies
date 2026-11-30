@@ -29,7 +29,7 @@ import type { AsyncContext, Context, Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex, InputState, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
-import { theme, props, run, exec, home, spaces, panes, focused, setShared, openOverlay, closeOverlay, pickFolder } from "herdr";
+import { theme, props, run, home, spaces, panes, focused, setShared, openOverlay, closeOverlay } from "herdr";
 import type { ExecResult, SpaceInfo, Theme } from "herdr";
 import { dither, eyebrow, keyedSpec, spaceFolder } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
@@ -39,9 +39,13 @@ import type { FolderRow, Near, RankedRow, RowFrom } from "./folderlist.ts";
 import { FOOT, HEAD, ROW, fieldBox, pickRow, pickerFoot, pickerHead, sayNow } from "./newspace-draw.ts";
 import type { PickRow } from "./newspace-draw.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
 import { sharedKey, listOf } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import type { Fx } from "./fx.ts";
+import { Exec, redraw } from "@fireflies/kit";
+import type { Redraw } from "@fireflies/kit";
+import { attach, pickFolder } from "./fx.ts";
 
 /** shared() key: the folders spaces were made in or attached to here, newest first. */
 export const RECENT = "nocturne.recent-folders";
@@ -170,6 +174,9 @@ interface ListItems {
 }
 
 export default class NewSpace {
+  /** The copy's handle on the runtime (fx.ts): what this newspace runs ends with it. */
+  fx: Fx | null = null;
+
   static bound = false;
 
   home = "";
@@ -188,7 +195,8 @@ export default class NewSpace {
   nameInput: InputState | null = null;
   scroll: Scroll | null = null;
 
-  init(p: Props | undefined, cx: Context): void {
+  init(p: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     const raw = props() ?? p;
     const pr = isPickerProps(raw) ? raw : {};
 
@@ -223,7 +231,7 @@ export default class NewSpace {
     }
 
     this.seed(pr.here ?? null);
-    cx.spawn((later) => this.look(later));
+    fx.run(this.look(), { redraw: false });
   }
 
   focusField(): void {
@@ -263,59 +271,59 @@ export default class NewSpace {
   }
 
   /** Asks git and the disk, once: here's checkout, the repos' worktrees, the checkouts beside them. */
-  async look(cx: AsyncContext): Promise<void> {
-    const on = this.on;
+  look(): Effect.Effect<void, never, Exec | Redraw> {
+    return Effect.gen({ self: this }, function* () {
+      const on = this.on;
 
-    const run1 = async (cmd: string, args: string[], cwd?: string): Promise<ExecResult> => {
-      try {
-        return await exec(cmd, args, cwd != null && cwd !== "" ? { on, timeout: 4000, cwd } : { on, timeout: 4000 });
-      } catch {
-        return { code: 1, stdout: "", stderr: "" };
+      // A probe that can't run finds nothing: the picker lists what it already knows.
+      const run1 = (cmd: string, args: string[], cwd?: string): Effect.Effect<ExecResult, never, Exec> =>
+        Exec.use((x) => x.run(cmd, args, cwd != null && cwd !== "" ? { on, timeout: 4000, cwd } : { on, timeout: 4000 })).pipe(
+          Effect.catchTag("ExecError", () => Effect.succeed({ code: 1, stdout: "", stderr: "" })),
+        );
+
+      if (this.found.here != null && this.found.here !== "") {
+        const r = yield* run1("git", ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], this.found.here);
+        const [top, branch] = Str.split(Str.trim(r.stdout), "\n");
+
+        if (r.code === 0 && top != null && top !== "") {
+          this.found.here = top === this.home ? null : top;
+          this.found.hereBranch = branch != null && branch !== "" && branch !== "HEAD" ? branch : null;
+          this.found.git.add(top);
+        }
       }
-    };
 
-    if (this.found.here != null && this.found.here !== "") {
-      const r = await run1("git", ["rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], this.found.here);
-      const [top, branch] = Str.split(Str.trim(r.stdout), "\n");
+      const folders = Arr.flatMap([this.found.here, ...Arr.map(this.found.spaces, (s) => s.path)], (f) => (f != null && f !== "" ? [f] : []));
+      const trees: Near[] = [];
 
-      if (r.code === 0 && top != null && top !== "") {
-        this.found.here = top === this.home ? null : top;
-        this.found.hereBranch = branch != null && branch !== "" && branch !== "HEAD" ? branch : null;
-        this.found.git.add(top);
+      for (const f of [...new Set(folders)].slice(0, 8)) {
+        const r = yield* run1("git", ["worktree", "list", "--porcelain"], f);
+
+        if (r.code !== 0) continue;
+
+        this.found.git.add(f);
+
+        const paths = worktreePaths(r.stdout);
+
+        // The first is the main checkout; the rest are linked worktrees.
+        Arr.forEach(paths, (p, i) => trees.push({ path: p, worktree: i > 0 }));
       }
-    }
 
-    const folders = Arr.flatMap([this.found.here, ...Arr.map(this.found.spaces, (s) => s.path)], (f) => (f != null && f !== "" ? [f] : []));
-    const trees: Near[] = [];
+      const parents = nearParents([...folders, ...Arr.flatMap(trees, (t) => (t.worktree === true ? [] : [t.path]))], this.home).slice(0, 6);
+      let beside: Near[] = [];
 
-    for (const f of [...new Set(folders)].slice(0, 8)) {
-      const r = await run1("git", ["worktree", "list", "--porcelain"], f);
+      if (parents.length !== 0) {
+        const all = yield* run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git"]);
+        const files = yield* run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git", "-type", "f"]);
 
-      if (r.code !== 0) continue;
+        beside = checkoutsFrom(all.stdout, new Set(Arr.flatMap(Str.split(files.stdout, "\n"), (l) => (Str.trim(l) !== "" ? [Str.trim(l)] : []))));
+      }
 
-      this.found.git.add(f);
+      this.found.near = [...trees, ...beside];
 
-      const paths = worktreePaths(r.stdout);
+      for (const n of this.found.near) this.found.git.add(n.path);
 
-      // The first is the main checkout; the rest are linked worktrees.
-      Arr.forEach(paths, (p, i) => trees.push({ path: p, worktree: i > 0 }));
-    }
-
-    const parents = nearParents([...folders, ...Arr.flatMap(trees, (t) => (t.worktree === true ? [] : [t.path]))], this.home).slice(0, 6);
-    let beside: Near[] = [];
-
-    if (parents.length !== 0) {
-      const all = await run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git"]);
-      const files = await run1("find", [...parents, "-mindepth", "2", "-maxdepth", "2", "-name", ".git", "-type", "f"]);
-
-      beside = checkoutsFrom(all.stdout, new Set(Arr.flatMap(Str.split(files.stdout, "\n"), (l) => (Str.trim(l) !== "" ? [Str.trim(l)] : []))));
-    }
-
-    this.found.near = [...trees, ...beside];
-
-    for (const n of this.found.near) this.found.git.add(n.path);
-
-    cx.notify();
+      yield* redraw;
+    });
   }
 
   /** The subfolders of `dir` (path typing), asked once and kept. */
@@ -327,31 +335,24 @@ export default class NewSpace {
     if (cx == null) return "asking"; // drawing: changed() asks
 
     this.lists.set(dir, "asking");
-    cx.spawn(async (later) => {
-      let names: string[] = [];
-      let git = new Set<string>();
-      let ok = false;
-
-      try {
-        const r = await exec("sh", ["-c", LIST_SCRIPT, "sh", dir], { on: this.on, timeout: 4000 });
-
-        ok = r.code === 0;
-
+    this.fx?.run(Exec.use((x) => x.run("sh", ["-c", LIST_SCRIPT, "sh", dir], { on: this.on, timeout: 4000 })).pipe(
+      Effect.map((r): Listing => {
         const [ds = "", gs = ""] = Str.split(r.stdout, "::");
 
-        names = Arr.flatMap(Str.split(ds, "\n"), (l) => {
+        const names = Arr.flatMap(Str.split(ds, "\n"), (l) => {
           const n = Str.replace(/^\.\//, "")(Str.trim(l));
 
           return n !== "" ? [n] : [];
         });
-        git = new Set(Arr.flatMap(Str.split(gs, "\n"), (l) => (Str.trim(l) !== "" ? [Str.replace(/\/?\.git$/, "")(Str.replace(/^\.\//, "")(Str.trim(l))) || "."] : [])));
-      } catch {
-        /* an empty list says it */
-      }
 
-      this.lists.set(dir, { names, git, ok });
-      later.notify();
-    });
+        const git = new Set(Arr.flatMap(Str.split(gs, "\n"), (l) => (Str.trim(l) !== "" ? [Str.replace(/\/?\.git$/, "")(Str.replace(/^\.\//, "")(Str.trim(l))) || "."] : [])));
+
+        return { names, git, ok: r.code === 0 };
+      }),
+      // A listing that can't run is an empty one, and the field says so (folderRows).
+      Effect.catchTag("ExecError", () => Effect.succeed<Listing>({ names: [], git: new Set(), ok: false })),
+      Effect.tap((got) => Effect.sync(() => this.lists.set(dir, got))),
+    ));
 
     return "asking";
   }
@@ -523,28 +524,20 @@ export default class NewSpace {
   /** A typed folder that isn't there says so in place; one that is goes on. */
   checkThen(folder: string, go: () => void, cx: Context): void {
     this.busy = true;
-    cx.spawn(async (later) => {
-      let there = true;
+    // A check that can't run lets the folder go on (space.new says if it isn't there).
+    this.fx?.run(Exec.use((x) => x.run("test", ["-d", folder], { on: this.on })).pipe(
+      Effect.map((r) => r.code === 0),
+      Effect.catchTag("ExecError", () => Effect.succeed(true)),
+      Effect.tap((there) => Effect.sync(() => {
+        this.busy = false;
 
-      try {
-        there = (await exec("test", ["-d", folder], { on: this.on })).code === 0;
-      } catch {
-        /* go on */
-      }
+        if (this.done) return;
 
-      this.busy = false;
-
-      if (this.done) return;
-
-      if (!there) {
-        this.error = `no folder ${tilde(folder, this.home)}`;
-        later.notify();
-
-        return;
-      }
-
-      go();
-    });
+        if (!there) this.error = `no folder ${tilde(folder, this.home)}`;
+        else go();
+      })),
+    ));
+    cx.notify();
   }
 
   /** Makes the space (or attaches this one) and closes. `folder` null: no folder. */
@@ -570,20 +563,15 @@ export default class NewSpace {
 
   browse(secondary: boolean, cx: Context): void {
     this.busy = true;
-    cx.spawn(async (later) => {
-      const folder = await pickFolder({ prompt: this.space != null ? `Attach ${this.space.name} to` : "Start the new space in" });
+    cx.notify();
+    this.fx?.run(Effect.ensuring(Effect.map(pickFolder({ prompt: this.space != null ? `Attach ${this.space.name} to` : "Start the new space in" }), (folder) => {
+      if (folder == null || folder === "" || this.done) return;
 
-      this.busy = false;
-
-      if (folder == null || folder === "" || this.done) {
-        later.notify();
-
-        return;
-      }
-
-      if (secondary && this.space == null) this.askName(folder, later);
+      if (secondary && this.space == null) this.askName(folder, cx);
       else this.make(folder, "");
-    });
+    }), Effect.sync(() => {
+      this.busy = false;
+    })));
   }
 
   /** A key on the picker (its root's on_key_down): true when it was the picker's. */

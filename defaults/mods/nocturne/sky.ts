@@ -150,7 +150,7 @@ export default class Sky {
     // No "+ new" menu outlives a restart or a layout switch: forget one.
     setShared(NEW_OPEN, null);
     this.spaces = new Spaces();
-    this.spaces.init(cx);
+    this.spaces.init(cx, fx);
 
     // The keyboard (nav.ts): the cursor's control, where it was in the list,
     // the controls as last drawn ({ id, sec, go?, menu?, ... }).

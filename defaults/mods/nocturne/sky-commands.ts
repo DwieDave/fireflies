@@ -36,8 +36,8 @@ export function skyCommand(sky: Sky, c: string, cx: AsyncContext): void {
   else if (c === "files") focusFiles();
   else if (c === "picker") togglePicker("files");
   else if (c === "grep") togglePicker("grep");
-  else if (c === "scratchpad" || c === "scratchpad-tab") openScratchpad(c === "scratchpad-tab");
-  else if (c === "scratchpad-copy-path") copyScratchpadPath(cx);
+  else if (c === "scratchpad" || c === "scratchpad-tab") sky.fx?.run(openScratchpad(c === "scratchpad-tab"));
+  else if (c === "scratchpad-copy-path") sky.fx?.run(copyScratchpadPath(cx));
   else if (c === "github") toggleGithub();
   else if (c === "github-pr") githubForm("pr");
   else if (c === "github-run") githubForm("run");
@@ -47,7 +47,7 @@ export function skyCommand(sky: Sky, c: string, cx: AsyncContext): void {
   else if (c === "scripts-grant") grantAppManagement();
   else if (c === "procs") toggleProcs({ centered: true });
   else if (c === "ports") toggleProcs({ centered: true, tab: "ports" });
-  else if (c === "gridify") gridify(cx);
+  else if (c === "gridify") sky.fx?.run(gridify());
   else if (c === "new") openNewMenu({ centered: true });
   else if (c === "space-new") openSpacePicker();
   else if (jarCommand(c)) { /* pinned, moved in the jar, or the tab sent to a space */ }

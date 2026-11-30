@@ -17,11 +17,11 @@
 // Colors from theme() only (the moonfly theme).
 
 import { div, svg, image } from "gpui-kit";
-import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, Size } from "gpui-kit";
+import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, Size, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
-import { theme, props, closeOverlay, run, spaces, keys, commands, hc, presentUpdateNotes, updates, nextCommand } from "herdr";
+import { theme, props, closeOverlay, run, spaces, keys, commands, presentUpdateNotes, updates } from "herdr";
 import type { Status, Theme } from "herdr";
 import { rows } from "./keymap.ts";
 import type { KeyEntry, MapRow } from "./keymap.ts";
@@ -29,9 +29,12 @@ import { ART, dither, pip, tracked } from "./kit.ts";
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
-import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
+import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
+import type { Fx } from "./fx.ts";
+import { Commands, hcJson, redraw } from "@fireflies/kit";
+import { attach } from "./fx.ts";
 
 const W = (name: string) => `mods/workspace-chrome/${name}.svg`;
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
@@ -143,14 +146,24 @@ type Machine = typeof MachineSchema.Type;
 /** `hc machine ls --json`'s answer. */
 const MachineListSchema = Schema.Struct({ machines: Schema.optionalKey(Schema.Array(MachineSchema)) });
 
+/** The machines herdr-core knows (temporary ones left out); none when it can't say (asked again in 3 s). */
+const machinesNow = hcJson(MachineListSchema, "hc machine ls")(["machine", "ls", "--json"]).pipe(
+  Effect.map((list) => Arr.filter(list.machines ?? [], (m) => m.temporary !== true)),
+  Effect.orElseSucceed(() => []),
+);
+
 export class Welcome {
+  /** The copy's handle on the runtime (fx.ts): what this welcome runs ends with it. */
+  fx: Fx | null = null;
+
   page = 1;
   machines: readonly Machine[] = [];
   copied = false;
   keysShown = false;
   handle: FocusHandle | null = null;
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     this.page = 1;
     this.machines = [];
     this.copied = false;
@@ -162,18 +175,12 @@ export class Welcome {
     // It opens while the window is still starting, which takes the keyboard back.
     cx.timer.after(600, () => handle.focus());
 
-    const load = (later: Context) => later.spawn(async (soon) => {
-      const r = await hc(["machine", "ls", "--json"]).catch(() => null);
-      const list = r?.code === 0 ? Option.getOrUndefined(decodeJsonOption(MachineListSchema)(r.stdout)) : undefined;
+    // The machines (page 2 lists them), read now and every 3 s while page 2 shows.
+    const load = Effect.andThen(machinesNow, (list) => Effect.andThen(Effect.sync(() => {
+      this.machines = list;
+    }), redraw));
 
-      this.machines = (list?.machines ?? []).filter((m) => m.temporary !== true);
-      soon.notify();
-    });
-
-    load(cx);
-    cx.timer.every(3000, (later) => {
-      if (this.page === 2) load(later);
-    });
+    fx.run(Effect.andThen(load, Effect.forever(Effect.andThen(Effect.sleep(3000), Effect.suspend(() => (this.page === 2 ? load : Effect.void))))), { redraw: false });
   }
 
   copy(cx: Context): void {
@@ -508,6 +515,9 @@ interface Walked {
 const isKeyEntry = (x: MapRow): x is KeyEntry => !("head" in x) && !("line" in x);
 
 export class Keys {
+  /** The copy's handle on the runtime (fx.ts): what this keys runs ends with it. */
+  fx: Fx | null = null;
+
   filter = "";
   input: InputState | null = null;
   handle: FocusHandle | null = null;
@@ -516,7 +526,8 @@ export class Keys {
   open = new Set<string>(); // the blocks (keymap.ts SURFACES) whose keys are unfolded
   scroll: Scroll | null = null;
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     this.filter = "";
 
     const input = InputState.new({ placeholder: "type to filter: a key, or what it does" });
@@ -538,22 +549,20 @@ export class Keys {
     // reaches this copy too): nocturne.keys-filter.<words, - for spaces> fills
     // the filter, nocturne.keys-open.<block> unfolds a block (sidebar, tabstrip, header,
     // parked, toasts, menus, panes).
-    cx.spawn(async (later) => {
-      for (;;) {
-        const c = Str.replace(/^nocturne\./, "")((await nextCommand()));
-        const f = /^keys-filter\.(.*)$/.exec(c)?.[1];
-        const o = /^keys-open\.(.+)$/.exec(c)?.[1];
+    fx.run(Effect.forever(Effect.flatMap(Commands.use((x) => x.next), (command) => Effect.sync(() => {
+      const c = Str.replace(/^nocturne\./, "")(command);
+      const f = /^keys-filter\.(.*)$/.exec(c)?.[1];
+      const o = /^keys-open\.(.+)$/.exec(c)?.[1];
 
-        if (f !== undefined) {
-          this.filter = Str.replace(/-/g, " ")(f);
-          input.set_value(this.filter);
-          this.at = 0;
-        } else if (o !== undefined) this.toggle(o);
-        else continue;
+      if (f !== undefined) {
+        this.filter = Str.replace(/-/g, " ")(f);
+        input.set_value(this.filter);
+        this.at = 0;
+      } else if (o !== undefined) this.toggle(o);
+      else return;
 
-        later.notify();
-      }
-    });
+      cx.notify();
+    }))), { redraw: false });
   }
 
   /** A block's row: its keys unfolded under it, or folded again. */

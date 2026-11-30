@@ -31,10 +31,10 @@
 // spot, once); ← → ↑ ↓ move, enter picks, tab flips the landing, esc or q closes.
 
 import { div, svg, image } from "gpui-kit";
-import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent } from "gpui-kit";
+import type { ClickEvent, Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, knownAgents, openOverlay, closeOverlay, props, window as appWindow, keys } from "herdr";
+import { theme, spaces, openOverlay, closeOverlay, props, window as appWindow, keys } from "herdr";
 import type { Theme } from "herdr";
 import { ART, LOGO, dither, eyebrow, keyedSpec } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
@@ -44,10 +44,11 @@ import { openWorktrees } from "./git.ts";
 import { openSpacePicker } from "./newspace.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
 import { sharedKey, mapOf } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
-import { nowMs, act } from "./fx.ts";
+import { nowMs, act, attach, knownAgents } from "./fx.ts";
+import type { Fx } from "./fx.ts";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
@@ -299,6 +300,9 @@ const overlayNow = (): string | null => {
 };
 
 export default class NewMenu {
+  /** The copy's handle on the runtime (fx.ts): what this newmenu runs ends with it. */
+  fx: Fx | null = null;
+
   static bound = false;
 
   agents: readonly KnownAgent[] = [];
@@ -308,7 +312,8 @@ export default class NewMenu {
   flipped = 0;
   keep: string | null = null;
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     const machine = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? null;
 
     this.agents = readNow(KNOWN, new Map()).get(machine ?? "") ?? [];
@@ -337,18 +342,18 @@ export default class NewMenu {
       }
     }
 
-    cx.spawn(async (later) => {
-      try {
-        const found = Arr.filter((await knownAgents({ on: machine })), (a) => isKnownAgent(a));
+    // The agents installed there (knownAgents asks the machine); one that can't say is said in the menu.
+    fx.run(knownAgents(machine).pipe(
+      Effect.map((all) => {
+        const found = Arr.filter(all, (a) => isKnownAgent(a));
 
         this.agents = found;
         writeNow(KNOWN, new Map(readNow(KNOWN, new Map())).set(machine ?? "", found));
-      } catch {
+      }),
+      Effect.catchTag("HostError", () => Effect.sync(() => {
         this.failed = true;
-      }
-
-      later.notify();
-    });
+      })),
+    ));
   }
 
   dismiss(): void {

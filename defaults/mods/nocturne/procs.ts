@@ -13,15 +13,16 @@
 
 import { div, svg } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
-import { openOverlay, closeOverlay, exec } from "herdr";
+import { openOverlay, closeOverlay } from "herdr";
 import type { Theme } from "herdr";
 import { ART, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
-import { Array as Arr, String as Str, Schema } from "effect";
+import { Array as Arr, String as Str, Schema, Effect, Semaphore } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import type { Terminal } from "./schemas.ts";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
-import { nowMs } from "./fx.ts";
+import { act, nowMs } from "./fx.ts";
+import { Exec } from "@fireflies/kit";
 
 /** The deck's two tabs. */
 const DeckTabSchema = Schema.Literals(["procs", "ports"]);
@@ -131,32 +132,27 @@ export function countPorts(text: string | null | undefined, terms: readonly Term
   return ports.size;
 }
 
-let reading = false;
+/** One read of the count at a time. */
+const reading = Semaphore.makeUnsafe(1);
 
-/** The strip's read of the count, at most every 10 s, and none while the deck reads it. */
-export async function readCount(now = nowMs()): Promise<void> {
+/** The strip's read of the count, at most every 10 s, and none while the deck reads it. A probe that
+ *  couldn't run leaves the mark alone, without a count (the next read asks again). */
+export const readCount = (now = nowMs()): Effect.Effect<void, never, Exec> => Effect.suspend(() => {
   const c = readNow(COUNT_KEY, null);
 
-  if (reading === true || (c && now - (c.at ?? 0) < 10000)) return;
+  if (c !== null && now - (c.at ?? 0) < 10000) return Effect.void;
 
-  reading = true;
-
-  try {
-    const r = await exec("sh", ["-c", PORTS_PROBE], { timeout: 10000 });
-
-    writeNow(COUNT_KEY, { at: nowMs(), n: countPorts(r.stdout, terminalsNow()) });
-  } catch {
-    /* no count: the mark alone */
-  } finally {
-    reading = false;
-  }
-}
+  return Effect.asVoid(reading.withPermitsIfAvailable(1)(Exec.use((x) => x.run("sh", ["-c", PORTS_PROBE], { timeout: 10000 })).pipe(
+    Effect.tap((r) => Effect.sync(() => writeNow(COUNT_KEY, { at: nowMs(), n: countPorts(r.stdout, terminalsNow()) }))),
+    Effect.catchTag("ExecError", () => Effect.void),
+  )));
+});
 
 const dropAt = (e: MouseButtonEvent | undefined) => dropBelow(e, DECK_W);
 
 /** The strip's control: the tree mark and the port count. `tool` is the strip's icon button. */
 export function procsControl(t: Theme, tool: ToolButton): Element {
-  readCount();
+  act(readCount());
 
   const open = Boolean(procsOpen());
   const n = readNow(COUNT_KEY, null)?.n ?? 0;

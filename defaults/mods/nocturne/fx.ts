@@ -11,9 +11,10 @@
 // - A render or a key reads the clock and the random numbers through the
 //   runtime (`nowMs`, `randomId`), never Date or Math.random.
 
-import { Clock, Effect, Exit, Layer, Random } from "effect";
+import { Clock, Effect, Exit, Layer, Random, Schema } from "effect";
+import * as herdr from "herdr";
 import type { AsyncContext } from "gpui-kit";
-import { describe, modRuntime } from "@fireflies/kit";
+import { causeMessage, describe, modRuntime } from "@fireflies/kit";
 import type { ViewFx } from "@fireflies/kit";
 import { Live, toast } from "@fireflies/kit/live";
 import { UsageEndpoint } from "@fireflies/usage-limits";
@@ -44,6 +45,24 @@ export function act<A, E>(effect: Effect.Effect<A, E, Services>): void {
     if (said !== null) report(said);
   });
 }
+
+/** A call to the app failed: the folder picker, the agents it knows, the clipboard, the app's folder. */
+export class HostError extends Schema.TaggedError<HostError, { readonly brand: unique symbol }>()("HostError", {
+  what: Schema.String,
+  message: Schema.String,
+}) {}
+
+/** An app call that may throw, as an effect failing with a HostError naming it. */
+export const host = <A>(what: string, call: () => A): Effect.Effect<A, HostError> =>
+  Effect.try({ try: call, catch: (cause) => HostError.make({ what, message: causeMessage(cause) }) });
+
+/** The system's folder picker: the folder picked, null when none was. */
+export const pickFolder = (options: Parameters<typeof herdr.pickFolder>[0]): Effect.Effect<string | null, HostError> =>
+  Effect.tryPromise({ try: () => herdr.pickFolder(options), catch: (cause) => HostError.make({ what: "the folder picker", message: causeMessage(cause) }) });
+
+/** The agents herdr-core knows on a machine (`on`; null: this one). */
+export const knownAgents = (on: string | null): Effect.Effect<readonly unknown[], HostError> =>
+  Effect.tryPromise({ try: () => herdr.knownAgents({ on }), catch: (cause) => HostError.make({ what: "the agents", message: causeMessage(cause) }) });
 
 /** `f` every `ms` on the copy's clock, the first after `ms` (what cx.timer.every was): run it with fx.run, it ends with the copy. */
 export const every = (ms: number, f: () => void): Effect.Effect<never> => Effect.forever(Effect.andThen(Effect.sleep(ms), Effect.sync(f)));

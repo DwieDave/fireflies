@@ -30,9 +30,9 @@
 // (Nocturne-skinned) prompt and confirm dialogs, and the centered picker, do it instead.
 
 import { div, svg } from "gpui-kit";
-import type { Context, Element, KeyEvent, MouseButtonEvent } from "gpui-kit";
+import type { Context, Element, KeyEvent, MouseButtonEvent, AsyncContext } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, agents, run, exec, setShared } from "herdr";
+import { spaces, panes, agents, run, setShared } from "herdr";
 import type { PaneInfo, SpaceInfo, Theme } from "herdr";
 import { dither, pip, eyebrow, spaceFolder, navRow, navRing, cornerTicks, dropBelow, keyedAt } from "./kit.ts";
 import type { DropAt } from "./kit.ts";
@@ -46,9 +46,13 @@ import { isDock } from "./dock.ts";
 import { SPACE_ROWS, spaceRowsOf } from "./tabmove.ts";
 import type { Nav, NavActs } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Effect } from "effect";
 import { readNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
+import { Exec, redraw } from "@fireflies/kit";
+import type { Redraw } from "@fireflies/kit";
+import type { Fx } from "./fx.ts";
+import { attach } from "./fx.ts";
 
 // The shown space's plate and its corner ticks: this far in from the sidebar's edges.
 export const SHOWN_INSET = 8;
@@ -99,6 +103,18 @@ interface Pressed {
   readonly when: number;
 }
 
+/** A folder's repo (its main checkout and its top), null when it isn't in one; none when git couldn't
+ *  run (asked again on the next scan). */
+const repoOf = (folder: string, on: string | null): Effect.Effect<Option.Option<Repo | null>, never, Exec> =>
+  Exec.use((x) => x.run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { cwd: folder, on })).pipe(
+    Effect.map((r) => {
+      const [common, top] = Str.split(Str.trim(r.stdout), "\n");
+
+      return Option.some(r.code === 0 && common != null && common !== "" && top != null && top !== "" ? { main: Str.replace(/\/\.git$/, "")(common), top } : null);
+    }),
+    Effect.catchTag("ExecError", () => Effect.succeed(Option.none())),
+  );
+
 export default class Spaces {
   mode: Mode | null = null;
   at: FormStop["id"] | null = null; // the inline form's stop with the keyboard (stops())
@@ -114,7 +130,7 @@ export default class Spaces {
   onDone: ((cx: Context) => void) | null = null;
   focusHost: (() => void) | null = null;
 
-  init(cx: Context): void {
+  init(cx: AsyncContext, fx: Fx = attach(cx)): void {
     this.mode = null;
     this.at = null;
 
@@ -125,8 +141,8 @@ export default class Spaces {
     this.pressed = null;
     this.repos = new Map();
     this.asking = new Set();
-    this.scan(cx);
-    cx.timer.every(SCAN, (later) => this.scan(later));
+    // Each space's repo (worktrees sit under their main one), looked up again every SCAN for new spaces.
+    fx.run(Effect.forever(Effect.andThen(this.scan(), Effect.sleep(SCAN))), { redraw: false });
     // A request from before this sidebar was made is old.
     this.editAsked = readNow(EDIT_SPACE_KEY, null)?.at ?? null;
   }
@@ -187,32 +203,26 @@ export default class Spaces {
     return folder != null && folder !== "" ? `${s.machine ?? ""}|${folder}` : null;
   }
 
-  scan(cx: Context): void {
-    const all = panes();
+  /** Looks up the repo of every space not known yet; the sidebar redraws as each answers. */
+  scan(): Effect.Effect<void, never, Exec | Redraw> {
+    return Effect.suspend(() => {
+      const all = panes();
+      const ask = Arr.filter(Arr.map(spaces(), (s) => [s, this.key(s, all)] as const), ([, k]) => k != null && k !== "" && !this.repos.has(k) && !this.asking.has(k));
 
-    for (const s of spaces()) {
-      const k = this.key(s, all);
+      return Effect.forEach(ask, ([s, k]) => {
+        const key = k ?? "";
 
-      if (k == null || k === "" || this.repos.has(k) || this.asking.has(k)) continue;
+        this.asking.add(key);
 
-      this.asking.add(k);
-
-      const folder = Str.slice(k.indexOf("|") + 1)(k);
-
-      cx.spawn(async (later) => {
-        try {
-          const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], { cwd: folder, on: s.machine ?? null });
-          const [common, top] = Str.split(Str.trim(r.stdout), "\n");
-
-          this.repos.set(k, r.code === 0 && common != null && common !== "" && top != null && top !== "" ? { main: Str.replace(/\/\.git$/, "")(common), top } : null);
-        } catch {
-          this.repos.set(k, null);
-        }
-
-        this.asking.delete(k);
-        later.notify();
-      });
-    }
+        return repoOf(Str.slice(key.indexOf("|") + 1)(key), s.machine ?? null).pipe(
+          Effect.tap(Option.match({
+            onNone: () => Effect.void,
+            onSome: (repo) => Effect.andThen(Effect.sync(() => this.repos.set(key, repo)), redraw),
+          })),
+          Effect.ensuring(Effect.sync(() => this.asking.delete(key))),
+        );
+      }, { concurrency: "unbounded", discard: true });
+    });
   }
 
   /** The rows in display order: { s, depth } for spaces, { header } for a repo with no main space. */

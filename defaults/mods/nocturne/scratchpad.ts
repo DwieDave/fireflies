@@ -17,9 +17,12 @@
 import * as herdr from "herdr";
 import type { Here } from "./panels.ts";
 import { here } from "./panels.ts";
-import { locate } from "@fireflies/scratch";
+import { locateIn } from "@fireflies/scratch";
 import type { Note } from "@fireflies/scratch";
-import { String as Str } from "effect";
+import { Effect, Option, String as Str } from "effect";
+import type { Files} from "@fireflies/kit";
+import { Exec, Notify } from "@fireflies/kit";
+import { host } from "./fx.ts";
 
 /** The folder whose repository the note is for: the focused pane's, else the space's, else home. */
 export function scratchFolder(h: Here = here()): string {
@@ -31,62 +34,37 @@ export function askScratchpad(inTab = false): void {
   herdr.run(inTab ? "nocturne.scratchpad-tab" : "nocturne.scratchpad");
 }
 
-/** A caught error's words. */
-const said = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause ?? ""));
-
-const fail = (title: string, body: string) => {
-  try {
-    herdr.notify({ title, body, level: "error" });
-  } catch {
-    /* nowhere to say it */
-  }
-};
+/** A toast. */
+const say = (level: "error" | "warning" | "success", title: string, body: string): Effect.Effect<void, never, Notify> => Notify.use((n) => n.post({ title, body, level }));
 
 /** editor.open's arguments. */
 type EditorOpen = { path: string; in?: "tab"; pane?: string };
 
-/** The note for the shown space's repository, found where opening it finds it; null when it
+/** The note for the shown space's repository, found where opening it finds it; none when it
  *  couldn't be (a toast says why). */
-async function findNote(): Promise<{ readonly h: Here; readonly note: Note } | null> {
-  try {
-    const h = here();
+const findNote: Effect.Effect<Option.Option<{ readonly h: Here; readonly note: Note }>, never, Exec | Files | Notify> = Effect.gen(function* () {
+  const h = here();
+  const exec = yield* Exec;
+  // git failing isn't the end: the folder gets a note of its own (scratch.ts ownerOf); a toast says so.
+  let gitError: string | null = null;
 
-    // git failing isn't the end: the folder gets a note of its own (scratch.ts owner); a toast says so.
-    let gitError: string | null = null;
+  const heard = Exec.of({ run: (command, args, options) => Effect.tapError(exec.run(command, args, options), (e) => Effect.sync(() => {
+    gitError = e.message;
+  })) });
 
-    const exec: typeof herdr.exec = (command, args, options) => herdr.exec(command, args, options).catch((cause: unknown) => {
-      gitError = said(cause);
-      throw cause;
-    });
+  const appHome = yield* host("the app's folder", () => herdr.appHome());
+  const note = yield* Effect.provideService(locateIn(appHome, scratchFolder(h), h.on), Exec, heard);
 
-    const note = await locate({ exec, appHome: herdr.appHome(), readTextFile: herdr.readTextFile, writeTextFile: herdr.writeTextFile }, scratchFolder(h), h.on);
+  if (gitError !== null) yield* say("warning", "scratchpad: git didn't answer", `this folder's own note (${gitError})`);
 
-    if (gitError !== null) {
-      try {
-        herdr.notify({ title: "scratchpad: git didn't answer", body: `this folder's own note (${gitError})`, level: "warning" });
-      } catch {
-        /* a nicety */
-      }
-    }
+  return Option.some({ h, note });
+}).pipe(Effect.catchTag("HostError", (e) => Effect.as(say("error", "couldn't find the scratchpad", e.message), Option.none())));
 
-    return { h, note };
-  } catch (cause) {
-    fail("couldn't find the scratchpad", said(cause));
-
-    return null;
-  }
-}
-
-/** Opens the note (`inTab`: in a tab of its own): -> its path, null when it
+/** Opens the note (`inTab`: in a tab of its own): its path, null when it
  *  couldn't (a toast says why). */
-export async function openScratchpad(inTab = false): Promise<string | null> {
-  const found = await findNote();
-
-  if (found == null) return null;
-
-  const { h, note } = found;
-
-  try {
+export const openScratchpad = (inTab = false): Effect.Effect<string | null, never, Exec | Files | Notify> => Effect.flatMap(findNote, Option.match({
+  onNone: () => Effect.succeed(null),
+  onSome: ({ h, note }) => {
     // A refusal (no pane to split, no editor mod) comes back as the app's own toast.
     // The note is this machine's (under its app folder), whatever machine the space is on.
     const args: EditorOpen = { path: note.path };
@@ -94,15 +72,12 @@ export async function openScratchpad(inTab = false): Promise<string | null> {
     if (inTab) args.in = "tab";
     else if (h.pane != null && h.pane !== "") args.pane = h.pane;
 
-    herdr.run("editor.open", args);
-  } catch (cause) {
-    fail("couldn't open the scratchpad", said(cause));
-
-    return null;
-  }
-
-  return note.path;
-}
+    return host("editor.open", () => herdr.run("editor.open", args)).pipe(
+      Effect.as<string | null>(note.path),
+      Effect.catchTag("HostError", (e) => Effect.as(say("error", "couldn't open the scratchpad", e.message), null)),
+    );
+  },
+}));
 
 /** A path under home written ~/…, as the toast shows it. */
 const tilde = (path: string): string => {
@@ -112,28 +87,13 @@ const tilde = (path: string): string => {
 };
 
 /** The note's path to the clipboard (nocturne.scratchpad-copy-path), to hand it to an agent; a
- *  toast says what was copied. The note needn't be open, nor exist yet. -> the path, null when
+ *  toast says what was copied. The note needn't be open, nor exist yet. The path, null when
  *  it couldn't (a toast says why). */
-export async function copyScratchpadPath(cx: { write_to_clipboard(text: string): void }): Promise<string | null> {
-  const found = await findNote();
-
-  if (found == null) return null;
-
-  const { path } = found.note;
-
-  try {
-    cx.write_to_clipboard(path);
-  } catch (cause) {
-    fail("couldn't copy the scratchpad's path", said(cause));
-
-    return null;
-  }
-
-  try {
-    herdr.notify({ title: "copied the scratchpad's path", body: tilde(path), level: "success" });
-  } catch {
-    /* copied all the same */
-  }
-
-  return path;
-}
+export const copyScratchpadPath = (cx: { write_to_clipboard(text: string): void }): Effect.Effect<string | null, never, Exec | Files | Notify> => Effect.flatMap(findNote, Option.match({
+  onNone: () => Effect.succeed(null),
+  onSome: ({ note }) => host("the clipboard", () => cx.write_to_clipboard(note.path)).pipe(
+    Effect.andThen(say("success", "copied the scratchpad's path", tilde(note.path))),
+    Effect.as<string | null>(note.path),
+    Effect.catchTag("HostError", (e) => Effect.as(say("error", "couldn't copy the scratchpad's path", e.message), null)),
+  ),
+}));
