@@ -111,9 +111,9 @@ const unzoom = (v: number): number => v / zoom();
 
 /** A key's name: the typed character for printable keys ("G", "?", "]"), else GPUI's key. */
 function keyOf(e: KeyEvent): string {
-  const typed = e.key_char;
+  const typed = e.key_char ?? "";
 
-  return (typed !== undefined && typed !== "") && typed.length === 1 && Str.trim(typed) !== "" ? typed : e.key;
+  return typed.length === 1 && Str.trim(typed) !== "" ? typed : e.key;
 }
 
 // What `?` lists.
@@ -626,7 +626,7 @@ export default class Markdown extends View {
   // ---- parts
 
   /** The bars (bars.ts): a toolbar chip, the toolbar, the empty page. */
-  chip(t: Theme, id: string, label: string, action: (cx: Context) => void, on = false): Element {
+  chip(t: Theme, id: string, label: Element | string, action: (cx: Context) => void, on = false): Element {
     return Bars.chip(t, id, label, action, on);
   }
 
