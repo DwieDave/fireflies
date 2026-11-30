@@ -90,6 +90,8 @@ export interface Host {
   readonly clipboard: string[];
   /** The files the viewer reads (readTextFile), by path. */
   readonly texts: Map<string, string>;
+  /** herdr's device() (the kit's deviceTest().device for a phone; a desktop's answer by default: none). */
+  device: () => unknown;
 }
 
 const NO: ExecResult = { code: 1, stdout: "", stderr: "" };
@@ -98,7 +100,7 @@ const NO: ExecResult = { code: 1, stdout: "", stderr: "" };
 export const newHost = (): Host => ({
   props: {}, layout: null, panes: [], spaces: [], terminals: [], shared: {}, settings: { zoom: 1 }, focused: null, platform: "linux", native: true,
   exec: () => NO, find: () => ({ files: [], scanning: false }), files: new Map(), highlight: () => [],
-  execs: [], commands: [], nativeCalls: [], clipboard: [], texts: new Map(),
+  execs: [], commands: [], nativeCalls: [], clipboard: [], texts: new Map(), device: () => null,
 });
 
 /** A real program's run, to its end (the test's process waits: no promise, no clock). */
@@ -125,7 +127,7 @@ export function herdrOf(h: Host): Record<string, any> {
     shared: (k: string) => h.shared[k] ?? null, setShared: (k: string, v: any) => { h.shared[k] = v; return null; },
     home: () => "/home/me", appHome: () => "/home/me/.config/herdr-app",
     window: () => ({ platform: h.platform }), appWindow: () => ({ platform: h.platform }),
-    notify: () => null, keys: () => [], agents: () => [],
+    notify: () => null, keys: () => [], agents: () => [], device: () => h.device(),
     highlight: (text: string, lang: string) => h.highlight(text, lang),
     languageOf: (p: string) => (p.endsWith(".rs") ? "rust" : p.endsWith(".ts") ? "typescript" : p.endsWith("Cargo.lock") ? "toml" : null),
     nativeView: { new: (id: string, props: any) => new Element("native", { id, props }) },

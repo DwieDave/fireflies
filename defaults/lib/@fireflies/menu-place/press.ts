@@ -11,6 +11,14 @@
 //   presses.move(e.position)    the view's pointer moves (true: redraw, the row slid)
 //   presses.end(cx)             the view's release: runs the tap or the swipe
 //   presses.offset(id)          how far the row has slid (its swipe drawn)
+//   presses.wheel(id, phase, …) the same from GPUI's gesture arena: its scroll phases
+//
+// Two ways a host can hand a finger to a mod (docs/ios-submodule.md, Touch):
+// as mouse events (down, moves with the left button held, up): tap, hold and
+// swipe all work; or through GPUI's gesture arena: a tap (a down and an up at
+// once) and a swipe (the scroll phases, `wheel`) work, a hold does not
+// until gpui-shell hands mods the arena's long press. Until then a surface
+// with holds (every phone layout's rows) needs mouse events.
 
 import type { Pt } from "./index.ts";
 
@@ -127,6 +135,36 @@ export class Presses<C> {
     tap(cx);
 
     return "tap";
+  }
+
+  /**
+   * The same press from GPUI's gesture arena (a host that hands a mod's
+   * surface the arena, docs/ios-submodule.md): it sends no down and no move,
+   * but a finger that moves past its slop as scroll phases over the row.
+   * "started" begins the press, "moved" carries it by `delta`, "ended" ends
+   * it (a swipe runs; a press that never moved is let go, not a tap: the
+   * arena sends taps as a down and an up). True while it slides sideways:
+   * the caller keeps the event from the list (a vertical one scrolls it).
+   */
+  wheel(id: string, phase: "started" | "moved" | "ended" | "cancelled", at: Pt, delta: Pt, on: PressHandlers<C>, cx: C): boolean {
+    if (phase === "started") {
+      this.start(id, at, on);
+
+      return false;
+    }
+
+    const p = this.now;
+
+    if (p === null || p.id !== id) return false;
+
+    if (phase === "moved") return this.move({ x: p.at.x + p.dx + delta.x, y: p.at.y + p.dy + delta.y });
+
+    const sliding = p.axis === "x";
+
+    if (p.axis === "none" || phase === "cancelled") this.cancel();
+    else this.end(cx);
+
+    return sliding;
   }
 
   /** Forgets the press (the view closed a list, a scroll began elsewhere). */

@@ -6,10 +6,10 @@
 
 import type { Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
-import { Input, Textarea, h_flex, v_flex } from "gpui-base";
+import { Input, Textarea, h_flex } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
-import { barButton, field, heldMenu, menuBox, veil } from "@fireflies/look";
+import { barButton, field, footSheet, heldMenu } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import type { CommitPopup, ConfirmPopup, MenuItem, PromptPopup } from "./popup-types.ts";
 import type { default as GitView } from "./main.ts";
@@ -21,21 +21,6 @@ function menuItems(v: GitView, items: readonly MenuItem[]): HeldItem[] {
 
     return { id: `gp-mi-${i}`, label: it.label, sub: it.sub ?? null, danger: it.danger === true, off: it.off === true, go: (cx: Context) => v.popups.runItem(it, cx) };
   });
-}
-
-/** A sheet at the foot of the view over the veil: `kids` in the look's menu frame; a press on the veil runs `close` (null: it stays). */
-function footSheet(t: Theme, d: Density, id: string, kids: readonly Element[], close: ((cx: Context) => void) | null): Element {
-  const box = v_flex().id(`${id}-box`).absolute().left(8 + d.insets.left).right(8 + d.insets.right).bottom(8 + d.insets.bottom).gap(12).p(16)
-    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
-    .children(kids);
-
-  const shade = veil(`${id}-veil`).on_mouse_down("left", (_e, cx) => {
-    cx.stop_propagation();
-    close?.(cx);
-    cx.notify();
-  });
-
-  return div().id(id).absolute().inset_0().child(shade).child(menuBox(t, box));
 }
 
 /** A sheet's title and its words. */

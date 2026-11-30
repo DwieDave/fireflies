@@ -3212,9 +3212,16 @@ the same state, reads and actions; no second copy of a mod.
   `phone()`, `keysShown()` (false by finger: draw no key hints), `dense(a, b)`.
   The touch parts draw in both looks at either density: `sheetHead`,
   `chipRow`, `groupHead`, `touchRow`, `slideUnder`, `actionBar`,
-  `barButton`, `field`, `hintLine`, `heldMenu`, and `pressable` /
+  `barButton`, `field`, `hintLine`, `heldMenu`, `footSheet`, and `pressable` /
   `pressRoot` for a row's tap, hold and sideways swipe. Keep your desktop draw
   as it is and branch on `phone()` to the phone's.
+- What a finger sends: `pressable` reads left-button `on_mouse_down` /
+  `on_mouse_move` / `on_mouse_up` and `cx.timer` (tap, hold, swipe), and
+  also GPUI's gesture arena (docs/ios-submodule.md, Touch): a tap as a down
+  and an up, a swipe from the `on_scroll_wheel` touch phases (a vertical one
+  is left to the list). A hold needs the mouse events until the arena's long
+  press reaches mods, so a phone mod's surface (its rows hold) is handed mouse
+  events by the host for now.
 - Nothing may need a hover, a right-click or a key on a phone: every action a
   key reaches gets a drawn control there, in one of three places: the action
   bar at the foot (the screen's main acts), the row's hold menu (what the

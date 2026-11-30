@@ -14,6 +14,7 @@
 //   field(t, d, id, input)        a text field in the bar
 //   hintLine(t, d, text)          the dim line that says what a finger can do
 //   heldMenu(t, d, menu, room)    a hold's menu: at the foot, across the view, over a veil
+//   footSheet(t, d, id, kids, close)  a question or a form at the foot, over a veil
 //   pressable(el, presses, id, on)  a row's press: tap, hold, swipe (menu-place's Presses)
 //   pressRoot(el, presses)        the view's moves and release, which end a press
 
@@ -135,6 +136,8 @@ export interface RowSpec {
   readonly trailColor?: Color | null;
   /** The chosen row: the look's lit band. */
   readonly lit?: boolean;
+  /** More room on its left (a tree's depth), px. */
+  readonly indent?: number;
   /** How far a swipe has slid it, and what that uncovers (slideUnder). */
   readonly slide?: number;
   readonly under?: Element | null;
@@ -148,7 +151,7 @@ export function touchRow(t: Theme, d: Density, r: RowSpec): Element {
   const slide = r.slide ?? 0;
   const under = r.under ?? null;
 
-  const line = h_flex().relative().w_full().min_h(d.row).items_center().gap(12).px(d.gutter).bg(t.background)
+  const line = h_flex().relative().w_full().min_h(d.row).items_center().gap(12).pl(d.gutter + (r.indent ?? 0)).pr(d.gutter).bg(t.background)
     .when(slide !== 0, (el) => el.left(slide))
     .when(mark !== null, (el) => el.child(div().w(18).flex_none().flex().justify_center().text_size(d.text).text_color(r.markColor ?? t.muted).child(mark ?? "")))
     .child(v_flex().flex_1().min_w(0).gap(2)
@@ -284,9 +287,34 @@ export function heldMenu(t: Theme, d: Density, m: HeldMenu, room: Box): Element 
     .child(menuBox(t, box));
 }
 
+/** A sheet at the foot of the view over the veil (a question, a name to type): `kids` in the look's menu
+ *  frame, across the view less 8 each side, its foot above the bottom inset; a press on the veil runs
+ *  `close` (null: it stays). */
+export function footSheet(t: Theme, d: Density, id: string, kids: readonly Element[], close: Go | null): Element {
+  const box = v_flex().id(`${id}-box`).absolute().left(8 + d.insets.left).right(8 + d.insets.right).bottom(8 + d.insets.bottom).gap(12).p(16)
+    .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); })
+    .children(kids);
+
+  const shade = veil(`${id}-veil`).on_mouse_down("left", (_e, cx) => {
+    cx.stop_propagation();
+    close?.(cx);
+    cx.notify();
+  });
+
+  return div().id(id).absolute().inset_0().child(shade).child(menuBox(t, box));
+}
+
 /** A row's press (a finger's): a tap, a hold (after HOLD_MS, still and down), a sideways swipe; the view's pressRoot ends it. */
 export function pressable(el: Element, presses: Presses<Context>, id: string, on: PressHandlers<Context>): Element {
-  return el.on_mouse_down("left", (e, cx) => {
+  // GPUI's gesture arena: a finger's move comes as scroll phases (Presses.wheel); a sideways one slides the row.
+  const arena = (on.swipe ?? null) === null ? el : el.on_scroll_wheel((e, cx) => {
+    if (!presses.wheel(id, e.touch_phase, e.position, e.delta, on, cx)) return;
+
+    cx.stop_propagation();
+    cx.notify();
+  });
+
+  return arena.on_mouse_down("left", (e, cx) => {
     cx.stop_propagation();
     presses.start(id, e.position, on);
 

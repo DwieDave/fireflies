@@ -209,6 +209,25 @@ test("a press: a tap, a hold (still and down), a swipe past its distance, a scro
   expect(ran).toEqual(["tap cx", "hold 10 cx", "swipe right cx", "swipe left cx", "tap cx"]);
 });
 
+test("the same press from GPUI's gesture arena: scroll phases slide a row and swipe it; a vertical one is the list's", () => {
+  const ran: string[] = [];
+  const p = new mp.Presses<string>();
+  const on = { tap: () => ran.push("tap"), swipe: (w: string) => ran.push(`swipe ${w}`) };
+  const at = { x: 50, y: 10 };
+  expect(p.wheel("a", "started", at, { x: 0, y: 0 }, on, "cx")).toBe(false);
+  expect(p.wheel("a", "moved", at, { x: 40, y: 2 }, on, "cx")).toBe(true);
+  expect(p.offset("a")).toBe(40);
+  p.wheel("a", "moved", at, { x: 50, y: 0 }, on, "cx");
+  expect(p.wheel("a", "ended", at, { x: 0, y: 0 }, on, "cx")).toBe(true);
+  p.wheel("a", "started", at, { x: 0, y: 0 }, on, "cx");
+  expect(p.wheel("a", "moved", at, { x: 2, y: 60 }, on, "cx")).toBe(false);
+  expect(p.wheel("a", "ended", at, { x: 0, y: 0 }, on, "cx")).toBe(false);
+  p.wheel("a", "started", at, { x: 0, y: 0 }, on, "cx");
+  p.wheel("a", "ended", at, { x: 0, y: 0 }, on, "cx"); // never moved: let go, no tap
+  expect(p.wheel("b", "moved", at, { x: 90, y: 0 }, on, "cx")).toBe(false); // momentum after the end: nobody's
+  expect(ran).toEqual(["swipe right"]);
+});
+
 test("pressable wires a row: the press starts, the hold's timer runs it; pressRoot ends it", async () => {
   await on("nocturne", PHONE);
   const presses = new mp.Presses<any>();
