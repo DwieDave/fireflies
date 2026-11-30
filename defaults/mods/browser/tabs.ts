@@ -376,11 +376,12 @@ export function openArgs(value: string): OpenArgs | null {
 export const PINS = "nocturne.pinned-panes";
 
 /** A record of PINS, as nocturne writes it (pins.ts: its fields as nocturne
- *  reads them, so a record nocturne keeps is kept here too). */
-const PinRecordSchema = Schema.Struct({
+ *  reads them, so a record nocturne keeps is kept here too), and any field of its own
+ *  it carries (written back as it was). */
+const PinRecordSchema = Schema.StructWithRest(Schema.Struct({
   pane: Schema.String, mod: maybe(Schema.String), props: Schema.optionalKey(Schema.Json),
   at: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.String, Schema.Null])), tab: Schema.optionalKey(Schema.String),
-});
+}), [Schema.Record(Schema.String, Schema.Json)]);
 
 export type PinRecord = typeof PinRecordSchema.Type;
 

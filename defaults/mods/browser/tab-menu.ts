@@ -136,7 +136,7 @@ export function initMenu(view: Browser, menu: TabMenu, cx: AsyncContext) {
 export function pickRow(view: Browser, row: MenuRow | undefined) {
   const menu = view.menu;
 
-  if (row?.enabled === undefined || menu === null) return;
+  if (row?.enabled !== true || menu === null) return;
 
   closeOwn();
   Option.map(tabActJson({ slot: menu.slot ?? null, tab: menu.tab, act: row.act }), (json) => run(`browser.tab_act:${json}`));

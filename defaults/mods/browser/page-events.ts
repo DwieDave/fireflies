@@ -196,7 +196,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
 
       openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id }, cx);
 
-      if (e.data.background === undefined) view.later(300, () => focusPage(view));
+      if (e.data.background !== true) view.later(300, () => focusPage(view));
 
       return;
     case "view.click":
