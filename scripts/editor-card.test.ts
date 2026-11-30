@@ -80,10 +80,12 @@ const { cardPlace, changeBetween, cardMarkdown } = await import("../defaults/mod
 const { progressWord, busy } = await import("../defaults/mods/editor/lsp-replies.ts");
 
 // ---- a pane, its context and its timers
+/** Redraws asked for, on any context (the pane's own from init too). */
+let redraws = 0;
 let later: [number, (cx: any) => void][] = [];
 function cx(): any {
   return {
-    stopped: 0, notified: 0, stop_propagation() { this.stopped++; }, notify() { this.notified++; },
+    stopped: 0, notified: 0, stop_propagation() { this.stopped++; }, notify() { this.notified++; redraws++; },
     timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
     spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => true }),
     read_from_clipboard: () => null, write_to_clipboard() {},
@@ -473,7 +475,6 @@ test("a file changed on disk and reloaded is saved as far as the server goes (ru
 // bound to that one call, as the shell's is: once the call has returned,
 // cx.notify() and cx.timer refuse. Only a task's cx (cx.spawn, a timer's)
 // lasts. `redraws` counts the redraws that happened.
-let redraws = 0;
 function callCx(): any {
   const c: any = {
     live: true, stopped: 0,

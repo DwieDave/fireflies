@@ -3,6 +3,8 @@
 // and the edits made to it, recorded for the editor.
 
 import type { Edit, Pos } from "./vim.ts";
+import { Array as Arr, String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 export const isWord = (c: string | undefined): boolean => /[\p{L}\p{N}_]/u.test(c ?? "");
 
@@ -27,7 +29,7 @@ export class Buffer {
   edits: Edit[] = [];
 
   constructor(text: string, cursor: Pos) {
-    this.lines = text.split("\n");
+    this.lines = Str.split(text, "\n");
     this.cursor = { ...cursor };
   }
 
@@ -51,23 +53,23 @@ export class Buffer {
   }
 
   text(a: Pos, b: Pos): string {
-    if (a.line === b.line) return this.line(a.line).slice(a.col, b.col);
+    if (a.line === b.line) return Str.slice(a.col, b.col)(this.line(a.line));
 
-    const out = [this.line(a.line).slice(a.col)];
+    const out = [Str.slice(a.col)(this.line(a.line))];
 
     for (let l = a.line + 1; l < b.line; l++) out.push(this.line(l));
 
-    out.push(this.line(b.line).slice(0, b.col));
+    out.push(Str.slice(0, b.col)(this.line(b.line)));
 
-    return out.join("\n");
+    return Arr.join(out, "\n");
   }
 
   /** Replaces [a, b) with `text`, records the edit; -> the end of the new text. */
   replace(a: Pos, b: Pos, text: string): Pos {
-    const head = this.line(a.line).slice(0, a.col);
-    const tail = this.line(b.line).slice(b.col);
-    const parts = text.split("\n");
-    const repl = parts.map((p, i) => (i === 0 ? head : "") + p + (i === parts.length - 1 ? tail : ""));
+    const head = Str.slice(0, a.col)(this.line(a.line));
+    const tail = Str.slice(b.col)(this.line(b.line));
+    const parts = Str.split(text, "\n");
+    const repl = Arr.map(parts, (p, i) => (i === 0 ? head : "") + p + (i === parts.length - 1 ? tail : ""));
 
     this.lines.splice(a.line, b.line - a.line + 1, ...repl);
     this.edits.push({ start: { ...a }, end: { ...b }, text });
@@ -91,7 +93,7 @@ export class Buffer {
   }
 
   firstNonBlank(n: number): Pos {
-    const lead = (this.line(n).match(/^\s*/)?.[0] ?? "").length;
+    const lead = matchText(/^\s*/, this.line(n)).length;
 
     return { line: n, col: Math.min(lead, Math.max(0, this.len(n) - (lead === this.len(n) ? 1 : 0))) };
   }
@@ -117,6 +119,6 @@ export class Buffer {
   }
 
   all(): string {
-    return this.lines.join("\n");
+    return Arr.join(this.lines, "\n");
   }
 }

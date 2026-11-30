@@ -6,6 +6,7 @@ import type { Mode, Vim } from "./vim.ts";
 import { MOTIONS, MOTION_ARG } from "./vim-motions.ts";
 import type { Operator } from "./vim-ops.ts";
 import { isOperator } from "./vim-ops.ts";
+import { Option, String as Str } from "effect";
 
 /** A parsed command: its register and count, and an operator with its line, object or
  *  motion, or a key (with its argument: f's character, m's mark...). */
@@ -38,7 +39,7 @@ function countAt(keys: readonly string[], from: number): CountAt {
 
   while (i < keys.length && /[0-9]/.test(keys[i] ?? "") && !(s === "" && keys[i] === "0")) s += keys[i++] ?? "";
 
-  return { count: s ? Number(s) : null, next: i };
+  return { count: s !== "" ? Number(s) : null, next: i };
 }
 
 export function parseVisual(keys: readonly string[]): Command | null | false {
@@ -124,7 +125,7 @@ export function parse(keys: readonly string[]): Command | null | false {
     const total = (count ?? 1) * (opCount ?? 1);
     const has = count !== null || opCount !== null;
     // dd cc yy >> << g~~ guu gUU (and gugu...)
-    const last = op.at(-1);
+    const last = Option.getOrUndefined(Str.at(-1)(op));
 
     if (keys[i] === last || (op.length === 2 && keys[i] === "g" && keys[i + 1] === op[1])) return { done: true, reg, op, line: true, count: total, has };
 

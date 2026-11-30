@@ -3,8 +3,7 @@
 
 import type EditorPane from "./main.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { isEditorView } from "@fireflies/editor-route";
-import { isNumber, isString, nullable, object, parseJson } from "./guard.ts";
+import { EditorViewSchema } from "@fireflies/editor-route";
 import { dirname } from "./logic.ts";
 import { join } from "@fireflies/markdown/paths";
 import type { Context } from "gpui-kit";
@@ -20,15 +19,24 @@ import { setWrap, toggleVim } from "./pane-vim.ts";
 import { setView } from "./preview-pane.ts";
 import { openTabMenu } from "./tab-menu.ts";
 import { copyDocPath, toggleMore } from "./scratch-bar.ts";
+import { Option, Schema, String as Str } from "effect";
+import { decodeJsonOption } from "@fireflies/kit";
 
 // The Markdown preview: how it shows, in the order the switch goes.
 export const VIEWS: readonly EditorView[] = ["rendered", "split", "preview", "text"];
 
 /** An `editor.open:{…}` command's argument. */
-export const isOpenArg = object({}, { path: isString, line: nullable(isNumber), col: nullable(isNumber), view: nullable(isEditorView) });
+export const OpenArgSchema = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  line: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  col: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  view: Schema.optionalKey(Schema.NullOr(EditorViewSchema)),
+});
+
+const readOpenArg = decodeJsonOption(OpenArgSchema);
 
 export function command(ed: EditorPane, c: string, cx: Context): void {
-  if (c === "focus") return ed.view === "rendered" && ed.cur?.rendered ? ed.cur.rendered.focus() : ed.editor.focus();
+  if (c === "focus") return ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined) ? ed.cur.rendered.focus() : ed.editor.focus();
 
   if (c === "save") {
     void save(ed, cx);
@@ -72,7 +80,7 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   // cmd-i (vim: K) opens the card at the caret, and closes an open one.
   // (A pointer's card still waiting isn't on screen: cmd-i opens the caret's then.)
   if (c === "hover") {
-    if (ed.card && cardShown(ed, ed.card)) return closeCard(ed, cx);
+    if (ed.card !== null && cardShown(ed, ed.card)) return closeCard(ed, cx);
 
     const at = ed.editor.cursor();
 
@@ -109,7 +117,7 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
 
   if (c === "md-menu") return openMdMenu(ed, cx);
 
-  if (c.startsWith("md-")) return runMdCommand(ed, c.slice(3), cx);
+  if (Str.startsWith("md-")(c)) return runMdCommand(ed, Str.slice(3)(c), cx);
 
   if (c === "next-tab") return stepShownTab(ed, 1, cx);
 
@@ -130,15 +138,15 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   if (c === "tab-menu") return openTabMenu(ed, cx);
 
   // `editor.open:{"path","line"?,"col"?,"view"?}`: a file as a tab of the focused editor.
-  if (c.startsWith("open:")) {
-    const arg = parseJson(c.slice(5), isOpenArg);
+  if (Str.startsWith("open:")(c)) {
+    const arg = Option.getOrUndefined(readOpenArg(Str.slice(5)(c)));
 
-    if (!arg) return ed.say('open: needs {"path": …}', true);
+    if (arg === undefined) return ed.say('open: needs {"path": …}', true);
 
     const path = arg.path ?? "";
 
-    if (!path) return;
+    if (path === "") return;
 
-    return ed.openFile(path.startsWith("/") ? path : join(dirname(ed.path), path), cx, { line: arg.line ?? null, col: arg.col ?? null, view: arg.view ?? null });
+    return ed.openFile(Str.startsWith("/")(path) ? path : join(dirname(ed.path), path), cx, { line: arg.line ?? null, col: arg.col ?? null, view: arg.view ?? null });
   }
 }

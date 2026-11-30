@@ -1,13 +1,14 @@
 // Vim's ex line (vim.ts): the keys typed after `:` / `?`, and a line run:
 // :w :q :wq :x :e! :s :%s :<line> :noh and the rest.
 
-import { isString } from "./guard.ts";
 import type { Doc, FeedResult, Key, Vim } from "./vim.ts";
 import { Buffer } from "./vim-buffer.ts";
 import { pattern, searchFrom } from "./vim-motions.ts";
 import { normalCommand } from "./vim-normal.ts";
 import { clipboardTo, deleteLines, setReg } from "./vim-ops.ts";
 import { visualSelections } from "./vim-visual.ts";
+import { Predicate, String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 // ---- the ex line
 
@@ -20,7 +21,7 @@ export function exKey(vim: Vim, ex: string, key: Key, doc: Doc, out: FeedResult)
   }
 
   if (key === "<bs>") {
-    vim.ex = !ex.length || ex === "/" || ex === "?" ? null : ex.slice(0, -1);
+    vim.ex = ex.length === 0 || ex === "/" || ex === "?" ? null : Str.slice(0, -1)(ex);
     out.ex = vim.ex;
 
     return out;
@@ -33,7 +34,7 @@ export function exKey(vim: Vim, ex: string, key: Key, doc: Doc, out: FeedResult)
     return runEx(vim, ex, doc, out);
   }
 
-  if (isString(key) && [...key].length === 1) vim.ex = ex + key;
+  if (Predicate.isString(key) && [...key].length === 1) vim.ex = ex + key;
   else if (key === "<tab>") vim.ex = ex + "\t";
 
   out.ex = vim.ex;
@@ -45,7 +46,7 @@ export function exKey(vim: Vim, ex: string, key: Key, doc: Doc, out: FeedResult)
 export function runEx(vim: Vim, line: string, doc: Doc, out: FeedResult): FeedResult {
   const b = new Buffer(doc.text, doc.cursor);
 
-  if (line.startsWith("/") || line.startsWith("?")) return exSearch(vim, line, b, out);
+  if (Str.startsWith("/")(line) || Str.startsWith("?")(line)) return exSearch(vim, line, b, out);
 
   const wasVisual = vim.mode !== "normal" && vim.mode !== "insert";
 
@@ -59,11 +60,11 @@ export function runEx(vim: Vim, line: string, doc: Doc, out: FeedResult): FeedRe
   const { from, to, rest } = exRange(vim, b, line);
 
   const parts = /^([a-zA-Z]*)(!?)\s*(.*)$/s.exec(rest);
-  const name = parts ? (parts[1] ?? "") : rest;
+  const name = parts !== null ? (parts[1] ?? "") : rest;
   const bang = parts?.[2] ?? "";
   const arg = parts?.[3] ?? "";
 
-  if (!name && from !== null) {
+  if (name === "" && from !== null) {
     out.cursor = b.firstNonBlank(Math.max(0, Math.min(b.last, to ?? 0)));
     vim.marks.set("`", { ...b.cursor });
 
@@ -79,15 +80,15 @@ export function runEx(vim: Vim, line: string, doc: Doc, out: FeedResult): FeedRe
 /** `/pattern` or `?pattern` typed on the ex line: the caret to the next match (back for `?`); visual mode keeps its selection. */
 function exSearch(vim: Vim, line: string, b: Buffer, out: FeedResult): FeedResult {
   const back = line[0] === "?";
-  const pat = line.slice(1) || vim.search?.pattern;
+  const pat = Str.slice(1)(line) || vim.search?.pattern;
 
-  if (!pat) return out;
+  if ((pat === undefined || pat === "")) return out;
 
   vim.search = { pattern: pat, back };
 
   const to = searchFrom(b, b.cursor, pat, back, 1);
 
-  if (!to) {
+  if (to === null) {
     out.message = `not found: ${pat}`;
 
     return out;
@@ -114,34 +115,34 @@ interface ExRange {
 
 /** Reads the range an ex line starts with: %, ., $, numbers, '<,'>, 'a, +n, -n. */
 function exRange(vim: Vim, b: Buffer, line: string): ExRange {
-let rest = line.trim();
+let rest = Str.trim(line);
 
 // A range: %, ., $, numbers, '<,'>, 'a, +n, -n.
 const addr = (): number | null | undefined => {
   const digits = /^(\d+)/.exec(rest);
 
-  if (digits) {
-    rest = rest.slice(digits[0].length);
+  if (digits !== null) {
+    rest = Str.slice(digits[0].length)(rest);
 
     return Number(digits[1]) - 1;
   }
 
   if (rest[0] === ".") {
-    rest = rest.slice(1);
+    rest = Str.slice(1)(rest);
 
     return b.cursor.line;
   }
 
   if (rest[0] === "$") {
-    rest = rest.slice(1);
+    rest = Str.slice(1)(rest);
 
     return b.last;
   }
 
   const mark = /^'([a-z<>])/.exec(rest);
 
-  if (mark) {
-    rest = rest.slice(2);
+  if (mark !== null) {
+    rest = Str.slice(2)(rest);
 
     return vim.marks.get(mark[1] ?? "")?.line ?? null;
   }
@@ -155,7 +156,7 @@ let to: number | null = null;
 if (rest[0] === "%") {
   from = 0;
   to = b.last;
-  rest = rest.slice(1);
+  rest = Str.slice(1)(rest);
 } else {
   const a = addr();
 
@@ -168,11 +169,11 @@ if (rest[0] === "%") {
 
       from = (to ?? b.cursor.line) + d;
       to = from;
-      rest = rest.slice(m[0].length);
+      rest = Str.slice(m[0].length)(rest);
     }
 
     if (rest[0] === ",") {
-      rest = rest.slice(1);
+      rest = Str.slice(1)(rest);
 
       const c = addr();
 
@@ -189,7 +190,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
   switch (name) {
     case "w":
     case "write":
-      out.commands.push(arg ? `write:${arg}` : "save");
+      out.commands.push(arg !== "" ? `write:${arg}` : "save");
 
       return out;
     case "wq":
@@ -202,7 +203,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
     case "q":
     case "quit":
     case "close":
-      out.commands.push(bang ? "quit!" : "quit");
+      out.commands.push(bang !== "" ? "quit!" : "quit");
 
       return out;
     case "wa":
@@ -212,7 +213,7 @@ function fileEx(out: FeedResult, name: string, bang: string, arg: string): FeedR
       return out;
     case "e":
     case "edit":
-      out.commands.push(arg ? `edit:${arg}` : bang ? "reload!" : "reload");
+      out.commands.push(arg !== "" ? `edit:${arg}` : bang !== "" ? "reload!" : "reload");
 
       return out;
     case "noh":
@@ -252,7 +253,7 @@ function tabEx(out: FeedResult, name: string, bang: string, arg: string): FeedRe
     case "bwipeout":
     case "tabc":
     case "tabclose":
-      out.commands.push(bang ? "close-tab!" : "close-tab");
+      out.commands.push(bang !== "" ? "close-tab!" : "close-tab");
 
       return out;
     // :popout (the shown tab into a pane of its own beside), :popin (into the editor beside).
@@ -269,9 +270,9 @@ function tabEx(out: FeedResult, name: string, bang: string, arg: string): FeedRe
     // :tabm N (that place, 0 the first), :tabm +N / -N (that many right / left), :tabm (the end).
     case "tabm":
     case "tabmove": {
-      const a = arg.trim();
+      const a = Str.trim(arg);
 
-      if (a && !/^[+-]?\d+$/.test(a)) {
+      if (a !== "" && !/^[+-]?\d+$/.test(a)) {
         out.message = "E474: :tabm takes N, +N or -N";
 
         return out;
@@ -284,13 +285,13 @@ function tabEx(out: FeedResult, name: string, bang: string, arg: string): FeedRe
 
     case "b":
     case "buffer":
-      if (!/^\d+$/.test(arg.trim())) {
+      if (!/^\d+$/.test(Str.trim(arg))) {
         out.message = "E94: :b takes a tab number (:ls lists them)";
 
         return out;
       }
 
-      out.commands.push(`tab:${arg.trim()}`);
+      out.commands.push(`tab:${Str.trim(arg)}`);
 
       return out;
     case "ls":
@@ -355,11 +356,11 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
     case "s":
     case "substitute":
     case "": {
-      if (name === "" && !arg) return out;
+      if (name === "" && arg === "") return out;
 
       const sub = /^([^\w\s\\])((?:\\.|(?!\1).)*)\1((?:\\.|(?!\1).)*)(?:\1([gci]*))?$/s.exec(name === "" ? rest : arg);
 
-      if (!sub) {
+      if (sub === null) {
         out.message = "E486: substitute needs /pattern/replacement/";
 
         return out;
@@ -369,16 +370,11 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
       const rep = sub[3] ?? "";
       const flags = sub[4] ?? "";
       const re = pattern(pat || vim.search?.pattern || "");
-      const global = flags.includes("g");
-      const ignore = flags.includes("i");
-      const rx = new RegExp(re.source, (global ? "g" : "") + (ignore || re.flags.includes("i") ? "i" : ""));
+      const global = Str.includes("g")(flags);
+      const ignore = Str.includes("i")(flags);
+      const rx = new RegExp(re.source, (global ? "g" : "") + (ignore || Str.includes("i")(re.flags) ? "i" : ""));
 
-      const replacement = rep
-        .replace(/\\(\d)/g, "$$$1")
-        .replace(/(^|[^\\])&/g, "$1$$&")
-        .replace(/\\&/g, "&")
-        .replace(/\\n/g, "\n")
-        .replace(/\\\//g, "/");
+      const replacement = Str.replace(/\\\//g, "/")(Str.replace(/\\n/g, "\n")(Str.replace(/\\&/g, "&")(Str.replace(/(^|[^\\])&/g, "$1$$&")(Str.replace(/\\(\d)/g, "$$$1")(rep)))));
 
       let count = 0;
       let lastLine: number | null = null;
@@ -386,22 +382,22 @@ function substituteEx(vim: Vim, line: string, out: FeedResult, b: Buffer, rest: 
       for (let l = Math.min(one, two); l <= Math.max(one, two) && l <= b.last; l++) {
         const old = b.line(l);
 
-        const next = old.replace(rx, (found: string) => {
+        const next = replaceWith(rx, (m) => {
           count++;
 
-          return found.replace(new RegExp(rx.source, rx.flags.replace("g", "")), replacement);
-        });
+          return Str.replace(new RegExp(rx.source, Str.replace("g", "")(rx.flags)), replacement)(m[0]);
+        })(old);
 
         if (next !== old) {
           b.replace({ line: l, col: 0 }, { line: l, col: old.length }, next);
-          lastLine = l + (next.split("\n").length - 1);
-          l += next.split("\n").length - 1;
+          lastLine = l + (Str.split(next, "\n").length - 1);
+          l += Str.split(next, "\n").length - 1;
         }
       }
 
-      if (pat) vim.search = { pattern: pat, back: false };
+      if (pat !== "") vim.search = { pattern: pat, back: false };
 
-      if (!count) {
+      if (count === 0) {
         out.message = `pattern not found: ${pat}`;
 
         return out;

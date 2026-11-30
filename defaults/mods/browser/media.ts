@@ -5,17 +5,18 @@
 // in WebKit and says so in a toast, "ask" asks in a toast first (a click on it
 // runs reopen:{ slot, tab, engine }), "error" leaves the page's own error.
 
+import { Option, Array as Arr, Schema } from "effect";
 import type { Context } from "gpui-kit";
 import { notify, settings } from "herdr";
-import { isBoolean, isString, nullable, object, parseJson } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
+import { decodeJsonOption } from "@fireflies/kit";
 import type { Tab } from "./tabs.ts";
+import { hostOf as hostOfHref } from "./tabs.ts";
 import type Browser from "./main.ts";
 
 /** web.mediaUnsupported's data: why (error, nosource, drm, probe), what it asked for, how sure. */
-export const isMediaData = object({ reason: isString }, { codec: nullable(isString), sure: isBoolean });
+export const MediaDataSchema = Schema.Struct({ reason: Schema.String, codec: Schema.optionalKey(Schema.NullOr(Schema.String)), sure: Schema.optionalKey(Schema.Boolean) });
 
-export type MediaData = Guarded<typeof isMediaData>;
+export type MediaData = typeof MediaDataSchema.Type;
 
 /** What the page wanted, in words. */
 export function wanted(d: MediaData): string {
@@ -24,7 +25,7 @@ export function wanted(d: MediaData): string {
   return /mp4a|aac|audio/i.test(d.codec ?? "") ? "AAC audio" : "H.264 video";
 }
 
-const hostOf = (tab: Tab): string => /^[a-z]+:\/\/([^/?#]+)/i.exec(tab.page.href ?? "")?.[1]?.replace(/^www\./, "") ?? "This page";
+const hostOf = (tab: Tab): string => hostOfHref(tab.page.href) ?? "This page";
 
 /** The policy: settings.json `chromium_video`. */
 export const policy = (): "fallback" | "ask" | "error" => {
@@ -58,19 +59,23 @@ export function mediaUnsupported(view: Browser, tab: Tab, d: MediaData, cx: Cont
     body: `${host} wants ${what}. Click to reopen it in WebKit.`,
     level: "warning",
     timeout: 12000,
-    action: { name: `browser.reopen:${JSON.stringify({ slot: view.slot, tab: tab.id, engine: "webkit" })}` },
+    action: { name: `browser.reopen:${Option.getOrElse(reopenJson({ slot: view.slot, tab: tab.id, engine: "webkit" }), () => "")}` },
   });
 }
 
-const isReopen = object({ tab: isString }, { slot: nullable(isString), engine: isString });
+const ReopenSchema = Schema.Struct({ tab: Schema.String, slot: Schema.optionalKey(Schema.NullOr(Schema.String)), engine: Schema.optionalKey(Schema.String) });
+
+const readReopen = decodeJsonOption(ReopenSchema);
+
+const reopenJson = Schema.encodeOption(Schema.fromJsonString(ReopenSchema));
 
 /** `reopen:{ slot, tab, engine }`: that tab of the pane with that slot, in that engine (the ask toast's click). */
 export function reopenCommand(view: Browser, value: string, cx: Context) {
-  const r = parseJson(value, isReopen);
+  const r = Option.getOrUndefined(readReopen(value));
 
-  if (!r || (r.slot ?? null) !== (view.slot ?? null)) return;
+  if (r === undefined || (r.slot ?? null) !== (view.slot ?? null)) return;
 
-  const tab = view.tabs.list.find((t) => t.id === r.tab);
+  const tab = Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === r.tab));
 
-  if (tab) view.reopenIn(tab, r.engine === "chromium" ? "chromium" : "webkit", cx);
+  if (tab !== undefined) view.reopenIn(tab, r.engine === "chromium" ? "chromium" : "webkit", cx);
 }

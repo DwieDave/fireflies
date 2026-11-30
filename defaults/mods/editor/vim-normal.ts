@@ -12,6 +12,8 @@ import { textObject } from "./vim-objects.ts";
 import { applyOperator, enterInsert, put, rangeOf, repeat } from "./vim-ops.ts";
 import type { Command } from "./vim-parse.ts";
 import { tokens } from "./vim-parse.ts";
+import { String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 /** What a command came to: a change (true), none (false), only commands for the editor
  *  ("nochange"), a key vim doesn't know ("unknown"), or an object still to come. */
@@ -21,17 +23,17 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   const p = b.cursor;
   const n = cmd.count;
 
-  if (cmd.op) {
+  if (cmd.op !== undefined) {
     let r: Span;
 
-    if (cmd.line) {
+    if (cmd.line === true) {
       const e = Math.min(b.last, p.line + n - 1);
 
       r = { start: { line: p.line, col: 0 }, end: { line: e, col: b.len(e) }, linewise: true };
     } else if (cmd.obj !== undefined) {
       const o = textObject(b, p, cmd.around === true, cmd.obj, n);
 
-      if (!o) return false;
+      if (o === null) return false;
 
       r = o;
     } else {
@@ -48,21 +50,21 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
         let q = { ...p };
         let nn: Pos | null;
 
-        while ((nn = b.next(q)) && b.at(nn) !== "\n" && cls(b.at(nn), big) === k) q = nn;
+        while ((nn = b.next(q)) !== null && b.at(nn) !== "\n" && cls(b.at(nn), big) === k) q = nn;
 
         if (n > 1) q = wordEnd(b, q, big, n - 1);
 
         m = { to: q, inclusive: true };
       } else m = motion(b, vim, key, n, cmd.arg, cmd.has);
 
-      if (!m) return false;
+      if (m === null) return false;
 
       r = rangeOf(b, p, m);
 
       if ((key === "j" || key === "k") && m.to.line === p.line && n > 0 && key === "j" && p.line === b.last) return false;
     }
 
-    if (cmp(r.start, r.end) === 0 && !r.linewise && cmd.op !== "c") return false;
+    if (cmp(r.start, r.end) === 0 && r.linewise !== true && cmd.op !== "c") return false;
 
     applyOperator(b, vim, cmd.op, r, cmd.reg, out);
 
@@ -82,18 +84,18 @@ export function normalCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: 
   if (MOTIONS.has(key)) {
     const m = motion(b, vim, key, n, cmd.arg, cmd.has);
 
-    if (!m) return false;
+    if (m === null) return false;
 
-    if (m.jump) vim.marks.set("`", { ...p });
+    if (m.jump === true) vim.marks.set("`", { ...p });
 
-    if (m.keepGoal) {
+    if (m.keepGoal === true) {
       vim.goal ??= p.col;
       out.keepGoal = true;
     }
 
     b.cursor = m.to;
 
-    if (m.eol) {
+    if (m.eol === true) {
       vim.goal = 1e9;
       out.keepGoal = true;
     }
@@ -121,7 +123,7 @@ function insertCommand(vim: Vim, b: Buffer, p: Pos, key: string): Outcome | null
     case "I":
       b.cursor = b.firstNonBlank(p.line);
 
-      if (b.len(p.line) && b.line(p.line).trim() === "") b.cursor = { line: p.line, col: b.len(p.line) };
+      if (b.len(p.line) !== 0 && Str.trim(b.line(p.line)) === "") b.cursor = { line: p.line, col: b.len(p.line) };
 
       enterInsert(vim, b);
 
@@ -138,7 +140,7 @@ function insertCommand(vim: Vim, b: Buffer, p: Pos, key: string): Outcome | null
       return true;
     case "o":
     case "O": {
-      const indent = (b.line(p.line).match(/^\s*/)?.[0] ?? "") + (key === "o" && /[{([:]\s*$/.test(b.line(p.line)) ? (vim.indent ?? "  ") : "");
+      const indent = matchText(/^\s*/, b.line(p.line)) + (key === "o" && /[{([:]\s*$/.test(b.line(p.line)) ? (vim.indent ?? "  ") : "");
 
       if (key === "o") {
         b.replace({ line: p.line, col: b.len(p.line) }, { line: p.line, col: b.len(p.line) }, "\n" + indent);
@@ -163,7 +165,7 @@ function changeCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Po
   switch (key) {
     case "x":
     case "<del>": {
-      if (!b.len(p.line)) return false;
+      if (b.len(p.line) === 0) return false;
 
       const e = Math.min(b.len(p.line), p.col + n);
 
@@ -173,7 +175,7 @@ function changeCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Po
     }
 
     case "X": {
-      if (!p.col) return false;
+      if (p.col === 0) return false;
 
       applyOperator(b, vim, "d", { start: { line: p.line, col: Math.max(0, p.col - n) }, end: p }, cmd.reg, out);
 
@@ -243,7 +245,7 @@ function editCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResul
 
       if (ch.length !== 1 && ch !== "\n") return false;
 
-      b.replace(p, { line: p.line, col: p.col + n }, ch === "\n" ? "\n" : ch.repeat(n));
+      b.replace(p, { line: p.line, col: p.col + n }, ch === "\n" ? "\n" : Str.repeat(n)(ch));
       b.cursor = ch === "\n" ? { line: p.line + 1, col: 0 } : { line: p.line, col: p.col + n - 1 };
 
       return true;
@@ -262,9 +264,9 @@ function editCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResul
       for (let l = p.line; l < last; l++) {
         const end = b.len(p.line);
         const nextLine = b.line(p.line + 1);
-        const lead = key === "J" ? (nextLine.match(/^\s*/)?.[0] ?? "").length : 0;
-        const sep = key === "J" && end > 0 && nextLine.trim() !== "" && !nextLine.trim().startsWith(")") ? " " : "";
-        const trail = key === "J" ? (b.line(p.line).match(/\s*$/)?.[0] ?? "").length : 0;
+        const lead = key === "J" ? matchText(/^\s*/, nextLine).length : 0;
+        const sep = key === "J" && end > 0 && Str.trim(nextLine) !== "" && !Str.startsWith(")")(Str.trim(nextLine)) ? " " : "";
+        const trail = key === "J" ? matchText(/\s*$/, b.line(p.line)).length : 0;
 
         b.replace({ line: p.line, col: end - trail }, { line: p.line + 1, col: lead }, sep);
         b.cursor = { line: p.line, col: end - trail };
@@ -321,7 +323,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
       const s = vim.marks.get("<");
       const e = vim.marks.get(">");
 
-      if (!s) return false;
+      if (s === undefined) return false;
 
       vim.mode = vim.lastVisual ?? "visual";
       vim.anchor = s;
@@ -335,11 +337,11 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
 
       return false;
     case "q": {
-      if (vim.recording) return false;
+      if (vim.recording !== null) return false;
 
       if (!/[a-z0-9"]/i.test(arg)) return false;
 
-      vim.recording = { reg: arg.toLowerCase(), keys: [], append: /[A-Z]/.test(arg) };
+      vim.recording = { reg: Str.toLowerCase(arg), keys: [], append: /[A-Z]/.test(arg) };
       out.message = `recording @${vim.recording.reg}`;
 
       return false;
@@ -349,7 +351,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
       const r = arg === "@" ? vim.lastMacro : arg;
       const reg = r === null ? undefined : vim.registers.get(r);
 
-      if (!reg) return false;
+      if (reg === undefined) return false;
 
       vim.lastMacro = r;
       out.replay = { keys: tokens(reg.text), times: n };
@@ -439,9 +441,9 @@ function editorCommand(cmd: Command, b: Buffer, out: FeedResult, p: Pos, n: numb
       const re = /-?\d+/g;
       let m = re.exec(line);
 
-      while (m && m.index + m[0].length <= p.col) m = re.exec(line);
+      while (m !== null && m.index + m[0].length <= p.col) m = re.exec(line);
 
-      if (!m) return false;
+      if (m === null) return false;
 
       const v = Number(m[0]) + (key === "<C-a>" ? n : -n);
 

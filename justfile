@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/scripts defaults/mods/procs"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -121,6 +121,8 @@ test:
     bun test scripts/nocturne-machines.test.ts
     # One sidebar draw's cost: one listing, each shared key decoded once, flat from 14 agents to 28 (draw.ts; scripts/nocturne-host.ts).
     bun test scripts/nocturne-draw-cost.test.ts
+    # Nocturne's chrome a plain layout loads (dialogs, menus, a toast, the palette, the keys dialog): no checker, upstream's popover; nocturne's keeps its own.
+    bun test scripts/nocturne-look.test.ts
     # A middle click on a pane's header bar or parked chip closes it as its close button does (asks kept); not from a button.
     bun test scripts/nocturne-middle-close.test.ts
     # The shipped palette: every app command and global or terminal key is an entry or stays out with a reason.
@@ -179,6 +181,8 @@ test:
     bun test scripts/file-tree-open.test.ts
     # The files pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 23 states (hashes in scripts/file-tree-look.nocturne.json); main's plain.
     bun test scripts/file-tree-look.test.ts
+    # The web pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 17 states (hashes in scripts/browser-look.nocturne.json); main's plain.
+    bun test scripts/browser-look.test.ts
     # The viewer is a library (@fireflies/viewer): no mod carries a copy of its files.
     bun test scripts/preview-shared.test.ts
     # The viewer's reads under the engine's turn budget: the first bytes a kind needs, a long head a slice a turn, a cut-off read says so (mocks herdr: alone).
@@ -226,10 +230,10 @@ test:
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
-    bun test scripts/effect-kit.test.ts
+    bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
     bun test scripts/effect-bundle.test.ts
-    # TypeScript mods: guard.ts and keyhelp.d.ts are one file each in every mod that has them; guard.ts proves or refuses data.
+    # TypeScript mods: no mod carries guard.ts (they decode with Schema) or a hand-written .d.ts.
     bun test scripts/mods-typescript.test.ts
     # The mods' TypeScript in the editor: its TypeScript server (the dev shell's), with the editor's root and initialize, finds every module of a mod file and a bun test and still reports a real type error.
     bun test scripts/mod-types-lsp.test.ts

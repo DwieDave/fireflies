@@ -4,6 +4,7 @@
 import type { Pos } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank } from "./vim-buffer.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 // ---- text objects: (buf, cursor, around, kind, count) -> { start, end, linewise? } (end exclusive)
 
@@ -42,11 +43,11 @@ export function textObject(b: Buffer, p: Pos, around: boolean, kind: string, cou
 
   if (kind === "w" || kind === "W") return wordObject(p, around, kind, count, line);
 
-  if (kind.length === 1 && `"'\``.includes(kind)) return quoteObject(p, around, kind, line);
+  if (kind.length === 1 && Str.includes(kind)(`"'\``)) return quoteObject(p, around, kind, line);
 
   const pair = BRACKETS.get(kind);
 
-  if (pair) return bracketObject(b, p, around, count, line, pair);
+  if (pair !== undefined) return bracketObject(b, p, around, count, line, pair);
 
   if (kind === "t") return tagObject(b, p, around, count);
 
@@ -109,7 +110,7 @@ function quoteObject(p: Pos, around: boolean, kind: string, line: string): Span 
   }
 
   if (open < 0) {
-    const after = idx.find((i) => i > p.col);
+    const after = Option.getOrUndefined(Arr.findFirst(idx, (i) => i > p.col));
     const j = after === undefined ? -1 : idx.indexOf(after);
     const end = idx[j + 1];
 
@@ -149,7 +150,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     if (levels > 0) q = b.prev(q);
   }
 
-  while (levels > 0 && q) {
+  while (levels > 0 && q !== null) {
     const ch = b.at(q);
 
     if (ch === c && cmp(q, p) !== 0) depth++;
@@ -165,14 +166,14 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     if (++n > 1e6) break;
   }
 
-  if (!open) return null;
+  if (open === null) return null;
 
   depth = 0;
   q = b.next(open);
 
   let close: Pos | null = null;
 
-  while (q) {
+  while (q !== null) {
     const ch = b.at(q);
 
     if (ch === o) depth++;
@@ -188,7 +189,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
     q = b.next(q);
   }
 
-  if (!close) return null;
+  if (close === null) return null;
 
   if (around) return { start: open, end: b.next(close) ?? { line: close.line, col: close.col + 1 } };
 
@@ -197,7 +198,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
 
   // A block on its own lines: inner is the lines between.
   if (s.col === b.len(s.line) && s.line < e.line) {
-    const lines = b.line(e.line).slice(0, e.col).trim() === "";
+    const lines = Str.trim(Str.slice(0, e.col)(b.line(e.line))) === "";
 
     if (lines && e.line - s.line >= 2) return { start: { line: s.line + 1, col: 0 }, end: { line: e.line - 1, col: b.len(e.line - 1) }, linewise: true };
 
@@ -236,10 +237,10 @@ function tagObject(b: Buffer, p: Pos, around: boolean, count: number): Span | nu
     }
   }
 
-  const enclosing = pairs.filter(([o, c]) => o.s <= at && at < c.e).sort((x, y) => x[1].e - x[0].s - (y[1].e - y[0].s));
+  const enclosing = Arr.filter(pairs, ([o, c]) => o.s <= at && at < c.e).sort((x, y) => x[1].e - x[0].s - (y[1].e - y[0].s));
   const pick = enclosing[Math.min(count, enclosing.length) - 1];
 
-  if (!pick) return null;
+  if (pick === undefined) return null;
 
   const [o, c] = pick;
 
@@ -248,7 +249,7 @@ function tagObject(b: Buffer, p: Pos, around: boolean, count: number): Span | nu
 
 /** A paragraph (`ip`: its lines, or the blank run; `ap` with the run after). */
 function paraObject(b: Buffer, p: Pos, around: boolean): Span | null {
-  const blank = (l: number): boolean => b.line(l).trim() === "";
+  const blank = (l: number): boolean => Str.trim(b.line(l)) === "";
   const k = blank(p.line);
   let s = p.line;
   let e = p.line;

@@ -2,7 +2,6 @@
 // Markdown commands (mdedit.ts) and their list, the scratchpad's autosave.
 
 import type EditorPane from "./main.ts";
-import { isString } from "./guard.ts";
 import { syntaxColors } from "./logic.ts";
 import type { Sel } from "./md-text.ts";
 import { editBetween } from "./md-text.ts";
@@ -14,13 +13,23 @@ import { h_flex, v_flex } from "gpui-base";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
-import { readTextFile, settings, theme, writeTextFile } from "herdr";
+import { settings, theme } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { dither, errorText, GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
+import { dither, GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
 import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result, String as Str } from "effect";
+import { Files } from "@fireflies/kit";
+import type { FileError, StaleFile } from "@fireflies/kit";
+import { nowMs } from "./fx.ts";
+
+/** The Markdown command a letter runs (the list's own key), or an image entry's. */
+const commandForKey = (ch: string): string | undefined => Option.getOrUndefined(Option.orElse(
+  Arr.findFirst(Rec.keys(MD_COMMANDS), (n) => commandInfo(n)?.[1] === ch),
+  () => Option.map(Arr.findFirst([...MD_IMAGE], ([, entry]) => entry[1] === ch), ([n]) => n),
+));
 
 /** A Markdown command's entry in the list: [title, its letter after cmd-., what it writes]. */
 export type MdEntry = readonly [title: string, key: string, mark: string];
@@ -42,10 +51,10 @@ export const WHOLE_BLOCK = new Set(["bullets", "numbers", "task", "tick", "quote
 export function focusText(ed: EditorPane): void {
   const d = ed.cur;
 
-  if (!d) return;
+  if (d === null) return;
 
   if (d.look) ed.lookHandle?.focus();
-  else if (d.markdown && d.view === "rendered" && d.rendered) d.rendered.focus();
+  else if (d.markdown && d.view === "rendered" && d.rendered !== null) d.rendered.focus();
   else d.editor.focus();
 }
 
@@ -64,7 +73,7 @@ export function renderedHost(ed: EditorPane): RenderedHost {
     mdRun: (name, cx) => runMdCommand(ed, name, cx),
     image: (src) => imageOf(ed, src),
     loadImages: (srcs, cx) => loadImageSrcs(ed, srcs, cx),
-    pasteImage: (cx) => void pasteImageBlock(ed, cx),
+    pasteImage: () => ed.fx?.run(pasteImageBlock(ed)),
     mdMenu: (cx) => openMdMenu(ed, cx),
     vim: () => ed.vimOn(),
   };
@@ -77,7 +86,7 @@ export function blockKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const d = ed.cur;
   const taken = ed.vimKey(e, cx);
 
-  if (d?.rendered) {
+  if (d?.rendered !== null && d?.rendered !== undefined) {
     if (taken) d.rendered.pull(cx);
 
     d.rendered.block.set_cursor_shape(ed.vimOn() ? CARET[ed.vim.mode] : "bar");
@@ -91,7 +100,7 @@ export function blockKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 export function openMdMenu(ed: EditorPane, cx: Context, chip = false): void {
   if (!ed.markdown) return ed.say("the Markdown commands are for Markdown files");
 
-  ed.mdMenu = { at: Date.now(), chip };
+  ed.mdMenu = { at: nowMs(), chip };
   cx.notify();
 }
 
@@ -104,12 +113,12 @@ export function mdMenuKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   ed.mdMenu = null;
 
-  const ch = isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? k.toUpperCase() : k;
+  const ch = Predicate.isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? Str.toUpperCase(k) : k;
 
   if (!m.platform && !m.control) {
-    const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : (Object.keys(MD_COMMANDS).find((n) => commandInfo(n)?.[1] === ch) ?? [...MD_IMAGE].find(([, entry]) => entry[1] === ch)?.[0]);
+    const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : commandForKey(ch);
 
-    if (name) runMdCommand(ed, name, cx);
+    if (name !== undefined && name !== "") runMdCommand(ed, name, cx);
   }
 
   cx.notify();
@@ -123,12 +132,12 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const d = ed.cur;
 
-  if (!d?.markdown) return ed.say("the Markdown commands are for Markdown files");
+  if (d?.markdown !== true) return ed.say("the Markdown commands are for Markdown files");
 
   if (name === "image") return pickImage(ed, cx);
 
   if (name === "image-paste") {
-    void pasteImageBlock(ed, cx);
+    ed.fx?.run(pasteImageBlock(ed));
 
     return;
   }
@@ -137,30 +146,30 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const rendered = d.view === "rendered" ? d.rendered : null;
   const text = d.editor.value();
-  let sel: Sel = rendered ? rendered.selection() : d.editor.selection();
+  let sel: Sel = rendered !== null ? rendered.selection() : d.editor.selection();
   // In the rendered view a caret stands for its whole block where a command
   // works line by line (a quote, a list, a code block); headings stay the caret's line.
   const caret = sel.start.line === sel.end.line && sel.start.col === sel.end.col ? sel.start : null;
   const whole = rendered && caret && WHOLE_BLOCK.has(name);
 
-  if (rendered && whole) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: text.split("\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
+  if (rendered !== null && whole === true) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.replace(/\r$/, "")(Str.split(text, "\n")[rendered.range.to] ?? "").length } };
 
   let r = mdCommand(name, text, sel);
 
-  if (r && whole && caret) {
+  if (r !== null && whole === true && caret !== null) {
     // The caret back where it was, moved with its line.
     const line = caret.line + (r.sel.start.line - sel.start.line);
-    const was = text.split("\n")[caret.line] ?? "";
-    const now = r.text.split("\n")[line] ?? "";
+    const was = Str.split(text, "\n")[caret.line] ?? "";
+    const now = Str.split(r.text, "\n")[line] ?? "";
     const at = { line, col: Math.max(0, Math.min(now.length, caret.col + now.length - was.length)) };
 
     r = { text: r.text, sel: { start: at, end: at } };
   }
 
-  const title = mdEntry(name)?.[0] ?? name.replace("heading-", "heading ");
+  const title = mdEntry(name)?.[0] ?? Str.replace("heading-", "heading ")(name);
 
-  if (!r) {
-    ed.say(`${title.toLowerCase()}: nothing to change here`);
+  if (r === null) {
+    ed.say(`${Str.toLowerCase(title)}: nothing to change here`);
     cx.notify();
 
     return;
@@ -168,7 +177,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
 
   const e = editBetween(text, r.text);
 
-  if (e) d.editor.edit([e]);
+  if (e !== null) d.editor.edit([e]);
 
   const { start, end } = r.sel;
 
@@ -176,7 +185,7 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
   else d.editor.set_cursor(start.line, start.col, end);
 
   // The rendered view follows the file's caret and selection (its block, edited in place).
-  if (rendered) {
+  if (rendered !== null) {
     rendered.pull(cx);
     rendered.focus();
   }
@@ -190,29 +199,34 @@ export function tickRendered(ed: EditorPane, line: number, cx: Context): void {
   const text = d.editor.value();
   const r = tickLine(text, line);
 
-  if (!r) return;
+  if (r === null) return;
 
   const e = editBetween(text, r.text);
 
-  if (e) d.editor.edit([e]);
+  if (e !== null) d.editor.edit([e]);
 
   ed.changed(cx, d);
 }
 
 /** A scratchpad's write: only over what was read (another pane on the same note
- *  may have written it); a note changed elsewhere asks as a file does. */
-export async function autosaveWrite(ed: EditorPane, d: Doc): Promise<void> {
+ *  may have written it); a note changed elsewhere asks as a file does. A write that
+ *  fails fails the save (its state says "not saved"; the next change tries again). */
+export const autosaveWrite = (ed: EditorPane, d: Doc): Effect.Effect<void, FileError | StaleFile, Files> => Effect.gen(function* () {
   const text = d.editor.value();
+  const files = yield* Files;
 
   d.writing = text;
 
-  try {
-    await writeTextFile(d.path, text, d.saved);
-  } catch (cause) {
+  const wrote = yield* Effect.result(files.write(d.path, text, d.saved));
+
+  if (Result.isFailure(wrote)) {
     d.writing = null;
 
-    if (/changed outside/.test(errorText(cause))) {
-      const disk = await readTextFile(d.path).catch(() => null);
+    // Changed on disk since it was read: the same text (another pane wrote what's typed here) is saved; else a conflict.
+    if (Predicate.isTagged(wrote.failure, "StaleFile")) {
+      // Unreadable now: a conflict, as a changed one is.
+      const read = yield* Effect.orElseSucceed(files.read(d.path), () => Option.none<string>());
+      const disk = Option.getOrNull(read);
 
       if (disk === text) {
         d.saved = text;
@@ -223,54 +237,24 @@ export async function autosaveWrite(ed: EditorPane, d: Doc): Promise<void> {
       d.conflict = true;
     }
 
-    throw cause instanceof Error ? cause : new Error(String(cause));
+    return yield* wrote.failure;
   }
 
   d.saved = text;
   d.writing = null;
   d.state = "ready";
   d.deleted = false;
-}
-
-/** The autosave's wait: a timer from the last change's task; the write in a task of its own. */
-export function autosaveTimer(ed: EditorPane, ms: number, fn: () => Promise<void>): () => void {
-  let off = false;
-  const cx = ed.timerCx;
-
-  if (!cx) {
-    void fn();
-
-    return () => {};
-  }
-
-  cx.timer.after(ms, (cx) => {
-    if (off) return;
-
-    cx.spawn(async (cx) => {
-      try {
-        await fn();
-      } catch {
-        /* the state says */
-      }
-
-      cx.notify();
-    });
-  });
-
-  return () => {
-    off = true;
-  };
-}
+});
 
 /** The rendered view of the shown tab. */
 export function renderedView(ed: EditorPane, t: Theme): Element {
   const d = ed.shown();
   const rendered = d.rendered;
 
-  if (!rendered) return div();
+  if (rendered === null) return div();
 
   const empty =
-    d.scratch && !d.editor.value().trim()
+    d.scratch && Str.trim(d.editor.value()) === ""
       ? { title: `A page for ${noteName(d.path)}`, detail: "Kept under the app's folder, out of the repository; every worktree of it opens this one.", hint: `type, or ${ed.vimOn() ? "space ." : "cmd-."} for the Markdown commands` }
       : null;
 
@@ -288,9 +272,9 @@ export function renderedView(ed: EditorPane, t: Theme): Element {
 /** The Markdown commands' list, which-key style, by the lit block (rendered) or the bar. */
 export function mdMenuView(ed: EditorPane, t: Theme): Element {
   const d = ed.shown();
-  const sel = d.view === "rendered" && d.rendered ? d.rendered.selection() : d.editor.selection();
+  const sel = d.view === "rendered" && d.rendered !== null ? d.rendered.selection() : d.editor.selection();
   const on = mdActive(d.editor.value(), sel);
-  const names: string[] = Object.keys(MD_COMMANDS);
+  const names: readonly string[] = Rec.keys(MD_COMMANDS);
   const row = (n: string): Element => mdRow(ed, t, n, on);
   const group = (name: string): Element => div().text_size(10.5).text_color(t.dim).mt(4).child(name);
   const place = mdMenuPlace(ed, d);
@@ -327,16 +311,16 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
             .flex_1()
             .gap(2)
             .child(group("inline"))
-            .children(names.slice(0, 4).map(row))
+            .children(Arr.map(names.slice(0, 4), row))
             .child(group("heading"))
-            .children(names.slice(4, 6).map(row))
+            .children(Arr.map(names.slice(4, 6), row))
             // 0-6: a digit each, clickable (0: back to text).
             .child(
               h_flex()
                 .gap(4)
                 .items_center()
                 .child(div().pr(4).text_color(t.foreground).child("level"))
-                .children(MD_LEVELS.map((n) => levelChip(ed, t, n))),
+                .children(Arr.map(MD_LEVELS, (n) => levelChip(ed, t, n))),
             ),
         )
         .child(
@@ -344,9 +328,9 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
             .flex_1()
             .gap(2)
             .child(group("blocks"))
-            .children(names.slice(6).map(row))
+            .children(Arr.map(names.slice(6), row))
             .child(group("image"))
-            .children([...MD_IMAGE.keys()].map(row)),
+            .children(Arr.map([...MD_IMAGE.keys()], row)),
         ),
     );
 }
@@ -360,11 +344,11 @@ const MENU_H = 270;
 function mdAnchor(ed: EditorPane, d: Doc): Rect | null {
   const width = ed.size.width / zoom();
 
-  if (d.view === "rendered" && d.rendered) return { x: GUTTER_INSET, y: ed.textTop() + d.rendered.litTop, w: width - 2 * GUTTER_INSET, h: d.rendered.litHeight() };
+  if (d.view === "rendered" && d.rendered !== null) return { x: GUTTER_INSET, y: ed.textTop() + d.rendered.litTop, w: width - 2 * GUTTER_INSET, h: d.rendered.litHeight() };
 
   const b = ed.editor.bounds(ed.editor.cursor());
 
-  if (!b?.view) return null;
+  if (b?.view === undefined) return null;
 
   const z = zoom();
   const y = (b.y - b.view.y) / z;
@@ -380,15 +364,15 @@ function mdAnchor(ed: EditorPane, d: Doc): Rect | null {
 function mdMenuPlace(ed: EditorPane, d: Doc): Pt {
   const z = zoom();
   const room = { width: ed.size.width / z, height: ed.size.height / z - HINTS };
-  const at = ed.mdMenu?.chip ? null : mdAnchor(ed, d);
+  const at = ed.mdMenu?.chip === true ? null : mdAnchor(ed, d);
 
-  return at ? placeMenu({ width: MENU_W, height: MENU_H }, room, at) : { x: Math.max(8, room.width - 16 - MENU_W), y: ed.textTop() + 8 };
+  return at !== null ? placeMenu({ width: MENU_W, height: MENU_H }, room, at) : { x: Math.max(8, room.width - 16 - MENU_W), y: ed.textTop() + 8 };
 }
 
 /** A command's row: its letter, its title (lit when it's on at the caret), the mark it writes; a click runs it. */
 function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): Element {
   const [title, key, mark] = mdEntry(n) ?? [n, "", ""];
-  const lit = on.has(n) || (n.startsWith("heading") && [...on].some((x) => /^heading-\d/.test(x)));
+  const lit = on.has(n) || (Str.startsWith("heading")(n) && Arr.some([...on], (x) => /^heading-\d/.test(x)));
 
   // A click runs it too (the pointer's way; the letter is the keyboard's).
   return h_flex()
@@ -409,7 +393,7 @@ function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): El
       div()
         .flex_1()
         .text_color(lit ? t.ansi5 : t.foreground)
-        .child(title.replace(/^Heading level /, "level ")),
+        .child(Str.replace(/^Heading level /, "level ")(title)),
     )
     .child(div().flex_none().pl(12).text_color(t.dim).child(mark));
 }

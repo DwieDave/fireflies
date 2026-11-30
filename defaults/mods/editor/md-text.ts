@@ -6,6 +6,7 @@
 // the text differs).
 
 import type { EditorPosition } from "gpui-base";
+import { String as Str } from "effect";
 
 /** A place: zero-based line, column in JavaScript string units. */
 export type Pos = EditorPosition;
@@ -53,7 +54,7 @@ export function split(text: string): Split {
   const t = text;
   const eol = /\r\n/.test(t) ? "\r\n" : "\n";
 
-  return { lines: t.split(/\r?\n/), eol };
+  return { lines: Str.split(t, /\r?\n/), eol };
 }
 
 /** One edit: [start, end) replaced by `text`, as editor positions. */
@@ -76,10 +77,10 @@ export function editBetween(a: string, b: string): TextEdit | null {
   while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
 
   const pos = (text: string, o: number): Pos => {
-    const before = text.slice(0, o).split("\n");
+    const before = Str.split(Str.slice(0, o)(text), "\n");
 
     return { line: before.length - 1, col: (before.at(-1) ?? "").length };
   };
 
-  return { start: pos(a, s), end: pos(a, a.length - e), text: b.slice(s, b.length - e) };
+  return { start: pos(a, s), end: pos(a, a.length - e), text: Str.slice(s, b.length - e)(b) };
 }

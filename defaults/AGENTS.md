@@ -147,11 +147,11 @@ a fork) and its owner's, `p` to pick one, `v` its board views (their filter,
 sort, column field and group-by swimlanes), `/` a filter in GitHub's syntax
 (`assignee:@me label:bug status:Ready is:open repo:name -label:x no:assignee`,
 field names like `priority:P1`, `sprint:@current`, `estimate:>2`, words).
-`h j k l` move, `m` or space carries a card (`hjkl`, `enter` drops, `esc` puts
+`h j k l` move, space carries a card (`hjkl`, `enter` or space drops, `esc` puts
 it back), `e` edits fields, `a` adds a draft, `i` makes a draft an issue,
 `x` archives, `enter` docks the card's detail, `o` opens it on GitHub, `-`
 folds a column, `z` a swimlane, `w` sets a column's limit; a right-click on a
-card selects it and opens those actions as a menu at the pointer, `.` opens it
+card selects it and opens those actions as a menu at the pointer, `m` opens it
 beside the selected card (under it, at its left edge; in the middle when the
 card is scrolled out of sight). Edits show at once
 and roll back if GitHub refuses them. GitHub's API keeps no column limits or
@@ -802,7 +802,10 @@ the highlighted line shows where it will land.
   fullscreen button, YouTube's `f`, any `requestFullscreen`): it fills the
   screen in a macOS fullscreen space of its own, as in Safari, and Esc (or the
   page's own button) brings it back into its pane. Picture in picture (`p`, ⧉)
-  from a page in fullscreen brings it back first.
+  from a page in fullscreen brings it back first. In a plain layout (main,
+  herdr-app's default) the bar and the strip draw upstream's look: no checker,
+  1 px lines, rings and hovers rounded, the tab menu a popover, no moon on a
+  blank page; nocturne's look is as it was.
   **Web tabs**: one web pane holds several pages, each alive (its video, scroll
   and forms survive a switch); from two on, a strip over the bar shows them
   (number, title, ×, and + for a blank one). A middle click or Cmd-click on a
@@ -3067,9 +3070,9 @@ Herdr runs only `.js`: a mod that should run there too stays JavaScript.
 - `props()`, `shared()`, `nativeViewCall()`, `terminals()` and anything
   parsed from `exec` or a file are `unknown`: another mod or an older version
   may have written them, so prove what they are before using them (a type
-  guard: `isPane(x)`), never with `as`. `mods/pip/guard.ts` is a small kit
-  of them to copy (`object`, `arrayOf`, `literal`, `parseJson`, typed
-  `shared()` keys, records keyed by data read as a `Map`).
+  guard: `isPane(x)`), never with `as`. On Effect, decode them with Schema
+  (`@fireflies/kit`, below): typed `shared()` keys, lists and records other
+  mods write to read entry by entry.
 - Size: put `.id("root").on_size_change((size, cx) => { this.size = size; cx.notify(); })`
   on the root `div()`, `h_flex()` or `v_flex()`. It reports `{width, height}`
   in logical pixels after the first layout and whenever the size changes,

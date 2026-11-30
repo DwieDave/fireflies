@@ -10,7 +10,7 @@ import { Editor, h_flex, v_flex } from "gpui-base";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
-import { readTextFile, settings, setUnsaved } from "herdr";
+import { settings, setUnsaved } from "herdr";
 import type { Answer } from "./pane-kit.ts";
 import { codeAndSource, dither, FIND, focusOn, GUTTER_INSET, HINTS, serverId, severityColors } from "./pane-kit.ts";
 import { lookHints } from "./drawn-tabs.ts";
@@ -19,6 +19,8 @@ import { editorPress } from "./cmd-click.ts";
 import { answerClose } from "./pane-tabs.ts";
 import { previewView } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Effect, Match, Option, String as Str } from "effect";
+import { Files } from "@fireflies/kit";
 
 export const DRAWER = 132;
 
@@ -33,7 +35,7 @@ export const ANSWERS: readonly Answer[] = ["save", "discard", "keep"];
 export function askLine(ed: EditorPane, t: Theme): Element {
   const a = ed.asking;
 
-  if (!a) return div();
+  if (a === null) return div();
 
   const chip = (id: Answer, label: string, k: string): Element =>
     div()
@@ -78,7 +80,7 @@ export function askKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const k = e.key;
   const m = e.modifiers;
 
-  if (!a) return false;
+  if (a === null) return false;
 
   if (["shift", "control", "alt", "platform", "function", "capslock"].includes(k)) return false;
 
@@ -102,8 +104,8 @@ export function askKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 /** Vim's ex line (`:`, `/`, `?`), under the bar. */
 export function exLine(ed: EditorPane, t: Theme, code: string): Element {
   const ex = ed.vim.ex ?? "";
-  const lead = ex.startsWith("/") || ex.startsWith("?") ? (ex[0] ?? ":") : ":";
-  const body = lead === ":" ? ex : ex.slice(1);
+  const lead = Str.startsWith("/")(ex) || Str.startsWith("?")(ex) ? (ex[0] ?? ":") : ":";
+  const body = lead === ":" ? ex : Str.slice(1)(ex);
   const ui = settings().ui_font_family || "Geist";
 
   return h_flex()
@@ -147,7 +149,7 @@ export function whichView(ed: EditorPane, t: Theme): Element {
         .px(12)
         .gap(10)
         .items_center()
-        .child(div().text_color(t.accent).child(ed.pending ? `leader ${ed.pending}` : "leader"))
+        .child(div().text_color(t.accent).child(ed.pending !== "" ? `leader ${ed.pending}` : "leader"))
         .child(div().relative().flex_1().min_w(40).h(1).opacity(0.6).child(dither(t.muted, 1)))
         .child(div().text_color(t.dim).child("esc")),
     )
@@ -161,17 +163,16 @@ export function whichView(ed: EditorPane, t: Theme): Element {
             v_flex()
               .gap(2)
               .children(
-                list.slice(c * rows, (c + 1) * rows).map((w, i) =>
+                Arr.map(list.slice(c * rows, (c + 1) * rows), (w, i) =>
                   h_flex()
                     .id(`which-${c}-${i}`)
                     .gap(10)
                     .child(div().w(36).text_color(t.accent).child(w.key))
                     .child(
                       div()
-                        .text_color(w.label.startsWith("+") ? t.ansi5 : t.foreground)
+                        .text_color(Str.startsWith("+")(w.label) ? t.ansi5 : t.foreground)
                         .child(w.label),
-                    ),
-                ),
+                    ),),
               ),
           ),
         ),
@@ -222,23 +223,24 @@ export function conflictLine(ed: EditorPane, t: Theme): Element {
 }
 
 /** Keeping my version: what's on disk now becomes what saving replaces. */
-export function keepMine(ed: EditorPane, cx: Context): void {
-  cx.spawn(async (cx) => {
-    try {
-      ed.saved = await readTextFile(ed.path, { on: ed.on });
-    } catch {
-      /* saved stays */
-    }
+export function keepMine(ed: EditorPane, _cx: Context | null): void {
+  const d = ed.shown();
 
-    // A scratchpad writes yours over theirs by itself.
-    if (ed.scratch) {
-      ed.timerCx = cx;
-      ed.autosave?.touch();
-      ed.say("yours is kept: written in a moment");
-    } else ed.say("yours is kept: cmd-s writes it over theirs");
+  ed.fx?.run(Files.use((f) => f.read(d.path, { on: ed.on })).pipe(
+    Effect.map((text) => {
+      d.saved = Option.getOrNull(text);
+    }),
+    // Unreadable now: what was read stays what a save replaces, and the save says why when it can't.
+    Effect.catchTag("FileError", () => Effect.void),
+    Effect.andThen(Effect.sync(() => {
+      // A scratchpad writes yours over theirs by itself.
+      if (d.scratch) {
+        if (d.autosave !== null) ed.fx?.run(d.autosave.touch);
 
-    cx.notify();
-  });
+        ed.say("yours is kept: written in a moment");
+      } else ed.say("yours is kept: cmd-s writes it over theirs");
+    })),
+  ));
 }
 
 export function bodyView(ed: EditorPane, t: Theme, code: string): Element {
@@ -260,7 +262,7 @@ export function bodyView(ed: EditorPane, t: Theme, code: string): Element {
 
   const d = ed.shown();
 
-  if (d.markdown && d.view === "rendered" && d.rendered) return renderedView(ed, t);
+  if (d.markdown && d.view === "rendered" && d.rendered !== null) return renderedView(ed, t);
 
   if (!ed.markdown || ed.view === "text") return text;
 
@@ -296,15 +298,21 @@ export function noteView(ed: EditorPane, t: Theme, title: string, detail: string
     .px(16)
     .child(svg("mods/nocturne/art/moon-8.svg").w(44).h(44).text_color(t.muted).opacity(0.6))
     .child(div().text_color(t.foreground).child(title))
-    .when(Boolean(detail), (el) => (detail ? el.child(div().text_center().text_color(t.muted).child(detail)) : el));
+    .when(Boolean(detail), (el) => ((detail !== null && detail !== "") ? el.child(div().text_center().text_color(t.muted).child(detail)) : el));
 }
 
 export function drawerView(ed: EditorPane, t: Theme): Element {
   const sevColor = severityColors(t);
   const at = ed.editor.cursor();
   const s = ed.server;
-  const empty = !ed.problems.length;
-  const none = s?.status === "ready" ? "No problems." : s?.status === "exited" ? s.note : s?.status === "starting" ? "The language server is starting…" : "No language server for this file.";
+  const empty = ed.problems.length === 0;
+
+  const none = s === null ? "No language server for this file." : Match.value(s).pipe(
+    Match.when({ status: "ready" }, () => "No problems."),
+    Match.when({ status: "exited" }, (x) => x.note),
+    Match.when({ status: "starting" }, () => "The language server is starting…"),
+    Match.orElse(() => "No language server for this file."),
+  );
 
   return v_flex()
     .id("editor-problems")
@@ -344,7 +352,7 @@ export function drawerView(ed: EditorPane, t: Theme): Element {
             .min_h(0)
             .overflow_y_scrollbar()
             .children(
-              ed.problems.map((d, i) => {
+              Arr.map(ed.problems, (d, i) => {
                 const sel = d.line === at.line;
                 const color = sevColor[d.severity];
 
@@ -365,7 +373,7 @@ export function drawerView(ed: EditorPane, t: Theme): Element {
                   .when(sel, (el) => el.child(dither(edge(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
                   .child(div().relative().size(7).flex_none().border(1).border_color(color).child(dither(color, 1)))
                   .child(div().relative().w(54).flex_none().text_color(t.dim).child(`${d.line + 1}:${d.col + 1}`))
-                  .child(div().relative().flex_1().min_w(0).truncate().text_color(t.foreground).child(d.message.split("\n")[0] ?? ""))
+                  .child(div().relative().flex_1().min_w(0).truncate().text_color(t.foreground).child(Str.split(d.message, "\n")[0] ?? ""))
                   .child(div().relative().flex_none().text_color(t.dim).child(codeAndSource(d)));
               }),
             ),
@@ -377,11 +385,11 @@ export function hints(ed: EditorPane, t: Theme): Element {
 
   const all = hintList({ mode: ed.mode, vim: ed.vimOn(), vimMode: ed.vim.mode, server: serverId(ed.server) !== null, markdown: ed.markdown, view: ed.view });
   // A scratchpad's bar has its "format" button with the key on it.
-  const list = ed.scratch ? all.filter(([, what]) => what !== "markdown") : all;
+  const list = ed.scratch ? Arr.filter(all, ([, what]) => what !== "markdown") : all;
   // The keys entry (the last) is keyhelp.ts's: its key is the chord that opens it here.
   const last = list.at(-1);
   const help = last?.[1] === "keys" ? last : null;
-  const rest = help ? list.slice(0, -1) : list;
+  const rest = help !== null ? list.slice(0, -1) : list;
 
   return h_flex()
     .id("editor-hints")
@@ -393,8 +401,8 @@ export function hints(ed: EditorPane, t: Theme): Element {
     .items_center()
     .overflow_hidden()
     .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
-    .children(rest.map(([k, what], i) => hint(t, `editor-hint-${i}`, k, what)))
-    .when(Boolean(help), (el) => (help ? el.child(div().flex_1()).child(keysHint(t, "editor-hint-keys", ed.keysShown, () => toggleKeys(ed, !ed.keysShown), help[0])) : el));
+    .children(Arr.map(rest, ([k, what], i) => hint(t, `editor-hint-${i}`, k, what)))
+    .when(Boolean(help), (el) => (help !== null ? el.child(div().flex_1()).child(keysHint(t, "editor-hint-keys", ed.keysShown, () => toggleKeys(ed, !ed.keysShown), help[0])) : el));
 }
 
 /** Opens or closes the keys overview; it holds the keyboard while open, the file gets it back after. */
@@ -404,7 +412,7 @@ export function toggleKeys(ed: EditorPane, on: boolean): void {
   if (on) ed.keysHandle?.focus();
   else if (ed.look) ed.lookHandle?.focus();
   else if (ed.view === "preview") ed.previewHandle?.focus();
-  else if (ed.view === "rendered" && ed.cur?.rendered) ed.cur.rendered.focus();
+  else if (ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined)) ed.cur.rendered.focus();
   else ed.editor.focus();
 }
 
@@ -414,7 +422,7 @@ export function keysStrip(ed: EditorPane, t: Theme): Element {
     .on_key_down((e, cx) => {
       const k = keysKey(e, true);
 
-      if (k) toggleKeys(ed, false);
+      if (k !== null) toggleKeys(ed, false);
 
       cx.stop_propagation();
       cx.notify();

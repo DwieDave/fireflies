@@ -4,6 +4,7 @@
 // a tab keeps the engine it was opened in, and a tab a page opens takes its
 // opener's.
 
+import { Array as Arr } from "effect";
 import * as herdr from "herdr";
 import { settings } from "herdr";
 import * as Tabs from "./tabs.ts";
@@ -16,7 +17,7 @@ export const isEngine = (v: unknown): v is Engine => v === "webkit" || v === "ch
 export function chromiumReady(): boolean {
   try {
     // Stock Herdr has no native views: the call throws there.
-    return herdr.nativeViewCapabilities().kinds.some((k) => k.kind === "chromium");
+    return Arr.some(herdr.nativeViewCapabilities().kinds, (k) => k.kind === "chromium");
   } catch {
     return false;
   }
@@ -63,5 +64,5 @@ export function chromiumWords(code: number, host: string): string | null {
 /** The native view kind a tab's page is made with: Chromium only while it is
  *  ready and for an http(s) page (a file:// page is always WebKit's). */
 export function viewKind(engine: Engine, url: string | null): "web" | "chromium" {
-  return engine === "chromium" && chromiumReady() && !Tabs.filePath(url) ? "chromium" : "web";
+  return engine === "chromium" && chromiumReady() && Tabs.filePath(url) === null ? "chromium" : "web";
 }

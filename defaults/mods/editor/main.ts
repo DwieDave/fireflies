@@ -132,7 +132,7 @@
 import { openTabs, runLoops, startFields, watchShared } from "./pane-start.ts";
 import { paneFrame } from "./pane-frame.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import type { Guard } from "./guard.ts";
+import type { Codec } from "@fireflies/kit";
 import type { Bound, ServerNote, SyntaxColors } from "./logic.ts";
 import type { Problem, ProgressParams } from "./lsp-replies.ts";
 import type { Picture } from "./rendered.ts";
@@ -145,11 +145,11 @@ import type { Props } from "gpui-shell";
 import type { Theme } from "herdr";
 import { props, theme } from "herdr";
 import type { Answer, Card, Doc, Go, LspExtra, PaneProps, ViewerPropsNow } from "./pane-kit.ts";
-import { isPaneProps, serverId } from "./pane-kit.ts";
+import { readPaneProps, serverId } from "./pane-kit.ts";
 import { cardLinksView, cardView, textTop } from "./card-view.ts";
-import { cardState, closeCard, followLink, later, onHover, serverNoteOf, showCard } from "./card.ts";
+import { cardState, closeCard, followLink, onHover, serverNoteOf, showCard } from "./card.ts";
 import { lookHints, lookKeyDown, openLooked } from "./drawn-tabs.ts";
-import { followChanges, loadDoc, onChanged, save, saveNow, say, setTitle, watch } from "./file-io.ts";
+import { followChanges, loadDoc, onChanged, save, saveDoc, say, setTitle, watch } from "./file-io.ts";
 import { findKey, gotoPlace, replaceFound, step } from "./find.ts";
 import { definitionNow, onProgress, request, setProblems, startServer } from "./lsp-client.ts";
 import { focusText, mdMenuView, renderedView, tickRendered } from "./md-pane.ts";
@@ -162,6 +162,10 @@ import { closePane, imageOf, previewLink, setView, tick } from "./preview-pane.t
 import { closeTabMenu, openTabMenu, tabMenuKeyDown, tabMenuView } from "./tab-menu.ts";
 import type { Pt } from "@fireflies/menu-place";
 import { TabFields } from "./tab-fields.ts";
+import type { Effect } from "effect";
+import type { EditorFx, EditorServices } from "./fx.ts";
+import type { Lsp, LspCancelled, LspFailed } from "./lsp.ts";
+import { Option } from "effect";
 
 
 /** The tab menu: its tab, the marked entry, the entries. */
@@ -181,6 +185,12 @@ interface TabDrag {
 }
 
 export default class EditorPane extends TabFields {
+  /** This pane's runs (reads, watches, saves, servers, timers, commands): interrupted in close(). */
+  fx: EditorFx | null = null;
+
+  /** init's context, held for the runs that act on the pane after a wait (made to be held: it refuses once the pane is gone). */
+  acx: AsyncContext | null = null;
+
   on: string | null = null;
 
   slot: string | null = null;
@@ -290,8 +300,6 @@ export default class EditorPane extends TabFields {
   /** A scratchpad's more menu (scratch-bar.ts), open. */
   moreMenu: { readonly at: number; readonly near?: Pt | null } | null = null;
 
-  /** The context of the last change, for the autosave's timer. */
-  timerCx: Context | null = null;
 
   /** The preview's own leader (space m …) and gg. */
   leaderAt = 0;
@@ -307,7 +315,7 @@ export default class EditorPane extends TabFields {
 
   override init(p: Props | undefined, cx: AsyncContext): void {
     const raw = props() ?? p;
-    const pr: PaneProps = isPaneProps(raw) ? raw : {};
+    const pr: PaneProps = Option.getOrElse(readPaneProps(raw), () => ({}));
 
     startFields(this, pr, cx);
     openTabs(this, pr, cx);
@@ -316,7 +324,7 @@ export default class EditorPane extends TabFields {
 
   /** Every file record (a pane built without init has the one it was given). */
   allDocs(): Doc[] {
-    return this.docs.length ? this.docs : this.cur ? [this.cur] : [];
+    return this.docs.length > 0 ? this.docs : this.cur !== null ? [this.cur] : [];
   }
 
   /** Shows tab `d`: the card, find line and vim's pending keys go; read the
@@ -426,7 +434,7 @@ export default class EditorPane extends TabFields {
   }
 
   /** Waits for tab `d`'s folder to change, and reads its file again. */
-  watch(cx: Context, d: Doc = this.shown()): void {
+  watch(cx: Context | null, d: Doc = this.shown()): void {
     watch(this, cx, d);
   }
 
@@ -434,12 +442,14 @@ export default class EditorPane extends TabFields {
     onChanged(this, cx, d);
   }
 
-  save(cx: Context): Promise<void> {
-    return save(this, cx);
+  /** Saves the shown tab (a run of the pane). */
+  save(cx: Context | null = null): void {
+    save(this, cx);
   }
 
-  saveNow(cx: Context, d: Doc = this.shown()): Promise<void> {
-    return saveNow(this, cx, d);
+  /** Writes tab `d` now (formatted first when its language says so): true when it was written. */
+  saveDoc(d: Doc = this.shown()): Effect.Effect<boolean, never, EditorServices> {
+    return saveDoc(this, d);
   }
 
   say(text: string, bad = false): void {
@@ -452,8 +462,8 @@ export default class EditorPane extends TabFields {
    *  herdr's session for this server and workspace (one per project: every
    *  tab and editor of it shares it). `fresh`: the kept environment's server
    *  is gone (garbage-collected): load it anew. */
-  startServer(cx: Context, fresh = false, d: Doc = this.shown()): Promise<void> {
-    return startServer(this, cx, fresh, d);
+  startServer(cx: Context | null, fresh = false, d: Doc = this.shown()): void {
+    startServer(this, cx, fresh, d);
   }
 
   /** The server's work under way, for the bar ("indexing 120/340") and a
@@ -469,12 +479,13 @@ export default class EditorPane extends TabFields {
 
   /** A question about a place (the caret by default). `key`: a newer question
    *  with the same key cancels this one at the server (herdr's lspRequest). */
-  request<T>(method: string, guard: Guard<T>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Promise<T | null> {
-    return request(this, method, guard, extra, line, col, key);
+  request<T, I>(method: string, schema: Codec<T, I>, extra: LspExtra = {}, line: number | null = null, col: number | null = null, key: string | null = null): Effect.Effect<T | null, LspFailed | LspCancelled, Lsp> {
+    return request(this, method, schema, extra, line, col, key);
   }
 
-  definitionNow(cx: Context): Promise<void> {
-    return definitionNow(this, cx);
+  /** Go to the definition at the caret, now (a run of the pane). */
+  definitionNow(): Effect.Effect<void, never, EditorServices> {
+    return definitionNow(this);
   }
 
   hovered(e: EditorHoverEvent, cx: Context): void {
@@ -510,13 +521,6 @@ export default class EditorPane extends TabFields {
    *  and the like through the system. */
   followLink(url: string, cx: Context): void {
     followLink(this, url, cx);
-  }
-
-  /** Runs `work` in a task: its cx lasts past an await, where an editor
-   *  event's (a key, a click) refuses notify and timers once that call has
-   *  returned. Resolves with what `work` returns. */
-  later<T>(cx: Context, work: (cx: AsyncContext) => Promise<T> | T): Promise<T> {
-    return later(this, cx, work);
   }
 
   goto(line: number, col: number, cx: Context): void {

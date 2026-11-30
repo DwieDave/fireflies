@@ -16,6 +16,7 @@ import { run } from "herdr";
 import type { Doc, ViewerPropsNow } from "./pane-kit.ts";
 import { dither, focusOn, HINTS, whereArgs } from "./pane-kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
 
 /** A change to the viewer's props. */
 export type ViewerChange = Partial<Pick<ViewerPropsNow, "scroll" | "reload">>;
@@ -33,9 +34,9 @@ export function mountViewer(ed: EditorPane, cx: Context): void {
  *  otherwise (a native view, a PDF's or a clip's, goes with it). */
 export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
   const d = ed.cur;
-  const path = d?.look ? d.path : null;
+  const path = d?.look === true ? d.path : null;
 
-  if (path === ed.viewerProps.path && !Object.keys(change).length) return;
+  if (path === ed.viewerProps.path && change.scroll === undefined && change.reload === undefined) return;
 
   ed.viewerProps = { ...ed.viewerProps, path, on: ed.on, ...change };
   ed.viewer?.set_props(viewerPropsOf(ed.viewerProps));
@@ -44,7 +45,8 @@ export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
 /** Tab `d` drawn (true) or as text (false); a "look" file (a picture)
  *  stays drawn. `focus`: the shown tab takes the keyboard after. */
 export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, focus = true): void {
-  const on = d.kind === "look" ? true : d.kind === "text" ? false : drawn;
+  // A picture is always drawn, text never; a table, a patch, an SVG either.
+  const on = d.kind === "either" ? drawn : d.kind === "look";
 
   if (on === d.look) return;
 
@@ -60,7 +62,7 @@ export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, fo
     d.state = "loading";
     ed.load(cx, null, false, d);
 
-    if (!ed.on && d.path) ed.watch(cx, d);
+    if ((ed.on === null || ed.on === "") && d.path !== "") ed.watch(cx, d);
   }
 
   if (focus) {
@@ -75,7 +77,7 @@ export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, fo
 export function toggleDrawn(ed: EditorPane, cx: Context): void {
   const d = ed.shown();
 
-  if (d.kind === "look") return ed.say(`This ${d.path.split(".").pop() ?? ""} is drawn only: o opens the system's app`);
+  if (d.kind === "look") return ed.say(`This ${Str.split(d.path, ".").pop() ?? ""} is drawn only: o opens the system's app`);
 
   if (d.kind === "text") return ed.say("Not a kind the preview draws");
 
@@ -95,7 +97,7 @@ export function lookKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
 
   cx.stop_propagation();
 
-  if (r.act) lookAct(ed, r.act, cx);
+  if (r.act !== null) lookAct(ed, r.act, cx);
 
   cx.notify();
 }
@@ -131,7 +133,7 @@ export function lookAct(ed: EditorPane, act: LookAct, cx: Context): void {
       return;
     case "copy":
       try {
-        cx.write_to_clipboard(ed.on ? `${ed.on}:${d.path}` : d.path);
+        cx.write_to_clipboard((ed.on !== null && ed.on !== "") ? `${ed.on}:${d.path}` : d.path);
       } catch {
         /* no clipboard */
       }
@@ -148,7 +150,7 @@ export function lookAct(ed: EditorPane, act: LookAct, cx: Context): void {
  *  picture's): drawn kinds as a drawn tab here, another machine's in the
  *  preview beside (the viewer reads only this computer's pictures). */
 export function openLooked(ed: EditorPane, path: string, cx: Context): void {
-  if (ed.on) {
+  if (ed.on !== null && ed.on !== "") {
     const me = ed.me();
 
     run("preview.open", { path, ...whereArgs(me?.pane, null), on: ed.on });
@@ -164,7 +166,7 @@ export function lookView(ed: EditorPane, t: Theme): Element {
   return focusOn(div().id("editor-look").relative().flex_1().min_h(0).min_w(0).flex().flex_col(), ed.lookHandle)
     .on_key_down((e, cx) => lookKeyDown(ed, e, cx))
     .on_mouse_down("left", () => ed.lookHandle?.focus())
-    .child(ed.viewer ? div().flex_1().min_h(0).child(ed.viewer) : ed.note(t, "Opening…", null));
+    .child(ed.viewer !== null ? div().flex_1().min_h(0).child(ed.viewer) : ed.note(t, "Opening…", null));
 }
 
 /** A drawn tab's hints along the bottom: each one a button too. */
@@ -191,7 +193,7 @@ export function lookHints(ed: EditorPane, t: Theme): Element {
     .overflow_hidden()
     .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
     .children(
-      list.map(([k, what, act], i) =>
+      Arr.map(list, ([k, what, act], i) =>
         h_flex()
           .id(`editor-look-hint-${i}`)
           .flex_none()
@@ -204,8 +206,7 @@ export function lookHints(ed: EditorPane, t: Theme): Element {
             cx.notify();
           })
           .child(div().text_color(t.accent).child(k))
-          .child(div().child(what)),
-      ),
+          .child(div().child(what)),),
     )
     .child(div().flex_1())
     .child(keysHint(t, "editor-hint-keys", ed.keysShown, () => ed.toggleKeys(!ed.keysShown), "?"));

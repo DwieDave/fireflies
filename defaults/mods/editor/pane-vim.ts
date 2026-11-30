@@ -3,25 +3,27 @@
 // references and formatting it asks for.
 
 import type EditorPane from "./main.ts";
-import { isString, object } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { basename, dirname, uri } from "./logic.ts";
-import { firstLocation, isLocations } from "./lsp-replies.ts";
+import { firstLocation, LocationsSchema, LspPositionSchema } from "./lsp-replies.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import { join } from "@fireflies/markdown/paths";
 import { beginInsert } from "./vim-ops.ts";
 import type { Doc as VimDoc, FeedResult, Played } from "./vim.ts";
 import { applyEdits, CARET, feed, play, token } from "./vim.ts";
 import type { Context, KeyEvent } from "gpui-kit";
-import { home, lspRequest, run, settings, setUnsaved, window as appWindow } from "herdr";
-import { BAR, errorText, HINTS, isLspPos, serverId, whereArgs } from "./pane-kit.ts";
-import { appKey, cardKeyDown, later } from "./card.ts";
-import { format, loadDoc, save } from "./file-io.ts";
+import { home, run, settings, setUnsaved, window as appWindow } from "herdr";
+import { BAR, HINTS, serverId, whereArgs } from "./pane-kit.ts";
+import { appKey, cardKeyDown } from "./card.ts";
+import { format, loadDoc, save, saveDoc } from "./file-io.ts";
+import { request } from "./lsp-client.ts";
+import { Lsp } from "./lsp.ts";
+import type { EditorServices } from "./fx.ts";
 import { mdMenuKey, openMdMenu, runMdCommand } from "./md-pane.ts";
 import { moreKey } from "./scratch-bar.ts";
 import { askKey } from "./pane-lines.ts";
 import { closeTab, ownPane, popIn, popOut, select, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { imagePasteKey } from "./preview-pane.ts";
+import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect";
 
 /** cmd-. (ctrl-. off the Mac): the Markdown commands' list. */
 export function isMdMenuKey(e: KeyEvent): boolean {
@@ -31,11 +33,10 @@ export function isMdMenuKey(e: KeyEvent): boolean {
   return e.key === "." && mod && !m.alt && !m.shift;
 }
 
-/** A server's formatting answer: edits in LSP ranges. */
-export const isTextEdits = (value: unknown): value is readonly { readonly range: { readonly start: { readonly line: number; readonly character: number }; readonly end: { readonly line: number; readonly character: number } }; readonly newText: string }[] =>
-  isList(value) && value.every((e) => isTextEdit(e));
+/** A server's formatting answer: edits in LSP ranges (another shape: none). */
+export const TextEditsSchema = Schema.Array(Schema.Struct({ range: Schema.Struct({ start: LspPositionSchema, end: LspPositionSchema }), newText: Schema.String }));
 
-export const isTextEdit = object({ range: object({ start: isLspPos, end: isLspPos }), newText: isString });
+const readTextEdits = Schema.decodeUnknownOption(TextEditsSchema);
 
 /** Vim in this pane: its own switch when flipped (remembered for the pane),
  *  else settings.json's default `editor.vim` (on unless false). */
@@ -82,13 +83,13 @@ export function vimSettled(ed: EditorPane, on: boolean): void {
 
 /** A keystroke, before the editor sees it: vim's, or the editor's (false). */
 export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
-  if (ed.asking && askKey(ed, e, cx)) return true;
+  if (ed.asking !== null && askKey(ed, e, cx)) return true;
 
   // The Markdown commands' list (cmd-.): its letter runs one.
-  if (ed.mdMenu) return mdMenuKey(ed, e, cx);
+  if (ed.mdMenu !== null) return mdMenuKey(ed, e, cx);
 
   // A scratchpad's more menu: its letter runs an entry.
-  if (ed.moreMenu) return moreKey(ed, e, cx);
+  if (ed.moreMenu !== null) return moreKey(ed, e, cx);
 
   if (ed.markdown && isMdMenuKey(e)) {
     openMdMenu(ed, cx);
@@ -100,9 +101,9 @@ export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   if (appKey(ed, e)) return true;
 
-  if (ed.markdown && !ed.mode && imagePasteKey(ed, e, cx)) return true;
+  if (ed.markdown && ed.mode === null && imagePasteKey(ed, e, cx)) return true;
 
-  if (!ed.vimOn() || ed.state === "loading" || ed.mode) return false;
+  if (!ed.vimOn() || ed.state === "loading" || ed.mode !== null) return false;
 
   const k = token(e);
 
@@ -117,7 +118,7 @@ export function vimKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   vimApply(ed, r, doc, cx);
 
-  if (r.replay) {
+  if (r.replay !== undefined) {
     const now = vimDoc(ed, cx);
 
     vimApply(ed, play(ed.vim, r.replay.keys, now, r.replay.times), now, cx);
@@ -136,11 +137,11 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
   const v = ed.vim;
   const rendered = d?.view === "rendered" ? d.rendered : null;
 
-  if (!d || !rendered || v.mode !== "normal" || v.keys.length || v.ex !== null || v.pendingLeader || v.replaying) return false;
+  if (d === null || rendered === null || v.mode !== "normal" || v.keys.length > 0 || v.ex !== null || v.pendingLeader !== null || v.replaying) return false;
 
   const text = d.editor.value();
   const line = rendered.range.to;
-  const end = { line, col: (text.split("\n")[line] ?? "").replace(/\r$/, "").length };
+  const end = { line, col: Str.replace(/\r$/, "")((Str.split(text, "\n")[line] ?? "")).length };
 
   beginInsert(v, text, end, ["A"]);
 
@@ -158,7 +159,7 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
 
 /** The text as vim acts on it (vim.ts Doc): the text, the caret, the clipboard, the screen, the tabs. */
 export function vimDoc(ed: EditorPane, cx: Context): VimDoc {
-  if (!ed.text && ed.state === "ready") ed.text = ed.editor.value();
+  if (ed.text === "" && ed.state === "ready") ed.text = ed.editor.value();
 
   const lines = Math.max(4, Math.floor((ed.size.height - BAR - HINTS) / 20 / 2));
   let clipboard: string | null = null;
@@ -184,44 +185,44 @@ export function vimDoc(ed: EditorPane, cx: Context): VimDoc {
 /** What vim decided: one undoable edit for all its edits, the caret,
  *  selections, the mode's caret shape, the clipboard, commands. */
 export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx: Context): void {
-  if (r.edits?.length) {
+  if (r.edits?.length !== undefined && r.edits?.length > 0) {
     const after = applyEdits(doc.text, r.edits);
     const d = editBetween(doc.text, after);
 
-    if (d) ed.editor.edit([d]);
+    if (d !== null) ed.editor.edit([d]);
 
     ed.text = after;
   }
 
   const multi = "multi" in r ? r.multi : undefined;
 
-  if (multi) ed.editor.set_selections(multi.map((p) => ({ start: p, end: p })));
-  else if (r.selections) ed.editor.set_selections(r.selections.map((s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
+  if (multi !== undefined) ed.editor.set_selections(Arr.map(multi, (p) => ({ start: p, end: p })));
+  else if (r.selections !== null && r.selections !== undefined) ed.editor.set_selections(Arr.map(r.selections, (s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
   // The key came from the editor that has the keyboard (the text, or the rendered view's block): it stays there.
-  else if (r.cursor) caretTo(ed.editor, r.cursor.line, r.cursor.col);
+  else if (r.cursor !== undefined) caretTo(ed.editor, r.cursor.line, r.cursor.col);
 
-  if (r.mode) ed.editor.set_cursor_shape(CARET[r.mode]);
+  if (r.mode !== undefined) ed.editor.set_cursor_shape(CARET[r.mode]);
 
-  if (r.clipboard) cx.write_to_clipboard(r.clipboard.text);
+  if (r.clipboard !== undefined) cx.write_to_clipboard(r.clipboard.text);
 
   if ("which" in r && r.which !== undefined) ed.which = r.which;
 
   if ("pending" in r && r.pending !== undefined) ed.pending = r.pending;
 
-  if (r.message) ed.say(r.message, /^E\d/.test(r.message) || r.message.startsWith("not found"));
+  if (r.message !== undefined && r.message !== "") ed.say(r.message, /^E\d/.test(r.message) || Str.startsWith("not found")(r.message));
 
-  if ("search" in r && r.search) {
+  if ("search" in r && r.search !== "") {
     ed.searchMark = r.search;
-    ed.find = ed.editor.find(r.search.replace(/\\[<>]/g, ""), {});
+    ed.find = ed.editor.find(Str.replace(/\\[<>]/g, "")(r.search), {});
   }
 
   for (const c of r.commands) vimCommand(ed, c, cx);
 }
 
 export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
-  const colon = c.indexOf(":");
-  const name = colon >= 0 ? c.slice(0, colon) : c;
-  const arg = colon >= 0 ? c.slice(colon + 1) : null;
+  const colon = Str.indexOf(":")(c);
+  const name = Option.match(colon, { onNone: () => c, onSome: (at) => Str.slice(0, at)(c) });
+  const arg = Option.match(colon, { onNone: () => null, onSome: (at) => Str.slice(at + 1)(c) });
 
   const closeHere = (confirmed: boolean): void => {
     const me = ownPane(ed);
@@ -230,7 +231,7 @@ export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
   };
 
   // :q closes the pane with every tab: none may hold unsaved changes (:q! drops them).
-  const edited = (): string[] => ed.allDocs().flatMap((d) => (d.dirty ? [basename(d.path)] : []));
+  const edited = (): string[] => Arr.flatMap(ed.allDocs(), (d) => (d.dirty ? [basename(d.path)] : []));
 
   if (fileVimCommand(ed, cx, name, arg, closeHere, edited)) return;
 
@@ -239,26 +240,26 @@ export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
   if (otherVimCommand(ed, cx, name, arg)) return;
 
   // space . and a letter: a Markdown command (mdedit.ts).
-  if (name.startsWith("md-")) runMdCommand(ed, name.slice(3), cx);
+  if (Str.startsWith("md-")(name)) runMdCommand(ed, Str.slice(3)(name), cx);
 }
 
 /** Saving, quitting, reloading, :e. -> whether it was one of these. */
 function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | null, closeHere: (confirmed: boolean) => void, edited: () => string[]): boolean {
   switch (name) {
     case "save":
-      void save(ed, cx);
+      save(ed, cx);
 
       return true;
     case "save-quit":
-      void save(ed, cx).then(() => {
-        if (!edited().length) closeHere(false);
-        else ed.say(`E37: unsaved changes in ${edited().join(", ")}`, true);
-      });
+      ed.fx?.run(Effect.andThen(saveDoc(ed), Effect.sync(() => {
+        if (edited().length === 0) closeHere(false);
+        else ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")}`, true);
+      })));
 
       return true;
     case "quit":
-      if (edited().length) {
-        ed.say(`E37: unsaved changes in ${edited().join(", ")} (:q! discards them)`, true);
+      if (edited().length > 0) {
+        ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")} (:q! discards them)`, true);
 
         return true;
       }
@@ -294,7 +295,7 @@ function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string |
     case "edit": {
       const file = arg ?? "";
 
-      ed.openFile(file.startsWith("/") ? file : file.startsWith("~/") ? `${home()}/${file.slice(2)}` : join(dirname(ed.path), file), cx);
+      ed.openFile(Str.startsWith("/")(file) ? file : Str.startsWith("~/")(file) ? `${home()}/${Str.slice(2)(file)}` : join(dirname(ed.path), file), cx);
 
       return true;
     }
@@ -319,7 +320,7 @@ function tabVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | 
       const n = Number(arg);
       const d = ed.docs[n - 1];
 
-      if (!(n >= 1 && n <= ed.docs.length) || !d) {
+      if (!(n >= 1 && n <= ed.docs.length) || d === undefined) {
         ed.say(`E86: no tab ${arg ?? ""}`, true);
 
         return true;
@@ -367,7 +368,7 @@ function tabVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | 
 
       return true;
     case "tabs":
-      ed.say(ed.docs.map((d, i) => `${i + 1}${d === ed.cur ? "%" : ""} ${basename(d.path)}${d.dirty ? " +" : ""}`).join("  "));
+      ed.say(Arr.join(Arr.map(ed.docs, (d, i) => `${i + 1}${d === ed.cur ? "%" : ""} ${basename(d.path)}${d.dirty ? " +" : ""}`), "  "));
 
       return true;
     default:
@@ -442,7 +443,7 @@ function otherVimCommand(ed: EditorPane, cx: Context, name: string, arg: string 
 
       return true;
     case "set": {
-      const opt = (arg ?? "").trim();
+      const opt = Str.trim((arg ?? ""));
 
       if (opt === "wrap" || opt === "nowrap") {
         setWrap(ed, opt === "wrap", cx);
@@ -474,50 +475,42 @@ function otherVimCommand(ed: EditorPane, cx: Context, name: string, arg: string 
   }
 }
 
-export function references(ed: EditorPane, cx: Context): Promise<void> {
-  return later(ed, cx, (cx) => referencesNow(ed, cx));
+/** References (gr, cmd-k r): how many, and the first gone to. A run of the pane. */
+export function references(ed: EditorPane, _cx: Context | null = null): void {
+  ed.fx?.run(referencesNow(ed), { key: "references" });
 }
 
-export async function referencesNow(ed: EditorPane, cx: Context): Promise<void> {
-  let answer = null;
+export const referencesNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
+  const got = yield* Effect.result(request(ed, "textDocument/references", LocationsSchema, { context: { includeDeclaration: false } }));
 
-  try {
-    answer = await ed.request("textDocument/references", isLocations, { context: { includeDeclaration: false } });
-  } catch (cause) {
-    return ed.say(errorText(cause), true);
-  }
+  if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
-  const count = isList(answer) ? answer.length : 0;
+  const answer = got.success;
+  const count = Arr.isArray(answer) ? answer.length : 0;
 
-  if (!count) {
-    ed.say("no references");
-    cx.notify();
-
-    return;
-  }
+  if (count === 0) return ed.say("no references");
 
   ed.say(`${count} reference${count === 1 ? "" : "s"}: going to the first`);
 
   const loc = firstLocation(answer);
+  const cx = ed.acx;
 
-  if (!loc) return;
+  if (loc === null || cx === null) return;
 
   if (loc.path === ed.path) ed.goto(loc.line, loc.col, cx);
   else ed.openFile(loc.path, cx, { line: loc.line + 1, col: loc.col + 1 });
+});
 
-  cx.notify();
+/** Formats the shown tab (space c f, :Format): settings.json's formatter, else the server's. A run of the pane. */
+export function formatNow(ed: EditorPane, _cx: Context | null = null): void {
+  ed.fx?.run(formatting(ed), { key: "format" });
 }
 
-export function formatNow(ed: EditorPane, cx: Context): Promise<void> {
-  return later(ed, cx, (cx) => formatting(ed, cx));
-}
-
-export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
+export const formatting = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
   const d = ed.shown();
 
-  if (d.opts.format) {
-    await format(ed, d.editor.value(), cx, d);
-    cx.notify();
+  if (d.opts.format !== undefined) {
+    yield* format(ed, d.editor.value(), d);
 
     return;
   }
@@ -526,15 +519,14 @@ export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
 
   if (id === null) return ed.say("no formatter: settings.json editor format");
 
-  try {
-    const edits = await lspRequest(id, "textDocument/formatting", { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } });
+  const params = { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } };
+  const got = yield* Effect.result(Lsp.use((l) => l.request(id, "textDocument/formatting", params, null)));
 
-    if (isTextEdits(edits) && edits.length) d.editor.edit(edits.map((e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+  if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
-    ed.say("formatted");
-  } catch (cause) {
-    ed.say(errorText(cause), true);
-  }
+  const edits = Option.getOrElse(readTextEdits(got.success), () => []);
 
-  cx.notify();
-}
+  if (edits.length > 0) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+
+  ed.say("formatted");
+});

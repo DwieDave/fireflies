@@ -53,7 +53,7 @@ function nearest(was: readonly string[], now: readonly string[], from: number, n
   for (let d = 0; d < now.length; d++) {
     if (near - d >= 0 && fits(near - d)) return near - d;
 
-    if (d && near + d < now.length && fits(near + d)) return near + d;
+    if (d !== 0 && near + d < now.length && fits(near + d)) return near + d;
 
     if (near - d < 0 && near + d >= now.length) break;
   }

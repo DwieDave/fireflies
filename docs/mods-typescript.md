@@ -51,7 +51,7 @@ remains only:
 
 - (a) as the type of a proven JSON object right at the boundary: the guard's
   result, turned into a Map there, and back into an object where it's
-  written (guard.ts `readSharedMap` / `writeSharedMap` / `parseJsonMap`;
+  written (the kit's `mapOf`;
   github's `cache.ts` reading and writing its file);
 - (b) where a herdr or gpui-kit function's own parameter is such an object
   (`run(name, args)`, `Props`);
@@ -136,9 +136,7 @@ dev shell, `flake.nix`, through `.envrc`): it runs TypeScript 5.9's tsserver
 2. Imports name the file as it is: `from "./kit.ts"`, also from a `.js` file
    that stays. Types come in with `import type { X }` (a plain import of a
    type stays in the code and fails at load: `verbatimModuleSyntax` reports it).
-3. `guard.ts` is already in the mod (nocturne and each of its mods carry
-   it), and so are the shared files below, already TypeScript: import them
-   as they are.
+3. The libraries below are already TypeScript: import them by name.
 4. Type it. The view: fields with initializers instead of assignments in
    `init` (`playing = true;`, `handle: FocusHandle | null = null;`), methods
    that override `View`'s marked `override` (`init`, `render`, `close`), `init`'s
@@ -156,95 +154,44 @@ A commit of one file while renames are staged names it
 
 ## Patterns
 
-### Parsing: guard.ts
+### Parsing: Schema
 
-`guard.ts` is a small kit of type guards: functions `(value: unknown) =>
-value is T` that look at a value and prove its type, or refuse it. Name a
-type by its guard so the two can't drift:
+Every mod decodes with Effect Schema through `@fireflies/kit`
+(docs/effect-mods.md); the guard.ts copies are gone and
+`mods-typescript.test.ts` keeps them out. Name a type by its schema so the
+two can't drift (`type PipProps = typeof PipPropsSchema.Type`), decode
+`props()`, `shared()` and JSON from a program or a file at the boundary
+(`Schema.decodeUnknownOption`, the kit's `decodeJsonOption`), and keep
+`unknown` there (anti-slop `no-unknown-parameters`, `no-runtime-typeof`).
 
-```ts
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isString, literal, nullable, object, arrayOf } from "./guard.ts";
+Shapes that come up:
 
-// required fields first, optional ones second (present must be right; missing is fine)
-const isPipProps = object({}, { of: isString, pane: isBoolean, after: literal("pane", "park"), menu: arrayOf(isString) });
-type PipProps = Guarded<typeof isPipProps>;
-
-const pipProps = (): PipProps => {
-  const p = props();
-
-  return isPipProps(p) ? p : {};
-};
-```
-
-`isString`, `isNumber` (finite), `isBoolean`, `isNull`, `isUndefined`,
-`literal(...)`, `nullable(g)`, `arrayOf(g)`, `oneOf(...)`, `object(required,
-optional)`, `parseJson(text, g)` (JSON proven by `g`, else `undefined`).
-`typeof` belongs inside a guard and nowhere else (anti-slop
-`no-runtime-typeof`, allowed in type guards); `unknown` may only be a guard's
-parameter (`no-unknown-parameters`): guard first, then pass the proven value
-(`isX(p) ? toX(p) : fallback`). The same rule refuses a local annotated
-`: unknown` (`let err: unknown = null`): keep what you need of it, the
-message string. A value of known type tested outside a guard needs no
-`typeof`: `const v = x ?? null; v === null ? … : …`.
-
-A mod's own guards beyond guard.ts go in a file of its own, never into
-guard.ts, which is a shared copy:
-
-- A field that may be left out, null or undefined (JSON from a program, a
-  copy slimmed field by field): `maybe(g)`, `T | null | undefined`, written as
-  its own arrow. Built on `oneOf` it fails: `oneOf` constrains `T` to
-  `Literal | object`, and the constraint leaks into the inference of an
-  `object({}, …)` inside it (TS2345 naming `Fields<{ toString…`). Optional
-  `maybe` fields also let a slim copy be written field by field
-  (`{ name: r.name }`) under `exactOptionalPropertyTypes`.
+- A field that may be left out or null: `Schema.optionalKey`, `Schema.NullOr`.
 - A list where one bad item mustn't refuse the whole answer (GraphQL nodes
-  GitHub nulls out): guard it as a list of anything (`isList`), then
-  `list.filter((x) => guard(x))` where it's read.
-- A user-state record whose fields are each optional (`{ hidden: true }`
-  alone): guard every field as optional, then normalise after the read.
+  GitHub nulls out, a list other mods append to): the kit's `listOf(item)`
+  decodes entry by entry and leaves out the ones in another shape.
+- A record keyed by data (a slot, a file name, a manifest's scripts): the
+  kit's `mapOf(entry)`, a `ReadonlyMap` past the boundary.
 - Props with optional groups an older caller may send in another shape:
-  guard the plain fields and each group on its own, so one odd group doesn't
-  drop them all (git's `isGitProps`, `isGroups`).
-- A JSON object keyed by data inside a value (a manifest's scripts, `nix
-  flake show`): prove the object, then read each field into a guard,
-  `Object.getOwnPropertyDescriptor(o, k)?.value`, and set it in a Map
-  (scripts' `guards.ts` `fields`).
+  decode the plain fields and each group on its own, so one odd group doesn't
+  drop them all.
 
 ### shared(): typed keys
 
-```ts
-const isPaneNote = object({ of: isString, pane: isString, park: isBoolean });
-const PANE = sharedKey("pip.pane", nullable(isPaneNote));
-
-const noted = readShared(shared, PANE, null);        // PaneNote | null: the fallback when absent or another shape
-writeShared(setShared, PANE, { of, pane, park });     // checked against the key's type
-```
-
-The key carries its type; a value written by another mod or an older
-version in another shape reads as the fallback. `readShared` takes `shared`
-as an argument (guard.ts imports nothing at run time). On the Effect kit
-the same is `sharedKey(name, schema)` with the kit's `readShared` or the
-`Shared` service (docs/effect-mods.md).
-
-Two more shapes, both in guard.ts:
-
-- A record keyed by data (a slot, a file name): `sharedMapKey(name, entryGuard)`,
-  `readSharedMap(shared, KEY)` (a `ReadonlyMap`, entries in another shape left
-  out), `writeSharedMap(setShared, KEY, map)`; a JSON file of that shape,
-  `parseJsonMap(text, entryGuard)`. Examples: `editor.paths`
-  (editor-route.ts `PATHS_KEY`), the preview's titles, the scratchpad's
-  index.json.
-- A list other mods append to: `sharedListKey(name, itemGuard)`,
-  `readSharedList(shared, KEY)`: one entry in another shape is left out, not
-  the whole list (the files pane's moves; on Schema: `@fireflies/markdown/follow`'s `fileChanges`).
+`sharedKey(name, schema)` with the kit's `readShared` / `writeShared` or
+the `Shared` service: the key carries its type, and a value written by
+another mod or an older version in another shape reads as the fallback. A
+list other mods append to is `sharedKey(name, listOf(item))`, a record keyed
+by data `sharedKey(name, mapOf(entry))`: an entry in another shape is left
+out, not the whole value (the files pane's moves:
+`@fireflies/markdown/follow`'s `fileChanges`).
 
 A record another mod reads by its old string name keeps the name exported
 as a string beside its typed key (`OPEN = "editor.open"`, `OPEN_KEY`): the app
 and any JavaScript reader use the name.
 
 A record written back whole by a mod that doesn't own it (the shelf's pins):
-read it with the owner's guard, word for word, so the writer drops exactly
+read it with the owner's schema, word for word, so the writer drops exactly
 what the owner drops.
 
 ### props(), native views, exec, files
@@ -350,7 +297,7 @@ what the owner drops.
 | a parameter `e: unknown` in a `.catch` | name it `cause` (anti-slop allows it): `(cause: unknown) => …` |
 | `a?.b?.c` on a value of known type | the type says what's there; keep `?.` for what really may be missing |
 | `Object.entries(x)` on an interface (gives `any`) | a `Map`, or the keys named one by one |
-| `typeof x === "number"` outside a guard | `const v = x ?? null; v === null ? … : …`, or `isNumber(x)` from guard.ts |
+| `typeof x === "number"` outside a guard | `const v = x ?? null; v === null ? … : …`, or a Schema decode at the boundary |
 | a literal table read by a union key | `{ … } as const satisfies { readonly [K in Union]: X }` |
 
 ### Libraries
@@ -375,7 +322,7 @@ build on (read the file's top and its `export type`s):
 | `@fireflies/menu-place` | databases, nocturne, procs, browser, github, scripts, file-tree, editor, git (and fireflies-k8s) | `databases-menu-place.test.ts`, `menu-place.test.ts` | `Pt`, `Rect`, `Box`, `Anchor`, `Opened`, `HungAt`, `placeMenu`, `overlayOf` |
 | `@fireflies/toolground` | nocturne, notifications | `nocturne-tab-seam.test.ts` | `ToolLook`, `toolGround`, `toolHover`, `mix`, its `dither` |
 | `@fireflies/dividers` | databases (and fireflies-k8s) | `databases-dividers.test.ts` | `Divider`, `Edge`, `Sizes` (`SizesSchema` decodes what an owner reads back), `Dividers`, `divider`, `tracking` |
-| `@fireflies/editor-route` | editor, file-tree, finder, markdown | `editor-tabs.test.ts` | `OpenRequest` (`editor.open`), `EditorView`, `EditorProps`, `EditorQuery`, `OpenFile`, `EditorHost`; each a Schema (`OpenRequestSchema`, …), the shared keys usable by the kit and by guard.ts |
+| `@fireflies/editor-route` | editor, file-tree, finder, markdown | `editor-tabs.test.ts` | `OpenRequest` (`editor.open`), `EditorView`, `EditorProps`, `EditorQuery`, `OpenFile`, `EditorHost`; each a Schema (`OpenRequestSchema`, …), the shared keys usable by the kit |
 | `@fireflies/scratch` | nocturne, editor | `nocturne-scratchpad.test.ts` | `Owner`, `Note`, `IndexEntry` (`IndexEntrySchema`), `ScratchIo`, `Autosave`, `AutosaveState`; `ownerOf`, `locateIn` on the kit's `Exec` and `Files` |
 | `@fireflies/envrc` | editor, databases | `editor-env.test.ts`, `databases-data.test.ts` | `Exec`, `EnvVars`, `Probe`, `ProjectEnv`, `EnvCache`, `KeptEnv`; `probeIn`, `projectEnvIn`, `lookupIn` on the kit's `Exec` |
 | `@fireflies/usage-limits` | nocturne, usage | `usage-limits.test.ts`, `usage-poll.test.ts` | the usage windows, `UsageEndpoint`, `refreshUsage` |
@@ -389,21 +336,10 @@ Each library's test checks that no mod carries a copy of it again.
 
 ### Shared copies
 
-A mod can't import another mod's files, so a shared file not yet a library
-is copied into every mod that uses it, byte for byte, and a test fails when
-copies drift. All of them are TypeScript now; each one's exported types are
-the contract the mods build on:
-
-| file | copies | test | what it types |
-|---|---|---|---|
-| `guard.ts` | nocturne and its mods, but those on the Effect kit (usage: docs/effect-mods.md) | `mods-typescript.test.ts` | `Guard<T>`, `Guarded`, `object`, `SharedKey`, `SharedMapKey`, `SharedListKey`, `parseJson(Map)` |
-
-Not copies (same name, different file per mod): `kit.ts`, `logic.ts`,
-`tabs.ts`, `graph.ts`, databases', git's and procs' `keys.ts`, databases'
-and git's `kinds.ts`.
-
-To change a shared file, edit one, copy it over the others
-(`for m in ...; do cp ...; done`), run its test.
+None are left: what several mods need is a library (above). Same name,
+different file per mod (not copies): `kit.ts`, `logic.ts`, `tabs.ts`,
+`graph.ts`, databases', git's and procs' `keys.ts`, databases' and git's
+`kinds.ts`.
 
 ## Tests
 
@@ -412,8 +348,8 @@ type-checked or linted.
 
 - A test that reads a mod's source and evaluates it (`load()` in
   preview.test.ts and the like) passes a `.ts` file through
-  `scripts/mod-source.ts` (`asJs`) and puts guard.ts's exports in its scope
-  (`guard`), the tones (`tonesFor`) and keyhelp (`keyhelpFor`).
+  `scripts/mod-source.ts` (`asJs`) and puts the tones (`tonesFor`) and
+  keyhelp (`keyhelpFor`) in its scope.
 - `importMod("<mod>/<file>", standins)` imports a mod's file for real, its
   imports of the app ("herdr", "gpui-kit") given `standins`; `effect` and
   `@fireflies/kit` load from node_modules, the other `@fireflies/…` libraries

@@ -24,7 +24,7 @@ import { v_flex } from "gpui-base";
 /** The pane's frame, `t` its theme: its parts placed, its own keys and pointer (esc, a click outside the card, a tab let go). */
 export function paneFrame(ed: EditorPane, t: Theme): Element {
   const code = settings().font_family || "JetBrains Mono";
-  const card = ed.card ? cardView(ed, t, code) : null;
+  const card = ed.card !== null ? cardView(ed, t, code) : null;
   const tabMenu = ed.tabMenu;
   const drag = ed.tabDrag;
   const asking = ed.asking;
@@ -45,10 +45,10 @@ export function paneFrame(ed: EditorPane, t: Theme): Element {
       // others (the find line, the preview): esc closes the card, then find.
       if (e.key !== "escape") return;
 
-      if (ed.card) {
+      if (ed.card !== null) {
         closeCard(ed, cx);
         cx.stop_propagation();
-      } else if (ed.mode) {
+      } else if (ed.mode !== null) {
         closeFind(ed, cx);
         cx.stop_propagation();
       }
@@ -58,7 +58,7 @@ export function paneFrame(ed: EditorPane, t: Theme): Element {
       closeCard(ed, cx);
       closeTabMenu(ed, cx, false);
 
-      if (ed.moreMenu) {
+      if (ed.moreMenu !== null) {
         ed.moreMenu = null;
         cx.notify();
       }
@@ -69,11 +69,11 @@ export function paneFrame(ed: EditorPane, t: Theme): Element {
       const l = e.local_position;
       const z = zoom();
 
-      moreAt(ed, l ? { x: l.x / z, y: l.y / z } : null, cx);
+      moreAt(ed, l !== undefined ? { x: l.x / z, y: l.y / z } : null, cx);
     })
     // A tab dragged off the strip and let go over the pane: popped out beside (tabs.ts).
     .on_mouse_up("left", (_e, cx) => {
-      if (ed.tabDrag?.out) dropOut(ed, cx);
+      if (ed.tabDrag?.out === true) dropOut(ed, cx);
     })
     .on_hover((over, cx) => {
       if (!over) cancelDrag(ed, cx);
@@ -81,7 +81,7 @@ export function paneFrame(ed: EditorPane, t: Theme): Element {
     .when(showStrip(ed.allDocs().length), (el) => el.child(tabStrip(ed, t)))
     // A drawn tab: the viewer's slim bar says what it is; the editor's is for text.
     .when(!ed.look, (el) => el.child(bar(ed, t)))
-    .when(Boolean(asking), (el) => (asking ? el.child(askLine(ed, t)) : el))
+    .when(Boolean(asking), (el) => (asking !== null ? el.child(askLine(ed, t)) : el))
     .when(ed.conflict, (el) => el.child(conflictLine(ed, t)))
     .when(ed.mode !== null, (el) => el.child(findLine(ed, t)))
     .when(ed.vim.ex !== null, (el) => el.child(exLine(ed, t, code)))
@@ -90,10 +90,10 @@ export function paneFrame(ed: EditorPane, t: Theme): Element {
     .child(ed.keysShown ? div().h(0).flex_none().overflow_hidden().child(page) : page)
     .when(ed.drawer && !ed.keysShown && !ed.look, (el) => el.child(drawerView(ed, t)))
     .child(hints(ed, t))
-    .when(Boolean(card), (el) => (card ? el.child(card) : el))
+    .when(Boolean(card), (el) => (card !== null ? el.child(card) : el))
     .when(Boolean(ed.which?.length) && ed.vimOn(), (el) => el.child(whichView(ed, t)))
     .when(Boolean(ed.mdMenu) && ed.markdown, (el) => el.child(mdMenuView(ed, t)))
     .when(Boolean(ed.moreMenu) && ed.scratch, (el) => el.child(moreView(ed, t)))
-    .when(Boolean(drag?.out), (el) => (drag ? el.child(dropZone(ed, t)) : el))
-    .when(Boolean(tabMenu), (el) => (tabMenu ? el.child(tabMenuView(ed, t)) : el));
+    .when(Boolean(drag?.out), (el) => (drag !== null ? el.child(dropZone(ed, t)) : el))
+    .when(Boolean(tabMenu), (el) => (tabMenu !== null ? el.child(tabMenuView(ed, t)) : el));
 }

@@ -6,15 +6,33 @@ import type EditorPane from "./main.ts";
 import { cardLinks, linkTarget } from "./cardlinks.ts";
 import type { ServerNote } from "./logic.ts";
 import { appBindings, chordOf, serverNote, tilde } from "./logic.ts";
-import { busy, diagnosticsAt, hoverParts, isHover, progressWord } from "./lsp-replies.ts";
+import { busy, diagnosticsAt, hoverParts, HoverSchema, progressWord } from "./lsp-replies.ts";
 import type { EditorHoverEvent } from "gpui-base";
-import type { AsyncContext, Context, KeyEvent } from "gpui-kit";
+import type { Context, KeyEvent } from "gpui-kit";
 import { home, keys, panes, run } from "herdr";
 import type { Card, HoverAnswer } from "./pane-kit.ts";
-import { errorText, MOD, paneProps, PREVIEWED, serverId, serverName } from "./pane-kit.ts";
+import { MOD, paneProps, PREVIEWED, serverId, serverName } from "./pane-kit.ts";
 import { openLooked } from "./drawn-tabs.ts";
-import { logStep } from "./lsp-client.ts";
+import { logStep, request } from "./lsp-client.ts";
 import { ownPane } from "./pane-tabs.ts";
+import { Array as Arr, Effect, Option, Predicate, Result, Schema, String as Str } from "effect";
+import { redraw } from "@fireflies/kit";
+import { afterThis, nowMs } from "./fx.ts";
+import type { EditorServices } from "./fx.ts";
+
+/** How long a pointer's card stays once the pointer leaves its word (it may be on its way onto the card). */
+const LEAVE = "250 millis";
+
+/** A waiting card asks again this often (a server can answer before all its work is done). */
+const AGAIN = "1 second";
+
+/** How often an open card looks whether the editor still has the keyboard. */
+const FOCUS_CHECK = "200 millis";
+
+/** browser's `open` command's argument: the page, and the browser pane's slot (browser/main.ts). */
+const BrowserOpenSchema = Schema.Struct({ url: Schema.String, slot: Schema.String });
+
+const browserOpenArg = Schema.encodeOption(Schema.fromJsonString(BrowserOpenSchema));
 
 // A server that reported work within this long (ms) is still loading the
 // workspace: rust-analyzer goes quiet for a moment between its phases, and
@@ -24,18 +42,15 @@ export const SETTLE = 2000;
 export function onHover(ed: EditorPane, e: EditorHoverEvent, cx: Context): void {
   if (!e.hovering) {
     // Leaving the word: the card goes unless the pointer went onto it.
-    cx.timer.after(250, (cx) => {
-      if (!ed.overCard && ed.card && !ed.card.keyboard) {
-        ed.card = null;
-        cx.notify();
-      }
-    });
+    ed.fx?.run(Effect.andThen(Effect.sleep(LEAVE), Effect.sync(() => {
+      if (!ed.overCard && ed.card !== null && !ed.card.keyboard) ed.card = null;
+    })), { key: "card-leave" });
 
     return;
   }
 
   // A card asked for with the keyboard stays until it's closed.
-  if (ed.card?.keyboard) return;
+  if (ed.card?.keyboard === true) return;
 
   if (e.line === undefined || e.col === undefined) return;
 
@@ -59,7 +74,7 @@ export function showCard(ed: EditorPane, line: number, col: number, keyboard: bo
     pending: true,
     note: null,
     scroll: 0,
-    opened: Date.now(),
+    opened: nowMs(),
     asked: null,
     inflight: 0,
     reasked: false,
@@ -83,130 +98,127 @@ export function showCard(ed: EditorPane, line: number, col: number, keyboard: bo
 export function cardState(ed: EditorPane, cx: Context): void {
   const card = ed.card;
 
-  if (!card?.pending) return;
+  if (card?.pending !== true) return;
 
   const s = ed.server;
   const key = `${card.line}:${card.col}:${card.level}`;
   const known = ed.hovers.get(key);
 
-  if (known) return answered(ed, card, known, cx);
+  if (known !== undefined) return answered(ed, card, known, cx);
 
   if (serverId(s) === null) {
     // No server to ask yet: starting, loading the environment (the card
     // waits, saying so), or none (the note says why and what to do).
-    const coming = !s || s.status === "starting" || s.status === "env";
+    const coming = s === null || s.status === "starting" || s.status === "env";
 
     card.note = card.keyboard && !coming ? serverNoteOf(ed) : null;
 
     if (!coming) card.pending = false;
 
-    if (!coming && !card.keyboard && !card.problems.length) ed.card = null;
+    if (!coming && !card.keyboard && card.problems.length === 0) ed.card = null;
 
     return;
   }
 
   card.note = null;
-  card.asked ??= Date.now();
+  card.asked ??= nowMs();
   ask(ed, card, cx);
 }
 
-/** Asks the server about a card's place. The answer comes in a task of its
- *  own: an editor event's cx (vim's K, the pointer's hover, a click) is
- *  bound to that call and refuses notify and timers once it has returned,
- *  which left cards at "Asking…" with their answer already in hand. Any
- *  answer for the place fills the card open there, whichever ask brought
- *  it; when the last ask ends without one, the card asks again (the
+/** Asks the server about a card's place: a run of the pane (asks overlap:
+ *  any answer for the place fills the card open there, whichever ask brought
+ *  it). When the last ask ends without one, the card asks again (the
  *  workspace still loading; a cancel, once) or says why: it never sits
  *  asking with nothing out. */
-export function ask(ed: EditorPane, card: Card, cx: Context): void {
+export function ask(ed: EditorPane, card: Card, _cx: Context | null = null): void {
+  card.inflight += 1;
+  ed.fx?.run(askFx(ed, card));
+}
+
+const askFx = (ed: EditorPane, card: Card): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
   const key = `${card.line}:${card.col}:${card.level}`;
   const verbosity = ed.lang === "typescript" || ed.lang === "tsx" || ed.lang === "javascript" ? { verbosityLevel: card.level } : {};
+  const got = yield* Effect.result(request(ed, "textDocument/hover", HoverSchema, verbosity, card.line, card.col, "hover"));
 
-  card.inflight += 1;
-  cx.spawn(async (cx) => {
-    let hover = null;
-    let error: string | null = null;
+  card.inflight -= 1;
 
-    try {
-      hover = await ed.request("textDocument/hover", isHover, verbosity, card.line, card.col, "hover");
-    } catch (cause) {
-      error = errorText(cause);
+  const hover = Result.isSuccess(got) ? got.success : null;
+  const failed = Result.isFailure(got) ? got.failure : null;
+  const answer: HoverAnswer | null = failed === null ? { parts: hoverParts(hover?.contents), more: hover?.canIncreaseVerbosityLevel === true } : null;
+
+  // Something to say: kept for the place, and into the card open there.
+  if (answer !== null && answer.parts.length > 0) {
+    ed.hovers.set(key, answer);
+
+    const open = ed.card;
+
+    if (open?.pending === true && `${open.line}:${open.col}:${open.level}` === key && ed.acx !== null) answered(ed, open, answer, ed.acx);
+
+    return;
+  }
+
+  if (ed.card !== card || !card.pending || card.inflight > 0) return; // gone, filled, or a newer ask decides
+
+  // Nothing yet while the workspace loads ("content modified", or null): ask again.
+  if (settling(ed)) return askAgain(ed, card, null);
+
+  let error = failed === null ? null : failed.message;
+
+  if (failed !== null && Predicate.isTagged(failed, "LspCancelled")) {
+    if (!card.reasked) {
+      card.reasked = true;
+
+      return ask(ed, card);
     }
 
-    card.inflight -= 1;
+    error = "the question was cancelled twice";
+  }
 
-    const answer: HoverAnswer | null = error === null ? { parts: hoverParts(hover?.contents), more: hover?.canIncreaseVerbosityLevel === true } : null;
+  if (answer !== null) {
+    ed.hovers.set(key, answer);
 
-    // Something to say: kept for the place, and into the card open there.
-    if (answer?.parts.length) {
-      ed.hovers.set(key, answer);
+    if (ed.acx !== null) answered(ed, card, answer, ed.acx);
 
-      const open = ed.card;
+    return;
+  }
 
-      if (open?.pending && `${open.line}:${open.col}:${open.level}` === key) answered(ed, open, answer, cx);
+  card.pending = false;
 
-      return;
-    }
+  if (card.keyboard && card.problems.length === 0) card.note = { text: `${serverName(ed.server) ?? "The language server"} didn't answer${error !== null && error !== "" ? `: ${error}` : "."}`, fix: null };
+  else if (card.problems.length === 0) ed.card = null;
 
-    if (ed.card !== card || !card.pending || card.inflight > 0) return; // gone, filled, or a newer ask decides
-
-    // Nothing yet while the workspace loads ("content modified", or null): ask again.
-    if (settling(ed)) return askAgain(ed, card, cx);
-
-    if (error !== null && /cancelled/.test(error)) {
-      if (!card.reasked) {
-        card.reasked = true;
-
-        return ask(ed, card, cx);
-      }
-
-      error = "the question was cancelled twice";
-    }
-
-    if (answer) {
-      ed.hovers.set(key, answer);
-
-      return answered(ed, card, answer, cx);
-    }
-
-    card.pending = false;
-
-    if (card.keyboard && !card.problems.length) card.note = { text: `${serverName(ed.server) ?? "The language server"} didn't answer${error ? `: ${error}` : "."}`, fix: null };
-    else if (!card.problems.length) ed.card = null;
-
-    cx.notify();
-  });
-}
+  yield* redraw;
+});
 
 /** The server is still loading the workspace: work under way, or some
  *  reported a moment ago (it pauses between phases). */
 export function settling(ed: EditorPane): boolean {
-  return busy(ed.progress) || Date.now() - ed.lastWork < SETTLE;
+  return busy(ed.progress) || nowMs() - ed.lastWork < SETTLE;
 }
 
 /** A waiting card asks again: when the work ends (progressed), and once a
  *  second meanwhile, since a server can answer before it's all done. */
-export function askAgain(ed: EditorPane, card: Card, cx: Context): void {
+export function askAgain(ed: EditorPane, card: Card, _cx: Context | null): void {
   card.waitingOn = true;
-  cx.notify();
-  cx.timer.after(1000, (cx) => {
-    if (ed.card === card && card.pending) cardState(ed, cx);
-  });
+  ed.acx?.notify();
+  ed.fx?.run(Effect.andThen(Effect.sleep(AGAIN), Effect.sync(() => {
+    if (ed.card === card && card.pending && ed.acx !== null) cardState(ed, ed.acx);
+  })), { key: "card-again" });
 }
 
 export function answered(ed: EditorPane, card: Card, answer: HoverAnswer, cx: Context): void {
-  if (card.keyboard && card.pending) logStep(ed, `hover answered ${Date.now() - card.opened}ms after it was asked`);
+  if (card.keyboard && card.pending) logStep(ed, `hover answered ${nowMs() - card.opened}ms after it was asked`);
 
   card.pending = false;
   card.waitingOn = false;
-  card.parts = answer.parts.map((p) => ({ ...p }));
+  card.parts = Arr.map(answer.parts, (p) => ({ ...p }));
   card.more = answer.more;
   // Its links (the docs' web pages, files): tab walks them, enter follows (cardKey).
   card.links = cardLinks(card.parts);
   card.link = null;
 
   // Nothing here: asked for, the card says so; passing over, it goes.
-  if (!card.parts.length && !card.problems.length) {
+  if (card.parts.length === 0 && card.problems.length === 0) {
     if (card.keyboard) card.note = serverNoteOf(ed, true);
     else if (ed.card === card) ed.card = null;
   }
@@ -219,13 +231,13 @@ export function waitWords(ed: EditorPane): string {
   const s = ed.server;
   const name = serverName(s) ?? "the language server";
 
-  if (!s || s.status === "env") return s?.envrc ? `Loading this project's environment (${tilde(s.envrc, home())}/.envrc)…` : "Finding the language server…";
+  if (s === null || s.status === "env") return (s?.envrc !== undefined && s?.envrc !== "") ? `Loading this project's environment (${tilde(s.envrc, home())}/.envrc)…` : "Finding the language server…";
 
   if (s.status === "starting") return `Starting ${name}…`;
 
   const work = busy(ed.progress) ? progressWord(ed.progress) : null;
 
-  if (work) return `${name}: ${work}${work.endsWith("…") ? "" : "."} The answer comes when it's done.`;
+  if (work !== null && work !== "") return `${name}: ${work}${Str.endsWith("…")(work) ? "" : "."} The answer comes when it's done.`;
 
   if (settling(ed)) return `${name} is loading the workspace. The answer comes when it's done.`;
 
@@ -235,24 +247,23 @@ export function waitWords(ed: EditorPane): string {
 /** While the card is open: the editor going from having the keyboard to
  *  not having it (the find line, another pane) closes it. A pointer's card
  *  over an editor that never had the keyboard stays. */
-export function watchFocus(ed: EditorPane, card: Card, cx: Context): void {
+export function watchFocus(ed: EditorPane, card: Card, _cx: Context | null): void {
   const had = ed.editor.focused();
 
-  const check = (cx: Context): void => {
-    if (ed.card !== card) return;
+  // Every moment while it's the card open: lost the keyboard, it goes.
+  const check: Effect.Effect<void> = Effect.andThen(Effect.sleep(FOCUS_CHECK), Effect.suspend(() => {
+    if (ed.card !== card) return Effect.void;
 
-    const has = ed.editor.focused();
+    if (had && !ed.editor.focused()) return Effect.sync(() => closeCard(ed, ed.acx));
 
-    if (had && !has) return closeCard(ed, cx);
+    return check;
+  }));
 
-    cx.timer.after(200, check);
-  };
-
-  cx.timer.after(200, check);
+  ed.fx?.run(check, { key: "card-focus", redraw: false });
 }
 
 export function closeCard(ed: EditorPane, cx: Context | null): void {
-  if (!ed.card) return;
+  if (ed.card === null) return;
 
   ed.card = null;
   ed.overCard = false;
@@ -268,7 +279,7 @@ export function serverNoteOf(ed: EditorPane, empty = false): ServerNote | null {
 export function hoverLevel(ed: EditorPane, d: number, cx: Context): void {
   const c = ed.card;
 
-  if (!c) return;
+  if (c === null) return;
 
   const level = Math.max(0, c.level + d);
 
@@ -284,7 +295,7 @@ export function hoverLevel(ed: EditorPane, d: number, cx: Context): void {
 export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const c = ed.card;
 
-  if (!c) return false;
+  if (c === null) return false;
 
   const k = e.key;
   const m = e.modifiers;
@@ -302,7 +313,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   // A card asked for with the keyboard: tab / shift-tab ring its links, enter follows the ringed one.
   const links = c.links;
 
-  if (c.keyboard && links.length && k === "tab" && !m.platform && !m.control && !m.alt) {
+  if (c.keyboard && links.length > 0 && k === "tab" && !m.platform && !m.control && !m.alt) {
     const n = links.length;
 
     c.link = c.link === null ? (m.shift ? n - 1 : 0) : (c.link + (m.shift ? n - 1 : 1)) % n;
@@ -313,7 +324,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   const ringed = c.link === null ? undefined : links[c.link];
 
-  if (ringed && k === "enter" && plain && !m.shift) {
+  if (ringed !== undefined && k === "enter" && plain && !m.shift) {
     followLink(ed, ringed.url, cx);
 
     return true;
@@ -322,7 +333,7 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const page = Math.max(40, Math.round((c.viewH ?? 200) * 0.6));
   const scroll = m.control && !m.platform && !m.alt && (k === "d" || k === "u") ? (k === "d" ? page : -page) : plain && (k === "pagedown" || k === "pageup") ? (k === "pagedown" ? page : -page) : 0;
 
-  if (scroll && cardOverflows(ed)) {
+  if (scroll !== 0 && cardOverflows(ed)) {
     c.scroll = Math.max(0, Math.min((c.contentH ?? 0) - (c.viewH ?? 0), c.scroll + scroll));
     cx.notify();
 
@@ -335,13 +346,13 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   // (Typing closes it through the change it makes.)
   const was = ed.editor.cursor();
 
-  cx.timer.after(0, (cx) => {
+  ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => {
     if (ed.card !== c) return;
 
     const now = ed.editor.cursor();
 
-    if (now.line !== was.line || now.col !== was.col) closeCard(ed, cx);
-  });
+    if (now.line !== was.line || now.col !== was.col) closeCard(ed, ed.acx);
+  })), { key: "card-caret" });
 
   return false;
 }
@@ -354,10 +365,10 @@ export function cardKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
  *  ate pane.go, agent.next / prev and grep. keys.json is read again after a
  *  few seconds, so an edit there counts. */
 export function appKey(ed: EditorPane, e: KeyEvent): boolean {
-  const now = Date.now();
+  const now = nowMs();
   let known = ed.appKeys;
 
-  if (!known || now - known.at > 3000) {
+  if (known === null || now - known.at > 3000) {
     let list: ReturnType<typeof keys> = [];
 
     try {
@@ -372,7 +383,7 @@ export function appKey(ed: EditorPane, e: KeyEvent): boolean {
 
   const bound = known.map.get(chordOf(e.keystroke));
 
-  if (!bound) return false;
+  if (bound === undefined) return false;
 
   if (bound.args === undefined) run(bound.command);
   else run(bound.command, bound.args);
@@ -387,7 +398,7 @@ export function appKey(ed: EditorPane, e: KeyEvent): boolean {
 export function followLink(ed: EditorPane, url: string, cx: Context): void {
   const to = linkTarget(url, ed.path);
 
-  if (!to) return;
+  if (to === null) return;
 
   closeCard(ed, cx);
 
@@ -405,11 +416,12 @@ export function followLink(ed: EditorPane, url: string, cx: Context): void {
  *  else a new browser pane beside this editor (app.open_url in the app). */
 export function openWeb(ed: EditorPane, url: string): void {
   const me = ownPane(ed);
-  const browser = me ? panes().find((p) => p.mod === "browser" && p.tab === me.tab && !p.parked && paneProps(p).slot) : undefined;
-  const slot = browser ? paneProps(browser).slot : undefined;
+  const browser = me === null ? undefined : Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.mod === "browser" && p.tab === me.tab && !p.parked && (paneProps(p).slot ?? "") !== ""));
+  const slot = browser !== undefined ? paneProps(browser).slot : undefined;
 
-  if (slot) {
-    run(`browser.open:${JSON.stringify({ url, slot })}`);
+  if (slot !== undefined && slot !== "") {
+    // Two strings always encode.
+    Option.map(browserOpenArg({ url, slot }), (arg) => run(`browser.open:${arg}`));
 
     return;
   }
@@ -422,23 +434,8 @@ export function cardShown(ed: EditorPane, c: Card): boolean {
   return c.keyboard || c.problems.length > 0 || c.parts.length > 0;
 }
 
-/** Runs `work` in a task: its cx lasts past an await, where an editor
- *  event's (a key, a click) refuses notify and timers once that call has
- *  returned. Resolves with what `work` returns. */
-export function later<T>(ed: EditorPane, cx: Context, work: (cx: AsyncContext) => Promise<T> | T): Promise<T> {
-  return new Promise((resolve, reject) =>
-    cx.spawn(async (cx) => {
-      try {
-        resolve(await work(cx));
-      } catch (cause) {
-        reject(cause instanceof Error ? cause : new Error(String(cause)));
-      }
-    }),
-  );
-}
-
 export function cardOverflows(ed: EditorPane): boolean {
   const c = ed.card;
 
-  return Boolean(c) && (c?.contentH ?? 0) > (c?.viewH ?? 0) + 1;
+  return c !== null && (c.contentH ?? 0) > (c.viewH ?? 0) + 1;
 }

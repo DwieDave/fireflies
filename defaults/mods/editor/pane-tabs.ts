@@ -4,28 +4,35 @@
 
 import type EditorPane from "./main.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { editorPaths, isScratchpad, LAST_KEY, OPEN_KEY, PATHS_KEY } from "@fireflies/editor-route";
-import { readShared, writeShared, writeSharedMap } from "./guard.ts";
+import { editorPaths, isScratchpad, LAST_KEY, OPEN_KEY } from "@fireflies/editor-route";
+import { readShared, writeShared } from "@fireflies/kit";
 import { basename, languageSettings, syntaxColors, uri } from "./logic.ts";
 import { MarkdownDoc } from "@fireflies/markdown";
 import { Rendered } from "./rendered.ts";
-import { Autosave, isNote } from "@fireflies/scratch";
+import { AutosaveFx, isNote } from "@fireflies/scratch";
 import type { Handover } from "./tabs.ts";
-import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, moved, placeTab, startsDrawn, stepTab, tabKind, unsavedNote } from "./tabs.ts";
+import { afterClose, drawnAfter, handover, HANDOVER_KEY, handoverFor, keptTabs, keptTabsText, moved, placeTab, startsDrawn, stepTab, tabKind, unsavedNote } from "./tabs.ts";
 import { CARET } from "./vim.ts";
 import { EditorState } from "gpui-base";
 import type { Context } from "gpui-kit";
-import { appHome, languageOf, lspNotify, lspRelease, panes, run, setShared, settings, setUnsaved, shared, theme } from "herdr";
+import { appHome, languageOf, panes, run, setShared, settings, setUnsaved, shared, theme } from "herdr";
 // Read off the module when used: test stand-ins for herdr needn't know it.
 import * as herdr from "herdr";
 import type { Answer, Doc, Go } from "./pane-kit.ts";
-import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.ts";
+import { MOD, paneProps, selectionColor, serverId, whereArgs, PATHS_MAP_KEY } from "./pane-kit.ts";
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
-import { autosaveTimer, autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
+import { autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
+import { Array as Arr, Clock, Effect, Option, Random, String as Str } from "effect";
+import { lspNotify, lspRelease } from "./lsp-client.ts";
+import { saveDoc, stopRuns } from "./file-io.ts";
+import { afterThis, nowMs, runtime } from "./fx.ts";
+
+/** A frame: a scroll the preview drove is drawn once it's laid out. */
+const FRAME = "16 millis";
 
 /** A new editor pane's slot (its shared records' key). */
-export const newSlot = (): string => `ed-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export const newSlot = (): string => runtime.now(Effect.map(Effect.all([Clock.currentTimeMillis, Random.nextIntBetween(0, 36 ** 6)], { concurrency: 1 }), ([at, salt]) => `ed-${at.toString(36)}-${Str.padStart(6, "0")(salt.toString(36))}`));
 
 /** A file's record: its own code editor (text, undo, caret, scroll,
  *  folds), what's on disk, unsaved changes, its server document, problems
@@ -59,7 +66,7 @@ export function newDoc(ed: EditorPane, path: string, { look = false, view = null
     firstPath: path,
     lang,
     opts,
-    openedAt: Date.now(),
+    openedAt: nowMs(),
     deleted: false,
     saved: null,
     state: "unloaded",
@@ -79,14 +86,13 @@ export function newDoc(ed: EditorPane, path: string, { look = false, view = null
     preview: new MarkdownDoc("pv"),
     images: new Map(),
     // Markdown takes the view asked for, else the pane's (rendered, split, preview, text: its last pick).
-    view: markdown && view ? view : ed.defaultView,
+    view: markdown && view !== null ? view : ed.defaultView,
     driver: "editor",
     previewDrove: 0,
     previewDue: false,
     previewStale: false,
     flushDue: false,
     lastWork: 0,
-    watchGen: 0,
     watched: false,
     kind,
     look: startsDrawn(path, { look, view }),
@@ -115,8 +121,8 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   const opts = d.opts;
 
   // Handed over from another editor: its view and drawn state now, its text, caret and scroll once read (load).
-  if (hand) {
-    if (d.markdown && hand.view) d.view = hand.view;
+  if (hand !== null) {
+    if (d.markdown && hand.view !== null) d.view = hand.view;
 
     if (d.kind === "either") d.look = hand.look;
 
@@ -125,7 +131,7 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
 
   editor.set_tab_size(opts.tab_size, opts.insert_spaces === false);
 
-  if (d.hand && d.hand.wrap !== d.softWrap) {
+  if (d.hand !== null && d.hand.wrap !== d.softWrap) {
     d.softWrap = d.hand.wrap;
     editor.set_soft_wrap(d.softWrap);
   }
@@ -134,8 +140,8 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   editor.set_cursor_shape(ed.vimOn() ? CARET.normal : "bar");
   editor.on("change", (_e, cx) => ed.changed(cx, d));
   // A paste the editor found no text in (a screenshot): a Markdown file takes it as an image block.
-  editor.on("paste_other", (_e, cx) => {
-    if (d.markdown && d === ed.cur) void pasteImageBlock(ed, cx);
+  editor.on("paste_other", () => {
+    if (d.markdown && d === ed.cur) ed.fx?.run(pasteImageBlock(ed));
   });
   editor.on("hover", (e, cx) => {
     if (d === ed.cur) ed.hovered(e, cx);
@@ -151,11 +157,11 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
   if (d.scratch) {
     d.view = "rendered";
     d.saveState = "saved";
-    d.autosave = new Autosave({
-      write: () => autosaveWrite(ed, d),
-      timer: (ms, fn) => autosaveTimer(ed, ms, fn),
+    d.autosave = new AutosaveFx({
+      write: autosaveWrite(ed, d),
       onState: (st) => {
         d.saveState = st;
+        ed.acx?.notify();
       },
     });
   }
@@ -165,12 +171,12 @@ function wireDoc(ed: EditorPane, d: Doc, hand: Handover | null): void {
 
     // The card stays at its word: drawn again where the word went (and once
     // more a frame later, when the scrolled text has been laid out).
-    if (ed.card) {
+    if (ed.card !== null) {
       cx.notify();
-      cx.timer.after(16, (cx) => cx.notify());
+      ed.fx?.run(Effect.sleep(FRAME), { key: "redraw-frame" });
     }
 
-    if (Date.now() - d.previewDrove < 150) return;
+    if (nowMs() - d.previewDrove < 150) return;
 
     d.driver = "editor";
 
@@ -198,7 +204,7 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
     ed.vimSettled(ed.vimOn());
   }
 
-  ed.vim.indent = d.opts.insert_spaces === false ? "\t" : " ".repeat(d.opts.tab_size);
+  ed.vim.indent = d.opts.insert_spaces === false ? "\t" : Str.repeat(d.opts.tab_size)(" ");
 
   if (d.look) mountViewer(ed, cx);
 
@@ -206,7 +212,7 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
 
   if (d.look) {
     // Drawn: the viewer reads it; its folder's changes draw it again (load).
-    if (!d.watched && !ed.on && d.path) {
+    if (!d.watched && (ed.on === null || ed.on === "") && d.path !== "") {
       d.watched = true;
       ed.watch(cx, d);
     }
@@ -214,16 +220,16 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
     d.state = "loading";
     ed.load(cx, go, false, d);
 
-    if (!ed.on && d.path) ed.watch(cx, d);
-  } else if (go && d.state !== "loading") ed.goto(go.line - 1, (go.col ?? 1) - 1, cx);
-  else if (go) d.go = go;
+    if ((ed.on === null || ed.on === "") && d.path !== "") ed.watch(cx, d);
+  } else if (go !== null && d.state !== "loading") ed.goto(go.line - 1, (go.col ?? 1) - 1, cx);
+  else if (go !== null) d.go = go;
 
   ed.title();
   keepTabs(ed);
 
   if (!first || d.look) {
-    if (d.look) cx.timer.after(0, () => ed.lookHandle?.focus());
-    else if (d.markdown && d.view === "preview") cx.timer.after(0, () => ed.previewHandle?.focus());
+    if (d.look) ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.lookHandle?.focus())), { key: "focus", redraw: false });
+    else if (d.markdown && d.view === "preview") ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.previewHandle?.focus())), { key: "focus", redraw: false });
     else if (d.markdown && d.view === "rendered" && d.state !== "loading") {
       d.rendered?.open(cx);
       focusText(ed);
@@ -238,40 +244,40 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
  *  "text" for a table, patch or SVG (drawn or as text); `look`: opened to be
  *  looked at (a new tab of a picture or table starts drawn). */
 export function openFile(ed: EditorPane, path: string, cx: Context, { line = null, col = null, view = null, look = false }: { readonly line?: number | null; readonly col?: number | null; readonly view?: EditorView | null; readonly look?: boolean } = {}): void {
-  if (!path) return;
+  if (path === "") return;
 
   // A scratchpad's pane is the note's own: other files open in an editor beside it.
-  if (ed.docs.length && ed.docs.every((d) => d.scratch) && !isNote(path, appHome())) {
+  if (ed.docs.length > 0 && Arr.every(ed.docs, (d) => d.scratch) && !isNote(path, appHome())) {
     const me = ownPane(ed);
 
     const where = whereArgs(me?.pane, null);
 
-    run("editor.open", line ? { path, line, col: col ?? 1, ...where } : { path, ...where });
+    run("editor.open", (line !== null && line !== 0) ? { path, line, col: col ?? 1, ...where } : { path, ...where });
 
     return;
   }
 
   const at = placeTab(
-    ed.docs.map((d) => d.path),
+    Arr.map(ed.docs, (d) => d.path),
     ed.docs.indexOf(ed.shown()),
     path,
   );
 
-  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path) }));
+  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path, nowMs()) }));
 
   const d = ed.docs[at.index];
 
-  if (!d) return;
+  if (d === undefined) return;
 
   if (!at.added) {
-    if (view && d.markdown) d.view = view;
+    if (view !== null && d.markdown) d.view = view;
 
     const drawn = drawnAfter(path, { view });
 
     if (drawn !== null && drawn !== d.look) setDrawn(ed, d, drawn, cx, false);
   }
 
-  select(ed, d, cx, line && !d.look ? { line, col: col ?? 1 } : null);
+  select(ed, d, cx, line !== null && line !== undefined && line !== 0 && !d.look ? { line, col: col ?? 1 } : null);
   publish(ed);
 }
 
@@ -280,18 +286,18 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
  *  it (handover) and it leaves this strip without asking (its unsaved text
  *  went too). The last tab popping out closes this pane. */
 export function popOut(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, where: "beside" | "tab" = "beside"): void {
-  if (!d) return;
+  if (d === null) return;
 
   if (d.scratch) return ed.say("the scratchpad is a pane of its own");
 
   const me = ownPane(ed);
   const slot = newSlot();
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, slot));
+  writeShared(setShared, HANDOVER_KEY, handover(d, slot, nowMs()));
 
-  const paneProps = ed.on ? { path: d.path, slot, popped: true, on: ed.on } : { path: d.path, slot, popped: true };
+  const paneProps = (ed.on !== null && ed.on !== "") ? { path: d.path, slot, popped: true, on: ed.on } : { path: d.path, slot, popped: true };
 
-  if (where === "tab" || !me) run("tab.new", { mod: MOD, props: paneProps, name: basename(d.path) });
+  if (where === "tab" || me === null) run("tab.new", { mod: MOD, props: paneProps, name: basename(d.path) });
   else run("pane.split", { direction: "auto", pane: me.pane, mod: MOD, props: paneProps });
 
   leave(ed, cx, d);
@@ -301,14 +307,14 @@ export function popOut(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, wher
  *  (the one that last had the keyboard, else the first): what it had goes
  *  with it; this pane closes when it was its last tab. */
 export function popIn(ed: EditorPane, cx: Context, d: Doc | null = ed.cur): void {
-  if (!d || d.scratch) return;
+  if (d === null || d.scratch) return;
 
   const target = otherEditor(ed);
 
-  if (!target) return ed.say("no other editor in this tab");
+  if (target === null) return ed.say("no other editor in this tab");
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot));
-  writeShared(setShared, OPEN_KEY, { slot: target.slot, path: d.path, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
+  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot, nowMs()));
+  writeShared(setShared, OPEN_KEY, { slot: target.slot, path: d.path, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: nowMs() });
   run("pane.focus", { pane: target.pane });
   leave(ed, cx, d);
 }
@@ -317,17 +323,19 @@ export function popIn(ed: EditorPane, cx: Context, d: Doc | null = ed.cur): void
 export function otherEditor(ed: EditorPane): { readonly pane: string; readonly slot: string } | null {
   const me = ownPane(ed);
 
-  if (!me) return null;
+  if (me === null) return null;
 
-  const eds = panes().flatMap((p) => {
+  const eds = Arr.flatMap(panes(), (p) => {
     const pp = paneProps(p);
 
-    return p.mod === MOD && p.tab === me.tab && p.pane !== me.pane && !p.parked && pp.slot && (pp.on ?? null) === ed.on && !isScratchpad(p) ? [{ pane: p.pane, slot: pp.slot }] : [];
+    const slot = pp.slot ?? "";
+
+    return p.mod === MOD && p.tab === me.tab && p.pane !== me.pane && !p.parked && slot !== "" && (pp.on ?? null) === ed.on && !isScratchpad(p) ? [{ pane: p.pane, slot }] : [];
   });
 
   const last = readShared(shared, LAST_KEY, null);
 
-  return eds.find((p) => p.slot === last) ?? eds[0] ?? null;
+  return Option.getOrElse(Arr.findFirst(eds, (p) => p.slot === last), () => eds[0] ?? null);
 }
 
 /** Tab `d` goes from here without asking: it lives on elsewhere. */
@@ -342,7 +350,7 @@ export function stepShownTab(ed: EditorPane, dir: number, cx: Context): void {
 
   const next = ed.docs[stepTab(ed.docs.length, ed.docs.indexOf(ed.shown()), dir)];
 
-  if (next) select(ed, next, cx);
+  if (next !== undefined) select(ed, next, cx);
 }
 
 /** Moves tab `from` to index `to` (a drag's drop, ]B / [B, :tabm): the
@@ -372,7 +380,7 @@ export function stepMove(ed: EditorPane, dir: number, cx: Context, spec: string 
 
   const to = spec === null ? i + dir : spec === "$" ? n - 1 : /^[+-]/.test(spec) ? i + Number(spec) : Number(spec);
 
-  if (!(to >= 0 && to < n)) return ed.say(dir < 0 || (spec ?? "").startsWith("-") ? "the first tab" : "the last tab");
+  if (!(to >= 0 && to < n)) return ed.say(dir < 0 || Str.startsWith("-")((spec ?? "")) ? "the first tab" : "the last tab");
 
   moveTab(ed, i, to, cx);
 }
@@ -381,7 +389,7 @@ export function stepMove(ed: EditorPane, dir: number, cx: Context, spec: string 
  *  asks first (the question's line: save, discard, keep), unless
  *  `confirmed`. The last tab closes the pane. */
 export function closeTab(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, confirmed = false): void {
-  if (!d) return;
+  if (d === null) return;
 
   if (d.dirty && !confirmed) {
     if (d !== ed.cur) select(ed, d, cx);
@@ -393,7 +401,8 @@ export function closeTab(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, co
   }
 
   ed.asking = null;
-  void d.autosave?.flush();
+
+  if (d.autosave !== null) ed.fx?.run(d.autosave.flush);
 
   if (ed.docs.length <= 1) {
     d.dirty = false;
@@ -414,7 +423,7 @@ export function closeTab(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, co
 
   const show = (next === null ? undefined : ed.docs[next]) ?? ed.docs[0];
 
-  if (show && (show !== ed.cur || d === ed.cur)) select(ed, show, cx);
+  if (show !== undefined && (show !== ed.cur || d === ed.cur)) select(ed, show, cx);
 
   noteUnsaved(ed);
   ed.title();
@@ -427,7 +436,7 @@ export function closeTab(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, co
 export function answerClose(ed: EditorPane, choice: Answer, cx: Context): void {
   const a = ed.asking;
 
-  if (!a) return;
+  if (a === null) return;
 
   ed.asking = null;
 
@@ -441,20 +450,16 @@ export function answerClose(ed: EditorPane, choice: Answer, cx: Context): void {
   if (choice === "discard") return closeTab(ed, cx, a.doc, true);
 
   // Save, then close if it was written.
-  void ed.later(cx, async (cx) => {
-    await ed.saveNow(cx, a.doc);
-
-    if (!a.doc.dirty) closeTab(ed, cx, a.doc, true);
-
-    cx.notify();
-  });
+  ed.fx?.run(Effect.andThen(saveDoc(ed, a.doc), Effect.sync(() => {
+    if (!a.doc.dirty && ed.acx !== null) closeTab(ed, ed.acx, a.doc, true);
+  })));
 }
 
 /** A tab going: its server document closes, the server is let go when no
  *  other tab uses it, its folder watch ends. */
 export function releaseDoc(ed: EditorPane, d: Doc): void {
-  d.watchGen += 1;
   d.gone = true;
+  stopRuns(ed, d);
 
   const id = serverId(d.server);
 
@@ -462,7 +467,7 @@ export function releaseDoc(ed: EditorPane, d: Doc): void {
 
   lspNotify(id, "textDocument/didClose", { textDocument: { uri: uri(d.path) } });
 
-  if (!ed.allDocs().some((x) => x !== d && serverId(x.server) === id)) {
+  if (!Arr.some(ed.allDocs(), (x) => x !== d && serverId(x.server) === id)) {
     lspRelease(id);
     ed.listening.delete(id);
   }
@@ -470,7 +475,7 @@ export function releaseDoc(ed: EditorPane, d: Doc): void {
 
 /** This copy's own pane (found by its slot). */
 export function ownPane(ed: EditorPane): { readonly pane: string; readonly tab: string } | null {
-  return panes().find((p) => p.mod === MOD && paneProps(p).slot === ed.slot) ?? null;
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === MOD && paneProps(p).slot === ed.slot));
 }
 
 /** Whether the app has this pane focused, so the keyboard is meant for it. A copy out of sight
@@ -479,7 +484,7 @@ export function ownPane(ed: EditorPane): { readonly pane: string; readonly tab: 
 export function focusedHere(ed: EditorPane): boolean {
   const me = ownPane(ed);
 
-  if (!me) return true;
+  if (me === null) return true;
 
   let f: ReturnType<typeof herdr.focused> = null;
 
@@ -494,10 +499,10 @@ export function focusedHere(ed: EditorPane): boolean {
 
 /** The tabs as kept for a restart (localStorage). */
 export function keepTabs(ed: EditorPane): void {
-  if (!ed.docs.length) return;
+  if (ed.docs.length === 0) return;
 
   try {
-    localStorage.setItem("tabs", JSON.stringify(keptTabs(ed.docs.map((d) => d.path), ed.docs.indexOf(ed.shown()))));
+    Option.map(keptTabsText(keptTabs(Arr.map(ed.docs, (d) => d.path), ed.docs.indexOf(ed.shown()))), (text) => localStorage.setItem("tabs", text));
   } catch {
     /* a nicety */
   }
@@ -508,18 +513,26 @@ export function keepTabs(ed: EditorPane): void {
 export function publish(ed: EditorPane): void {
   const slot = ed.slot;
 
-  if (!slot) return;
+  if ((slot === null || slot === "")) return;
 
-  const live = new Set(panes().flatMap((p) => (p.mod === MOD && paneProps(p).slot ? [paneProps(p).slot] : [])));
+  const live = new Set(Arr.flatMap(panes(), (p) => {
+    const s = paneProps(p).slot;
+
+    return p.mod === MOD && s !== undefined && s !== "" ? [s] : [];
+  }));
+
   const was = editorPaths(shared);
-  const mine = ed.allDocs().map((d) => d.path);
+  const mine = Arr.map(ed.allDocs(), (d) => d.path);
 
-  if (JSON.stringify(was.get(slot)) === JSON.stringify(mine) && [...was.keys()].every((k) => live.has(k) || k === slot)) return;
+  const known = was.get(slot);
+  const same = known !== undefined && Arr.isArray(known) && known.length === mine.length && Arr.every(mine, (p, i) => known[i] === p);
 
-  const next = new Map([...was].filter(([k]) => live.has(k)));
+  if (same && Arr.every([...was.keys()], (k) => live.has(k) || k === slot)) return;
+
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k)));
 
   next.set(slot, mine);
-  writeSharedMap(setShared, PATHS_KEY, next);
+  writeShared(setShared, PATHS_MAP_KEY, next);
 }
 
 /** What closing the pane asks: every tab with unsaved changes, once. */

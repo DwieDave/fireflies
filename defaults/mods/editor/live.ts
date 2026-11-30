@@ -1,3 +1,6 @@
+import { Array as Arr, Option, String as Str } from "effect";
+import { lastIndexAt } from "./strings.ts";
+import { replaceWith } from "@fireflies/kit";
 // The rendered view's model (main.ts "rendered"): a Markdown text cut into
 // units, each a run of source lines drawn as one thing; the unit the caret is
 // in is edited as its own Markdown (a second code editor holding just those
@@ -61,9 +64,9 @@ const MD_IMAGE = /\[?!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'(][^)]*["')])?\s*\
 const HTML_IMAGE = /<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi;
 const TABLE_RULE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 
-const blank = (l: string | undefined): boolean => l === undefined || !l.trim();
+const blank = (l: string | undefined): boolean => l === undefined || Str.trim(l) === "";
 
-const width = (s: string): number => s.replace(/\t/g, "    ").length;
+const width = (s: string): number => Str.replace(/\t/g, "    ")(s).length;
 
 /** The leading white space of a line, as wide as it's drawn. */
 const indentOf = (l: string): number => width(/^\s*/.exec(l)?.[0] ?? "");
@@ -78,30 +81,31 @@ export interface Lines {
 export function lines(text: string | null | undefined): Lines {
   const t = text ?? "";
 
-  return { lines: t.split("\n").map((l) => l.replace(/\r$/, "")), eol: /\r\n/.test(t) ? "\r\n" : "\n" };
+  return { lines: Arr.map(Str.split(t, "\n"), (l) => Str.replace(/\r$/, "")(l)), eol: /\r\n/.test(t) ? "\r\n" : "\n" };
 }
 
 /** The images a line holds when it holds nothing else, or null. */
 export function imageLine(line: string | null | undefined): LineImage[] | null {
-  if (!line || !/!\[|<img\b/i.test(line)) return null;
+  if ((line === null || line === undefined || line === "") || !/!\[|<img\b/i.test(line)) return null;
 
   const images: LineImage[] = [];
 
-  let rest = line.replace(MD_IMAGE, (_m: string, alt: string, src: string) => {
-    images.push({ alt, src });
+  let rest = replaceWith(MD_IMAGE, (m) => {
+    images.push({ alt: m[1] ?? "", src: m[2] ?? "" });
 
     return "";
-  });
+  })(line);
 
-  rest = rest.replace(HTML_IMAGE, (m: string, src: string) => {
-    const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(m)?.[1] ?? "";
-    images.push({ alt, src });
+  rest = replaceWith(HTML_IMAGE, (m) => {
+    const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(m[0])?.[1] ?? "";
+
+    images.push({ alt, src: m[1] ?? "" });
 
     return "";
-  });
-  rest = rest.replace(/<\/?(p|div|a|picture|source|br|center)\b[^>]*>/gi, "");
+  })(rest);
+  rest = Str.replace(/<\/?(p|div|a|picture|source|br|center)\b[^>]*>/gi, "")(rest);
 
-  return images.length && !rest.trim() ? images : null;
+  return images.length > 0 && Str.trim(rest) === "" ? images : null;
 }
 
 /** Whether a line starts something of its own (ends a paragraph or an item's lazy text). */
@@ -117,7 +121,7 @@ export function units(text: string | null | undefined): Unit[] {
 
   // Front matter.
   if (/^---\s*$/.test(ls[0] ?? "")) {
-    const end = ls.findIndex((l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l));
+    const end = Option.getOrElse(Arr.findFirstIndex(ls, (l, j) => j > 0 && /^(---|\.\.\.)\s*$/.test(l)), () => -1);
 
     if (end > 0) {
       out.push({ kind: "front", from: 0, to: end });
@@ -148,13 +152,13 @@ function unitFrom(ls: readonly string[], i: number): Unit {
   const line = lineAt(ls, i);
   const f = FENCE.exec(line);
 
-  if (f) return fenceFrom(ls, i, f[1] ?? "", f[2] ?? "");
+  if (f !== null) return fenceFrom(ls, i, f[1] ?? "", f[2] ?? "");
 
   if (MATH.test(line) && !/^\s*\$\$.+\$\$\s*$/.test(line)) return mathFrom(ls, i);
 
   const h = HEADING.exec(line);
 
-  if (h) return { kind: "heading", from: i, to: i, level: (h[1] ?? "").length };
+  if (h !== null) return { kind: "heading", from: i, to: i, level: (h[1] ?? "").length };
 
   if (RULE.test(line)) return { kind: "rule", from: i, to: i };
 
@@ -164,15 +168,15 @@ function unitFrom(ls: readonly string[], i: number): Unit {
 
   const it = ITEM.exec(line);
 
-  if (it) return itemFrom(ls, i, it[0], it[1] ?? "", it[2] ?? "");
+  if (it !== null) return itemFrom(ls, i, it[0], it[1] ?? "", it[2] ?? "");
 
   // A line of images only: a block of its own, drawn as the pictures.
   const img = imageLine(line);
 
-  if (img) return { kind: "image", from: i, to: i, images: img };
+  if (img !== null) return { kind: "image", from: i, to: i, images: img };
 
   // A table: a | line with its |---| rule under it, and the | lines after.
-  if (line.includes("|") && TABLE_RULE.test(lineAt(ls, i + 1)) && lineAt(ls, i + 1).includes("-")) return tableFrom(ls, i);
+  if (Str.includes("|")(line) && TABLE_RULE.test(lineAt(ls, i + 1)) && Str.includes("-")(lineAt(ls, i + 1))) return tableFrom(ls, i);
 
   return paraFrom(ls, i);
 }
@@ -185,14 +189,14 @@ function fenceFrom(ls: readonly string[], i: number, mark: string, info: string)
     const g = FENCE.exec(lineAt(ls, j));
     const close = g?.[1] ?? "";
 
-    if (g && close[0] === mark[0] && close.length >= mark.length && !(g[2] ?? "").trim()) break;
+    if (g !== null && close[0] === mark[0] && close.length >= mark.length && Str.trim((g[2] ?? "")) === "") break;
 
     j++;
   }
 
   const to = Math.min(j, ls.length - 1);
 
-  return { kind: "fence", from: i, to, lang: info.trim().split(/\s+/)[0] || "" };
+  return { kind: "fence", from: i, to, lang: Str.split(Str.trim(info), /\s+/)[0] || "" };
 }
 
 /** A $$ math block, to the line ending in $$ (or the end). */
@@ -221,7 +225,7 @@ function quoteFrom(ls: readonly string[], i: number): Unit {
 
   const callout = CALLOUT.exec(lineAt(ls, i))?.[1];
 
-  return callout === undefined ? { kind: "quote", from: i, to: j } : { kind: "quote", from: i, to: j, callout: callout.toLowerCase() };
+  return callout === undefined ? { kind: "quote", from: i, to: j } : { kind: "quote", from: i, to: j, callout: Str.toLowerCase(callout) };
 }
 
 /** A list item (`head`: its marker with the space after, `lead` the indent before it). */
@@ -229,10 +233,10 @@ function itemFrom(ls: readonly string[], i: number, head: string, lead: string, 
   const j = itemEnd(ls, i, width(head));
   const t = TASK.exec(lineAt(ls, i));
   const task = Boolean(t);
-  const checked = t ? t[3] !== " " : false;
+  const checked = t !== null ? t[3] !== " " : false;
   const indent = width(lead);
 
-  return /^\d/.test(marker) ? { kind: "item", from: i, to: j, indent, marker, number: Number(marker.slice(0, -1)), task, checked } : { kind: "item", from: i, to: j, indent, marker, task, checked };
+  return /^\d/.test(marker) ? { kind: "item", from: i, to: j, indent, marker, number: Number(Str.slice(0, -1)(marker)), task, checked } : { kind: "item", from: i, to: j, indent, marker, task, checked };
 }
 
 /** An item's last line: lines indented past its marker (`content` columns), lazy text lines,
@@ -277,7 +281,7 @@ function itemEnd(ls: readonly string[], i: number, content: number): number {
 function tableFrom(ls: readonly string[], i: number): Unit {
   let j = i + 1;
 
-  while (j + 1 < ls.length && !blank(ls[j + 1]) && lineAt(ls, j + 1).includes("|")) j++;
+  while (j + 1 < ls.length && !blank(ls[j + 1]) && Str.includes("|")(lineAt(ls, j + 1))) j++;
 
   return { kind: "table", from: i, to: j };
 }
@@ -292,7 +296,7 @@ function paraFrom(ls: readonly string[], i: number): Unit {
     const next = lineAt(ls, j + 1);
 
     if (SETEXT.test(next) && j === i) {
-      setext = next.trim()[0] === "=" ? 1 : 2;
+      setext = Str.trim(next)[0] === "=" ? 1 : 2;
       j++;
       break;
     }
@@ -304,7 +308,7 @@ function paraFrom(ls: readonly string[], i: number): Unit {
     j++;
   }
 
-  return setext ? { kind: "heading", from: i, to: j, level: setext } : { kind: "para", from: i, to: j };
+  return setext !== 0 ? { kind: "heading", from: i, to: j, level: setext } : { kind: "para", from: i, to: j };
 }
 
 /** The unit holding `line` (index), or -1 when it's a blank line between them. */
@@ -316,7 +320,7 @@ export function unitAt(list: readonly Range[], line: number): number {
     const m = (lo + hi) >> 1;
     const u = list[m];
 
-    if (!u) return -1;
+    if (u === undefined) return -1;
 
     if (line < u.from) hi = m - 1;
     else if (line > u.to) lo = m + 1;
@@ -337,7 +341,7 @@ export function neighbor<U extends Range>(list: readonly U[], range: Range, dir:
     for (let i = list.length - 1; i >= 0; i--) {
       const u = list[i];
 
-      if (u && u.to < range.from) return u;
+      if (u !== undefined && u.to < range.from) return u;
     }
   } else {
     for (const u of list) if (u.from > range.to) return u;
@@ -348,7 +352,7 @@ export function neighbor<U extends Range>(list: readonly U[], range: Range, dir:
 
 /** The text of lines [from, to] (no line ends but "\n"). */
 export function slice(text: string | null | undefined, range: Range): string {
-  return lines(text).lines.slice(range.from, range.to + 1).join("\n");
+  return Arr.join(lines(text).lines.slice(range.from, range.to + 1), "\n");
 }
 
 /** The text after a splice, and the lines the piece covers. */
@@ -363,17 +367,17 @@ export interface Spliced {
 export function splice(text: string | null | undefined, range: Range, piece: string): Spliced {
   const t = text ?? "";
   const eol = /\r\n/.test(t) ? "\r\n" : "\n";
-  const raw = t.split("\n");
-  const add = piece.split("\n").map((l) => (eol === "\r\n" ? l + "\r" : l));
+  const raw = Str.split(t, "\n");
+  const add = Arr.map(Str.split(piece, "\n"), (l) => (eol === "\r\n" ? l + "\r" : l));
   // The last line of a CRLF file has no \r after it.
   const lastWas = range.to >= raw.length - 1;
   const last = add.length - 1;
 
-  if (eol === "\r\n" && lastWas) add[last] = (add[last] ?? "").replace(/\r$/, "");
+  if (eol === "\r\n" && lastWas) add[last] = Str.replace(/\r$/, "")((add[last] ?? ""));
 
   const next = [...raw.slice(0, range.from), ...add, ...raw.slice(range.to + 1)];
 
-  return { text: next.join("\n"), range: { from: range.from, to: range.from + add.length - 1 } };
+  return { text: Arr.join(next, "\n"), range: { from: range.from, to: range.from + add.length - 1 } };
 }
 
 /** Where a range of lines went when the text changed from `a` to `b`: the
@@ -382,8 +386,8 @@ export function splice(text: string | null | undefined, range: Range, piece: str
 export function follow(a: string, b: string, range: Range): Range {
   if (a === b) return range;
 
-  const x = a.split("\n");
-  const y = b.split("\n");
+  const x = Str.split(a, "\n");
+  const y = Str.split(b, "\n");
   let s = 0;
 
   while (s < x.length && s < y.length && x[s] === y[s]) s++;
@@ -412,12 +416,12 @@ export function itemParts(text: string | null | undefined, u: Range): ItemParts 
   const first = ls[0] ?? "";
   const t = TASK.exec(first);
   const it = ITEM.exec(first);
-  const head = t ? t[0] : it ? it[0] : "";
+  const head = t !== null ? t[0] : it !== null ? it[0] : "";
   const pad = width(head);
 
   const body = [
-    first.slice(head.length),
-    ...ls.slice(1).map((l) => {
+    Str.slice(head.length)(first),
+    ...Arr.map(ls.slice(1), (l) => {
       let n = 0;
       let k = 0;
 
@@ -426,11 +430,11 @@ export function itemParts(text: string | null | undefined, u: Range): ItemParts 
         k++;
       }
 
-      return l.slice(k);
+      return Str.slice(k)(l);
     }),
   ];
 
-  return { marker: it?.[2] ?? "-", body: body.join("\n").replace(/\s+$/, "") };
+  return { marker: it?.[2] ?? "-", body: Str.replace(/\s+$/, "")(Arr.join(body, "\n")) };
 }
 
 /** A list item to draw: its marker and its content without the marker's room. */
@@ -441,20 +445,18 @@ export interface ItemParts {
 
 /** A quote's lines without their > marks (one level). */
 export function quoteBody(text: string | null | undefined, u: Range): string {
-  return lines(text).lines.slice(u.from, u.to + 1).map((l) => l.replace(/^ {0,3}>\s?/, "")).join("\n");
+  return Arr.join(Arr.map(lines(text).lines.slice(u.from, u.to + 1), (l) => Str.replace(/^ {0,3}>\s?/, "")(l)), "\n");
 }
 
 /** The reference definitions of the text, for a unit drawn alone (so [text][ref] resolves). */
 export function refs(text: string | null | undefined, list: readonly Unit[]): string {
   const ls = lines(text).lines;
 
-  return list
-    .flatMap((u) => {
-      const r = u.kind === "ref" ? ls.slice(u.from, u.to + 1).join("\n") : null;
+  return Arr.join(Arr.flatMap(list, (u) => {
+      const r = u.kind === "ref" ? Arr.join(ls.slice(u.from, u.to + 1), "\n") : null;
 
       return r === null || /^\s*\[\^/.test(r) ? [] : [r];
-    })
-    .join("\n");
+    }), "\n");
 }
 
 /** Where up / down lands: the unit, its line and column. */
@@ -469,7 +471,7 @@ export interface Step {
 export function step(text: string | null | undefined, list: readonly Unit[], range: Range, dir: number, col: number): Step | null {
   const u = neighbor(list, range, dir);
 
-  if (!u) return null;
+  if (u === null) return null;
   const ls = lines(text).lines;
   const line = dir < 0 ? u.to : u.from;
 
@@ -482,15 +484,15 @@ export function leadOf(line: string | null | undefined): number {
   const l = line ?? "";
   const h = /^ {0,3}#{1,6}(?:[ \t]+|$)/.exec(l);
 
-  if (h) return h[0].length;
+  if (h !== null) return h[0].length;
 
   const t = TASK.exec(l);
 
-  if (t) return t[0].length;
+  if (t !== null) return t[0].length;
 
   const i = ITEM.exec(l);
 
-  if (i) return i[0].length;
+  if (i !== null) return i[0].length;
 
   return /^ {0,3}>[ \t]?/.exec(l)?.[0].length ?? 0;
 }
@@ -511,7 +513,7 @@ export function rowStarts(line: string, cols: number): number[] {
   let s = 0;
 
   while (t.length - s > n) {
-    const sp = t.lastIndexOf(" ", s + n);
+    const sp = Option.getOrElse(lastIndexAt(t, " ", s + n), () => -1);
 
     s = sp > s ? sp + 1 : s + n;
 

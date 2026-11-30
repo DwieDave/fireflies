@@ -19,24 +19,26 @@ import { focusText } from "./md-pane.ts";
 import { closeTab, moveTab, otherEditor, popIn, popOut, select } from "./pane-tabs.ts";
 import { copyDocPath } from "./scratch-bar.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Effect } from "effect";
+import { afterThis } from "./fx.ts";
 
 /** Opens the menu of tab `index` (the shown one by default): a right-click
  *  on it (at the press `near`, pane px), space b m, the tab-menu command. */
 export function openTabMenu(ed: EditorPane, cx: Context, index = ed.docs.indexOf(ed.shown()), near: Pt | null = null): void {
   const d = ed.docs[index];
 
-  if (!d) return;
+  if (d === undefined) return;
 
   const items = tabMenuItems({ count: ed.docs.length, index, others: Boolean(otherEditor(ed)), scratch: d.scratch });
 
   ed.tabMenu = { index, at: 0, items, near };
   closeCard(ed, cx);
-  cx.timer.after(0, () => ed.menuHandle?.focus());
+  ed.fx?.run(Effect.andThen(afterThis, Effect.sync(() => ed.menuHandle?.focus())), { key: "focus", redraw: false });
   cx.notify();
 }
 
 export function closeTabMenu(ed: EditorPane, cx: Context, refocus = true): void {
-  if (!ed.tabMenu) return;
+  if (ed.tabMenu === null) return;
 
   ed.tabMenu = null;
 
@@ -52,7 +54,7 @@ export function tabMenuAct(ed: EditorPane, act: MenuAct, cx: Context): void {
 
   closeTabMenu(ed, cx, act === "move-left" || act === "move-right");
 
-  if (!d) return;
+  if (d === undefined) return;
 
   const i = ed.docs.indexOf(d);
 
@@ -70,19 +72,19 @@ export function tabMenuAct(ed: EditorPane, act: MenuAct, cx: Context): void {
 
 /** Every tab but `d` closes; those with unsaved changes stay (and say so). */
 export function closeOthers(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
-  const kept = ed.docs.filter((x) => x !== d && x.dirty);
+  const kept = Arr.filter(ed.docs, (x) => x !== d && x.dirty);
 
-  for (const x of ed.docs.filter((x) => x !== d && !x.dirty)) closeTab(ed, cx, x, true);
+  for (const x of Arr.filter(ed.docs, (x) => x !== d && !x.dirty)) closeTab(ed, cx, x, true);
 
   if (ed.cur !== d) select(ed, d, cx);
 
-  if (kept.length) ed.say(`${kept.length} kept: unsaved changes (${kept.map((x) => basename(x.path)).join(", ")})`);
+  if (kept.length > 0) ed.say(`${kept.length} kept: unsaved changes (${Arr.join(Arr.map(kept, (x) => basename(x.path)), ", ")})`);
 }
 
 export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
   const m = ed.tabMenu;
 
-  if (!m) return;
+  if (m === null) return;
 
   const r = tabMenuKey(m.items, m.at, e);
 
@@ -91,7 +93,7 @@ export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
   cx.stop_propagation();
   m.at = r.at;
 
-  if (r.act) return tabMenuAct(ed, r.act, cx);
+  if (r.act !== null) return tabMenuAct(ed, r.act, cx);
 
   if (r.close) return closeTabMenu(ed, cx);
 
@@ -103,7 +105,7 @@ export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
 export function tabRect(ed: EditorPane, index: number): Rect {
   const w = ed.tabW?.(index) ?? 0;
 
-  return ed.stripH() && w > 0 ? { x: ed.tabX?.(index) ?? 0, y: 0, w, h: ed.stripH() } : { x: 0, y: 0, w: ed.size.width / zoom(), h: ed.stripH() + BAR };
+  return ed.stripH() > 0 && w > 0 ? { x: ed.tabX?.(index) ?? 0, y: 0, w, h: ed.stripH() } : { x: 0, y: 0, w: ed.size.width / zoom(), h: ed.stripH() + BAR };
 }
 
 /** The menu's width, and a row's height. */
@@ -114,7 +116,7 @@ const MENU_ROW = 22;
 export function tabMenuView(ed: EditorPane, t: Theme): Element {
   const m = ed.tabMenu;
 
-  if (!m) return div();
+  if (m === null) return div();
 
   const z = zoom();
   const room = { width: ed.size.width / z, height: ed.size.height / z };
@@ -146,7 +148,7 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
     .on_mouse_down("left", stop)
     .child(div().absolute().left(4).right(-4).top(4).bottom(-4).child(dither(edge(t), 1)))
     .child(div().absolute().inset_0().bg(t.background))
-    .children(m.items.map(row));
+    .children(Arr.map(m.items, row));
 }
 
 /** The pointer moved over a gap with a press down: past DRAG_START it's a
@@ -154,9 +156,9 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
 export function dragOver(ed: EditorPane, gap: Gap, e: MouseMoveEvent, cx: Context): void {
   const p = ed.tabPress;
 
-  if (!p) return;
+  if (p === null) return;
 
-  if (!ed.tabDrag) {
+  if (ed.tabDrag === null) {
     if (Math.abs(e.position.x - p.x) < DRAG_START) return;
 
     ed.tabDrag = { from: p.index, gap: null, out: false };
@@ -164,7 +166,7 @@ export function dragOver(ed: EditorPane, gap: Gap, e: MouseMoveEvent, cx: Contex
 
   const g = ed.tabDrag.gap;
 
-  if (g && g.index === gap.index && g.after === gap.after && !ed.tabDrag.out) return;
+  if (g !== null && g.index === gap.index && g.after === gap.after && !ed.tabDrag.out) return;
 
   ed.tabDrag.gap = gap;
   ed.tabDrag.out = false;
@@ -178,7 +180,7 @@ export function dropTab(ed: EditorPane, cx: Context): void {
   ed.tabDrag = null;
   ed.tabPress = null;
 
-  if (!d) return;
+  if (d === null) return;
 
   moveTab(ed, d.from, dropIndex(ed.docs.length, d.from, d.gap), cx);
   cx.notify();
@@ -187,7 +189,7 @@ export function dropTab(ed: EditorPane, cx: Context): void {
 /** The pointer left the strip with a tab dragged: over the pane it's
  *  dropped out (popped into a pane of its own); off the pane it ends. */
 export function leaveStrip(ed: EditorPane, cx: Context): void {
-  if (!ed.tabDrag) {
+  if (ed.tabDrag === null) {
     ed.tabPress = null;
 
     return;
@@ -200,12 +202,12 @@ export function leaveStrip(ed: EditorPane, cx: Context): void {
 
 /** A tab dragged off the strip, let go over the pane: popped out beside. */
 export function dropOut(ed: EditorPane, cx: Context): void {
-  const d = ed.tabDrag ? ed.docs[ed.tabDrag.from] : undefined;
+  const d = ed.tabDrag !== null ? ed.docs[ed.tabDrag.from] : undefined;
 
   ed.tabDrag = null;
   ed.tabPress = null;
 
-  if (d) popOut(ed, cx, d, "beside");
+  if (d !== undefined) popOut(ed, cx, d, "beside");
 
   cx.notify();
 }
@@ -214,7 +216,7 @@ export function dropOut(ed: EditorPane, cx: Context): void {
 export function dropZone(ed: EditorPane, t: Theme): Element {
   const drag = ed.tabDrag;
 
-  if (!drag) return div();
+  if (drag === null) return div();
 
   const d = ed.docs[drag.from];
 

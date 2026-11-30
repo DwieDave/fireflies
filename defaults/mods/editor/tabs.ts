@@ -9,15 +9,14 @@
 
 import type { KeyEvent } from "gpui-kit";
 import type { EditorPosition, EditorState } from "gpui-base";
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isNumber, isString, nullable, object, sharedKey } from "./guard.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import { HANDOVER, isEditorView } from "@fireflies/editor-route";
-import { isList } from "./guards.ts";
+import { EditorViewSchema, HANDOVER } from "@fireflies/editor-route";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { ICON_SIZE } from "@fireflies/viewer/file-icons";
 import { kindOf } from "@fireflies/viewer/kinds";
 import { basename, dirname } from "./logic.ts";
+import { Array as Arr, Option, Predicate, Schema, String as Str } from "effect";
+import { decodeJsonOption, sharedKey } from "@fireflies/kit";
 
 /** Where a file goes among the tabs: its index, and whether it's a new tab. */
 export interface Placed {
@@ -58,12 +57,12 @@ export function stepTab(count: number, active: number, d: number): number {
 export function restoreTabs(kept: KeptTabsNote | null | undefined, path: string | null | undefined, moved: MovedNote | null | undefined): KeptTabs {
   let first = path ?? "";
 
-  if (moved?.from === first && moved.to) first = moved.to;
+  if (moved?.from === first && (moved.to !== undefined && moved.to !== "")) first = moved.to;
 
   // The paths one by one: a name that isn't a file's is left out.
-  const list = (kept?.paths ?? []).filter((p): p is string => isString(p) && p !== "");
+  const list = Arr.filter(kept?.paths ?? [], (p): p is string => Predicate.isString(p) && p !== "");
 
-  if (!list.length) return { paths: [first], active: 0 };
+  if (list.length === 0) return { paths: [first], active: 0 };
 
   const unique = [...new Set(list)];
   const shown = kept?.active;
@@ -80,19 +79,31 @@ export interface KeptTabs {
 
 /** localStorage `tabs` as read back (this mod wrote it, maybe an older version): its
  *  paths are read one by one (restoreTabs). */
-export const isKeptTabsNote = object({}, { paths: isList, active: isNumber });
+export const KeptTabsNoteSchema = Schema.Struct({ paths: Schema.optionalKey(Schema.Array(Schema.Unknown)), active: Schema.optionalKey(Schema.Finite) });
 
-export type KeptTabsNote = Guarded<typeof isKeptTabsNote>;
+export type KeptTabsNote = typeof KeptTabsNoteSchema.Type;
+
+/** localStorage `tabs` read back (none: not JSON of that shape). */
+export const readKeptTabs = decodeJsonOption(KeptTabsNoteSchema);
 
 /** localStorage `moved`: the files pane moved this pane's file from `from` to `to`. */
-export const isMovedNote = object({}, { from: isString, to: isString });
+export const MovedNoteSchema = Schema.Struct({ from: Schema.optionalKey(Schema.String), to: Schema.optionalKey(Schema.String) });
 
-export type MovedNote = Guarded<typeof isMovedNote>;
+export type MovedNote = typeof MovedNoteSchema.Type;
+
+/** localStorage `moved` read back (none: not JSON of that shape). */
+export const readMoved = decodeJsonOption(MovedNoteSchema);
 
 /** What localStorage keeps: the files in order and the one shown. */
 export function keptTabs(paths: readonly string[], active: number): KeptTabs {
   return { paths: [...paths], active };
 }
+
+/** localStorage `tabs` as written. */
+const KeptTabsSchema = Schema.Struct({ paths: Schema.Array(Schema.String), active: Schema.Finite });
+
+/** The kept tabs as localStorage's text (none: an active index that isn't a number). */
+export const keptTabsText = Schema.encodeOption(Schema.fromJsonString(KeptTabsSchema));
 
 /** A tab as closing the pane asks about it. */
 export interface UnsavedDoc {
@@ -104,36 +115,36 @@ export interface UnsavedDoc {
 /** The note closing the pane shows (setUnsaved), once for every file with
  *  unsaved changes: `docs` [{ path, dirty, deleted }]; null when none. */
 export function unsavedNote(docs: readonly UnsavedDoc[]): string | null {
-  const dirty = docs.filter((d) => d.dirty);
+  const dirty = Arr.filter(docs, (d) => d.dirty === true);
   const [only] = dirty;
 
-  if (!only) return null;
+  if (only === undefined) return null;
 
-  if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted ? "deleted, unsaved" : "unsaved changes"}`;
+  if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted === true ? "deleted, unsaved" : "unsaved changes"}`;
 
-  const names = dirty.map((d) => basename(d.path));
+  const names = Arr.map(dirty, (d) => basename(d.path));
 
-  return `${dirty.length} files with unsaved changes: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
+  return `${dirty.length} files with unsaved changes: ${Arr.join(names.slice(0, 4), ", ")}${names.length > 4 ? ", …" : ""}`;
 }
 
 /** Each tab's label: the file's name, and for names two tabs share, the
  *  folder that tells them apart (its last part). -> [{ name, hint }] */
 export function tabLabels(paths: readonly string[]): TabLabel[] {
-  const names = paths.map((p) => basename(p) || "untitled");
+  const names = Arr.map(paths, (p) => basename(p) || "untitled");
 
-  return paths.map((p, i) => {
+  return Arr.map(paths, (p, i) => {
     const name = names[i] ?? "untitled";
-    const same = paths.filter((_q, j) => j !== i && names[j] === name);
+    const same = Arr.filter(paths, (_q, j) => j !== i && names[j] === name);
 
-    if (!same.length) return { name, hint: null };
+    if (same.length === 0) return { name, hint: null };
 
     // The shortest tail of the folder that no twin shares.
-    const parts = dirname(p).split("/").filter(Boolean);
+    const parts = Arr.filter(Str.split(dirname(p), "/"), Boolean);
 
     for (let n = 1; n <= parts.length; n++) {
-      const tail = parts.slice(-n).join("/");
+      const tail = Arr.join(parts.slice(-n), "/");
 
-      if (same.every((q) => dirname(q).split("/").filter(Boolean).slice(-n).join("/") !== tail)) return { name, hint: tail };
+      if (Arr.every(same, (q) => Arr.join(Arr.filter(Str.split(dirname(q), "/"), Boolean).slice(-n), "/") !== tail)) return { name, hint: tail };
     }
 
     return { name, hint: parts.slice(-1)[0] ?? "/" };
@@ -156,7 +167,7 @@ export const MAX_NAME = 26;
 export const CHAR_W = 6.6;
 
 export function tabWidth(label: TabLabel): number {
-  const chars = Math.min(label.name.length, MAX_NAME) + (label.hint ? Math.min(label.hint.length, 18) + 3 : 0);
+  const chars = Math.min(label.name.length, MAX_NAME) + ((label.hint !== null && label.hint !== "") ? Math.min(label.hint.length, 18) + 3 : 0);
 
   return Math.round(TAB_PAD * 2 + 8 + 6 + ICON_SIZE + 6 + chars * CHAR_W + 6 + 14);
 }
@@ -177,9 +188,9 @@ export interface Visible {
 export function visibleTabs(widths: readonly number[], active: number, room: number): Visible {
   const n = widths.length;
 
-  if (!n) return { from: 0, to: 0, before: 0, after: 0 };
+  if (n === 0) return { from: 0, to: 0, before: 0, after: 0 };
 
-  const total = widths.reduce((a, b) => a + b, 0);
+  const total = Arr.reduce(widths, 0, (a, b) => a + b);
 
   if (total <= room) return { from: 0, to: n, before: 0, after: 0 };
 
@@ -233,7 +244,7 @@ export interface Gap {
  *  or { index: null } the strip past the last tab): its new index, or null
  *  when the drop leaves it where it is (over itself or its own gaps). */
 export function dropIndex(count: number, from: number, gap: Gap | null | undefined): number | null {
-  if (!gap || from < 0 || from >= count) return null;
+  if ((gap === null || gap === undefined) || from < 0 || from >= count) return null;
 
   let at: number;
 
@@ -241,7 +252,7 @@ export function dropIndex(count: number, from: number, gap: Gap | null | undefin
   else {
     if (gap.index === from) return null;
     // The place among the others, then counted with the dragged one out.
-    at = gap.index + (gap.after ? 1 : 0);
+    at = gap.index + (gap.after === true ? 1 : 0);
 
     if (at > from) at -= 1;
   }
@@ -277,7 +288,7 @@ export function moved<T>(list: readonly T[], from: number, to: number): T[] {
 export function tabKind(path: string): TabKind {
   const kind = kindOf(path);
 
-  if (!kind) return "text";
+  if (kind === null) return "text";
 
   if (kind === "table" || kind === "diff" || /\.svg$/i.test(path)) return "either";
 
@@ -318,7 +329,7 @@ export function drawnAfter(path: string, { view = null }: Asked = {}): boolean |
 
   if (k === "look") return true;
 
-  if (k === "text" || !view) return null;
+  if (k === "text" || view === null) return null;
 
   return view === "preview" ? true : isTextView(view) ? false : null;
 }
@@ -353,9 +364,9 @@ function typed(e: KeyEvent, space: boolean): string {
   const key = e.key;
   const ch = e.key_char;
 
-  if (isString(ch) && ch.length === 1 && (space || ch !== " ")) return ch;
+  if (Predicate.isString(ch) && ch.length === 1 && (space || ch !== " ")) return ch;
 
-  return key.length === 1 ? (e.modifiers.shift ? key.toUpperCase() : key) : key;
+  return key.length === 1 ? (e.modifiers.shift ? Str.toUpperCase(key) : key) : key;
 }
 
 /** A key on a drawn tab, after `pending` (g, ] or [ waiting for the next):
@@ -373,7 +384,7 @@ export function lookAction(pending: string, e: KeyEvent): LookKey {
   // The typed character (shift-h is H, a German ? is ?), else the key's name (down, space).
   const ch = typed(e, false);
 
-  if (!pending && (ch === "g" || ch === "]" || ch === "[")) return { act: null, taken: true, pending: ch };
+  if (pending === "" && (ch === "g" || ch === "]" || ch === "[")) return { act: null, taken: true, pending: ch };
 
   const act = LOOK_ACTS.get(pending + ch) ?? null;
 
@@ -443,9 +454,9 @@ export function tabMenuKey(items: readonly MenuItem[], at: number, e: KeyEvent):
   if (key === "up" || ch === "k") return { at: (at + n - 1) % n, act: null, close: false, taken: true };
 
   if (key === "enter" || key === "space") return { at, act: items[at]?.act ?? null, close: true, taken: true };
-  const hit = items.find((x) => x.key === ch);
+  const hit = Option.getOrUndefined(Arr.findFirst(items, (x) => x.key === ch));
 
-  if (hit) return { at, act: hit.act, close: true, taken: true };
+  if (hit !== undefined) return { at, act: hit.act, close: true, taken: true };
 
   // q closes, as in every menu (no entry is q's).
   return { at, act: null, close: ch === "q", taken: true };
@@ -455,7 +466,7 @@ export function tabMenuKey(items: readonly MenuItem[], at: number, e: KeyEvent):
  *  another): its text when it has unsaved changes, what's on disk, the caret,
  *  the first line shown, its Markdown view, wrap, drawn. Undo stays behind:
  *  it lives in the editor it was typed in. */
-export function handover(d: HandoverFrom, slot: string, now = Date.now()): Handover {
+export function handover(d: HandoverFrom, slot: string, now: number): Handover {
   let caret: EditorPosition = { line: 0, col: 0 };
   let top = 0;
 
@@ -474,7 +485,7 @@ export function handover(d: HandoverFrom, slot: string, now = Date.now()): Hando
   return {
     slot,
     path: d.path,
-    text: d.dirty ? (d.editor?.value() ?? null) : null,
+    text: d.dirty === true ? (d.editor?.value() ?? null) : null,
     saved: d.saved ?? null,
     caret,
     top,
@@ -498,24 +509,24 @@ export interface HandoverFrom {
 
 /** Shared `editor.handover`: a tab on its way to the editor whose slot it names (this mod's
  *  copies write and read it). */
-export const isHandover = object({
-  slot: isString,
-  path: isString,
-  text: nullable(isString),
-  saved: nullable(isString),
-  caret: object({ line: isNumber, col: isNumber }),
-  top: isNumber,
-  view: nullable(isEditorView),
-  wrap: isBoolean,
-  look: isBoolean,
-  at: isNumber,
+export const HandoverSchema = Schema.Struct({
+  slot: Schema.String,
+  path: Schema.String,
+  text: Schema.NullOr(Schema.String),
+  saved: Schema.NullOr(Schema.String),
+  caret: Schema.Struct({ line: Schema.Finite, col: Schema.Finite }),
+  top: Schema.Finite,
+  view: Schema.NullOr(EditorViewSchema),
+  wrap: Schema.Boolean,
+  look: Schema.Boolean,
+  at: Schema.Finite,
 });
 
-export type Handover = Guarded<typeof isHandover>;
+export type Handover = typeof HandoverSchema.Type;
 
-export const HANDOVER_KEY = sharedKey(HANDOVER, nullable(isHandover));
+export const HANDOVER_KEY = sharedKey(HANDOVER, Schema.NullOr(HandoverSchema));
 
 /** A handover meant for this editor (`slot`) and file, fresh (10 s). */
-export function handoverFor(h: Handover | null | undefined, slot: string | null | undefined, path: string | null | undefined, now = Date.now()): Handover | null {
-  return h && h.slot === slot && h.path === path && now - h.at < 10000 ? h : null;
+export function handoverFor(h: Handover | null | undefined, slot: string | null | undefined, path: string | null | undefined, now: number): Handover | null {
+  return h !== null && h !== undefined && h.slot === slot && h.path === path && now - h.at < 10000 ? h : null;
 }

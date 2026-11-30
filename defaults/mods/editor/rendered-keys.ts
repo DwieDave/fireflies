@@ -34,6 +34,7 @@ import { leadAt, leadOf, neighbor, rowAt, rowStarts, unitFor } from "./live.ts";
 import { enter } from "./mdedit.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import type { Rendered } from "./rendered.ts";
+import { Array as Arr, Match, Option, String as Str } from "effect";
 
 type Pos = EditorPosition;
 
@@ -85,7 +86,7 @@ function caretOnly(v: Rendered): Pos | null {
 function fresh(v: Rendered, cx: Context | null | undefined): void {
   if (v.stale) v.recut(cx);
 
-  v.units = v.all.filter((u) => u.to < v.range.from || u.from > v.range.to);
+  v.units = Arr.filter(v.all, (u) => u.to < v.range.from || u.from > v.range.to);
 }
 
 /** The lit lines grown to the whole units they touch (typed into, they may have become part of
@@ -107,7 +108,7 @@ function around(v: Rendered): Range {
 function filledLine(v: Rendered, dir: number): number | null {
   const ls = v.lines();
 
-  for (let l = dir < 0 ? v.range.from - 1 : v.range.to + 1; l >= 0 && l < ls.length; l += dir) if (ls[l]?.trim()) return l;
+  for (let l = dir < 0 ? v.range.from - 1 : v.range.to + 1; l >= 0 && l < ls.length; l += dir) if (Str.trim(ls[l] ?? "") !== "") return l;
 
   return null;
 }
@@ -146,13 +147,13 @@ export function dropMade(v: Rendered, cx: Context | null | undefined): Range | n
 
   v.madeSpan = null;
 
-  if (!span || at === null || at < span.from || at > span.to) return null;
+  if (span === null || at === null || at < span.from || at > span.to) return null;
 
   v.setText(v.fileText());
 
   const ls = v.lines();
 
-  if (span.to >= ls.length || ls.slice(span.from, span.to + 1).some((l) => l.trim())) return null;
+  if (span.to >= ls.length || Arr.some(ls.slice(span.from, span.to + 1), (l) => Str.trim(l) !== "")) return null;
 
   v.made = null;
 
@@ -164,7 +165,7 @@ export function dropMade(v: Rendered, cx: Context | null | undefined): Range | n
 }
 
 /** A line's number after `span` was removed. */
-const shifted = (line: number, span: Range | null): number => (span && line > span.to ? line - (span.to - span.from + 1) : line);
+const shifted = (line: number, span: Range | null): number => (span !== null && line > span.to ? line - (span.to - span.from + 1) : line);
 
 /** Into the unit before (-1) or after (1), the caret where `place` puts it there; an untouched
  *  new block goes first. False at the document's ends (the block editor's own key then). */
@@ -174,18 +175,18 @@ function leave(v: Rendered, dir: number, place: (u: Unit, dir: number, ls: reado
   fresh(v, cx);
 
   // The new block is gone: its neighbours are the units around where it stood.
-  const range: Range = span ? { from: span.from, to: span.from - 1 } : around(v);
-  const list = v.all.filter((u) => u.to < range.from || u.from > range.to);
+  const range: Range = span !== null ? { from: span.from, to: span.from - 1 } : around(v);
+  const list = Arr.filter(v.all, (u) => u.to < range.from || u.from > range.to);
   let d = dir;
   let u = neighbor(list, range, d);
 
-  if (!u && span) {
+  if (u === null && span !== null) {
     d = -dir;
     u = neighbor(list, range, d);
   }
 
-  if (!u) {
-    if (span) goTo(v, Math.min(span.from, Math.max(0, v.lines().length - 1)), 0, cx);
+  if (u === null) {
+    if (span !== null) goTo(v, Math.min(span.from, Math.max(0, v.lines().length - 1)), 0, cx);
 
     return Boolean(span);
   }
@@ -212,7 +213,7 @@ const colsOf = (v: Rendered): number => Math.max(8, Math.floor((v.litW - 4) / v.
 /** The caret's place on its drawn row: from where the editor drew it when it has, else as its
  *  line would wrap. */
 function seen(v: Rendered, c: Pos): Seen {
-  const text = v.piece.split("\n")[c.line] ?? "";
+  const text = Str.split(v.piece, "\n")[c.line] ?? "";
   const starts = rowStarts(text, colsOf(v));
   const k = rowAt(starts, c.col);
   let vc = c.col - (starts[k] ?? 0);
@@ -221,7 +222,7 @@ function seen(v: Rendered, c: Pos): Seen {
   const b = v.block.bounds(c);
   const z = v.host.zoom() || 1;
 
-  if (a && b && v.cw > 0) {
+  if (a !== null && b !== null && v.cw > 0) {
     vc = Math.max(0, Math.round((b.x - a.x) / z / v.cw));
     first = Math.abs(a.y - b.y) < 2;
   }
@@ -246,7 +247,7 @@ function landing(u: Unit, line: number, text: string, dir: number, s: Seen, cols
 /** Up / down: within the block unless the caret is on its first / last row, else into the next unit. */
 function edge(v: Rendered, dir: number, cx: Context): boolean {
   const c = v.block.cursor();
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const lastLine = lines.length - 1;
   const onEdge = dir < 0 ? c.line === 0 && firstRow(v, c) : c.line === lastLine && lastRow(v, c, lines);
 
@@ -272,9 +273,9 @@ function firstRow(v: Rendered, c: Pos): boolean {
   const a = v.block.bounds({ line: 0, col: 0 });
   const b = v.block.bounds(c);
 
-  if (a && b) return Math.abs(a.y - b.y) < 2;
+  if (a !== null && b !== null) return Math.abs(a.y - b.y) < 2;
 
-  return rowAt(rowStarts(v.piece.split("\n")[0] ?? "", colsOf(v)), c.col) === 0;
+  return rowAt(rowStarts(Str.split(v.piece, "\n")[0] ?? "", colsOf(v)), c.col) === 0;
 }
 
 function lastRow(v: Rendered, c: Pos, lines: readonly string[]): boolean {
@@ -282,7 +283,7 @@ function lastRow(v: Rendered, c: Pos, lines: readonly string[]): boolean {
   const a = v.block.bounds({ line: last, col: (lines[last] ?? "").length });
   const b = v.block.bounds(c);
 
-  if (a && b) return Math.abs(a.y - b.y) < 2;
+  if (a !== null && b !== null) return Math.abs(a.y - b.y) < 2;
 
   const starts = rowStarts(lines[last] ?? "", colsOf(v));
 
@@ -296,9 +297,9 @@ function lastRow(v: Rendered, c: Pos, lines: readonly string[]): boolean {
 function side(v: Rendered, dir: number, cx: Context): boolean {
   const c = caretOnly(v);
 
-  if (!c) return false;
+  if (c === null) return false;
 
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
   const atEdge = dir < 0 ? c.line === 0 && c.col === 0 : c.line === last && c.col >= (lines[last] ?? "").length;
 
@@ -315,7 +316,7 @@ function enterKey(v: Rendered, cx: Context): boolean {
   const c = caretOnly(v);
 
   // An empty item at the list's end: the list ends, a new block under it.
-  if (c && endsList(v, c)) {
+  if (c !== null && endsList(v, c)) {
     endList(v, c, cx);
 
     return true;
@@ -324,10 +325,10 @@ function enterKey(v: Rendered, cx: Context): boolean {
   const sel = v.localSel();
   const r = enter(v.piece, sel);
 
-  if (r) {
+  if (r !== null) {
     const e = editBetween(v.block.value(), r.text);
 
-    if (e) v.block.edit([e]);
+    if (e !== null) v.block.edit([e]);
 
     v.block.set_cursor(r.sel.start.line, r.sel.start.col);
     v.push(cx); // the edit's own change event comes after: the file has it now
@@ -335,9 +336,9 @@ function enterKey(v: Rendered, cx: Context): boolean {
     return true;
   }
 
-  if (!c) return false;
+  if (c === null) return false;
 
-  const ls = v.piece.split("\n");
+  const ls = Str.split(v.piece, "\n");
   const last = ls.length - 1;
   const lastText = ls[last] ?? "";
 
@@ -345,7 +346,7 @@ function enterKey(v: Rendered, cx: Context): boolean {
   if (v.offersKinds()) return true;
 
   // At the block's very start: a new block above it, the caret in it (nothing moves from under it).
-  if (c.line === 0 && c.col === 0 && v.piece.trim() && v.unit.kind !== "front") {
+  if (c.line === 0 && c.col === 0 && Str.trim(v.piece) !== "" && v.unit.kind !== "front") {
     openAbove(v, cx);
 
     return true;
@@ -374,14 +375,14 @@ function enterKey(v: Rendered, cx: Context): boolean {
 function endsList(v: Rendered, c: Pos): boolean {
   if (v.unit.kind !== "item") return false;
 
-  const line = v.piece.split("\n")[c.line] ?? "";
+  const line = Str.split(v.piece, "\n")[c.line] ?? "";
   const lead = leadOf(line);
 
-  if (!lead || c.col < lead || line.slice(lead).trim() || c.line !== v.range.to - v.range.from) return false;
+  if (lead === 0 || c.col < lead || Str.trim(Str.slice(lead)(line)) !== "" || c.line !== v.range.to - v.range.from) return false;
 
   const next = v.lines()[v.range.to + 1];
 
-  return next === undefined || !next.trim();
+  return next === undefined || Str.trim(next) === "";
 }
 
 /** The list ends at its empty last item: the marker goes, an empty block in its place (a blank
@@ -389,7 +390,7 @@ function endsList(v: Rendered, c: Pos): boolean {
 function endList(v: Rendered, c: Pos, cx: Context): void {
   const line = v.range.from + c.line;
   const ls = v.lines();
-  const glue = line > 0 && Boolean(ls[line - 1]?.trim());
+  const glue = line > 0 && Str.trim(ls[line - 1] ?? "") !== "";
   const nl = eolOf(v);
 
   v.doc.editor.edit([{ start: { line, col: 0 }, end: { line, col: (ls[line] ?? "").length }, text: glue ? nl : "" }]);
@@ -409,7 +410,7 @@ function openAbove(v: Rendered, cx: Context): void {
   const ls = v.lines();
   const nl = eolOf(v);
   // A blank line before it too when a block ends right above (else it'd be more of that one).
-  const glue = at > 0 && Boolean(ls[at - 1]?.trim());
+  const glue = at > 0 && Str.trim(ls[at - 1] ?? "") !== "";
 
   v.doc.editor.edit([{ start: { line: at, col: 0 }, end: { line: at, col: 0 }, text: glue ? nl + nl + nl : nl + nl }]);
 
@@ -426,7 +427,7 @@ function openAbove(v: Rendered, cx: Context): void {
  *  its end does, vim in insert mode in it (an empty block made here: insert mode in it). The
  *  caller has put vim in insert mode; -> false when it's no block enter makes one after. */
 export function enterBelow(v: Rendered, cx: Context): boolean {
-  const ls = v.piece.split("\n");
+  const ls = Str.split(v.piece, "\n");
   const last = ls.length - 1;
 
   v.block.set_cursor(last, (ls[last] ?? "").length);
@@ -441,13 +442,13 @@ export function enterBelow(v: Rendered, cx: Context): boolean {
 export function splitAt(v: Rendered, line: number, col: number, cx: Context, glue = true): void {
   const ls = v.lines();
   const nl = eolOf(v);
-  const rest = (ls[line] ?? "").slice(col);
+  const rest = Str.slice(col)((ls[line] ?? ""));
   const next = ls[line + 1];
   // A blank line between, and one after it when something follows straight on.
-  const tail = glue && next?.trim() ? nl : "";
+  const tail = glue && next !== undefined && Str.trim(next) !== "" ? nl : "";
 
   // At a paragraph line's end: its next line starts the new paragraph (no empty first line).
-  const end = !glue && !rest ? { line: line + 1, col: 0 } : { line, col: (ls[line] ?? "").length };
+  const end = !glue && rest === "" ? { line: line + 1, col: 0 } : { line, col: (ls[line] ?? "").length };
 
   v.doc.editor.edit([{ start: { line, col }, end, text: nl + nl + rest + tail }]);
   caretTo(v.doc.editor, line + 2, 0);
@@ -455,7 +456,7 @@ export function splitAt(v: Rendered, line: number, col: number, cx: Context, glu
   v.pull(cx);
 
   // An empty new block: the lines it added, to take away again if it's left untouched.
-  if (glue && !rest) v.madeSpan = { from: line + 1, to: line + 2 + (tail ? 1 : 0) };
+  if (glue && rest === "") v.madeSpan = { from: line + 1, to: line + 2 + (tail !== "" ? 1 : 0) };
 
   v.block.focus();
 }
@@ -464,7 +465,7 @@ export function splitAt(v: Rendered, line: number, col: number, cx: Context, glu
 export function addAfter(v: Rendered, u: Unit | null, cx: Context): void {
   const span = dropMade(v, cx);
 
-  if (!u) {
+  if (u === null) {
     // An empty document: its first line.
     caretTo(v.doc.editor, 0, 0);
     v.made = 0;
@@ -488,11 +489,11 @@ export function addAfter(v: Rendered, u: Unit | null, cx: Context): void {
 function backKey(v: Rendered, cx: Context): boolean {
   const c = caretOnly(v);
 
-  if (!c || c.line !== 0) return false;
+  if (c === null || c.line !== 0) return false;
 
-  if (!v.piece.trim()) return dropEmpty(v, -1, cx);
+  if (Str.trim(v.piece) === "") return dropEmpty(v, -1, cx);
 
-  const first = v.piece.split("\n")[0] ?? "";
+  const first = Str.split(v.piece, "\n")[0] ?? "";
   const lead = leadAt(v.unit, v.range.from, first);
 
   if (lead > 0 && c.col > 0 && c.col <= lead) {
@@ -534,14 +535,14 @@ function backKey(v: Rendered, cx: Context): boolean {
 function deleteKey(v: Rendered, cx: Context): boolean {
   const c = caretOnly(v);
 
-  if (!c) return false;
+  if (c === null) return false;
 
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
 
   if (c.line !== last || c.col < (lines[last] ?? "").length) return false;
 
-  if (!v.piece.trim()) return dropEmpty(v, 1, cx);
+  if (Str.trim(v.piece) === "") return dropEmpty(v, 1, cx);
 
   fresh(v, cx);
 
@@ -568,7 +569,7 @@ function deleteKey(v: Rendered, cx: Context): boolean {
 function dropEmpty(v: Rendered, dir: number, cx: Context): boolean {
   let span = dropMade(v, cx);
 
-  if (!span) {
+  if (span === null) {
     const at = v.range.from;
     const ls = v.lines();
 
@@ -581,12 +582,12 @@ function dropEmpty(v: Rendered, dir: number, cx: Context): boolean {
   }
 
   const ls = v.lines();
-  const before = [...v.all].reverse().find((u) => u.to < span.from) ?? null;
-  const after = v.all.find((u) => u.from >= span.from) ?? null;
+  const before = Option.getOrNull(Arr.findLast(v.all, (u) => u.to < span.from));
+  const after = Option.getOrNull(Arr.findFirst(v.all, (u) => u.from >= span.from));
 
-  if (dir < 0 ? before : !after && before) {
-    if (before) goTo(v, before.to, (ls[before.to] ?? "").length, cx);
-  } else if (after) goTo(v, after.from, leadAt(after, after.from, ls[after.from]), cx);
+  if (dir < 0 ? before !== null : after === null && before !== null) {
+    if (before !== null) goTo(v, before.to, (ls[before.to] ?? "").length, cx);
+  } else if (after !== null) goTo(v, after.from, leadAt(after, after.from, ls[after.from]), cx);
   else goTo(v, 0, 0, cx);
 
   return true;
@@ -604,14 +605,14 @@ export function clickUnit(v: Rendered, clicked: Unit, cx: Context, end = false):
   const span = dropMade(v, cx);
   let u = clicked;
 
-  if (span) u = unitFor(v.all, shifted(clicked.from, span));
+  if (span !== null) u = unitFor(v.all, shifted(clicked.from, span));
   else if (v.stale) {
     v.recut(cx);
     u = unitFor(v.all, u.from);
   }
 
   const ls = v.lines();
-  const at = press && !end ? pressedAt(v, u, ls, press) : { line: end ? u.to : u.from, col: end ? (ls[u.to] ?? "").length : 0 };
+  const at = press !== null && !end ? pressedAt(v, u, ls, press) : { line: end ? u.to : u.from, col: end ? (ls[u.to] ?? "").length : 0 };
 
   caretTo(v.doc.editor, at.line, at.col);
   v.light(u);
@@ -625,7 +626,12 @@ export function clickUnit(v: Rendered, clicked: Unit, cx: Context, end = false):
  *  lines wrap at its width, a character as wide as the block editor's). */
 function pressedAt(v: Rendered, u: Unit, ls: readonly string[], press: { readonly x: number; readonly y: number; readonly w: number }): Pos {
   // A list item's text starts right of its mark.
-  const inset = u.kind === "item" ? 26 + u.indent * 7 : u.kind === "quote" ? 14 : 0;
+  const inset = Match.value(u).pipe(
+    Match.when({ kind: "item" }, (item) => 26 + item.indent * 7),
+    Match.when({ kind: "quote" }, () => 14),
+    Match.orElse(() => 0),
+  );
+
   const cols = Math.max(8, Math.floor((press.w - inset) / v.cw));
   const want = Math.max(0, Math.floor(press.y / Math.max(1, v.rowH)));
   let row = 0;
@@ -633,7 +639,7 @@ function pressedAt(v: Rendered, u: Unit, ls: readonly string[], press: { readonl
   for (let line = u.from; line <= u.to; line++) {
     const text = ls[line] ?? "";
     const lead = leadAt(u, line, text);
-    const starts = rowStarts(text.slice(lead), cols);
+    const starts = rowStarts(Str.slice(lead)(text), cols);
 
     if (row + starts.length > want || line === u.to) {
       const k = Math.min(starts.length - 1, want - row);

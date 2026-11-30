@@ -13,6 +13,7 @@ import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addView, emptyView, kindsView, unitView, ADD_H, KINDS_H } from "./rendered-units.ts";
 import { edge } from "@fireflies/tones";
 import { isGoClick, linkAt } from "./cmd-click.ts";
+import { Array as Arr, Option, String as Str } from "effect";
 
 const PAD_TOP = 18;
 const PAD_BOTTOM = 60;
@@ -22,7 +23,7 @@ const OVERDRAW = 1.2;
 
 /** What a unit is called, at the lit block's corner. */
 export function kindWord(u: Unit | null | undefined): string {
-  if (!u) return "";
+  if ((u === null || u === undefined)) return "";
 
   switch (u.kind) {
     case "heading":
@@ -30,9 +31,9 @@ export function kindWord(u: Unit | null | undefined): string {
     case "item":
       return u.task ? "task" : /^\d/.test(u.marker) ? "numbered item" : "list item";
     case "fence":
-      return u.lang ? `code · ${u.lang}` : "code";
+      return u.lang !== "" ? `code · ${u.lang}` : "code";
     case "quote":
-      return u.callout ? `callout · ${u.callout}` : "quote";
+      return (u.callout !== undefined && u.callout !== "") ? `callout · ${u.callout}` : "quote";
     case "para":
       return "paragraph";
     case "ref":
@@ -57,7 +58,7 @@ export function wrappedRows(text: string, width: number, cw = CHAR): number {
   const cols = wrapCols(width, cw);
   let n = 0;
 
-  for (const l of text.split("\n")) n += rowStarts(l, cols).length;
+  for (const l of Str.split(text, "\n")) n += rowStarts(l, cols).length;
 
   return n;
 }
@@ -66,8 +67,8 @@ export function wrappedRows(text: string, width: number, cw = CHAR): number {
  *  to the caret takes as it wraps. */
 function caretY(v: Rendered): number {
   const c = v.block.cursor();
-  const lines = v.piece.split("\n");
-  const upTo = [...lines.slice(0, c.line), (lines[c.line] ?? "").slice(0, c.col)].join("\n");
+  const lines = Str.split(v.piece, "\n");
+  const upTo = Arr.join([...lines.slice(0, c.line), Str.slice(0, c.col)((lines[c.line] ?? ""))], "\n");
 
   return v.padTop + (wrappedRows(upTo, v.litW, v.cw) - 1) * v.rowH;
 }
@@ -96,19 +97,19 @@ function placeRows(v: Rendered, rows: readonly Row[]): Placed {
   }
 
   const total = y + ADD_H + PAD_BOTTOM;
-  const li = rows.findIndex((r) => r.lit);
+  const li = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.lit), () => -1);
 
   const keep = v.keep;
 
-  if (keep) {
+  if (keep !== null) {
     // The unit holding the kept line, else the first after it (it fell between units).
-    let i = rows.findIndex((r) => r.u.to >= keep.line);
+    let i = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.u.to >= keep.line), () => -1);
 
     if (i < 0) i = rows.length - 1;
 
     const r = rows[i];
 
-    if (r) v.scrollY = (tops[i] ?? 0) + (r.u.from === keep.line ? Math.min(keep.dy, rowH(v, r)) : 0);
+    if (r !== undefined) v.scrollY = (tops[i] ?? 0) + (r.u.from === keep.line ? Math.min(keep.dy, rowH(v, r)) : 0);
 
     v.keep = null;
     v.reveal = false;
@@ -139,7 +140,7 @@ function placeRows(v: Rendered, rows: readonly Row[]): Placed {
 
   const at = rows[top];
 
-  v.topAt = at ? { line: at.u.from, dy: v.scrollY - (tops[top] ?? 0) } : null;
+  v.topAt = at !== undefined ? { line: at.u.from, dy: v.scrollY - (tops[top] ?? 0) } : null;
 
   return { tops, total, li };
 }
@@ -149,7 +150,7 @@ function shownRows(v: Rendered, rows: readonly Row[], tops: readonly number[]): 
   const lo = v.scrollY - v.viewH * OVERDRAW;
   const hi = v.scrollY + v.viewH * (1 + OVERDRAW);
 
-  return rows.flatMap((r, i) => {
+  return Arr.flatMap(rows, (r, i) => {
     const top = tops[i] ?? 0;
 
     return r.lit || (top + v.height(r.key, r.u) >= lo && top <= hi) ? [i] : [];
@@ -164,11 +165,11 @@ function rowKids(v: Rendered, rows: readonly Row[], tops: readonly number[], sho
   for (const i of shown) {
     const r = rows[i];
 
-    if (!r) continue;
+    if (r === undefined) continue;
 
     const before = last === null ? undefined : rows[last];
 
-    if (last !== null && before && i !== last + 1) kids.push(div().h((tops[i] ?? 0) - r.gap - ((tops[last] ?? 0) + rowH(v, before))).flex_none());
+    if (last !== null && before !== undefined && i !== last + 1) kids.push(div().h((tops[i] ?? 0) - r.gap - ((tops[last] ?? 0) + rowH(v, before))).flex_none());
 
     kids.push(div().flex_none().h(r.gap));
     kids.push(r.lit ? litView(v, o) : unitView(v, r, o));
@@ -203,7 +204,7 @@ export function columnView(v: Rendered, o: ViewOptions): Element {
   const lastUnit = rows.at(-1)?.u ?? null;
   const empty = o.empty;
   // "add a block" under the last block (not under an empty one that offers its kinds already).
-  const adds = !(lastUnit?.kind === "blank" && v.offersKinds()) && (!shown.length || shown.at(-1) === rows.length - 1);
+  const adds = !(lastUnit?.kind === "blank" && v.offersKinds()) && (shown.length === 0 || shown.at(-1) === rows.length - 1);
 
   return div()
     .id("editor-rendered")
@@ -237,7 +238,7 @@ export function columnView(v: Rendered, o: ViewOptions): Element {
             .w_full()
             .max_w(o.maxWidth ?? 760)
             .px(28)
-            .when(Boolean(empty), (el) => (empty ? el.child(emptyView(v, t, empty)) : el))
+            .when(Boolean(empty), (el) => ((empty !== null && empty !== undefined) ? el.child(emptyView(v, t, empty)) : el))
             .children(rowKids(v, rows, tops, shown, o))
             .when(adds, (el) => el.child(addView(v, o, lastUnit))),
         ),
@@ -260,26 +261,26 @@ export function litHeight(v: Rendered): number {
  *  editor scrolled inside a box that was short still measures its whole text); its row and
  *  character size too. */
 export function measureBlock(v: Rendered, cx: Context): void {
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
   const first = lines[0] ?? "";
   const b = v.block.bounds({ line: last, col: (lines[last] ?? "").length });
 
-  if (!b?.view) return;
+  if (b?.view === undefined) return;
 
   const z = v.host.zoom();
 
   if (b.height > 4) v.rowH = b.height / z;
 
   const a0 = v.block.bounds({ line: 0, col: 0 });
-  const a1 = first.length ? v.block.bounds({ line: 0, col: 1 }) : null;
+  const a1 = first.length > 0 ? v.block.bounds({ line: 0, col: 1 }) : null;
 
-  if (a0 && a1 && a1.y === a0.y && a1.x > a0.x) v.cw = (a1.x - a0.x) / z;
+  if (a0 !== null && a1 !== null && a1.y === a0.y && a1.x > a0.x) v.cw = (a1.x - a0.x) / z;
 
   // The room above the first row, kept from a measure where it was in view.
-  if (a0 && a0.y >= b.view.y) v.padTop = (a0.y - b.view.y) / z;
+  if (a0 !== null && a0.y >= b.view.y) v.padTop = (a0.y - b.view.y) / z;
 
-  const top = a0 ? a0.y : b.view.y;
+  const top = a0 !== null ? a0.y : b.view.y;
   const h = (b.y + b.height - top) / z + v.padTop + 2;
   const changed = h > 4 && Math.abs((v.blockH ?? -1) - h) > 1;
 
@@ -306,13 +307,13 @@ function litView(v: Rendered, o: ViewOptions): Element {
     .ml(-12)
     .mr(-12)
     .pl(12)
-    .pr(o.kindInBar ? 12 : 92)
+    .pr(o.kindInBar === true ? 12 : 92)
     .py(5)
     // A right-click here is the block editor's own (cut, copy, paste), not the pane's (a scratchpad's more menu).
     .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
     .child(div().absolute().inset_0().opacity(0.22).child(v.host.dither(edge(t))))
     .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent))
-    .when(!o.kindInBar, (el) => el.child(div().absolute().right(8).top(5).text_size(10.5).text_color(t.dim).child(kindWord(v.unit))))
+    .when(o.kindInBar !== true, (el) => el.child(div().absolute().right(8).top(5).text_size(10.5).text_color(t.dim).child(kindWord(v.unit))))
     .child(
       v_flex()
         .relative()
@@ -331,9 +332,9 @@ function litView(v: Rendered, o: ViewOptions): Element {
             // cmd+click on a link in the block (the caret is there already) opens it.
             .on_mouse_down("left", (e, cx) => {
               const at = v.block.cursor();
-              const url = isGoClick(e) ? linkAt(v.piece.split("\n")[at.line] ?? "", at.col) : null;
+              const url = isGoClick(e) ? linkAt(Str.split(v.piece, "\n")[at.line] ?? "", at.col) : null;
 
-              if (!url) return;
+              if ((url === null || url === "")) return;
 
               cx.stop_propagation();
               v.host.link(url, cx);

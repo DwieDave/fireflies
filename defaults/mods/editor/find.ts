@@ -14,6 +14,10 @@ import { dither, FIND, focusOn } from "./pane-kit.ts";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
+
+/** A first layout is done by then (a caret put before it has nothing to scroll). */
+const LAID_OUT = "60 millis";
 
 // The find line's stops in tab order (form-keys.ts): the find field, Aa, ‹, ›
 // and, replacing, the "with" field, replace, all.
@@ -27,12 +31,12 @@ export function gotoPlace(ed: EditorPane, line: number, col: number, cx: Context
   // the caret: a moment later the file's editor would take it back from the block.
   caretTo(ed.editor, line, col);
   // Before the first layout there's nothing to scroll: try again once drawn.
-  cx.timer.after(60, () => caretTo(ed.editor, line, col));
+  ed.fx?.run(Effect.andThen(Effect.sleep(LAID_OUT), Effect.sync(() => caretTo(ed.editor, line, col))), { key: "goto-again", redraw: false });
 
   // The rendered view lights the block holding that line.
   const d = ed.cur;
 
-  if (d?.markdown && d.view === "rendered" && d.rendered) {
+  if (d?.markdown === true && d.view === "rendered" && d.rendered !== null) {
     d.rendered.open(cx);
     d.rendered.focus();
 
@@ -45,7 +49,7 @@ export function gotoPlace(ed: EditorPane, line: number, col: number, cx: Context
 export function goLine(ed: EditorPane, cx: Context): void {
   const g = parseGoto(ed.lineInput?.value());
 
-  if (!g) return;
+  if (g === null) return;
 
   ed.mode = null;
   gotoPlace(ed, g.line - 1, g.col - 1, cx);
@@ -56,7 +60,7 @@ export function problem(ed: EditorPane, dir: number, cx: Context): void {
   const at = ed.editor.cursor();
   const d = nextProblem(ed.problems, at.line, at.col, dir);
 
-  if (!d) return ed.say("no problems");
+  if (d === null) return ed.say("no problems");
 
   gotoPlace(ed, d.line, d.col, cx);
   showCard(ed, d.line, d.col, true, cx);
@@ -68,7 +72,7 @@ export function openFind(ed: EditorPane, replace: boolean): void {
 
   const sel = ed.editor.selection();
 
-  if (sel.text && !sel.text.includes("\n")) ed.findInput?.set_value(sel.text);
+  if (sel.text !== "" && !Str.includes("\n")(sel.text)) ed.findInput?.set_value(sel.text);
 
   ed.findInput?.focus();
 }
@@ -76,7 +80,7 @@ export function openFind(ed: EditorPane, replace: boolean): void {
 export function search(ed: EditorPane, cx: Context): void {
   const q = ed.findInput?.value() ?? "";
 
-  if (q) ed.find = ed.editor.find(q, { case_sensitive: ed.caseSensitive });
+  if (q !== "") ed.find = ed.editor.find(q, { case_sensitive: ed.caseSensitive });
   else {
     ed.editor.find_close();
     ed.find = { count: 0, current: null };
@@ -86,14 +90,14 @@ export function search(ed: EditorPane, cx: Context): void {
 }
 
 export function step(ed: EditorPane, d: number, cx: Context): void {
-  if (!ed.findInput?.value()) return;
+  if ((ed.findInput?.value() ?? "") === "") return;
 
   ed.find = d > 0 ? ed.editor.find_next() : ed.editor.find_prev();
   cx.notify();
 }
 
 export function replaceFound(ed: EditorPane, all: boolean, cx: Context): void {
-  if (!ed.findInput?.value()) return;
+  if ((ed.findInput?.value() ?? "") === "") return;
 
   ed.find = ed.editor.replace(ed.replaceInput?.value() ?? "", all);
   cx.notify();
@@ -115,11 +119,11 @@ export function findKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
   if (ed.mode !== "find" && ed.mode !== "replace") return;
 
   const stops = ed.mode === "replace" ? REPLACE_STOPS : FIND_STOPS;
-  const i = Math.max(0, stops.findIndex((s) => s.id === ed.findAt));
+  const i = Option.getOrElse(Arr.findFirstIndex(stops, (s) => s.id === ed.findAt), () => 0);
   const here = stops[i];
   const a = formKey(stops, i, e.key, e.modifiers, e.key_char ?? null);
 
-  if (!a || !here || a.act === "type" || (a.act === "submit" && here.kind === "text")) return;
+  if (a === null || here === undefined || a.act === "type" || (a.act === "submit" && here.kind === "text")) return;
 
   const id = here.id;
 
@@ -142,7 +146,7 @@ export function closeFind(ed: EditorPane, cx: Context): void {
 
   ed.mode = null;
 
-  if (ed.view === "rendered" && ed.cur?.rendered) ed.cur.rendered.focus();
+  if (ed.view === "rendered" && (ed.cur?.rendered !== null && ed.cur?.rendered !== undefined)) ed.cur.rendered.focus();
   else ed.editor.focus();
 
   cx.notify();
@@ -190,7 +194,7 @@ function findHint(t: Theme, k: string, what: string): Element {
 
 /** The find (or go to line) row: its field, the count, case, previous / next, its keys. */
 function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element {
-  const count = ed.find.count ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : ed.findInput?.value() ? "none" : "";
+  const count = ed.find.count !== 0 ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : (ed.findInput?.value() ?? "") !== "" ? "none" : "";
   const input = line ? ed.lineInput : ed.findInput;
 
   return (
@@ -212,14 +216,14 @@ function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element
           .h(20)
           .border_b(1)
           .border_color(t.accent)
-          .when(Boolean(input), (el) => (input ? el.child(Input.new(input).size_full().text_size(12).font_family(font)) : el)),
+          .when(Boolean(input), (el) => (input !== null ? el.child(Input.new(input).size_full().text_size(12).font_family(font)) : el)),
       )
       .when(!line, (el) =>
         el
           .child(
             div()
               .flex_none()
-              .text_color(ed.find.count ? t.foreground : t.dim)
+              .text_color(ed.find.count !== 0 ? t.foreground : t.dim)
               .child(count),
           )
           .child(
@@ -260,7 +264,7 @@ function replaceRow(ed: EditorPane, t: Theme, font: string): Element {
           .h(20)
           .border_b(1)
           .border_color(ed.findAt === "with" ? t.accent : edge(t))
-          .when(Boolean(replaceInput), (el) => (replaceInput ? el.child(Input.new(replaceInput).size_full().text_size(12).font_family(font)) : el)),
+          .when(Boolean(replaceInput), (el) => (replaceInput !== null ? el.child(Input.new(replaceInput).size_full().text_size(12).font_family(font)) : el)),
       )
       .child(findChip(ed, t, "replace-one", "replace", false, (cx) => ed.replace(false, cx)))
       .child(findChip(ed, t, "replace-all", "all", false, (cx) => ed.replace(true, cx)))

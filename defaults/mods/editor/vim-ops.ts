@@ -2,13 +2,14 @@
 // "0-"9, "-, "_, "+), an operator applied to a span (d c y > < g~ gu gU),
 // a put, insert mode entered, `.` set up to replay the last change.
 
-import { isString, literal } from "./guard.ts";
 import type { FeedResult, Key, Mode, Pos, Register, Vim } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { maxPos, minPos } from "./vim-buffer.ts";
 import type { Motion } from "./vim-motions.ts";
 import type { Outcome } from "./vim-normal.ts";
 import type { Span } from "./vim-objects.ts";
+import { Array as Arr, Predicate, Schema, String as Str } from "effect";
+import { matchText } from "./strings.ts";
 
 // ---- the machine
 
@@ -20,22 +21,22 @@ export function setReg(vim: Vim, name: string | null, text: string, linewise: bo
 
   const value = { text, linewise };
 
-  if (name && /[A-Z]/.test(name)) {
-    const r = vim.registers.get(name.toLowerCase());
+  if ((name !== null && name !== "") && /[A-Z]/.test(name)) {
+    const r = vim.registers.get(Str.toLowerCase(name));
 
-    vim.registers.set(name.toLowerCase(), r ? { text: r.text + (r.linewise && !linewise ? "\n" : "") + text, linewise: r.linewise || linewise } : value);
-  } else if (name && name !== '"') vim.registers.set(name, value);
+    vim.registers.set(Str.toLowerCase(name), r !== undefined ? { text: r.text + (r.linewise && !linewise ? "\n" : "") + text, linewise: r.linewise || linewise } : value);
+  } else if ((name !== null && name !== "") && name !== '"') vim.registers.set(name, value);
 
   vim.registers.set('"', value);
 
-  if (kind === "yank" && (!name || name === '"')) vim.registers.set("0", value);
+  if (kind === "yank" && ((name === null || name === "") || name === '"')) vim.registers.set("0", value);
 
-  if (kind === "delete" && (!name || name === '"')) {
-    if (linewise || text.includes("\n")) {
+  if (kind === "delete" && ((name === null || name === "") || name === '"')) {
+    if (linewise || Str.includes("\n")(text)) {
       for (let i = 9; i > 1; i--) {
         const was = vim.registers.get(String(i - 1));
 
-        if (was) vim.registers.set(String(i), was);
+        if (was !== undefined) vim.registers.set(String(i), was);
       }
 
       vim.registers.set("1", value);
@@ -47,18 +48,18 @@ export function setReg(vim: Vim, name: string | null, text: string, linewise: bo
 }
 
 export function getReg(vim: Vim, name: string | null, clipboard: string | null | undefined): Register | null {
-  if (name === "+" || name === "*") return clipboard ? { text: clipboard, linewise: clipboard.endsWith("\n") } : (vim.registers.get("+") ?? null);
+  if (name === "+" || name === "*") return (clipboard !== null && clipboard !== undefined && clipboard !== "") ? { text: clipboard, linewise: Str.endsWith("\n")(clipboard) } : (vim.registers.get("+") ?? null);
 
-  if (!name || name === '"') {
+  if ((name === null || name === "") || name === '"') {
     // Another app's copy wins over the last yank when it differs.
     const own = vim.registers.get('"');
 
-    if (clipboard !== null && clipboard !== undefined && clipboard !== "" && clipboard !== own?.text && clipboard !== (own?.text ?? "") + "\n") return { text: clipboard, linewise: clipboard.endsWith("\n") && !own };
+    if (clipboard !== null && clipboard !== undefined && clipboard !== "" && clipboard !== own?.text && clipboard !== (own?.text ?? "") + "\n") return { text: clipboard, linewise: Str.endsWith("\n")(clipboard) && own === undefined };
 
     return own ?? null;
   }
 
-  return vim.registers.get(name.toLowerCase()) ?? null;
+  return vim.registers.get(Str.toLowerCase(name)) ?? null;
 }
 
 /** The range an operator covers from a motion. -> { start, end, linewise } */
@@ -66,12 +67,12 @@ export function rangeOf(b: Buffer, from: Pos, m: Motion): Span {
   const start = minPos(from, m.to);
   let end = maxPos(from, m.to);
 
-  if (m.linewise) return { start: { line: start.line, col: 0 }, end: { line: end.line, col: b.len(end.line) }, linewise: true };
+  if (m.linewise === true) return { start: { line: start.line, col: 0 }, end: { line: end.line, col: b.len(end.line) }, linewise: true };
 
-  if (m.inclusive) end = { line: end.line, col: Math.min(b.len(end.line), end.col + 1) };
+  if (m.inclusive === true) end = { line: end.line, col: Math.min(b.len(end.line), end.col + 1) };
 
   // `cw` on a word is `ce`; `dw` at a line's last word stops at the line end.
-  if (m.word && end.line > start.line) end = { line: start.line, col: b.len(start.line) };
+  if (m.word === true && end.line > start.line) end = { line: start.line, col: b.len(start.line) };
 
   return { start, end, linewise: false };
 }
@@ -86,18 +87,20 @@ export function deleteLines(b: Buffer, s: number, e: number): Pos {
 }
 
 /** An operator: delete, change, yank, indent, outdent, case. */
-export const isOperator = literal("d", "c", "y", ">", "<", "g~", "gu", "gU", "~");
+const OperatorSchema = Schema.Literals(["d", "c", "y", ">", "<", "g~", "gu", "gU", "~"]);
 
-export type Operator = "d" | "c" | "y" | ">" | "<" | "g~" | "gu" | "gU" | "~";
+export const isOperator = Schema.is(OperatorSchema);
+
+export type Operator = typeof OperatorSchema.Type;
 
 export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: string | null, out: FeedResult): void {
-  const textOf = (): string => (r.linewise ? b.text({ line: r.start.line, col: 0 }, { line: r.end.line, col: b.len(r.end.line) }) + "\n" : b.text(r.start, r.end));
+  const textOf = (): string => (r.linewise === true ? b.text({ line: r.start.line, col: 0 }, { line: r.end.line, col: b.len(r.end.line) }) + "\n" : b.text(r.start, r.end));
   const linewise = r.linewise === true;
 
   switch (op) {
     case "y":
       setReg(vim, reg, textOf(), linewise, "yank");
-      b.cursor = r.linewise ? { line: r.start.line, col: b.cursor.col } : r.start;
+      b.cursor = r.linewise === true ? { line: r.start.line, col: b.cursor.col } : r.start;
       clipboardTo(out, vim);
 
       return;
@@ -105,7 +108,7 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
       setReg(vim, reg, textOf(), linewise, "delete");
       clipboardTo(out, vim);
 
-      if (r.linewise) {
+      if (r.linewise === true) {
         deleteLines(b, r.start.line, r.end.line);
         b.cursor = b.firstNonBlank(Math.min(r.start.line, b.last));
       } else {
@@ -120,8 +123,8 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
       setReg(vim, reg, textOf(), linewise, "delete");
       clipboardTo(out, vim);
 
-      if (r.linewise) {
-        const indent = b.line(r.start.line).match(/^\s*/)?.[0] ?? "";
+      if (r.linewise === true) {
+        const indent = matchText(/^\s*/, b.line(r.start.line));
 
         b.replace({ line: r.start.line, col: 0 }, { line: r.end.line, col: b.len(r.end.line) }, indent);
         b.cursor = { line: r.start.line, col: indent.length };
@@ -143,12 +146,12 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
         const line = b.line(l);
 
         if (op === ">") {
-          if (line.length) b.replace({ line: l, col: 0 }, { line: l, col: 0 }, unit.repeat(vim.shiftCount));
+          if (line.length > 0) b.replace({ line: l, col: 0 }, { line: l, col: 0 }, Str.repeat(vim.shiftCount)(unit));
         } else {
-          const n = Math.min((line.match(/^ */)?.[0] ?? "").length, unit.length * vim.shiftCount);
-          const tabs = line.startsWith("\t") ? 1 : 0;
+          const n = Math.min(matchText(/^ */, line).length, unit.length * vim.shiftCount);
+          const tabs = Str.startsWith("\t")(line) ? 1 : 0;
 
-          if (n || tabs) b.replace({ line: l, col: 0 }, { line: l, col: n || tabs }, "");
+          if (n !== 0 || tabs !== 0) b.replace({ line: l, col: 0 }, { line: l, col: n || tabs }, "");
         }
       }
 
@@ -161,26 +164,27 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
     case "gu":
     case "gU":
     case "~": {
-      const from = r.linewise ? { line: r.start.line, col: 0 } : r.start;
-      const to = r.linewise ? { line: r.end.line, col: b.len(r.end.line) } : r.end;
+      const from = r.linewise === true ? { line: r.start.line, col: 0 } : r.start;
+      const to = r.linewise === true ? { line: r.end.line, col: b.len(r.end.line) } : r.end;
       const t = b.text(from, to);
 
-      const f = (s: string): string =>
-        op === "gu"
-          ? s.toLowerCase()
-          : op === "gU"
-            ? s.toUpperCase()
-            : [...s].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join("");
+      const swap = (s: string): string => Arr.join(Arr.map([...s], (c) => (c === Str.toUpperCase(c) ? Str.toLowerCase(c) : Str.toUpperCase(c))), "");
+
+      const f = (s: string): string => {
+        if (op === "gu") return Str.toLowerCase(s);
+
+        return op === "gU" ? Str.toUpperCase(s) : swap(s);
+      };
 
       b.replace(from, to, f(t));
-      b.cursor = r.linewise ? { line: r.start.line, col: b.cursor.col } : r.start;
+      b.cursor = r.linewise === true ? { line: r.start.line, col: b.cursor.col } : r.start;
     }
   }
 }
 
 /** What was yanked or deleted, for the editor to put on the system clipboard. */
 export function clipboardTo(out: FeedResult, vim: Vim): void {
-  if (vim.clipboard) out.clipboard = vim.clipboard;
+  if (vim.clipboard !== undefined) out.clipboard = vim.clipboard;
 }
 
 /** Insert mode begun from outside vim's keys (the rendered view's enter in normal mode: a new
@@ -198,12 +202,12 @@ export function enterInsert(vim: Vim, b: Buffer, mode: Mode = "insert"): void {
 export function put(b: Buffer, vim: Vim, reg: string | null, after: boolean, count: number, clipboard: string | null | undefined): void {
   const r = getReg(vim, reg, clipboard);
 
-  if (!r) return;
+  if (r === null) return;
 
-  const text = r.text.repeat(count);
+  const text = Str.repeat(count)(r.text);
 
   if (r.linewise) {
-    const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+    const body = Str.endsWith("\n")(text) ? Str.slice(0, -1)(text) : text;
 
     if (after) {
       b.replace({ line: b.cursor.line, col: b.len(b.cursor.line) }, { line: b.cursor.line, col: b.len(b.cursor.line) }, "\n" + body);
@@ -213,10 +217,10 @@ export function put(b: Buffer, vim: Vim, reg: string | null, after: boolean, cou
       b.cursor = b.firstNonBlank(b.cursor.line);
     }
   } else {
-    const at = after && b.len(b.cursor.line) ? { line: b.cursor.line, col: b.cursor.col + 1 } : b.cursor;
+    const at = after && b.len(b.cursor.line) !== 0 ? { line: b.cursor.line, col: b.cursor.col + 1 } : b.cursor;
     const end = b.replace(at, at, text);
 
-    b.cursor = text.includes("\n") ? at : b.clamp({ line: end.line, col: end.col - 1 });
+    b.cursor = Str.includes("\n")(text) ? at : b.clamp({ line: end.line, col: end.col - 1 });
   }
 }
 
@@ -224,9 +228,9 @@ export function put(b: Buffer, vim: Vim, reg: string | null, after: boolean, cou
 export function repeat(vim: Vim, out: FeedResult, count: number | null): Outcome {
   const last = vim.lastChange;
 
-  if (!last) return false;
+  if (last === null) return false;
 
-  const keys: Key[] = count ? stripCount(last.keys, count) : [...last.keys];
+  const keys: Key[] = (count !== null && count !== 0) ? stripCount(last.keys, count) : [...last.keys];
 
   out.replay = { keys: last.inserted === null ? keys : [...keys, { insert: last.inserted }, "<esc>"], times: 1, repeat: true };
 
@@ -234,7 +238,7 @@ export function repeat(vim: Vim, out: FeedResult, count: number | null): Outcome
 }
 
 function stripCount(keys: readonly Key[], count: number): Key[] {
-  const text = (k: Key | undefined): string => (isString(k) ? k : "");
+  const text = (k: Key | undefined): string => (Predicate.isString(k) ? k : "");
   let i = 0;
 
   if (keys[0] === '"') i = 2;

@@ -33,7 +33,7 @@ import { Popup, icon, popupHeight } from "./popup.ts";
 import type { MenuItem, PopupItem } from "./popup.ts";
 import { openEqualize } from "./equalize.ts";
 import { openWorktrees } from "./git.ts";
-import { ART, keyedSpec, panePinnedNow, pinPane, movePin, jar, pinKey, dockPane, dockable, dockWeb, dockShell, dockFiles, focusedPane, tracked, tabPinnedNow, pinTab, shownTab, shownWebTab, webTabPinnedNow, pinWebTab } from "./kit.ts";
+import { keyedSpec, panePinnedNow, pinPane, movePin, jar, pinKey, dockPane, dockable, dockWeb, dockShell, dockFiles, focusedPane, tracked, tabPinnedNow, pinTab, shownTab, shownWebTab, webTabPinnedNow, pinWebTab } from "./kit.ts";
 import type { DropAt, PinTarget } from "./kit.ts";
 import { isDock } from "./dock.ts";
 import { onShelf, tabKey } from "./pins.ts";
@@ -46,6 +46,7 @@ import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
 import { firstValue } from "./kit.ts";
+import { dithered, frameBox, icon as lookIcon } from "@fireflies/look";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
@@ -219,7 +220,8 @@ export function pinItems(t: Theme, p: PinTarget): PopupItem[] {
   const group = it != null ? Arr.filter(all, (x) => onShelf(x) === onShelf(it)) : [];
   const i = it != null ? group.indexOf(it) : -1;
   const shelf = Boolean(it && onShelf(it));
-  const glyph = (name: string) => svg(`${Str.startsWith("chevron-up")(name) ? ART : "mods/workspace-chrome"}/${name}.svg`).size(14).flex_none().text_color(t.accent);
+  // chevron-up is nocturne's own art (a line icon in a plain layout); the others are Fireflies' shipped icons.
+  const glyph = (name: string) => svg(Str.startsWith("chevron-up")(name) ? lookIcon("chevron-up", "chevron-up") : `mods/workspace-chrome/${name}.svg`).size(14).flex_none().text_color(t.accent);
 
   return [
     { id: "unpin", mark: icon(t, "pin-off"), name: "Unpin", hint: layoutKey("nocturne.pin"), go: () => pinPane(p, false) },
@@ -406,7 +408,10 @@ export class KeysDialog {
       if (p.overlay != null && p.overlay !== "") closeOverlay(p.overlay);
     };
 
-    return tracked(div().id("keys-dialog").relative().size_full().bg(t.background).border(1).border_color(edge(t)), this.handle)
+    const box = div().id("keys-dialog").relative().size_full();
+
+    // Nocturne's square edge-toned frame, or upstream's rounded popover.
+    return tracked(dithered() ? box.bg(t.background).border(1).border_color(edge(t)) : frameBox(t, box), this.handle)
       .on_key_down((e, cx) => {
         if (keysKey(e, true) != null) {
           cx.stop_propagation();
@@ -479,8 +484,8 @@ export function menuItems(t: Theme, p: MenuProps | null | undefined): PopupItem[
       gitRow(t, "git", icon(t, "git-compare"), "Git", bound("nocturne.git") || bound("nocturne.lazygit"), "nocturne.git"),
       gitRow(t, "diff", icon(t, "eye"), "Diff", bound("nocturne.diff"), "nocturne.diff"),
       gitRow(t, "worktrees", icon(t, "git-branch"), "Worktrees", bound("nocturne.worktrees"), "nocturne.worktrees"),
-      gitRow(t, "github", svg(`${ART}/github.svg`).size(14).flex_none().text_color(t.accent), "GitHub", bound("nocturne.github"), "nocturne.github"),
-      gitRow(t, "databases", svg(`${ART}/database.svg`).size(14).flex_none().text_color(t.accent), "Databases", bound("nocturne.databases"), "nocturne.databases"),
+      gitRow(t, "github", svg(lookIcon("github", "git-pull-request")).size(14).flex_none().text_color(t.accent), "GitHub", bound("nocturne.github"), "nocturne.github"),
+      gitRow(t, "databases", svg(lookIcon("database", "database")).size(14).flex_none().text_color(t.accent), "Databases", bound("nocturne.databases"), "nocturne.databases"),
     ];
   }
 

@@ -42,14 +42,14 @@ export function key(proj: Projects, k: string, e: KeyEvent, cx: Context): boolea
   return boardKey(proj, b, lay, k, cx);
 }
 
-/** A card in hand: the arrows carry it, enter / space / m drop it, esc puts it back; nothing else meanwhile. */
+/** A card in hand: the arrows carry it, enter / space drop it, esc puts it back; nothing else meanwhile. */
 function carryKey(proj: Projects, lay: Layout, k: string, cx: Context): boolean {
   const dir = DIRS.get(k);
 
   if (dir !== undefined) {
     proj.carrying = carry(grid(lay), proj.carrying, dir, { folded: proj.foldedCols(lay), sorted: lay.sorted });
     proj.follow(lay, proj.at(lay));
-  } else if (k === "enter" || k === "space" || k === "m") dropCard(proj, cx);
+  } else if (k === "enter" || k === "space") dropCard(proj, cx);
   else if (k === "escape") proj.carrying = null;
 
   return true; // nothing else while a card is in hand
@@ -109,7 +109,8 @@ export function boardKey(proj: Projects, b: Board, lay: Layout, k: string, cx: C
   else if (k === "escape" && proj.detailOpen) {
     proj.detailOpen = false;
     proj.focus = "board";
-  } else if ((k === "space" || k === "m") && item !== null) proj.carrying = pickUp(grid(lay), a);
+  } else if (k === "space" && item !== null) proj.carrying = pickUp(grid(lay), a);
+  else if (k === "m" && item !== null) keyedCardMenu(proj, b, lay);
   else if (k === "e" && item !== null) openFields(proj, item, cx);
   else if (k === "a") {
     proj.typing = "draft";
@@ -126,7 +127,6 @@ export function boardKey(proj: Projects, b: Board, lay: Layout, k: string, cx: C
     if (url !== null && url !== undefined && url !== "") proj.app.openUrl(url, cx);
   } else if (k === "x" && item !== null) archive(proj, item, cx);
   else if (k === "i" && item?.content.kind === "draft") openConvert(proj, b, item);
-  else if (k === "." && item !== null) keyedCardMenu(proj, b, lay);
   else if (k === "-") toggleFold(proj, lay, a.col);
   else if (k === "z" && lay.lane !== null) toggleLane(proj, lay, item);
   else if (k === "w" && lay.columns[a.col] !== undefined) openLimit(proj, lay, a.col);

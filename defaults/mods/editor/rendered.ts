@@ -58,10 +58,18 @@ import { caretTo, editBetween } from "./md-text.ts";
 import { columnView, litHeight, measureBlock, CHAR, ROW } from "./rendered-column.ts";
 import { blockKey, clickUnit, enterBelow } from "./rendered-keys.ts";
 import { GAP } from "./rendered-units.ts";
+import { Array as Arr, Option, String as Str } from "effect";
+import { indexFrom } from "./strings.ts";
 
 type Pos = EditorPosition;
 
 const TIGHT = 3; // between units; between two list items
+
+/** A unit's padding by kind (a heading's and a fence's more), for its height before it's measured. */
+const UNIT_PAD: Readonly<Partial<Record<Unit["kind"], number>>> = { heading: 12, fence: 24 };
+
+/** UTF-8, for the unit keys' hash. */
+const UTF8 = new TextEncoder();
 
 const samePos = (a: Pos | null | undefined, b: Pos | null | undefined): boolean => Boolean(a && b) && a?.line === b?.line && a?.col === b?.col;
 
@@ -231,14 +239,14 @@ export class Rendered {
 
   /** The text's lines, \r dropped (cut once per text). */
   lines(): string[] {
-    this.ls ??= (this.text ?? "").split("\n").map((l) => l.replace(/\r$/, ""));
+    this.ls ??= Arr.map(Str.split((this.text ?? ""), "\n"), (l) => Str.replace(/\r$/, "")(l));
 
     return this.ls;
   }
 
   /** The text of lines [from, to]. */
   sliceOf(r: Range): string {
-    return this.lines().slice(r.from, r.to + 1).join("\n");
+    return Arr.join(this.lines().slice(r.from, r.to + 1), "\n");
   }
 
   /** A unit's own text (kept for it: a unit moved down keeps it). */
@@ -263,24 +271,24 @@ export class Rendered {
 
   /** The pictures of the image blocks, copied once each where they can be drawn (main.ts loadImageSrcs). */
   askImages(cx: Context | null | undefined): void {
-    const srcs = this.all.flatMap((u) => (u.kind === "image" ? u.images.map((im) => im.src) : []));
+    const srcs = Arr.flatMap(this.all, (u) => (u.kind === "image" ? Arr.map(u.images, (im) => im.src) : []));
 
-    if (srcs.length && cx) this.host.loadImages?.(srcs, cx);
+    if (srcs.length > 0 && (cx !== null && cx !== undefined)) this.host.loadImages?.(srcs, cx);
   }
 
   /** The units drawn (every one outside the lit lines), and the lit lines' kind as they are now. */
   split(): void {
     const { from, to } = this.range;
 
-    this.units = this.all.filter((u) => u.to < from || u.from > to);
+    this.units = Arr.filter(this.all, (u) => u.to < from || u.from > to);
     this.unit = this.kindOf(this.piece, from, to);
   }
 
   /** The kind of lines [from, to] holding `piece`: the one unit they make, else the first's; empty: a new block. */
   kindOf(piece: string, from: number, to: number): Unit {
-    if (!piece.trim()) return { kind: "blank", from, to };
+    if (Str.trim(piece) === "") return { kind: "blank", from, to };
 
-    const local = units(piece).filter((u) => from === 0 || u.kind !== "front");
+    const local = Arr.filter(units(piece), (u) => from === 0 || u.kind !== "front");
     const u: Unit = local[0] ?? { kind: "para", from, to };
 
     return { ...u, from, to };
@@ -301,7 +309,7 @@ export class Rendered {
   keepTop(moved: (line: number) => number): void {
     const t = this.topAt;
 
-    this.keep = t ? { line: moved(t.line), dy: t.dy } : null;
+    this.keep = t !== null ? { line: moved(t.line), dy: t.dy } : null;
   }
 
   /** The file's caret and selection: { anchor, head } (file coordinates). */
@@ -367,7 +375,7 @@ export class Rendered {
   mirror(): void {
     const { anchor, head } = this.fileSel();
     const off = this.range.from;
-    const n = this.piece.split("\n");
+    const n = Str.split(this.piece, "\n");
 
     const clamp = (p: Pos): Pos => {
       const line = Math.max(0, Math.min(n.length - 1, p.line - off));
@@ -413,16 +421,16 @@ export class Rendered {
     this.range = r.range;
 
     // A block made here and typed into is the note's now: leaving it keeps it.
-    if (v.trim()) this.madeSpan = null;
+    if (Str.trim(v) !== "") this.madeSpan = null;
 
     // The units after the lit lines move with them (their text, keys and heights kept);
     // those that were inside them are cut again once the caret leaves.
     const oldTo = r.range.to - delta;
 
-    this.all = this.all.flatMap((u): Unit[] => {
+    this.all = Arr.flatMap(this.all, (u): Unit[] => {
       if (!(u.to < from || u.from > oldTo)) return [];
 
-      if (!(delta && u.from > oldTo)) return [u];
+      if (delta === 0 || u.from <= oldTo) return [u];
 
       const movedUnit: Unit = { ...u, from: u.from + delta, to: u.to + delta };
       const kept = this.srcs.get(u);
@@ -434,12 +442,12 @@ export class Rendered {
     this.stale = true;
     this.setText(r.text);
 
-    if (e) {
+    if (e !== null) {
       // The file's change event comes back to pull: nothing to do there, the text is this already.
       this.pushing = true;
 
       try {
-        this.doc.editor.edit([{ start: { line: e.start.line + from, col: e.start.col }, end: { line: e.end.line + from, col: e.end.col }, text: crlf ? e.text.replace(/\n/g, "\r\n") : e.text }]);
+        this.doc.editor.edit([{ start: { line: e.start.line + from, col: e.start.col }, end: { line: e.end.line + from, col: e.end.col }, text: crlf ? Str.replace(/\n/g, "\r\n")(e.text) : e.text }]);
       } finally {
         this.pushing = false;
       }
@@ -498,14 +506,12 @@ export class Rendered {
       let at = 0;
 
       for (let i = 0; i < this.range.from && at >= 0; i++) {
-        const n = text.indexOf("\n", at);
-
-        at = n < 0 ? -1 : n + 1;
+        at = Option.match(indexFrom(text, "\n", at), { onNone: () => -1, onSome: (n) => n + 1 });
       }
 
       if (at < 0) return { ...splice(text, this.range, piece), crlf: /\r\n/.test(text) };
 
-      pre = { text, from: this.range.from, at, crlf: text.includes("\r\n") };
+      pre = { text, from: this.range.from, at, crlf: Str.includes("\r\n")(text) };
       this.pre = pre;
     }
 
@@ -513,23 +519,25 @@ export class Rendered {
     let end = at;
 
     for (let i = this.range.from; i <= this.range.to; i++) {
-      const n = text.indexOf("\n", end);
+      const found = indexFrom(text, "\n", end);
 
-      if (n < 0) {
+      if (Option.isNone(found)) {
         end = text.length;
         break;
       }
 
+      const n = found.value;
+
       end = i === this.range.to ? n : n + 1;
     }
 
-    const old = text.slice(at, end);
-    const raw = crlf ? piece.split("\n").join("\r\n") + (old.endsWith("\r") ? "\r" : "") : piece;
-    const next = text.slice(0, at) + raw + text.slice(end);
+    const old = Str.slice(at, end)(text);
+    const raw = crlf ? Arr.join(Str.split(piece, "\n"), "\r\n") + (Str.endsWith("\r")(old) ? "\r" : "") : piece;
+    const next = Str.slice(0, at)(text) + raw + Str.slice(end)(text);
 
     this.pre = { text: next, from: this.range.from, at, crlf };
 
-    return { text: next, range: { from: this.range.from, to: this.range.from + piece.split("\n").length - 1 }, crlf };
+    return { text: next, range: { from: this.range.from, to: this.range.from + Str.split(piece, "\n").length - 1 }, crlf };
   }
 
   /** The block's text made `piece` by editing only where it differs (its caret, scroll and undo stay). */
@@ -538,7 +546,7 @@ export class Rendered {
 
     this.piece = piece;
 
-    if (e) this.block.edit([e]);
+    if (e !== null) this.block.edit([e]);
   }
 
   /** The block's caret and selection, put into the file's editor (before vim, a command, a save):
@@ -548,7 +556,7 @@ export class Rendered {
     const c = this.block.cursor();
     const anchor = !samePos(s.start, s.end) ? (samePos(c, s.start) ? s.end : s.start) : c;
 
-    if (!force && this.placed && samePos(this.placed.head, c) && samePos(this.placed.anchor, anchor)) return;
+    if (!force && this.placed !== null && samePos(this.placed.head, c) && samePos(this.placed.anchor, anchor)) return;
 
     const off = this.range.from;
 
@@ -571,7 +579,7 @@ export class Rendered {
   /** Whether the lit block offers the kinds: an empty one made here (enter, a +), or an empty
    *  document; not a blank line vim's j passes over (the layout stays still there). */
   offersKinds(): boolean {
-    return this.unit.kind === "blank" && (this.made === this.range.from || !this.all.length);
+    return this.unit.kind === "blank" && (this.made === this.range.from || this.all.length === 0);
   }
 
   localSel(): Sel {
@@ -604,7 +612,7 @@ export class Rendered {
 
     if (h !== undefined) return h;
 
-    return (u.to - u.from + 1) * 22 + (u.kind === "heading" ? 12 : u.kind === "fence" ? 24 : 4);
+    return (u.to - u.from + 1) * 22 + (UNIT_PAD[u.kind] ?? 4);
   }
 
   hashOf(s: string): string {
@@ -634,9 +642,9 @@ export class Rendered {
 
       seen.set(base, n + 1);
 
-      const gap = !prev ? 0 : prev.kind === "item" && u.kind === "item" ? TIGHT : GAP;
+      const gap = prev === null ? 0 : prev.kind === "item" && u.kind === "item" ? TIGHT : GAP;
 
-      out.push({ u, lit: isLit, key: n ? `${base}-${n}` : base, gap });
+      out.push({ u, lit: isLit, key: n !== 0 ? `${base}-${n}` : base, gap });
       prev = u;
     };
 
@@ -677,13 +685,11 @@ export class Rendered {
 
   /** The reference definitions of the text, for a unit drawn alone (so [text][ref] resolves); once per text. */
   refsOf(): string {
-    this.refsText ??= this.all
-      .flatMap((u) => {
+    this.refsText ??= Arr.join(Arr.flatMap(this.all, (u) => {
         const r = u.kind === "ref" ? this.src(u) : null;
 
         return r === null || /^\s*\[\^/.test(r) ? [] : [r];
-      })
-      .join("\n");
+      }), "\n");
 
     return this.refsText;
   }
@@ -694,8 +700,8 @@ export class Rendered {
 function hash(s: string): string {
   let h = 0x811c9dc5;
 
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
+  for (const byte of UTF8.encode(s)) {
+    h ^= byte;
     h = Math.imul(h, 0x01000193);
   }
 

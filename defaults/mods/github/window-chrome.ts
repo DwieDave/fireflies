@@ -10,7 +10,7 @@ import { placeMenu } from "@fireflies/menu-place";
 import { Array as Arr, Schema, String as Str } from "effect";
 import type { Hint } from "./kit.ts";
 import type { PickRow } from "./host.ts";
-import { dither, chip, stop, pip, lit, ART, veil, unzoom, dithered, glyph } from "./kit.ts";
+import { dither, chip, stop, pip, lit, ART, veil, unzoom, dithered, glyph, hoverTone } from "./kit.ts";
 import { TITLE_BAR, menuBox, tag, titleBar, titleShown } from "@fireflies/look";
 import { keysView } from "@fireflies/keyhelp";
 import Prs from "./prs.ts";
@@ -179,7 +179,7 @@ export function pickerPanel(v: GitHub, t: Theme): Element {
   }
 
   const rows = Arr.map(p.rows, (r, i) => h_flex().id(`pick-${i}`).relative().h(rowHeight(r)).flex_none().px(10).gap(10).items_center().cursor_pointer()
-    .hover((s) => s.bg(`${edge(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .when(i === p.at, (el) => lit(t, el, true))
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => {

@@ -7,7 +7,7 @@ import type { CardPlace, ColorRun } from "./logic.ts";
 import type { Problem } from "./lsp-replies.ts";
 import { basename, cardMarkdown, cardPlace, colorRuns, syntaxColors } from "./logic.ts";
 import { h_flex, TextView, v_flex } from "gpui-base";
-import type { Context, Element } from "gpui-kit";
+import type { Color, Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import type { Theme } from "herdr";
 import { highlight, languageOf } from "herdr";
@@ -17,6 +17,28 @@ import { cardOverflows, cardShown, followLink, hoverLevel, waitWords } from "./c
 import { logStep } from "./lsp-client.ts";
 import { stripH } from "./pane-bar.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Effect, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
+
+/** How long the card stays once the pointer leaves it (it may be on its way back). */
+const LEAVE = "250 millis";
+
+/** The lines the find line takes, by its mode (replace adds its own). */
+const FIND_LINES = { find: 1, line: 1, replace: 2 } as const;
+
+/** A card link's color: the web's, a file's, else dim. */
+const linkColor = (t: Theme, kind: string): Color => {
+  if (kind === "web") return t.ansi4;
+
+  return kind === "file" ? t.ansi5 : t.dim;
+};
+
+/** Where a card's link goes, as its mark: the web, a file, elsewhere. */
+const linkMark = (kind: string): string => {
+  if (kind === "web") return "↗";
+
+  return kind === "file" ? "→" : "·";
+};
 
 export const CARD_W = 520;
 
@@ -25,17 +47,17 @@ export const CARD_W = 520;
 export function codeBlock(ed: EditorPane, t: Theme, part: Extract<CardPart, { code: string }>, lang: string, code: string): Element {
   let lines = part.lines;
 
-  if (!lines) {
+  if (lines === undefined) {
     const text = part.code;
-    const spans = lang ? highlight(text, lang) : [];
+    const spans = lang !== "" ? highlight(text, lang) : [];
     const colors = ed.colors ?? syntaxColors(t);
     const made: ColorRun[][] = [];
     let at = 0;
 
-    for (const line of text.split("\n")) {
+    for (const line of Str.split(text, "\n")) {
       const end = at + line.length;
       const start = at;
-      const mine = spans.flatMap(([s, e, n]): [number, number, string][] => (e > start && s < end ? [[Math.max(s, start) - start, Math.min(e, end) - start, n]] : []));
+      const mine = Arr.flatMap(spans, ([s, e, n]): [number, number, string][] => (e > start && s < end ? [[Math.max(s, start) - start, Math.min(e, end) - start, n]] : []));
 
       made.push(colorRuns(line, mine, colors));
       at = end + 1;
@@ -51,19 +73,17 @@ export function codeBlock(ed: EditorPane, t: Theme, part: Extract<CardPart, { co
     .font_family(code)
     .text_size(12)
     .children(
-      lines.slice(0, 200).map((runs, i) =>
+      Arr.map(lines.slice(0, 200), (runs, i) =>
         h_flex()
           .id(`card-code-${i}`)
           .flex_wrap()
           .children(
-            runs.map(([piece, color], j) =>
+            Arr.map(runs, ([piece, color], j) =>
               div()
                 .id(`card-run-${i}-${j}`)
                 .text_color(color ?? t.foreground)
-                .child(piece),
-            ),
-          ),
-      ),
+                .child(piece),),
+          ),),
     );
 }
 
@@ -94,10 +114,11 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
         .when(c.links.length > list.length, (el) => el.child(div().flex_none().child(`${list.length} of ${c.links.length}`))),
     )
     .children(
-      list.map((l, i) => {
+      Arr.map(list, (l, i) => {
         const to = linkTarget(l.url, ed.path);
         const on = c.link === i;
-        const color = to?.kind === "web" ? t.ansi4 : to?.kind === "file" ? t.ansi5 : t.dim;
+        const kind = to?.kind ?? "other";
+        const color = linkColor(t, kind);
 
         return h_flex()
           .id(`card-link-${i}`)
@@ -118,7 +139,7 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
               .flex_none()
               .w(12)
               .text_color(color)
-              .child(to?.kind === "web" ? "↗" : to?.kind === "file" ? "→" : "·"),
+              .child(linkMark(kind)),
           )
           .child(div().flex_1().min_w(0).truncate().child(l.label))
           .child(div().flex_none().max_w(200).truncate().text_color(t.dim).child(linkWhere(to)));
@@ -129,7 +150,9 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
 /** How far down the pane the text starts: the bar, and whatever lines sit
  *  between it and the text (a conflict, find / replace, vim's ex line). */
 export function textTop(ed: EditorPane): number {
-  return stripH(ed) + BAR + (ed.asking ? FIND : 0) + (ed.conflict ? FIND : 0) + (ed.mode === "replace" ? 2 * FIND : ed.mode ? FIND : 0) + (ed.vim.ex !== null ? FIND : 0);
+  const findLines = ed.mode === null ? 0 : FIND_LINES[ed.mode];
+
+  return stripH(ed) + BAR + (ed.asking !== null ? FIND : 0) + (ed.conflict ? FIND : 0) + findLines * FIND + (ed.vim.ex !== null ? FIND : 0);
 }
 
 /** The card's word in pane coordinates (unzoomed), from where the editor
@@ -137,7 +160,7 @@ export function textTop(ed: EditorPane): number {
 export function cardAnchor(ed: EditorPane, c: Card): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null {
   const b = ed.editor.bounds({ line: c.line, col: c.col });
 
-  if (!b?.view) return null;
+  if (b?.view === undefined) return null;
 
   const z = zoom();
   const x = (b.x - b.view.x) / z;
@@ -156,17 +179,17 @@ export function cardAnchor(ed: EditorPane, c: Card): { readonly x: number; reado
 export function cardView(ed: EditorPane, t: Theme, code: string): Element | null {
   const c = ed.card;
 
-  if (!c) return null;
+  if (c === null) return null;
 
   if (!cardShown(ed, c)) return null;
 
   const anchor = cardAnchor(ed, c);
 
-  if (!anchor) return null;
+  if (anchor === null) return null;
 
   if (c.keyboard && !c.drawn) {
     c.drawn = true;
-    logStep(ed, `card drawn ${Date.now() - c.opened}ms after it was asked${c.pending ? `, waiting: ${waitWords(ed)}` : ""}`);
+    logStep(ed, `card drawn ${nowMs() - c.opened}ms after it was asked${c.pending ? `, waiting: ${waitWords(ed)}` : ""}`);
   }
 
   // The pane's size comes in window pixels (zoomed); the card is placed in layout units.
@@ -181,8 +204,8 @@ export function cardView(ed: EditorPane, t: Theme, code: string): Element | null
 /** What the card holds: its problems, what it waits for or why there's nothing, and the
  *  server's answer (its parts: Markdown, code); scrolled by its own offset (keys, wheel). */
 function cardContent(ed: EditorPane, t: Theme, c: Card, code: string, lang: string): Element {
-const parts = c.parts.map((p, i) => {
-  if ("code" in p) return codeBlock(ed, t, p, p.lang ? (languageOf(p.lang) ?? lang) : lang, code);
+const parts = Arr.map(c.parts, (p, i) => {
+  if ("code" in p) return codeBlock(ed, t, p, (p.lang !== null && p.lang !== "") ? (languageOf(p.lang) ?? lang) : lang, code);
 
   p.md ??= cardMarkdown(p.text);
 
@@ -209,7 +232,7 @@ const parts = c.parts.map((p, i) => {
         cx.notify();
       }
     })
-    .children(c.problems.map((d, i) => problemRow(t, d, i, code)))
+    .children(Arr.map(c.problems, (d, i) => problemRow(t, d, i, code)))
     .when(c.pending && c.keyboard, (el) =>
       el.child(
         h_flex()
@@ -224,7 +247,7 @@ const parts = c.parts.map((p, i) => {
     )
     // No answer to give: what's the case, and what to do about it.
     .when(Boolean(note), (el) =>
-      note
+      note !== null
         ? el.child(
             v_flex()
               .id("card-note")
@@ -232,7 +255,7 @@ const parts = c.parts.map((p, i) => {
               .py(8)
               .gap(4)
               .child(div().text_color(t.foreground).child(note.text))
-              .when(Boolean(note.fix), (e2) => (note.fix ? e2.child(div().text_color(t.dim).child(note.fix)) : e2)),
+              .when(Boolean(note.fix), (e2) => ((note.fix !== null && note.fix !== "") ? e2.child(div().text_color(t.dim).child(note.fix)) : e2)),
           )
         : el,
     )
@@ -254,13 +277,12 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
           .child(div().px(12).pt(9).pb(4).text_size(11.5).text_color(t.foreground).font_family(code).child(d.message))
           .when(d.related.length > 0, (el) =>
             el.children(
-              d.related.slice(0, 4).map((r, j) =>
+              Arr.map(d.related.slice(0, 4), (r, j) =>
                 div()
                   .id(`card-rel-${i}-${j}`)
                   .px(12)
                   .text_color(t.dim)
-                  .child(`${r.path ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),
-              ),
+                  .child(`${r.path !== null && r.path !== "" ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),),
             ),
           )
           .child(
@@ -278,7 +300,7 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
 
 /** The card's box, placed at `place`: its content scrolled inside, its foot; the pointer leaving a pointer's card closes it. */
 function cardBox(ed: EditorPane, t: Theme, c: Card, place: CardPlace, content: Element, foot: Element): Element {
-  const waiting = c.pending && !c.problems.length;
+  const waiting = c.pending && c.problems.length === 0;
 
   return v_flex()
     .id("editor-card")
@@ -291,16 +313,13 @@ function cardBox(ed: EditorPane, t: Theme, c: Card, place: CardPlace, content: E
     .border_color(waiting ? t.muted : edge(t))
     .shadow_lg()
     .overflow_hidden()
-    .on_hover((h, cx) => {
+    .on_hover((h) => {
       ed.overCard = h;
 
       if (!h && !c.keyboard) {
-        cx.timer.after(250, (cx) => {
-          if (!ed.overCard && ed.card === c) {
-            ed.card = null;
-            cx.notify();
-          }
-        });
+        ed.fx?.run(Effect.andThen(Effect.sleep(LEAVE), Effect.sync(() => {
+          if (!ed.overCard && ed.card === c) ed.card = null;
+        })), { key: "card-leave" });
       }
     })
     .on_mouse_down("left", stop)

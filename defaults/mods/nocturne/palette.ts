@@ -28,6 +28,7 @@ import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow } from "./draw.ts";
 import { act } from "./fx.ts";
+import { PLAIN, boxed, dithered, frameBox, kbd, lit, rule } from "@fireflies/look";
 
 // Fixed heights, so the list keeps one height while you move.
 const SHOWN = 12;
@@ -278,8 +279,7 @@ export default class Palette {
   /** A key as a small square cap, one per stroke. */
   keycap(t: Theme, k: string, on: boolean): Element {
     return h_flex().flex_none().gap(3).children(Arr.map(Str.split(k, " "), (stroke, i) =>
-      div().id(`kc-${i}`).h(18).px(5).flex().items_center().text_size(10)
-        .border(1).border_color(on ? t.accent : edge(t)).text_color(on ? t.accent : t.dim).child(stroke)));
+      boxed(t, div().id(`kc-${i}`).h(18).px(5).flex().items_center().text_size(10), on ? t.accent : null).text_color(on ? t.accent : t.dim).child(stroke)));
   }
 
   /** A group's head: its mark, the eyebrow, a dithered hairline, how many it holds. */
@@ -287,7 +287,7 @@ export default class Palette {
     return h_flex().px(16).pb(6).gap(8).items_end()
       .child(svg(chrome(ICONS.get(name) ?? "square")).size(11).flex_none().text_color(t.muted))
       .child(div().flex_none().child(eyebrow(t, name)))
-      .child(div().flex_1().h(1).mb(5).relative().opacity(0.6).child(dither(t.muted, 1)))
+      .child(dithered() ? div().flex_1().h(1).mb(5).relative().opacity(0.6).child(dither(t.muted, 1)) : div().flex_1().h(1).mb(5).bg(t.border))
       .child(div().flex_none().text_size(10).text_color(t.dim).child(String(count)));
   }
 
@@ -392,31 +392,33 @@ export default class Palette {
           }
         })
         .on_click(() => this.go(r.e))
-        .when(on, (el) => el
-          .child(dither(edge(t), 1))
-          .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+        .when(on, (el) => lit(t, el, true))
         .child(svg(chrome(icon)).size(13).flex_none().relative().text_color(on ? t.accent : t.muted))
         .child(div().relative().flex_1().min_w(0).child(this.title(t, r.e.title, r.hits, on)))
         .when(Boolean(this.query), (el) => el.child(div().relative().flex_none().text_size(10).text_color(t.dim).child(Str.toLowerCase(r.e.group))))
         .when(Boolean(k), (el) => (k != null && k !== "" ? el.child(div().relative().child(this.keycap(t, k, on))) : el)));
     });
 
-    const hint = (key: string, what: string) => h_flex().flex_none().gap(4).child(div().text_color(t.accent).child(key)).child(div().text_color(t.dim).child(what));
+    const hint = (key: string, what: string) => h_flex().flex_none().gap(4).child(dithered() ? div().text_color(t.accent).child(key) : kbd(t, key)).child(div().text_color(t.dim).child(what));
     const handle = this.handle;
     const input = this.input;
-    const rule: Color = edge(t);
+    const frameTone: Color = edge(t);
 
-    return v_flex().id("nocturne-palette").when(Boolean(handle), (el) => (handle != null ? el.track_focus(handle) : el)).w_full().min_h(0)
-      .bg(t.background).border(1).border_color(rule)
+    const box = v_flex().id("nocturne-palette").when(Boolean(handle), (el) => (handle != null ? el.track_focus(handle) : el)).w_full().min_h(0);
+
+    // Nocturne's square frame on the background, or upstream's rounded popover.
+    return (dithered() ? box.bg(t.background).border(1).border_color(frameTone) : frameBox(t, box))
       .on_key_down((e, cx) => this.key(e, cx, rows.length))
       // The search line on the horizon: the prompt sits on a dithered block, like a cursor.
       .child(h_flex().relative().h(48).flex_none().px(16).gap(12).items_center()
-        .child(div().relative().size(20).flex_none().flex().items_center().justify_center()
-          .child(dither(t.accent, 1).opacity(0.35))
-          .child(div().relative().text_size(13).text_color(t.foreground).child(">")))
+        .child(dithered()
+          ? div().relative().size(20).flex_none().flex().items_center().justify_center()
+            .child(dither(t.accent, 1).opacity(0.35))
+            .child(div().relative().text_size(13).text_color(t.foreground).child(">"))
+          : svg(`${PLAIN}/search.svg`).size(15).flex_none().text_color(t.dim))
         .when(Boolean(input), (el) => (input != null ? el.child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)) : el))
         .child(div().flex_none().text_size(10).text_color(t.dim).child(this.query !== "" ? `${rows.length} found` : `${rows.length} commands`))
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1))))
+        .child(rule(t, "bottom")))
       .child(rows.length !== 0
         ? div().id("palette-rows").relative().pt(4)
           .when(fixed, (el) => el.h(LIST_H + 4).overflow_hidden())
@@ -435,7 +437,7 @@ export default class Palette {
           .child(div().text_color(t.muted).child(`Nothing matches "${this.query}".`))
           .child(div().text_color(t.dim).child(this.elsewhere(bound, mac, order))))
       .child(h_flex().relative().h(26).mt(4).flex_none().px(16).gap(14).items_center().text_size(10)
-        .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
+        .child(rule(t, "top"))
         .child(hint("↑↓ ctrl-n/p", "move")).child(hint("enter", "run")).child(hint("esc", "close"))
         .child(div().flex_1())
         .child(div().text_color(t.dim).child("type to filter")));

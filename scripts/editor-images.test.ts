@@ -7,6 +7,8 @@
 // the block back (the file stays), the Markdown round-trips. A fake clipboard
 // (exec of osascript faked), a real PNG fixture and real files in a temp
 // folder. mock.module is process-wide: this file runs alone.
+import { Effect } from "effect";
+import { Exec, ExecError } from "@fireflies/kit";
 import { test, expect, mock, beforeEach } from "bun:test";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, rmSync, readdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -248,7 +250,7 @@ const pngBytes = readFileSync(FIXTURE);
 // ---- the pieces
 
 test("where a pasted picture goes: assets/ beside a document, <note>-assets/ beside a scratchpad note", () => {
-  const now = new Date(2026, 10, 13, 2, 30, 5);
+  const now = new Date(2026, 10, 13, 2, 30, 5).getTime();
   expect(images.assetPlace("/code/app/docs/plan.md", { now })).toEqual({ dir: "/code/app/docs/assets", path: "/code/app/docs/assets/plan-20261113-023005.png", rel: "assets/plan-20261113-023005.png" });
   const note = "/Users/dev/.config/herdr-app/scratchpad/app-0a1b2c3d.md";
   expect(images.assetPlace(note, { scratch: true, now, ext: "jpg" })).toEqual({
@@ -286,17 +288,21 @@ test("an image line is a unit of its own; the text round-trips byte for byte", (
   for (const x of u) expect(live.splice(text, x, live.slice(text, x)).text).toBe(text);
 });
 
-test("the clipboard per system: macOS osascript, Linux wl-paste / xclip, Windows PowerShell", async () => {
+test("the clipboard per system: macOS osascript, Linux wl-paste / xclip, Windows PowerShell", () => {
   expect(images.clipboardCommand("macos", "/t/a.png")[0]).toBe("osascript");
   expect(images.clipboardCommand("linux", "/t/a.png")).toEqual(["sh", ["-c", expect.stringContaining("wl-paste"), "clipboard-image", "/t/a.png"]]);
   expect(images.clipboardCommand("windows", "/t/a.png")[0]).toBe("powershell");
-  const ex = (out: string, code = 0) => async () => ({ code, stdout: out, stderr: "" });
-  expect(await images.readClipboardImage(ex("png\n"), "macos", "/t/a.png")).toEqual({ kind: "png", path: "/t/a.png" });
-  expect(await images.readClipboardImage(ex("file:/u/Desktop/moth.png\n"), "macos", "/t/a.png")).toEqual({ kind: "file", path: "/u/Desktop/moth.png" });
-  // A copied file that isn't a picture, no picture, a failing tool: not an image paste.
-  expect(await images.readClipboardImage(ex("file:/u/notes.txt"), "macos", "/t/a.png")).toBeNull();
-  expect(await images.readClipboardImage(ex("none"), "macos", "/t/a.png")).toBeNull();
-  expect(await images.readClipboardImage(ex("", 1), "linux", "/t/a.png")).toBeNull();
+  // The system's tool answers `out` with exit `code` (or can't run at all).
+  const read = (out: string | null, code = 0, platform: "macos" | "linux" | "windows" = "macos") => Effect.runSync(Effect.provideService(images.readClipboardImage(platform, "/t/a.png"), Exec, Exec.of({
+    run: (command) => (out === null ? Effect.fail(ExecError.make({ command, message: "not found" })) : Effect.succeed({ code, stdout: out, stderr: "" })),
+  })));
+  expect(read("png\n")).toEqual({ kind: "png", path: "/t/a.png" });
+  expect(read("file:/u/Desktop/moth.png\n")).toEqual({ kind: "file", path: "/u/Desktop/moth.png" });
+  // A copied file that isn't a picture, no picture, a failing tool, no tool: not an image paste.
+  expect(read("file:/u/notes.txt")).toBeNull();
+  expect(read("none")).toBeNull();
+  expect(read("", 1, "linux")).toBeNull();
+  expect(read(null)).toBeNull();
   expect(images.maybeCopiedImage("moth.png")).toBe(true);
   expect(images.maybeCopiedImage("see moth.png\nnext")).toBe(false);
 });

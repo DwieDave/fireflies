@@ -5,6 +5,8 @@
 import type { FindKind, Pos, Vim } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank, isWord } from "./vim-buffer.ts";
+import { Array as Arr, Match, Option, String as Str } from "effect";
+import { indexFrom, lastIndexAt } from "./strings.ts";
 
 // ---- motions: (buf, from, count, vim, arg) -> { to, inclusive?, linewise?, exclusive? } | null
 
@@ -29,11 +31,11 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
     let n: Pos | null = q;
 
     // Skip the rest of this word, then blanks and newlines (an empty line stops).
-    if (start > 0) while ((n = b.next(q)) && cls(b.at(n), big) === start && b.at(n) !== "\n") q = n;
+    if (start > 0) while ((n = b.next(q)) !== null && cls(b.at(n), big) === start && b.at(n) !== "\n") q = n;
 
     n = b.next(q);
 
-    if (!n) return { line: q.line, col: b.len(q.line) };
+    if (n === null) return { line: q.line, col: b.len(q.line) };
 
     q = n;
 
@@ -43,7 +45,7 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
       if (c === "\n") {
         const nn = b.next(q);
 
-        if (!nn) break;
+        if (nn === null) break;
 
         q = nn;
 
@@ -56,7 +58,7 @@ function wordForward(b: Buffer, p: Pos, big: boolean, count: number): Pos {
 
       const nn = b.next(q);
 
-      if (!nn) break;
+      if (nn === null) break;
 
       q = nn;
     }
@@ -71,15 +73,15 @@ export function wordEnd(b: Buffer, p: Pos, big: boolean, count: number): Pos {
   for (let i = 0; i < count; i++) {
     let n = b.next(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.next(q))) q = n;
+    while (cls(b.at(q), big) <= 0 && (n = b.next(q)) !== null) q = n;
 
     const c = cls(b.at(q), big);
 
-    while ((n = b.next(q)) && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
+    while ((n = b.next(q)) !== null && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
   }
 
   return q;
@@ -91,11 +93,11 @@ function wordBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
   for (let i = 0; i < count; i++) {
     let n = b.prev(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.prev(q))) {
+    while (cls(b.at(q), big) <= 0 && (n = b.prev(q)) !== null) {
       if (b.len(q.line) === 0 && q.col === 0 && cmp(q, p) < 0) break;
 
       q = n;
@@ -103,7 +105,7 @@ function wordBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
 
     const c = cls(b.at(q), big);
 
-    while ((n = b.prev(q)) && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
+    while ((n = b.prev(q)) !== null && cls(b.at(n), big) === c && b.at(n) !== "\n") q = n;
   }
 
   return q;
@@ -116,15 +118,15 @@ function wordEndBack(b: Buffer, p: Pos, big: boolean, count: number): Pos {
     const c0 = cls(b.at(q), big);
     let n: Pos | null;
 
-    while ((n = b.prev(q)) && cls(b.at(n), big) === c0 && c0 > 0) q = n;
+    while ((n = b.prev(q)) !== null && cls(b.at(n), big) === c0 && c0 > 0) q = n;
 
     n = b.prev(q);
 
-    if (!n) return q;
+    if (n === null) return q;
 
     q = n;
 
-    while (cls(b.at(q), big) <= 0 && (n = b.prev(q))) q = n;
+    while (cls(b.at(q), big) <= 0 && (n = b.prev(q)) !== null) q = n;
   }
 
   return q;
@@ -151,11 +153,11 @@ function matchPair(b: Buffer, p: Pos): Pos | null {
 
   if (other === undefined) return null;
 
-  const open = "([{".includes(c);
+  const open = Str.includes(c)("([{");
   let depth = 0;
   let n: Pos | null = q;
 
-  while (n) {
+  while (n !== null) {
     const ch = b.at(n);
 
     if (ch === c) depth++;
@@ -178,7 +180,7 @@ function paragraph(b: Buffer, p: Pos, dir: number, count: number): Pos {
     l = Math.max(0, Math.min(b.last, l + dir));
   }
 
-  return { line: l, col: dir > 0 && l === b.last && b.len(l) ? b.len(l) - 1 : 0 };
+  return { line: l, col: dir > 0 && l === b.last && b.len(l) !== 0 ? b.len(l) - 1 : 0 };
 }
 
 function findChar(b: Buffer, p: Pos, kind: FindKind, ch: string, count: number): Pos | null {
@@ -188,17 +190,17 @@ function findChar(b: Buffer, p: Pos, kind: FindKind, ch: string, count: number):
   for (let i = 0; i < count; i++) {
     if (kind === "f" || kind === "t") {
       const from = col + (kind === "t" && i === 0 ? 2 : 1);
-      const at = line.indexOf(ch, kind === "t" && i > 0 ? col + 2 : from - (kind === "t" ? 1 : 0));
+      const at = indexFrom(line, ch, kind === "t" && i > 0 ? col + 2 : from - (kind === "t" ? 1 : 0));
 
-      if (at < 0) return null;
+      if (Option.isNone(at)) return null;
 
-      col = at;
+      col = at.value;
     } else {
-      const at = line.lastIndexOf(ch, col - (kind === "T" && i === 0 ? 2 : 1));
+      const at = lastIndexAt(line, ch, col - (kind === "T" && i === 0 ? 2 : 1));
 
-      if (at < 0) return null;
+      if (Option.isNone(at)) return null;
 
-      col = at;
+      col = at.value;
     }
   }
 
@@ -228,17 +230,17 @@ export function pattern(p: string): RegExp {
   let flags = "g";
   let src = p;
 
-  if (src.includes("\\c")) {
+  if (Str.includes("\\c")(src)) {
     flags += "i";
-    src = src.replace(/\\c/g, "");
+    src = Str.replace(/\\c/g, "")(src);
   } else if (!/[A-Z]/.test(src)) flags += "i";
 
-  src = src.replace(/\\[<>]/g, "\\b");
+  src = Str.replace(/\\[<>]/g, "\\b")(src);
 
   try {
     return new RegExp(src, flags);
   } catch {
-    return new RegExp(src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+    return new RegExp(Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(src), flags);
   }
 }
 
@@ -262,7 +264,11 @@ export function searchFrom(b: Buffer, p: Pos, pat: string, back: boolean, count:
 
   let at = b.offset(p);
 
-  for (let i = 0; i < count; i++) at = back ? ([...hits].reverse().find((h) => h < at) ?? last) : (hits.find((h) => h > at) ?? first);
+  for (let i = 0; i < count; i++) {
+    const from = at;
+
+    at = back ? Option.getOrElse(Arr.findLast(hits, (h) => h < from), () => last) : Option.getOrElse(Arr.findFirst(hits, (h) => h > from), () => first);
+  }
 
   return b.pos(at);
 }
@@ -282,7 +288,7 @@ function wordUnder(b: Buffer, p: Pos): string {
 
   while (e < line.length && isWord(line[e])) e++;
 
-  return line.slice(s, e);
+  return Str.slice(s, e)(line);
 }
 
 export function motion(b: Buffer, vim: Vim, key: string, count: number, arg: string | undefined, hasCount: boolean): Motion | null {
@@ -396,7 +402,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case ",": {
       const f = vim.lastFind;
 
-      if (!f) return null;
+      if (f === null) return null;
 
       const kind = key === ";" ? f.kind : flipped(f.kind);
       const q = findChar(b, p, kind, f.ch, count);
@@ -408,7 +414,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "N": {
       const s = vim.search;
 
-      if (!s) return null;
+      if (s === null) return null;
 
       const q = searchFrom(b, p, s.pattern, key === "N" ? !s.back : s.back, count);
 
@@ -419,9 +425,9 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "#": {
       const w = wordUnder(b, p);
 
-      if (!w) return null;
+      if (w === "") return null;
 
-      const search = { pattern: `\\<${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\>`, back: key === "#" };
+      const search = { pattern: `\\<${Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(w)}\\>`, back: key === "#" };
 
       vim.search = search;
 
@@ -434,7 +440,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
     case "'": {
       const m = vim.marks.get(arg ?? "");
 
-      if (!m) return null;
+      if (m === undefined) return null;
 
       return key === "'" ? { to: b.firstNonBlank(Math.min(b.last, m.line)), linewise: true, jump: true } : { to: b.clamp(m), exclusive: true, jump: true };
     }
@@ -453,7 +459,12 @@ function screenMotion(b: Buffer, vim: Vim, key: string, count: number, hasCount:
     case "L": {
       const top = Math.max(0, Math.min(b.last, vim.top ?? 0));
       const bottom = Math.max(top, Math.min(b.last, top + (vim.rows ?? 2 * page) - 1));
-      const line = key === "H" ? Math.min(bottom, top + count - 1) : key === "L" ? Math.max(top, bottom - count + 1) : Math.floor((top + bottom) / 2);
+
+      const line = Match.value(key).pipe(
+        Match.when("H", () => Math.min(bottom, top + count - 1)),
+        Match.when("L", () => Math.max(top, bottom - count + 1)),
+        Match.orElse(() => Math.floor((top + bottom) / 2)),
+      );
 
       return { to: b.firstNonBlank(line), linewise: true, jump: true };
     }

@@ -60,7 +60,8 @@ export function nocturneHerdr(host: Host): Record<string, (...a: any[]) => unkno
     home: () => "/home/a", appHome: () => "/home/a/.config/fireflies/app", keys: () => [], commands: () => [],
     run: (name: string, args: unknown) => { host.commands.push([name, args]); return null; },
     openOverlay: (spec: unknown) => { host.opened.push(spec); return `o${host.opened.length}`; }, closeOverlay: () => {},
-    setAgentOrder: () => {}, notify: () => {}, presentUpdateNotes: () => {}, updates: () => null,
+    setAgentOrder: () => {}, notify: () => {}, presentUpdateNotes: () => {},
+    updates: () => ({ app: { version: "1.0.0", ready: null }, core: { version: "0.1.5", ready: null, managed: null, error: null, updating: false }, checks: true, notes: [] }),
     nextCommand: () => pending(), exec: () => pending(), hc: () => pending(), knownAgents: () => pending(), pickFolder: () => pending(),
     readTextFile: () => pending(), writeTextFile: () => pending(), watchFolder: () => pending(),
   };

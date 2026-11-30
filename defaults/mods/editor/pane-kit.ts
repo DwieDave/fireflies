@@ -3,13 +3,12 @@
 
 import type { CardLink } from "./cardlinks.ts";
 import type { EditorView } from "@fireflies/editor-route";
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isNumber, isString, nullable, object, sharedMapKey } from "./guard.ts";
 import type { ColorRun, LanguageOptions, ServerNote, ServerState } from "./logic.ts";
 import type { HoverPart, Problem, SeverityColors, Work } from "./lsp-replies.ts";
 import type { MarkdownDoc } from "@fireflies/markdown";
 import type { Rendered } from "./rendered.ts";
-import type { Autosave, AutosaveState } from "@fireflies/scratch";
+import type { AutosaveFx, AutosaveState } from "@fireflies/scratch";
+import type { FileError, Files, StaleFile } from "@fireflies/kit";
 import type { Handover, TabKind } from "./tabs.ts";
 import type { EditorFindState, EditorState as EditorStateT } from "gpui-base";
 import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
@@ -17,13 +16,22 @@ import { Background, PathBuilder } from "gpui-kit";
 import type { PaneInfo, Theme } from "herdr";
 import { settings, window as appWindow } from "herdr";
 import { flat } from "@fireflies/layout-look";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { mapOf, sharedKey } from "@fireflies/kit";
+import { PATHS } from "@fireflies/editor-route";
 
 export const MOD = "editor";
+
+/** A scratchpad's save as it's typed (its write over what was read, on the kit's Files). */
+export type Saver = AutosaveFx<FileError | StaleFile, Files>;
 
 // Each editor's file name by slot, for its pane header (nocturne/header.ts).
 export const TITLES = "editor.titles";
 
-export const TITLES_KEY = sharedMapKey(TITLES, isString);
+export const TITLES_KEY = sharedKey(TITLES, mapOf(Schema.String));
+
+/** Every editor's files by slot (shared `editor.paths`, @fireflies/editor-route's): a list, or (written before tabs) one path; read entry by entry. */
+export const PATHS_MAP_KEY = sharedKey(PATHS, mapOf(Schema.Union([Schema.Array(Schema.String), Schema.String])));
 
 export const BAR = 30;
 
@@ -46,7 +54,7 @@ export const zoom = (): number => Number(settings().zoom) || 1;
 export function dither(color: Color, cell = 1): Element {
   const plain = flat(color, cell);
 
-  if (plain) return plain;
+  if (plain !== null) return plain;
 
   const dpr = appWindow().platform === "macos" ? 2 : 1;
 
@@ -58,17 +66,28 @@ export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propaga
 /** The editor's selection (and, drawn from it, search matches): the accent
  *  at 40%, see-through so the syntax colors read on it. */
 export function selectionColor(t: Pick<Theme, "accent">): string {
-  return t.accent.slice(0, 7) + "66";
+  return Str.slice(0, 7)(t.accent) + "66";
 }
 
 /** The props an editor pane is opened with: its file (and place), its machine, its
  *  slot, opened to be looked at, popped out of another editor. */
-export const isPaneProps = object({}, { path: isString, line: isNumber, col: isNumber, on: nullable(isString), slot: isString, look: isBoolean, popped: isBoolean });
+export const PanePropsSchema = Schema.Struct({
+  path: Schema.optionalKey(Schema.String),
+  line: Schema.optionalKey(Schema.Finite),
+  col: Schema.optionalKey(Schema.Finite),
+  on: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  slot: Schema.optionalKey(Schema.String),
+  look: Schema.optionalKey(Schema.Boolean),
+  popped: Schema.optionalKey(Schema.Boolean),
+});
 
 /** A pane's props as an editor's (none when they aren't). */
-export type PaneProps = Guarded<typeof isPaneProps>;
+export type PaneProps = typeof PanePropsSchema.Type;
 
-export const paneProps = (pane: PaneInfo): PaneProps => (isPaneProps(pane.props) ? pane.props : {});
+/** Props as an editor's (none when they're of another shape). */
+export const readPaneProps = Schema.decodeUnknownOption(PanePropsSchema);
+
+export const paneProps = (pane: PaneInfo): PaneProps => Option.getOrElse(readPaneProps(pane.props), () => ({}));
 
 /** A command's pane and machine arguments, each only where there is one. */
 // A type (not an interface): it goes to herdr's run(), which takes an object of arguments.
@@ -77,7 +96,7 @@ export type WhereArgs = { pane?: string; on?: string };
 export function whereArgs(pane: string | null | undefined, on: string | null): WhereArgs {
   const out: WhereArgs = {};
 
-  if (pane) out.pane = pane;
+  if (pane !== null && pane !== undefined && pane !== "") out.pane = pane;
 
   if (on !== null) out.on = on;
 
@@ -144,7 +163,6 @@ export interface Doc {
   previewStale: boolean;
   flushDue: boolean;
   lastWork: number;
-  watchGen: number;
   watched: boolean;
   /** Drawn by the preview's viewer (tabs.ts tabKind): "look" files always, "either" ones until shown as text. */
   kind: TabKind;
@@ -153,7 +171,7 @@ export interface Doc {
   editor: EditorStateT;
   rendered: Rendered | null;
   scratch: boolean;
-  autosave: Autosave | null;
+  autosave: Saver | null;
   saveState: AutosaveState;
   /** The text an autosave is writing now. */
   writing: string | null;
@@ -206,14 +224,12 @@ export interface ViewerPropsNow {
   readonly reload: number;
 }
 
-export const isLspPos = object({ line: isNumber, character: isNumber });
-
 /** A caught error's words. */
 export const errorText = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
 
 /** `el` tracking `handle` (made in init; a pane put together without init has none). */
 export function focusOn(el: Element, handle: FocusHandle | null): Element {
-  return handle ? el.track_focus(handle) : el;
+  return handle !== null ? el.track_focus(handle) : el;
 }
 
 /** The herdr session a tab's server answers on (null: not running). */
@@ -229,7 +245,7 @@ export interface LspExtra {
 }
 
 /** A problem's code and source, as the drawer and the card show them. */
-export const codeAndSource = (p: Problem): string => [p.code, p.source].filter((x) => x !== null && x !== "").join(" · ");
+export const codeAndSource = (p: Problem): string => Arr.join(Arr.filter([p.code, p.source], (x): x is string => x !== null && x !== ""), " · ");
 
 /** The colors of the severities (the drawer, the card). */
 export const severityColors = (t: Theme): SeverityColors => ({ error: t.ansi1, warning: t.ansi3, info: t.ansi4, hint: t.dim });

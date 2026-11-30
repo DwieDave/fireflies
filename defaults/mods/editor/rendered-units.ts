@@ -14,6 +14,8 @@ import { markdown, CALLOUTS, imagesAsLinks, fenced } from "@fireflies/markdown";
 import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addAfter } from "./rendered-keys.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 export const GAP = 10;
 export const ADD_H = 30; // the "add a block" line under the last unit
@@ -33,7 +35,7 @@ type Md = (key: string, text: string) => Element;
 /** An empty block's kinds: a click runs one; cmd-. (vim: space .) and its letter do too. */
 export function kindsView(v: Rendered, o: ViewOptions): Element {
   const { t } = o;
-  const lead = v.host.vim?.() ? "space ." : "cmd-.";
+  const lead = v.host.vim?.() === true ? "space ." : "cmd-.";
 
   return h_flex()
     .id("rendered-kinds")
@@ -44,7 +46,7 @@ export function kindsView(v: Rendered, o: ViewOptions): Element {
     .text_size(11)
     .child(div().flex_none().pr(4).text_color(t.dim).child("make it"))
     .children(
-      KINDS.map(([name, word, letter]) =>
+      Arr.map(KINDS, ([name, word, letter]) =>
         h_flex()
           .id(`rendered-kind-${name}`)
           .relative()
@@ -65,8 +67,7 @@ export function kindsView(v: Rendered, o: ViewOptions): Element {
             v.host.mdRun?.(name, cx);
           })
           .child(div().relative().child(word))
-          .child(div().relative().text_size(10).text_color(t.dim).child(letter)),
-      ),
+          .child(div().relative().text_size(10).text_color(t.dim).child(letter)),),
     )
     .child(div().flex_1())
     .child(div().flex_none().text_color(t.dim).child(`${lead} more`));
@@ -122,14 +123,14 @@ function imagesView(v: Rendered, u: Extract<Unit, { kind: "image" }>, id: string
   return v_flex()
     .gap(8)
     .children(
-      u.images.map((im, j) => {
+      Arr.map(u.images, (im, j) => {
         const got = v.host.image?.(im.src) ?? { abs: null, name: null };
 
-        if (got.name) {
+        if (got.name !== null && got.name !== undefined && got.name !== "") {
           return div().id(`${id}-img-${j}`).flex().child(image(got.name).id(`${id}-pic-${j}`).max_w_full().max_h(IMAGE_H));
         }
 
-        if (!got.abs) return md(`${id}-web-${j}`, `![${im.alt}](${im.src})`);
+        if ((got.abs === null || got.abs === "")) return md(`${id}-web-${j}`, `![${im.alt}](${im.src})`);
 
         const missing = got.name === null;
         const color = missing ? t.ansi1 : t.dim;
@@ -197,7 +198,7 @@ export function unitView(v: Rendered, r: Row, o: ViewOptions): Element {
       const at = e.local_position;
       const b = e.bounds;
 
-      v.press = at && b ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
+      v.press = at !== undefined && b !== undefined ? { key: r.key, x: o.unzoom(at.x), y: o.unzoom(at.y), w: o.unzoom(b.width) } : null;
     })
     .on_click((_e, cx) => v.clickUnit(u, cx, false))
     .child(body);
@@ -255,7 +256,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
 
   if (u.kind === "item") return itemBody(v, u, itemParts(src, local), id, o, md);
 
-  if (u.kind === "quote" && u.callout) return calloutBody(v, u.callout, quoteBody(src, local), id, o, md);
+  if (u.kind === "quote" && (u.callout !== undefined && u.callout !== "")) return calloutBody(v, u.callout, quoteBody(src, local), id, o, md);
 
   if (u.kind === "image") return imagesView(v, u, id, o, md);
 
@@ -266,7 +267,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
   if (u.kind === "front") {
     return md(
       `${id}-md`,
-      fenced(src.split("\n").slice(1, -1).join("\n")).replace(/^`+/, (m) => m + "yaml"),
+      replaceWith(/^`+/, (m) => m[0] + "yaml")(fenced(Arr.join(Str.split(src, "\n").slice(1, -1), "\n"))),
     );
   }
 
@@ -318,11 +319,11 @@ function itemBody(v: Rendered, u: Extract<Unit, { kind: "item" }>, p: ItemParts,
 function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o: ViewOptions, md: Md): Element {
   const { t } = o;
   const size = 13;
-  const lines = quoted.split("\n");
+  const lines = Str.split(quoted, "\n");
   const head = /^\[![A-Za-z-]+\][+-]?\s*(.*)$/.exec(lines[0] ?? "");
   const [ck, name] = CALLOUTS.get(callout) ?? ["ansi4", callout];
   const color = t[ck];
-  const rest = lines.slice(1).join("\n");
+  const rest = Arr.join(lines.slice(1), "\n");
 
   return v_flex()
     .relative()
@@ -345,12 +346,12 @@ function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o
             .child(head?.[1] || name),
         ),
     )
-    .when(Boolean(rest.trim()), (el) => el.child(div().relative().child(md(`${id}-md`, withRefs(v, rest)))));
+    .when(Boolean(Str.trim(rest)), (el) => el.child(div().relative().child(md(`${id}-md`, withRefs(v, rest)))));
 }
 
 /** A unit's text with the reference definitions under it (so [text][ref] resolves). */
 function withRefs(v: Rendered, text: string): string {
   const rf = v.refsOf();
 
-  return rf ? `${text}\n\n${rf}` : text;
+  return rf !== "" ? `${text}\n\n${rf}` : text;
 }

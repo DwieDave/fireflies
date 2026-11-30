@@ -4,38 +4,52 @@
 
 import type EditorPane from "./main.ts";
 import { fileChanges, follow as followFiles } from "@fireflies/markdown/follow";
-import { readSharedMap, writeSharedMap } from "./guard.ts";
 import { basename, dirname, languageId, languageSettings, tilde, uri } from "./logic.ts";
 import { noteName } from "@fireflies/scratch";
 import { tabKind } from "./tabs.ts";
 import type { Context } from "gpui-kit";
-import { appHome, exec, home, languageOf, lspNotify, lspRelease, props, readTextFile, setShared, settings, shared, watchFolder, writeTextFile } from "herdr";
+import { appHome, home, languageOf, props, setShared, settings, shared } from "herdr";
 import type { Doc, Go } from "./pane-kit.ts";
-import { errorText, isPaneProps, serverId, TITLES_KEY } from "./pane-kit.ts";
-import { closeCard, later } from "./card.ts";
+import { readPaneProps, serverId, TITLES_KEY } from "./pane-kit.ts";
+import { closeCard } from "./card.ts";
 import { syncViewer } from "./drawn-tabs.ts";
-import { didChange } from "./lsp-client.ts";
+import { didChange, docKey, lspNotify, lspRelease } from "./lsp-client.ts";
 import { focusText } from "./md-pane.ts";
 import { focusedHere, keepTabs, noteUnsaved, publish, select } from "./pane-tabs.ts";
 import { refreshPreview } from "./preview-pane.ts";
 import type { Pos } from "./keep-place.ts";
 import { lineAfter, placeAfter, topAfter } from "./keep-place.ts";
+import { Array as Arr, Clock, Effect, Option, Predicate, Random, Result, Schema, Stream, String as Str } from "effect";
+import { Exec, Files, readShared, redraw, writeShared } from "@fireflies/kit";
+import { nowMs } from "./fx.ts";
+import type { EditorServices } from "./fx.ts";
+
+// A file on another machine, or in a folder too big to watch, is read again this often.
+const POLL = "4 seconds";
+
+/** The first frame on a new text scrolls to the caret: the line is put back once that frame is drawn. */
+const KEEP_TOP = "60 millis";
+
+/** Where the files pane moved the props' file (localStorage `moved`; tabs.ts isMovedNote reads it). */
+const MovedSchema = Schema.Struct({ from: Schema.String, to: Schema.String });
+
+const movedText = Schema.encodeOption(Schema.fromJsonString(MovedSchema));
 
 /** The pane header's name (nocturne/header.ts): the shown tab's. */
 export function setTitle(ed: EditorPane): void {
   const slot = ed.slot;
 
-  if (!slot) return;
+  if ((slot === null || slot === "")) return;
 
   const name = ed.scratch ? `Scratchpad · ${noteName(ed.path)}` : basename(ed.path) + (ed.dirty ? " ●" : "");
-  const all = readSharedMap(shared, TITLES_KEY);
+  const all = readShared(shared, TITLES_KEY, new Map<string, string>());
 
-  if (all.get(slot) !== name) writeSharedMap(setShared, TITLES_KEY, new Map([...all, [slot, name]]));
+  if (all.get(slot) !== name) writeShared(setShared, TITLES_KEY, new Map([...all, [slot, name]]));
 }
 
 /** Acts on the change record's entries newer than the last seen, for every
  *  tab (from a task, never a render). */
-export function followChanges(ed: EditorPane, cx: Context): void {
+export function followChanges(ed: EditorPane, cx: Context | null = ed.acx): void {
   const list = fileChanges(shared);
   const from = ed.seenChange;
   let seen = from;
@@ -51,12 +65,12 @@ export function followChanges(ed: EditorPane, cx: Context): void {
   }
 
   ed.seenChange = seen;
-  cx.notify();
+  cx?.notify();
 }
 
 /** The file is at `to` now: the buffer, its edits, caret, scroll and undo
  *  stay; the name, the folder, the language and the server's document follow. */
-export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.shown()): void {
+export function moveTo(ed: EditorPane, to: string, cx: Context | null, d: Doc = ed.shown()): void {
   const from = d.path;
   const id = serverId(d.server);
 
@@ -73,7 +87,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
     if (d === ed.cur) {
       syncViewer(ed);
 
-      if (!d.look) select(ed, d, cx, null, true);
+      if (!d.look && cx !== null) select(ed, d, cx, null, true);
     }
 
     setTitle(ed);
@@ -90,9 +104,10 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
 
   const own = props();
 
-  if (d.firstPath === ((isPaneProps(own) ? own.path : undefined) ?? d.firstPath)) {
+  if (d.firstPath === Option.getOrElse(Option.flatMap(readPaneProps(own), (p) => Option.fromUndefinedOr(p.path)), () => d.firstPath)) {
     try {
-      localStorage.setItem("moved", JSON.stringify({ from: d.firstPath, to }));
+      // Two strings always encode.
+      Option.map(movedText({ from: d.firstPath, to }), (text) => localStorage.setItem("moved", text));
     } catch {
       /* a nicety */
     }
@@ -107,7 +122,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
     d.editor.set_language(lang);
     d.markdown = lang === "markdown";
 
-    if (id !== null && !ed.allDocs().some((x) => x !== d && serverId(x.server) === id)) {
+    if (id !== null && !Arr.some(ed.allDocs(), (x) => x !== d && serverId(x.server) === id)) {
       lspRelease(id);
       ed.listening.delete(id);
     }
@@ -115,14 +130,14 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
     d.server = null;
     ed.setProblems([], d);
 
-    if (d.state === "ready") void ed.startServer(cx, false, d);
+    if (d.state === "ready") ed.startServer(cx, false, d);
   } else if (id !== null) {
     d.version += 1;
     d.sent = d.editor.value();
     lspNotify(id, "textDocument/didOpen", { textDocument: { uri: uri(to), languageId: languageId(lang, to), version: d.version, text: d.sent } });
   }
 
-  if (!ed.on && d.state !== "unloaded") ed.watch(cx, d);
+  if ((ed.on === null || ed.on === "") && d.state !== "unloaded") ed.watch(cx, d);
 
   noteUnsaved(ed);
   setTitle(ed);
@@ -133,19 +148,19 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
 }
 
 /** The file was deleted: the editor keeps its text and says so; a save writes it again. */
-export function markDeleted(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
+export function markDeleted(ed: EditorPane, cx: Context | null, d: Doc = ed.shown()): void {
   d.deleted = true;
   d.saved = null; // a save creates it (writeTextFile's "new file")
   d.conflict = false;
   d.dirty = d.editor.value() !== "";
   noteUnsaved(ed);
   setTitle(ed);
-  cx.notify();
+  cx?.notify();
 }
 
 /** Reads tab `d`'s file; `go`: the place to put the caret after. `quiet`: a
  *  poll or a change on disk, which leaves an edited buffer alone. */
-export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boolean, d: Doc = ed.shown()): void {
+export function loadDoc(ed: EditorPane, _cx: Context | null, go: Go | null, quiet: boolean, d: Doc = ed.shown()): void {
   // Drawn: the viewer reads it; a change on disk draws it again.
   if (d.look) {
     if (d === ed.cur && quiet) syncViewer(ed, { reload: ed.viewerProps.reload + 1 });
@@ -153,98 +168,107 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     return;
   }
 
-  if (!d.path) {
+  if (d.path === "") {
     d.state = "error";
     d.error = "No file given: editor.open {path}.";
 
     return;
   }
 
-  cx.spawn(async (cx) => {
-    let text: string | null = null;
-    let error: string | null = null;
-
-    try {
-      text = await readTextFile(d.path, { on: ed.on });
-
-      if (text !== null && text.includes("\0")) {
-        text = null;
-        error = "Not a text file: it holds binary data.";
-      }
-    } catch (cause) {
-      error = errorText(cause);
-    }
-
+  ed.fx?.run(Effect.flatMap(readDoc(ed, d), (r) => Effect.sync(() => {
     if (d.gone) return;
 
-    if (quiet) return reloadFromDisk(ed, cx, d, text);
+    const cx = ed.acx;
 
-    if (error) {
-      d.state = "error";
-      d.error = error;
-      cx.notify();
+    if (cx === null) return;
 
-      return;
-    }
+    if (quiet) return reloadFromDisk(ed, cx, d, r.text);
 
-    // Read again (cmd-r, "reload theirs"): where Developer was stays, as on a change on disk.
-    const was = d.state === "ready" && !d.hand && !go && !d.go && text !== null ? takePlace(d) : null;
-
-    if (text === null) {
-      d.state = "missing";
-      d.saved = null;
-      d.editor.set_value("");
-    } else {
-      d.state = "ready";
-      d.saved = text;
-      d.editor.set_value(text);
-    }
-
-    // Handed over with unsaved changes: that text, unsaved here too.
-    const hand = d.hand;
-
-    d.hand = null;
-
-    if (hand?.text !== null && hand?.text !== undefined) d.editor.set_value(hand.text);
-
-    d.text = hand?.text ?? text ?? "";
-
-    if (d.markdown) refreshPreview(ed, cx, true, d);
-
-    const moved = was && text !== null ? putPlace(cx, d, was, text) : null;
-
-    d.dirty = hand?.text !== null && hand?.text !== undefined && hand.text !== (d.saved ?? "");
-    d.conflict = false;
-
-    if (hand) {
-      d.editor.set_cursor(hand.caret.line, hand.caret.col);
-
-      if (hand.top) d.editor.scroll_to_line(hand.top);
-    }
-
-    noteUnsaved(ed);
-    setTitle(ed);
-
-    const place = go ?? d.go;
-
-    d.go = null;
-
-    if (place && d === ed.cur) ed.goto(place.line - 1, (place.col ?? 1) - 1, cx);
-
-    if (d.markdown && d.view === "rendered") {
-      d.rendered?.open(cx);
-
-      if (moved) d.rendered?.keepTop(moved);
-
-      if (d === ed.cur && focusedHere(ed)) focusText(ed);
-    }
-
-    cx.notify();
-
-    if (d.state === "ready" && !d.server) void ed.startServer(cx, false, d);
-  });
+    showRead(ed, cx, d, r, go);
+  })), { key: `load-${docKey(d)}` });
 }
 
+/** Tab `d`'s file as read: its text (null: not there), or why it can't be shown. */
+interface Read {
+  readonly text: string | null;
+  readonly error: string | null;
+}
+
+const readDoc = (ed: EditorPane, d: Doc): Effect.Effect<Read, never, Files> => Files.use((f) => f.read(d.path, { on: ed.on })).pipe(
+  Effect.map(Option.match({
+    onNone: (): Read => ({ text: null, error: null }),
+    onSome: (text): Read => (Str.includes("\0")(text) ? { text: null, error: "Not a text file: it holds binary data." } : { text, error: null }),
+  })),
+  // Too big, not allowed, the machine away: the app's reason, on the tab.
+  Effect.catchTag("FileError", (e) => Effect.succeed<Read>({ text: null, error: e.message })),
+);
+
+/** What was read, in tab `d` (opened, or read again: cmd-r, "reload theirs"). */
+function showRead(ed: EditorPane, cx: Context, d: Doc, { text, error }: Read, go: Go | null): void {
+  if (error !== null && error !== "") {
+    d.state = "error";
+    d.error = error;
+    cx.notify();
+
+    return;
+  }
+
+  // Read again (cmd-r, "reload theirs"): where Developer was stays, as on a change on disk.
+  const was = d.state === "ready" && d.hand === null && go === null && d.go === null && text !== null ? takePlace(d) : null;
+
+  if (text === null) {
+    d.state = "missing";
+    d.saved = null;
+    d.editor.set_value("");
+  } else {
+    d.state = "ready";
+    d.saved = text;
+    d.editor.set_value(text);
+  }
+
+  // Handed over with unsaved changes: that text, unsaved here too.
+  const hand = d.hand;
+
+  d.hand = null;
+
+  if (hand?.text !== null && hand?.text !== undefined) d.editor.set_value(hand.text);
+
+  d.text = hand?.text ?? text ?? "";
+
+  if (d.markdown) refreshPreview(ed, cx, true, d);
+
+  const moved = was !== null && text !== null ? putPlace(ed, d, was, text) : null;
+
+  d.dirty = hand?.text !== null && hand?.text !== undefined && hand.text !== (d.saved ?? "");
+  d.conflict = false;
+
+  if (hand !== null) {
+    d.editor.set_cursor(hand.caret.line, hand.caret.col);
+
+    if (hand.top !== 0) d.editor.scroll_to_line(hand.top);
+  }
+
+  noteUnsaved(ed);
+  setTitle(ed);
+
+  const place = go ?? d.go;
+
+  d.go = null;
+
+  if (place !== null && d === ed.cur) ed.goto(place.line - 1, (place.col ?? 1) - 1, cx);
+
+  if (d.markdown && d.view === "rendered") {
+    d.rendered?.open(cx);
+
+    if (moved !== null) d.rendered?.keepTop(moved);
+
+    if (d === ed.cur && focusedHere(ed)) focusText(ed);
+  }
+
+  cx.notify();
+
+  if (d.state === "ready" && d.server === null) ed.startServer(cx, false, d);
+}
 
 /** Where Developer was in tab `d` before its text is replaced (keep-place.ts): its text's
  *  lines, the line at the top of the text and of the preview, the selection. */
@@ -260,7 +284,7 @@ function takePlace(d: Doc): Place {
   const s = d.editor.selection();
 
   return {
-    lines: d.editor.value().split("\n"),
+    lines: Str.split(d.editor.value(), "\n"),
     top: d.editor.top_line(),
     preview: d.markdown ? d.preview.lineAtY(d.preview.scrollY + 4) : null,
     start: s.start,
@@ -271,15 +295,15 @@ function takePlace(d: Doc): Place {
 /** `p` put back on the new `text` (already in the editor): the selection on the text it was
  *  on, the same lines at the top of the text and of the preview. Returns where a line of the
  *  old text is now, for the rendered view (rendered.ts keepTop). */
-function putPlace(cx: Context, d: Doc, p: Place, text: string): (line: number) => number {
-  const now = text.split("\n");
+function putPlace(ed: EditorPane, d: Doc, p: Place, text: string): (line: number) => number {
+  const now = Str.split(text, "\n");
   const a = placeAfter(p.lines, now, p.start);
   const b = placeAfter(p.lines, now, p.end);
 
   // With its end given the caret moves without taking the keyboard (without, set_cursor focuses the editor).
   d.editor.set_cursor(a.line, a.col, b);
 
-  if (p.top !== null) keepTop(cx, d, topAfter(p.lines, now, p.top));
+  if (p.top !== null) keepTop(ed, d, topAfter(p.lines, now, p.top));
 
   if (p.preview !== null) d.preview.setScroll(d.preview.yOfLine(topAfter(p.lines, now, p.preview)) - 4);
 
@@ -289,16 +313,16 @@ function putPlace(cx: Context, d: Doc, p: Place, text: string): (line: number) =
 /** Line `top` (fractional) at the top of tab `d`'s text. The first frame on a new text
  *  scrolls to the caret when its place in the text moved (gpui-base follows a changed
  *  selection), so the line is put back once that frame is drawn. */
-function keepTop(cx: Context, d: Doc, top: number): void {
+function keepTop(ed: EditorPane, d: Doc, top: number): void {
   d.editor.scroll_to_line(top);
 
-  cx.timer.after(60, () => {
+  ed.fx?.run(Effect.andThen(Effect.sleep(KEEP_TOP), Effect.sync(() => {
     if (d.gone) return;
 
     const now = d.editor.top_line();
 
     if (now !== null && Math.abs(now - top) >= 0.5) d.editor.scroll_to_line(top);
-  });
+  })), { key: `keep-top-${docKey(d)}`, redraw: false });
 }
 
 /** The file read again while watched (a change on disk): our own write isn't news; an edited
@@ -326,7 +350,7 @@ function reloadFromDisk(ed: EditorPane, cx: Context, d: Doc, text: string | null
 
   if (d.markdown) refreshPreview(ed, cx, true, d);
 
-  const moved = putPlace(cx, d, place, text);
+  const moved = putPlace(ed, d, place, text);
 
   if (d.view === "rendered") {
     d.rendered?.open(cx);
@@ -347,32 +371,30 @@ function reloadFromDisk(ed: EditorPane, cx: Context, d: Doc, text: string | null
   cx.notify();
 }
 
-/** Waits for tab `d`'s folder to change, and reads its file again. */
-export function watch(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
+/** Follows tab `d`'s file on disk: its folder's changes (each batch naming it, or
+ *  the folder itself: "read everything again") read it again; a folder that can't
+ *  be watched (too big) is polled instead. A run of the pane, keyed by the tab: a
+ *  moved file's tab watches its new folder, the old watch ends (and a closed tab's: stopRuns). */
+export function watch(ed: EditorPane, _cx: Context | null, d: Doc = ed.shown()): void {
   const dir = dirname(d.path);
+  const readAgain = Effect.suspend(() => (d.gone ? Effect.void : Effect.sync(() => loadDoc(ed, ed.acx, null, true, d))));
+  const poll = Effect.forever(Effect.andThen(Effect.sleep(POLL), readAgain));
+  const named = (changed: readonly string[]): boolean => Arr.some(changed, (p) => basename(p) === basename(d.path) || p === dir);
+  const watched = Files.use((f) => Stream.runForEach(Stream.filter(f.watch(dir), named), () => readAgain));
 
-  // A moved file's tab watches its new folder; the old loop ends (and a closed tab's).
-  d.watchGen += 1;
+  ed.fx?.run(Effect.catchTag(watched, "FileError", () => poll), { key: `watch-${docKey(d)}`, redraw: false });
+}
 
-  const gen = d.watchGen;
+/** Another machine's file: read again every few seconds (it can't be watched). */
+export function pollRemote(ed: EditorPane, d: Doc): void {
+  const readAgain = Effect.suspend(() => (d.gone || d.state === "unloaded" || d.state === "loading" ? Effect.void : Effect.sync(() => loadDoc(ed, ed.acx, null, true, d))));
 
-  cx.spawn(async (cx) => {
-    for (;;) {
-      let changed: string[];
+  ed.fx?.run(Effect.forever(Effect.andThen(Effect.sleep(POLL), readAgain)), { key: `watch-${docKey(d)}`, redraw: false });
+}
 
-      try {
-        changed = await watchFolder(dir);
-      } catch {
-        return;
-      }
-
-      if (gen !== d.watchGen || d.gone) return;
-
-      if (!changed.some((p) => basename(p) === basename(d.path) || p === dir)) continue;
-
-      loadDoc(ed, cx, null, true, d);
-    }
-  });
+/** A closed tab's runs end: its watch, its read, its server's start. */
+export function stopRuns(ed: EditorPane, d: Doc): void {
+  for (const what of ["watch", "load", "server", "keep-top", "save"]) ed.fx?.run(Effect.void, { key: `${what}-${docKey(d)}`, redraw: false });
 }
 
 export function onChanged(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
@@ -380,7 +402,7 @@ export function onChanged(ed: EditorPane, cx: Context, d: Doc = ed.shown()): voi
   d.hovers.clear();
 
   // Typing closes the card.
-  if (ed.card && d === ed.cur) closeCard(ed, cx);
+  if (ed.card !== null && d === ed.cur) closeCard(ed, cx);
 
   // The preview's blocks are cut again only where they're shown (rendered draws its own):
   // a keystroke in the rendered view doesn't re-split the whole document.
@@ -393,10 +415,7 @@ export function onChanged(ed: EditorPane, cx: Context, d: Doc = ed.shown()): voi
     // A scratchpad saves itself: never unsaved, written a moment after the typing. Against
     // the write under way when there is one: a text back to what was on disk before it
     // (a new block left untouched) is written again.
-    if (d.text !== (d.writing ?? d.saved ?? "")) {
-      ed.timerCx = cx;
-      d.autosave?.touch();
-    }
+    if (d.text !== (d.writing ?? d.saved ?? "") && d.autosave !== null) ed.fx?.run(d.autosave.touch);
 
     didChange(ed, cx, false, d);
     cx.notify();
@@ -416,76 +435,96 @@ export function onChanged(ed: EditorPane, cx: Context, d: Doc = ed.shown()): voi
   cx.notify();
 }
 
-export function save(ed: EditorPane, cx: Context): Promise<void> {
+/** Saves the shown tab (cmd-s, :w): a run of the pane. */
+export function save(ed: EditorPane, _cx: Context | null = null): void {
   const d = ed.shown();
 
-  return later(ed, cx, (cx) => saveNow(ed, cx, d));
+  ed.fx?.run(saveDoc(ed, d), { key: `save-${docKey(d)}` });
 }
 
-export async function saveNow(ed: EditorPane, cx: Context, d: Doc = ed.shown()): Promise<void> {
-  if (d.state === "error" || d.state === "unloaded" || d.state === "loading") return;
+/** Writes tab `d` (formatted first when its language says so), only over what was
+ *  read: a file someone else changed since isn't overwritten, it's a conflict to
+ *  settle. True when it was written. */
+export const saveDoc = (ed: EditorPane, d: Doc = ed.shown()): Effect.Effect<boolean, never, EditorServices> => Effect.gen(function* () {
+  if (d.state === "error" || d.state === "unloaded" || d.state === "loading") return false;
 
-  let text = d.editor.value();
+  const typed = d.editor.value();
+  const formatted = d.opts.format_on_save === true && d.opts.format !== undefined ? yield* format(ed, typed, d) : null;
+  const text = formatted ?? typed;
+  const files = yield* Files;
+  const wrote = yield* Effect.result(files.write(d.path, text, d.saved));
 
-  if (d.opts.format_on_save && d.opts.format) text = (await format(ed, text, cx, d)) ?? text;
+  if (Result.isFailure(wrote)) {
+    const e = wrote.failure;
 
-  try {
-    // Only over what was read: a file someone else changed isn't overwritten.
-    await writeTextFile(d.path, text, d.saved);
-    d.saved = text;
-    d.state = "ready";
-    d.deleted = false;
-    d.dirty = d.editor.value() !== text;
-    d.conflict = false;
-    noteUnsaved(ed);
-    setTitle(ed);
-    ed.say(d === ed.cur ? "saved" : `saved ${basename(d.path)}`);
+    ed.say(e.message, true);
 
-    const id = serverId(d.server);
+    // Changed on disk since it was read: the bar's conflict line offers theirs or ours.
+    if (Predicate.isTagged(e, "StaleFile")) d.conflict = true;
 
-    if (id !== null) lspNotify(id, "textDocument/didSave", { textDocument: { uri: uri(d.path) }, text });
-    else if (!d.server) void ed.startServer(cx, false, d);
-  } catch (cause) {
-    ed.say(errorText(cause), true);
-
-    if (/changed outside/.test(errorText(cause))) d.conflict = true;
+    return false;
   }
 
-  cx.notify();
-}
+  d.saved = text;
+  d.state = "ready";
+  d.deleted = false;
+  d.dirty = d.editor.value() !== text;
+  d.conflict = false;
+  noteUnsaved(ed);
+  setTitle(ed);
+  ed.say(d === ed.cur ? "saved" : `saved ${basename(d.path)}`);
+
+  const id = serverId(d.server);
+
+  if (id !== null) lspNotify(id, "textDocument/didSave", { textDocument: { uri: uri(d.path) }, text });
+  else if (d.server === null) ed.startServer(ed.acx, false, d);
+
+  yield* redraw;
+
+  return true;
+});
 
 /** Runs settings.json's `format` on the text (it reads stdin, prints the
- *  result); puts the result in as one undoable edit. Null when it fails. */
-export async function format(ed: EditorPane, text: string, _cx: Context, d: Doc = ed.shown()): Promise<string | null> {
-  const tmp = `${appHome()}/cache/editor/format-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+ *  result); puts the result in as one undoable edit. Null when it fails (said on the bar). */
+export const format = (ed: EditorPane, text: string, d: Doc = ed.shown()): Effect.Effect<string | null, never, Files | Exec> => Effect.gen(function* () {
+  const stamp = yield* Clock.currentTimeMillis;
+  const salt = yield* Random.nextIntBetween(0, 2 ** 31);
+  const tmp = `${appHome()}/cache/editor/format-${stamp}-${salt.toString(36)}`;
+  const files = yield* Files;
+  const exec = yield* Exec;
 
-  try {
-    await writeTextFile(tmp, text, null);
+  yield* files.write(tmp, text, null);
 
-    const r = await exec("sh", ["-c", 'f="$1"; shift; "$@" < "$f"', "format", tmp, ...(d.opts.format ?? [])], { cwd: dirname(d.path) });
+  const r = yield* exec.run("sh", ["-c", 'f="$1"; shift; "$@" < "$f"', "format", tmp, ...(d.opts.format ?? [])], { cwd: dirname(d.path) });
 
-    exec("rm", ["-f", tmp]).catch(() => null);
+  // The copy goes; one left behind only takes a little room in the cache.
+  yield* Effect.ignore(exec.run("rm", ["-f", tmp]));
 
-    if (r.code !== 0 || !r.stdout) {
-      ed.say(`formatter failed: ${r.stderr.split("\n")[0] ?? ""}`, true);
-
-      return null;
-    }
-
-    if (r.stdout !== text) {
-      const lines = text.split("\n");
-
-      d.editor.edit([{ start: { line: 0, col: 0 }, end: { line: lines.length - 1, col: (lines.at(-1) ?? "").length }, text: r.stdout }]);
-    }
-
-    return r.stdout;
-  } catch (cause) {
-    ed.say(`formatter: ${errorText(cause)}`, true);
+  if (r.code !== 0 || r.stdout === "") {
+    ed.say(`formatter failed: ${Str.split(r.stderr, "\n")[0] ?? ""}`, true);
 
     return null;
   }
-}
+
+  if (r.stdout !== text) {
+    const lines = Str.split(text, "\n");
+
+    d.editor.edit([{ start: { line: 0, col: 0 }, end: { line: lines.length - 1, col: (lines.at(-1) ?? "").length }, text: r.stdout }]);
+  }
+
+  return r.stdout;
+}).pipe(Effect.catchTags({
+  FileError: (e) => Effect.sync(() => formatFailed(ed, e.message)),
+  StaleFile: (e) => Effect.sync(() => formatFailed(ed, e.message)),
+  ExecError: (e) => Effect.sync(() => formatFailed(ed, e.message)),
+}));
+
+const formatFailed = (ed: EditorPane, message: string): null => {
+  ed.say(`formatter: ${message}`, true);
+
+  return null;
+};
 
 export function say(ed: EditorPane, text: string, bad = false): void {
-  ed.message = { text, bad, at: Date.now() };
+  ed.message = { text, bad, at: nowMs() };
 }
