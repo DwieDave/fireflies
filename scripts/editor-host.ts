@@ -62,6 +62,8 @@ export interface EditorHost {
   readonly released: number[];
   /** Notifications and releases in the order they came: [method, the document's uri] or ["release", id]. */
   readonly lspLog: [string, unknown][];
+  /** What a write waits for before it lands (a slow disk: a Deferred's await); none by default. */
+  writeHold: Effect.Effect<void>;
   /** Every write to disk: [path, text]. */
   readonly writes: [string, string][];
   /** Every program run, run(name, args), overlay opened and closed, unsaved note, toast. */
@@ -80,7 +82,7 @@ export const newHost = (): EditorHost => ({
   props: null, shared: {}, panes: [], spaces: [], focused: null, terminals: [], agents: [],
   settings: { zoom: 0.9, editor: {} }, platform: "macos", home: "/home/a", appHome: "/tmp/app", keys: [],
   files: new Map(), machines: new Map(), unwatchable: new Set(),
-  exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
+  writeHold: Effect.void, exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
   languageOf: (p) => LANGS.find(([re]) => re.test(p))?.[1] ?? null, highlight: () => [],
   notes: [], requests: [], released: [], lspLog: [], writes: [], execs: [], ran: [], opened: [], closed: [], unsaved: [], toasts: [],
 });
@@ -91,7 +93,7 @@ export function resetHost(host: EditorHost): void {
 
   for (const k of Object.keys(host.shared)) delete host.shared[k];
 
-  for (const k of ["props", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "keys", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
+  for (const k of ["props", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "keys", "writeHold", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
 
   for (const m of [host.files, host.machines]) m.clear();
 
@@ -170,7 +172,7 @@ export function editorServices(host: EditorHost, lsp: typeof LspModule) {
 
     return Files.of({
       ...f,
-      write: (path: string, text: string, expected: string | null) => Effect.tap(f.write(path, text, expected), () => Effect.sync(() => { host.writes.push([path, text]); })),
+      write: (path: string, text: string, expected: string | null) => Effect.tap(Effect.andThen(Effect.suspend(() => host.writeHold), f.write(path, text, expected)), () => Effect.sync(() => { host.writes.push([path, text]); })),
     });
   })), disk.layer);
 

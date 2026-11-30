@@ -8,7 +8,9 @@
 // it matters: set_value fires no change and resets the caret, an edit's
 // change event comes after the keystroke (when the effects flush), typing
 // lands where the caret is. mock.module is process-wide: this file runs alone.
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Deferred, Effect } from "effect";
+import { editorHerdr, editorServices, filesView, hostContext, newHost, resetHost, settle as turnsOver } from "./editor-host.ts";
 import { readFileSync } from "node:fs";
 
 class El {
@@ -34,26 +36,9 @@ const click = (el: any) => el.calls.on_click[0][0]({}, cx());
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr
-const files: Record<string, string> = {};
-const writes: [string, string][] = [];
-let propsNow: any = { path: "/p/notes.md", slot: "s1" };
-let writeGate: Promise<void> | null = null; // a write held open (a slow disk)
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1, editor: { vim: false } }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => propsNow, theme: () => theme, run: () => null,
-  keys: () => [], panes: () => [], shared: () => null, setShared: () => {},
-  readTextFile: async (p: string) => files[p] ?? null,
-  writeTextFile: async (p: string, t: string, was: string | null) => {
-    if ((files[p] ?? null) !== was) throw new Error("the file changed outside");
-    if (writeGate) await writeGate;
-    files[p] = t; writes.push([p, t]); return null;
-  },
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  exec: () => new Promise(() => {}), languageOf: (p: string) => (/\.md$/.test(p) ? "markdown" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: () => {}, lspRequest: () => Promise.resolve(null),
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: () => {}, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: { vim: false } };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 
@@ -164,45 +149,48 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
-const { runtime: editorRt } = await import("../defaults/mods/editor/fx.ts");
-const { Effect: Fx } = await import("effect");
-/** The editor's runs turned over: each fiber that can move, moved (a save after its wait, a read). */
-const turns = () => editorRt.managed().runPromise(Fx.repeat(Fx.yieldNow, { times: 20 }));
-/** The runs turned over (a wait's timer set), the due timers fired, the runs turned over again. */
-const due = async () => { await turns(); tick(); await flush(); };
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const files = filesView(host);
+const { cx: hostCx, drain, reset } = hostContext({ focus_handle: () => ({ focus() {}, is_focused: () => false }) });
+const cx = (): any => hostCx;
+
+/** Every pane a test opened: closed at its end. */
+const open: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* turnsOver;
+})));
 const { KINDS } = await import("../defaults/mods/editor/rendered-units.ts");
 const { wrappedRows } = await import("../defaults/mods/editor/rendered-column.ts");
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    stop_propagation() {}, notify() {},
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => false }),
-    read_from_clipboard: () => null, write_to_clipboard() {},
-  };
-}
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); settle(); }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await turns(); settle(); };
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 const DOC = ["# Plan", "", "A paragraph that runs on.", "", "- one", "- two", "", "```", "code", "```", "", "Last words."].join("\n");
 
-beforeEach(() => { eds = []; later = []; effects = []; writes.length = 0; store = {}; writeGate = null; for (const k of Object.keys(files)) delete files[k]; });
+/** The pane's runs turned over, the change events they queued run. */
+const flush = Effect.gen(function* () { yield* turnsOver; settle(); });
+/** The runs turned over, the timers due fired (a wait's, the measures'), and those they set. */
+const due = Effect.gen(function* () { yield* drain; settle(); });
 
-async function pane(path = "/p/notes.md", text = DOC, vim = false): Promise<any> {
+beforeEach(() => { eds = []; reset(); resetHost(host); host.settings = { zoom: 1, editor: { vim: false } }; effects = []; store = {}; });
+
+const pane = (path = "/p/notes.md", text = DOC, vim = false) => Effect.gen(function* () {
   files[path] = text;
-  propsNow = { path, slot: "s1" };
+  host.props = { path, slot: "s1" };
   store = { preview: "rendered" };
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
+  yield* flush;
   p.paneVim = vim;
   p.vimSettled(vim);
   p.size = { width: 900, height: 700 };
-  tick();
+  yield* due;
   return p;
-}
+});
 const main = (p: any): Ed => p.cur.editor;
 const R = (p: any) => p.cur.rendered;
 const block = (p: any): Ed => R(p).block;
@@ -212,9 +200,9 @@ const clickLine = (p: any, line: number, end = true) => { const u = [...R(p).uni
 
 // ---- typing stays put
 
-test("typing at speed into a paragraph, through autosaves and reloads: every character kept, the block one stable thing", async () => {
+test("typing at speed into a paragraph, through autosaves and reloads: every character kept, the block one stable thing", () => run(Effect.gen(function* () {
   const NOTE = "/tmp/app/scratchpad/app-0a1b2c3d.md";
-  const p = await pane(NOTE, DOC);
+  const p = yield* pane(NOTE, DOC);
   clickLine(p, 2);
   const b = block(p);
   const sets = b.setValues;
@@ -230,21 +218,23 @@ test("typing at speed into a paragraph, through autosaves and reloads: every cha
     typed += ch;
     if (i % 25 === 24) {
       // The autosave's wait runs out: it writes (the measure timers run too).
-      await due();
+      yield* due;
     }
     if (i === 100) {
       // The watcher: the note read back while the write is under way (our own text): not news.
-      writeGate = new Promise((r) => setTimeout(r, 5));
-      tick();
+      const gate = yield* Deferred.make<void>();
+      host.writeHold = Deferred.await(gate);
+      yield* due;
       p.load(cx(), null, true, p.cur);
-      await new Promise((r) => setTimeout(r, 10));
-      await flush();
-      writeGate = null;
+      yield* flush;
+      yield* Deferred.succeed(gate, undefined);
+      host.writeHold = Effect.void;
+      yield* flush;
     }
     if (i === 200) {
       // The watcher again, after the write: the text on disk is what was written.
       p.load(cx(), null, true, p.cur);
-      await flush();
+      yield* flush;
     }
     // The lit block: the same element and editor, never emptied and refilled, its height never shrinking to a guess.
     expect(R(p).block).toBe(b);
@@ -260,29 +250,29 @@ test("typing at speed into a paragraph, through autosaves and reloads: every cha
   expect(b.value()).toBe("A paragraph that runs on." + typed);
   expect(b.cursor()).toEqual({ line: 0, col: ("A paragraph that runs on." + typed).length });
   // It ends written, with nothing in between asking (no conflict line).
-  await due();
+  yield* due;
   expect(files[NOTE]).toBe(main(p).value());
   expect(p.cur.conflict).toBe(false);
   expect(p.cur.saveState).toBe("saved");
-});
+})));
 
-test("a change on disk from elsewhere while typing never replaces what's typed and not yet written", async () => {
+test("a change on disk from elsewhere while typing never replaces what's typed and not yet written", () => run(Effect.gen(function* () {
   const NOTE = "/tmp/app/scratchpad/app-0a1b2c3d.md";
-  const p = await pane(NOTE, DOC);
+  const p = yield* pane(NOTE, DOC);
   clickLine(p, 2);
   type(p, " more");
   files[NOTE] = DOC + "\nan agent's line";
   p.load(cx(), null, true, p.cur);
-  await flush();
+  yield* flush;
   expect(main(p).value()).toContain("runs on. more");
   expect(p.cur.conflict).toBe(true);
-});
+})));
 
 // The save's own states (pending when a key came while it wrote): scripts/scratch-autosave.test.ts (@fireflies/scratch's AutosaveFx).
 
-test("a key's work doesn't grow with the document: a long file stays well inside the frame's budget", async () => {
+test("a key's work doesn't grow with the document: a long file stays well inside the frame's budget", () => run(Effect.gen(function* () {
   const big = readFileSync("defaults/AGENTS.md", "utf8");
-  const p = await pane("/p/big.md", big);
+  const p = yield* pane("/p/big.md", big);
   const prof: Record<string, number> = {};
   if (process.env.PROF) {
     const wrap = (obj: any, names: string[], tag: string) => { for (const n of names) { const f = obj[n]; if (typeof f !== "function") continue; obj[n] = function (...a: any[]) { const t = performance.now(); try { return f.apply(this, a); } finally { prof[tag + n] = (prof[tag + n] ?? 0) + performance.now() - t; } }; } };
@@ -315,10 +305,10 @@ test("a key's work doesn't grow with the document: a long file stays well inside
   const lit = R(p).range;
   expect(main(p).value().split("\n")[lit.to].endsWith("x".repeat(40))).toBe(true);
   expect(main(p).value().length).toBe(big.length + 40);
-});
+})));
 
-test("the units around the block keep their keys when it grows a line (their heights and drawing stay)", async () => {
-  const p = await pane();
+test("the units around the block keep their keys when it grows a line (their heights and drawing stay)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 2);
   const keys = () => R(p).rows().filter((r: any) => !r.lit).map((r: any) => r.key);
   const before = keys();
@@ -326,7 +316,7 @@ test("the units around the block keep their keys when it grows a line (their hei
   type(p, "second line");
   expect(main(p).value()).toContain("A paragraph that runs on.\nsecond line\n\n- one");
   expect(keys()).toEqual(before);
-});
+})));
 
 test("the lit block's height: measured, or as its lines wrap when they've grown since", () => {
   expect(wrappedRows("short", 480, 8)).toBe(1);
@@ -336,8 +326,8 @@ test("the lit block's height: measured, or as its lines wrap when they've grown 
 
 // ---- adding blocks: keys
 
-test("enter at a paragraph's end starts a paragraph below; text after the caret goes with it", async () => {
-  const p = await pane();
+test("enter at a paragraph's end starts a paragraph below; text after the caret goes with it", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 2);
   block(p).press("enter");
   expect(main(p).value()).toBe(DOC.replace("runs on.\n", "runs on.\n\n\n"));
@@ -351,16 +341,16 @@ test("enter at a paragraph's end starts a paragraph below; text after the caret 
   block(p).press("enter");
   expect(main(p).value().startsWith("# \n\nPlan\n\nA paragraph")).toBe(true);
   expect(block(p).value()).toBe("Plan");
-});
+})));
 
-test("enter after a heading, after a code block's closing line, at a list's end; inside code it's a new line", async () => {
-  const p = await pane();
+test("enter after a heading, after a code block's closing line, at a list's end; inside code it's a new line", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 0);
   block(p).press("enter");
   expect(main(p).value().startsWith("# Plan\n\n\n\nA paragraph")).toBe(true);
   expect(R(p).unit.kind).toBe("blank");
   // Inside a code block: the editor's own new line.
-  const q = await pane();
+  const q = yield* pane();
   clickLine(q, 8);
   expect(R(q).unit.kind).toBe("fence");
   block(q).set_cursor(1, 4);
@@ -369,25 +359,25 @@ test("enter after a heading, after a code block's closing line, at a list's end;
   block(q).set_cursor(3, 3);
   expect(block(q).press("enter")).toBe(true);
   expect(main(q).value()).toContain("```\ncode\n\n```\n\n\n\nLast words.");
-});
+})));
 
-test("enter at a block's end makes a new block below, the caret in it: vim off, vim insert, vim normal; the last block too", async () => {
+test("enter at a block's end makes a new block below, the caret in it: vim off, vim insert, vim normal; the last block too", () => run(Effect.gen(function* () {
   const want = DOC.replace("runs on.\n", "runs on.\n\nNew one\n");
   // vim off
-  const p = await pane();
+  const p = yield* pane();
   clickLine(p, 2);
   block(p).press("enter");
   type(p, "New one");
   expect(main(p).value()).toBe(want);
   // vim, insert mode at the paragraph's end
-  const q = await vimPane();
+  const q = yield* vimPane();
   keys(q, "jjA");
   block(q).press("enter");
   expect(R(q).range).toEqual({ from: 4, to: 4 });
   type(q, "New one");
   expect(main(q).value()).toBe(want);
   // vim, normal mode: enter is no motion onto the blank line but the new block, typed into
-  const r = await vimPane();
+  const r = yield* vimPane();
   keys(r, "jj");
   block(r).press("enter");
   expect(r.vim.mode).toBe("insert");
@@ -399,13 +389,13 @@ test("enter at a block's end makes a new block below, the caret in it: vim off, 
   block(r).press("escape");
   expect(r.vim.mode).toBe("normal");
   // normal mode anywhere in the block (its first column): after the block, nothing of it moved
-  const r2 = await vimPane();
+  const r2 = yield* vimPane();
   keys(r2, "jj0");
   block(r2).press("enter");
   type(r2, "New one");
   expect(main(r2).value()).toBe(want);
   // a count or an operator pending: vim's own <cr> (a motion)
-  const r3 = await vimPane();
+  const r3 = yield* vimPane();
   keys(r3, "2");
   block(r3).press("enter");
   expect(r3.vim.mode).toBe("normal");
@@ -413,19 +403,19 @@ test("enter at a block's end makes a new block below, the caret in it: vim off, 
   expect(main(r3).cursor().line).toBe(2);
   // the last block of the note, vim off and vim normal
   for (const vim of [false, true]) {
-    const s = await pane("/p/notes.md", DOC, vim);
+    const s = yield* pane("/p/notes.md", DOC, vim);
     if (vim) keys(s, "G"); else clickLine(s, 11);
     block(s).press("enter");
     expect(R(s).range).toEqual({ from: 13, to: 13 });
     type(s, "After");
     expect(main(s).value()).toBe(DOC + "\n\nAfter");
   }
-});
+})));
 
-test("enter in a paragraph's middle splits it there; on an empty new block it stays one block", async () => {
+test("enter in a paragraph's middle splits it there; on an empty new block it stays one block", () => run(Effect.gen(function* () {
   const two = DOC.replace("A paragraph that runs on.", "A paragraph\nthat runs on.");
   // On its first line: the rest of the line and the lines after go into the new paragraph.
-  const p = await pane("/p/notes.md", two);
+  const p = yield* pane("/p/notes.md", two);
   clickLine(p, 2);
   block(p).set_cursor(0, 2);
   block(p).press("enter");
@@ -433,21 +423,21 @@ test("enter in a paragraph's middle splits it there; on an empty new block it st
   expect(block(p).value()).toBe("paragraph\nthat runs on.");
   expect(block(p).cursor()).toEqual({ line: 0, col: 0 });
   // At a first line's end: the next line starts the new paragraph.
-  const q = await pane("/p/notes.md", two);
+  const q = yield* pane("/p/notes.md", two);
   clickLine(q, 2);
   block(q).set_cursor(0, 11);
   block(q).press("enter");
   expect(main(q).value()).toBe(DOC.replace("A paragraph that runs on.", "A paragraph\n\nthat runs on."));
   expect(block(q).value()).toBe("that runs on.");
   // An empty block made by enter: enter again keeps it (no blank lines piling up), the kinds still offered.
-  const r = await pane();
+  const r = yield* pane();
   clickLine(r, 2);
   block(r).press("enter");
   expect(block(r).press("enter")).toBe(true);
   expect(main(r).value()).toBe(DOC.replace("runs on.\n", "runs on.\n\n\n"));
   expect(R(r).offersKinds()).toBe(true);
   // vim normal on it: insert mode there, nothing added
-  const v = await vimPane();
+  const v = yield* vimPane();
   keys(v, "jj");
   block(v).press("escape");
   block(v).press("enter");
@@ -455,13 +445,13 @@ test("enter in a paragraph's middle splits it there; on an empty new block it st
   block(v).press("enter");
   expect(v.vim.mode).toBe("insert");
   expect(main(v).value()).toBe(DOC.replace("runs on.\n", "runs on.\n\n\n"));
-});
+})));
 
-test("an empty block offers the kinds; each makes that block (a click, or cmd-. and its letter)", async () => {
+test("an empty block offers the kinds; each makes that block (a click, or cmd-. and its letter)", () => run(Effect.gen(function* () {
   const want: Record<string, string> = { "heading-1": "# ", bullets: "- ", task: "- [ ] ", quote: "> ", fence: "```\n\n```", rule: "---\n" };
   // (image asks for a file: its own test, scripts/editor-images.test.ts)
   for (const [name, , letter] of KINDS.filter(([n]: string[]) => n !== "image")) {
-    const p = await pane();
+    const p = yield* pane();
     clickLine(p, 2);
     block(p).press("enter");
     const v = p.renderedView(theme);
@@ -471,7 +461,7 @@ test("an empty block offers the kinds; each makes that block (a click, or cmd-. 
     settle();
     expect(main(p).value()).toBe(DOC.replace("runs on.\n", `runs on.\n\n${want[name]}\n`));
   }
-});
+})));
 
 // ---- adding blocks: the pointer
 
@@ -479,8 +469,8 @@ test("an empty block offers the kinds; each makes that block (a click, or cmd-. 
  *  on_hover holding the unit's own element. */
 const hoverBox = (v: any, key: string) => all(v).filter((x: any) => x.calls?.on_hover && all(x).some((k: any) => k.calls?.id?.[0]?.[0] === `rd-${key}`)).at(-1);
 
-test("the + beside a block (on hover) and \"add a block\" under the last one add an empty paragraph there, lit", async () => {
-  const p = await pane();
+test("the + beside a block (on hover) and \"add a block\" under the last one add an empty paragraph there, lit", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 0);
   const rows = R(p).rows();
   const item = rows.find((r: any) => !r.lit && r.u.kind === "item");
@@ -497,7 +487,7 @@ test("the + beside a block (on hover) and \"add a block\" under the last one add
   expect(R(p).unit.kind).toBe("blank");
   expect(block(p).focusedNow).toBe(true);
   // The line under the last block.
-  const q = await pane();
+  const q = yield* pane();
   click(byId(q.renderedView(theme), "rendered-add"));
   settle();
   expect(main(q).value()).toBe(DOC + "\n\n");
@@ -506,13 +496,13 @@ test("the + beside a block (on hover) and \"add a block\" under the last one add
   expect(main(q).value()).toBe(DOC + "\n\nafter");
   // Not under an empty block: that one offers its kinds.
   expect(byId(q.renderedView(theme), "rendered-add")).toBeTruthy();
-  const e = await pane("/p/empty.md", "");
+  const e = yield* pane("/p/empty.md", "");
   expect(byId(e.renderedView(theme), "rendered-add")).toBeFalsy();
   expect(byId(e.renderedView(theme), "rendered-kinds")).toBeTruthy();
-});
+})));
 
-test("the bar's markdown chip opens the commands' list; a row and a level are clickable", async () => {
-  const p = await pane();
+test("the bar's markdown chip opens the commands' list; a row and a level are clickable", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 2);
   const chip = byId(p.bar(theme), "bar-md");
   expect(texts(chip)).toEqual(["markdown", "cmd-."]);
@@ -526,15 +516,15 @@ test("the bar's markdown chip opens the commands' list; a row and a level are cl
   click(byId(p.mdMenuView(theme), "md-menu-level-2"));
   settle();
   expect(main(p).value()).toContain("## A **paragraph** that");
-});
+})));
 
 // ---- vim across blocks
 
-const vimPane = async (text = DOC) => { const p = await pane("/p/notes.md", text, true); return p; };
+const vimPane = (text = DOC) => Effect.gen(function* () { const p = yield* pane("/p/notes.md", text, true); return p; });
 const keys = (p: any, s: string) => { for (const ch of s) block(p).press(ch === " " ? "space" : ch, {}, ch); };
 
-test("vim: j / k and counts walk the whole text, blank lines too; the block follows", async () => {
-  const p = await vimPane();
+test("vim: j / k and counts walk the whole text, blank lines too; the block follows", () => run(Effect.gen(function* () {
+  const p = yield* vimPane();
   keys(p, "j");
   expect(main(p).cursor().line).toBe(1);
   expect(R(p).unit.kind).toBe("blank");
@@ -546,15 +536,15 @@ test("vim: j / k and counts walk the whole text, blank lines too; the block foll
   keys(p, "3k");
   expect(main(p).cursor().line).toBe(4);
   expect(block(p).value()).toBe("- one");
-});
+})));
 
 /** A pane in the text view (vim on plain text): the reference. */
-async function textPane(text = DOC) {
-  const p = await pane("/p/plain.md", text, true);
+const textPane = (text = DOC) => Effect.gen(function* () {
+  const p = yield* pane("/p/plain.md", text, true);
   p.command("preview-text", cx());
   settle();
   return p;
-}
+});
 /** Feeds keys to an editor as typed: "<esc>", "<C-r>" and the like, else one character each. */
 function feedKeys(ed: Ed, s: string) {
   for (const m of s.matchAll(/<(esc|C-r|cr)>|./gs)) {
@@ -566,8 +556,8 @@ function feedKeys(ed: Ed, s: string) {
   }
 }
 /** The same keys in the rendered view and on plain text: the same text, caret and selection. */
-async function asOnPlainText(keys: string, text = DOC) {
-  const r = await vimPane(text), t = await textPane(text);
+const asOnPlainText = (keys: string, text = DOC) => Effect.gen(function* () {
+  const r = yield* vimPane(text), t = yield* textPane(text);
   feedKeys(block(r), keys);
   feedKeys(main(t), keys);
   expect(main(r).value()).toBe(main(t).value());
@@ -576,40 +566,40 @@ async function asOnPlainText(keys: string, text = DOC) {
   const sr = main(r).selection(), st = main(t).selection();
   expect([sr.start, sr.end]).toEqual([st.start, st.end]);
   return r;
-}
+});
 
-test("vim: motions across blocks act as on plain text (} { G gg w b e $ counts)", async () => {
-  for (const k of ["}", "}}", "}}}{", "G", "Ggg", "3G", "jjw", "jjwwwwwww", "5jb", "Gkkk", "jj$", "jje", "10j", "4jx", "2}dd"]) await asOnPlainText(k);
+test("vim: motions across blocks act as on plain text (} { G gg w b e $ counts)", () => run(Effect.gen(function* () {
+  for (const k of ["}", "}}", "}}}{", "G", "Ggg", "3G", "jjw", "jjwwwwwww", "5jb", "Gkkk", "jj$", "jje", "10j", "4jx", "2}dd"]) yield* asOnPlainText(k);
   // The block follows: } from the top lands on the blank line, lit as an empty block.
-  const p = await asOnPlainText("}");
+  const p = yield* asOnPlainText("}");
   expect(R(p).unit.kind).toBe("blank");
   // A blank line passed over isn't offered as a new block (no kinds row: the layout stays still).
   expect(R(p).offersKinds()).toBe(false);
   expect(byId(p.renderedView(theme), "rendered-kinds")).toBeFalsy();
-  const q = await asOnPlainText("G");
+  const q = yield* asOnPlainText("G");
   expect(block(q).value()).toBe("Last words.");
-});
+})));
 
-test("vim: operators and edits across blocks act as on plain text", async () => {
-  for (const k of ["jjdd", "jjddu", "jjddu<C-r>", "dj", "jjd}", "jjyyGp", "jjcwThe<esc>", "jjAend<esc>j.", "oone<esc>", "Gotwo<esc>", "GOup<esc>", "jjJ", "jjd2j", "4jdG", "jjxxx..u", ">>", "jjguu", "4jcc* new<esc>"]) await asOnPlainText(k);
-});
+test("vim: operators and edits across blocks act as on plain text", () => run(Effect.gen(function* () {
+  for (const k of ["jjdd", "jjddu", "jjddu<C-r>", "dj", "jjd}", "jjyyGp", "jjcwThe<esc>", "jjAend<esc>j.", "oone<esc>", "Gotwo<esc>", "GOup<esc>", "jjJ", "jjd2j", "4jdG", "jjxxx..u", ">>", "jjguu", "4jcc* new<esc>"]) yield* asOnPlainText(k);
+})));
 
-test("vim: visual mode across blocks acts as on plain text, every block it touches lit and the selection in the block", async () => {
-  for (const k of ["jjvjj", "jjvjjd", "jjvjjkk", "jjVjj", "jjVjjd", "GVkkk", "GVkkky", "jjvjjc<esc>", "4jVjj>"]) await asOnPlainText(k);
-  const p = await asOnPlainText("jjvjj");
+test("vim: visual mode across blocks acts as on plain text, every block it touches lit and the selection in the block", () => run(Effect.gen(function* () {
+  for (const k of ["jjvjj", "jjvjjd", "jjvjjkk", "jjVjj", "jjVjjd", "GVkkk", "GVkkky", "jjvjjc<esc>", "4jVjj>"]) yield* asOnPlainText(k);
+  const p = yield* asOnPlainText("jjvjj");
   // From the paragraph to the first list item: both lit, the blank line between, the selection drawn in the block.
   expect(R(p).range).toEqual({ from: 2, to: 4 });
   expect(block(p).value()).toBe("A paragraph that runs on.\n\n- one");
   expect(block(p).selection().start).toEqual({ line: 0, col: 0 });
   expect(block(p).selection().end).toEqual({ line: 2, col: 1 }); // vim's visual takes the character under the caret
   // Upward from the end: the head is the top, the lit lines reach it.
-  const q = await asOnPlainText("GVkkk");
+  const q = yield* asOnPlainText("GVkkk");
   expect(R(q).range).toEqual({ from: 7, to: 11 });
   expect(block(q).cursor().line).toBe(1);
-});
+})));
 
-test("vim: insert mode types into the block; the arrows step out of it at its edges", async () => {
-  const p = await vimPane();
+test("vim: insert mode types into the block; the arrows step out of it at its edges", () => run(Effect.gen(function* () {
+  const p = yield* vimPane();
   keys(p, "jj");
   keys(p, "A");
   type(p, " Yes.");
@@ -618,10 +608,10 @@ test("vim: insert mode types into the block; the arrows step out of it at its ed
   expect(main(p).cursor().line).toBe(4);
   block(p).press("escape");
   expect(p.vim.mode).toBe("normal");
-});
+})));
 
-test("the + beside a block stays shown on the pointer's way from the block's text to it, and a click on it adds a block (Developer: \"it fades out before i can reach it with my cursor\")", async () => {
-  const p = await pane();
+test("the + beside a block stays shown on the pointer's way from the block's text to it, and a click on it adds a block (Developer: \"it fades out before i can reach it with my cursor\")", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   clickLine(p, 0);
   const item = R(p).rows().find((r: any) => !r.lit && r.u.kind === "item");
   let v = p.renderedView(theme);
@@ -654,4 +644,4 @@ test("the + beside a block stays shown on the pointer's way from the block's tex
   hoverBox(v, other.key).calls.on_hover[0][0](true, cx());
   hoverBox(p.renderedView(theme), other.key).calls.on_hover[0][0](false, cx());
   expect(byId(p.renderedView(theme), `rd-${other.key}-add`)).toBeFalsy();
-});
+})));
