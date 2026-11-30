@@ -8,7 +8,7 @@ import type { RunOptions } from "@fireflies/kit";
 import type { GithubServices } from "./fx.ts";
 import type { GhError, Repo } from "./gh.ts";
 import type { Axis, Note } from "./kit.ts";
-import type { Pt } from "@fireflies/menu-place";
+import type { Anchor, Pt } from "@fireflies/menu-place";
 
 /** A row of the window's picker (L's links, a right-click menu): its words, what it does. */
 export interface PickRow {
@@ -18,12 +18,13 @@ export interface PickRow {
 }
 
 /** The window's picker: a title, its rows, the row with the keyboard (and the one scrolled to),
- *  and the press it stands at (a right-click's, in the body's layout px; none: the middle). */
+ *  and what it stands at, in the body's layout px: a right-click's press, the row or card a key
+ *  opened it for (beside it), or none (the middle). */
 export interface Picker {
   readonly title: string;
   readonly rows: readonly PickRow[];
   at: number;
-  readonly near?: Pt | null;
+  readonly near?: Anchor;
   shownAt?: number;
 }
 
