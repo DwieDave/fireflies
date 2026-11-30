@@ -18,7 +18,7 @@ import { slimPr, slimPrRow, slimReviewComment, newest, LIMITS } from "./cache.ts
 import { markdown } from "@fireflies/markdown";
 import { PrForm } from "./prForm.ts";
 import type { Hint } from "./kit.ts";
-import { dither, panel, empty, stop, eyebrow, splitter, unzoom, chip, noteOf, within } from "./kit.ts";
+import { dither, panel, empty, stop, eyebrow, splitter, unzoom, chip, noteOf, within, ring } from "./kit.ts";
 import type { Host, ReadOptions } from "./host.ts";
 import { prMenu, prRowMenu } from "./pr-menu.ts";
 import type { KeyRow } from "@fireflies/keyhelp";
@@ -587,7 +587,7 @@ export default class Prs {
         .child(eyebrow(t, `Conversation · ${items.length}`))
         .child(div().flex_1().h(2).relative().child(dither(edge(t), 1)))))
       .children(Arr.map(items, (c, i) => saidCard(t, c, i, md, this.app.now())))
-      .when(composer !== null, (el) => (composer !== null ? el.child(v_flex().mt(12).gap(6).p(8).border(1).border_color(t.accent)
+      .when(composer !== null, (el) => (composer !== null ? el.child(ring(t, v_flex().mt(12).gap(6).p(8), t.accent, t.accent)
         .on_mouse_down("left", stop)
         .child(eyebrow(t, "Your comment"))
         .child(Textarea.new(composer).w_full().text_size(12).text_color(t.foreground))) : el))

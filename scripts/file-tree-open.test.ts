@@ -1,5 +1,6 @@
 import { test, expect, beforeEach } from "bun:test";
-import { importMod } from "./mod-source.ts";
+import { Effect } from "effect";
+import { loadFileTree } from "./file-tree-host.ts";
 
 // Where a file a files pane opens goes (file-tree/routing.ts, opening.ts):
 // a preview file (a picture, a PDF, a clip, a font, a database) in a preview
@@ -9,45 +10,13 @@ import { importMod } from "./mod-source.ts";
 // side: shared `preview.show` for its slot (preview/main.ts). The panes the
 // app would make are added to `world` by hand, as the app would answer the
 // commands.
-class Element {
-  calls: [string, any[]][] = [];
-  nodes: any[] = [];
-  constructor(public kind = "div") {
-    return new Proxy(this, {
-      get: (target, key: string, proxy) => key in target ? (target as any)[key] : (...args: any[]) => {
-        if (key === "child") target.nodes.push(args[0]);
-        else if (key === "children") target.nodes.push(...args[0]);
-        else if (key === "when") { if (args[0]) args[1](proxy); }
-        else target.calls.push([key, args]);
-        return proxy;
-      },
-    });
-  }
-}
-
-const commands: [string, any][] = [];
-const world: { panes: any[]; spaces: any[]; shared: Record<string, any>; props: any } = { panes: [], spaces: [], shared: {}, props: {} };
-const herdr: any = {
-  props: () => world.props, theme: () => new Proxy({}, { get: () => "#808080" }), settings: () => ({ zoom: 1, editor: {} }),
-  exec: async () => ({ code: 1, stdout: "", stderr: "" }),
-  run: (name: string, args: any) => { commands.push([name, args]); return null; },
-  panes: () => world.panes, spaces: () => world.spaces, terminals: () => [] as any[], focused: () => null,
-  shared: (k: string) => world.shared[k] ?? null, setShared: (k: string, v: any) => { world.shared[k] = v; return null; },
-  readTextFile: async () => null, writeTextFile: async () => null, watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  nextNativeViewEvent: () => Promise.reject(new Error("none")), nativeViewCapabilities: () => ({ available: false }),
-  home: () => "/home/me", appHome: () => "/home/me/.config/herdr-app", window: () => ({ platform: "macos" }), appWindow: () => ({ platform: "macos" }),
-};
-const kit = { View: class {}, div: () => new Element(), svg: () => new Element("svg"), image: () => new Element("image"), PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) } };
-const base = {
-  h_flex: () => new Element(), v_flex: () => new Element(), v_virtual_list: () => new Element(), Scrollbar: { vertical: () => new Element() },
-  VirtualListScrollHandle: { new: () => ({ scroll_to_item() {} }) }, InputState: { new: () => ({ on() {}, value: () => "", set_value() {}, focus() {}, set_selected_range() {} }) },
-  Input: { new: () => new Element("input") }, TextView: { markdown: () => new Element("markdown") },
-};
-const standins = { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} };
-(globalThis as any).window = { paint_path: () => new Element() };
-const { default: Files } = await importMod("file-tree/main.ts", standins, { "./viewer.ts": { default: class {} } });
-const { isPreviewFile } = await importMod("file-tree/state.ts", standins);
-
+const t = loadFileTree();
+const world = t.h;
+world.platform = "macos";
+world.settings = { zoom: 1, editor: {} };
+const commands = world.commands;
+const { default: Files } = t.require("main.ts");
+const { isPreviewFile } = t.require("state.ts");
 const cx: any = { notify() {}, stop_propagation() {}, timer: { after() {} } };
 const PIC = "/repo/shots/a.png";
 
@@ -286,10 +255,10 @@ test("a files pane restarted keeps its own panes (shared file-tree.opened by its
 
 // ---- the preview pane: another file for its slot
 
-test("the preview pane shows the file preview.show sends to its slot; another slot's, or one from before it started, is left alone", async () => {
+test("the preview pane shows the file preview.show sends to its slot; another slot's, or one from before it started, is left alone", () => {
   world.props = { path: PIC, slot: "link-1" };
   world.shared["preview.show"] = { slot: "link-1", path: "/repo/old.png", n: 4, at: 1 };
-  const { default: PreviewView } = await importMod("preview/main.ts", standins);
+  const { default: PreviewView } = t.other("preview")("main.ts");
   const pv: any = new PreviewView();
   const opened: string[] = [];
   pv.open = (path: string) => opened.push(path);
@@ -309,9 +278,9 @@ test("the preview pane shows the file preview.show sends to its slot; another sl
   expect(opened).toEqual(["/repo/shots/b.png"]);
 });
 
-test("the preview pane with the keyboard notes itself as shared preview.last (the app's preview.open shows the next file there)", async () => {
+test("the preview pane with the keyboard notes itself as shared preview.last (the app's preview.open shows the next file there)", () => {
   world.props = { path: PIC, slot: "link-1" };
-  const { default: PreviewView } = await importMod("preview/main.ts", standins);
+  const { default: PreviewView } = t.other("preview")("main.ts");
   const pv: any = new PreviewView();
   pv.open = () => {};
   const later: ((cx: any) => void)[] = [];
@@ -328,9 +297,10 @@ test("the preview pane with the keyboard notes itself as shared preview.last (th
 
 // ---- the picker (finder): a picked file
 
-test("the picker opens a picked picture, PDF, clip, font or database in a preview pane; a table, Markdown, code and a grep hit in the editor", async () => {
-  const { default: Picker } = await importMod("finder/main.ts", { ...standins, herdr: { ...herdr, closeOverlay() {}, findFiles: async () => ({ files: [] }), grep: async () => ({ matches: [] }), highlight: () => [], languageOf: () => null, keys: () => [], settings: () => ({ zoom: 1 }) } });
-  const { isPreviewFile: picks } = await importMod("finder/logic.ts", standins);
+test("the picker opens a picked picture, PDF, clip, font or database in a preview pane; a table, Markdown, code and a grep hit in the editor", () => {
+  const finder = t.other("finder", { closeOverlay() {}, findFiles: () => Effect.runPromise(Effect.succeed({ files: [] })), grep: () => Effect.runPromise(Effect.succeed({ matches: [] })), highlight: () => [], languageOf: () => null, keys: () => [], settings: () => ({ zoom: 1 }) });
+  const { default: Picker } = finder("main.ts");
+  const { isPreviewFile: picks } = finder("logic.ts");
   const names = ["a.png", "logo.SVG", "r.pdf", "app.sqlite", "f.woff2", "c.mov", "s.mp3", "main.rs", "README.md", "t.csv", "x.patch"];
   // The same list as the files pane's.
   expect(names.map(picks)).toEqual(names.map(isPreviewFile));

@@ -10,7 +10,7 @@
 // targets panes, so this order is what makes the result a column of rows
 // rather than splits nested inside splits.
 
-import { isString } from "./guard.ts";
+import { Array as Arr, Predicate } from "effect";
 
 /** A move that builds the grid: to the holding tab, or back beside a placed pane. */
 export type GridMove =
@@ -21,13 +21,13 @@ export type GridMove =
 export type GridNode = string | { readonly row: GridNode[] } | { readonly column: GridNode[] };
 
 /** A tree that is one pane. */
-const isPane = (node: GridNode): node is string => isString(node);
+const isPane = (node: GridNode): node is string => Predicate.isString(node);
 
 /** The grid for `order` (pane ids): rows of ids. */
 export function gridRows(order: readonly string[], columns: number | null = null): string[][] {
   const n = order.length;
 
-  if (!n) return [];
+  if (n === 0) return [];
 
   const c = Math.max(1, Math.min(n, Math.round(columns ?? Math.ceil(Math.sqrt(n)))));
   const rows: string[][] = [];
@@ -43,19 +43,19 @@ export function gridMoves(order: readonly string[], columns: number | null = nul
   if (order.length < 2) return [];
 
   const rows = gridRows(order, columns);
-  const out = order.slice(1).map((pane): GridMove => ({ pane, out: true }));
+  const out = Arr.map(order.slice(1), (pane): GridMove => ({ pane, out: true }));
 
-  const leaders = rows.slice(1).flatMap((r, i): GridMove[] => {
+  const leaders = Arr.flatMap(rows.slice(1), (r, i): GridMove[] => {
     const pane = r[0];
     const target = rows[i]?.[0];
 
-    return pane && target ? [{ pane, target, edge: "bottom" }] : [];
+    return pane != null && pane !== "" && target != null && target !== "" ? [{ pane, target, edge: "bottom" }] : [];
   });
 
-  const fill = rows.flatMap((r) => r.slice(1).flatMap((pane, i): GridMove[] => {
+  const fill = Arr.flatMap(rows, (r) => Arr.flatMap(r.slice(1), (pane, i): GridMove[] => {
     const target = r[i];
 
-    return target ? [{ pane, target, edge: "right" }] : [];
+    return target != null && target !== "" ? [{ pane, target, edge: "right" }] : [];
   }));
 
   return [...out, ...leaders, ...fill];
@@ -84,7 +84,7 @@ export function simulate(order: readonly string[], moves: readonly GridMove[]): 
       return node;
     }
 
-    return split(key, kids.map((k) => (isPane(k) && k !== target ? k : insert(k, target, pane, axis))));
+    return split(key, Arr.map(kids, (k) => (isPane(k) && k !== target ? k : insert(k, target, pane, axis))));
   };
 
   for (const m of moves) {

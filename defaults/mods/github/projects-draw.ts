@@ -9,7 +9,8 @@ import type { Theme } from "herdr";
 import { readAgo, ago } from "./model.ts";
 import { markdown } from "@fireflies/markdown";
 import { Array as Arr, Option, String as Str } from "effect";
-import { dither, pip, empty, lit, stop, unzoom, ART, ansiColor, within } from "./kit.ts";
+import { dither, pip, empty, lit, stop, unzoom, ansiColor, within, ring, dithered, icon } from "./kit.ts";
+import { menuBox } from "@fireflies/look";
 import type { Board, Content, Field, FieldValue, Item } from "./board.ts";
 import type { At, Layout, Lane } from "./board-layout.ts";
 import { filterTokens, selectOf } from "./board-filter.ts";
@@ -86,14 +87,13 @@ export function bar(proj: Projects, t: Theme, b: Board | null, lay: Layout | nul
       proj.setView(v.id);
       cx.notify();
     })
-    .when(v.id === cur?.id, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)))
+    .when(v.id === cur?.id, (el) => (dithered() ? el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)) : el.bg(t.selected).rounded(5)))
     .child(div().relative().child(v.name)));
 
   const tokens = filterTokens(proj.filterText);
   const typing = proj.typing === "filter";
 
-  const filter = h_flex().id("pf-filter").relative().flex_1().min_w(120).h(22).px(8).gap(6).items_center().text_size(11)
-    .border(1).border_color(typing ? t.accent : edgeTone(t))
+  const filter = ring(t, h_flex().id("pf-filter").relative().flex_1().min_w(120).h(22).px(8).gap(6).items_center().text_size(11), typing ? t.accent : edgeTone(t), typing ? t.accent : null)
     .on_mouse_down("left", (_e, cx) => {
       cx.stop_propagation();
       proj.menu = null;
@@ -208,7 +208,7 @@ export function foldStrip(proj: Projects, t: Theme, lay: Layout, ci: number): El
 
   const letters = Arr.map(Arr.fromIterable(Str.slice(0, 14)(c.name)), (ch, i) => div().id(`pfl-${i}`).h(11).text_size(10).text_color(t.dim).child(ch === " " ? " " : ch));
 
-  return v_flex().id(`pfold-${ci}`).w(FOLD_W).flex_none().h_full().items_center().pt(6).gap(6).border(1).border_color(edgeTone(t))
+  return ring(t, v_flex().id(`pfold-${ci}`).w(FOLD_W).flex_none().h_full().items_center().pt(6).gap(6), edgeTone(t))
     .hover((s) => s.border_color(t.muted))
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => {
@@ -234,7 +234,7 @@ export function column(proj: Projects, t: Theme, b: Board, lay: Layout, ci: numb
   const edge = over ? t.blocked : active ? t.accent : edgeTone(t);
   const rows = columnRows(proj, lay, ci);
   const chars = proj.chars;
-  const heights = Arr.map(rows, (r) => ("lane" in r ? LANE_H : "pad" in r ? r.pad : cardH(proj, r.item, chars, fields)));
+  const heights = Arr.map(rows, (r) => rowHeight(proj, r, chars, fields));
   const count = c.limit === null || c.limit === 0 ? String(c.count) : `${c.count} / ${c.limit}`;
 
   const head = h_flex().id(`pch-${ci}`).relative().h(22).flex_none().px(8).gap(7).items_center().text_size(11)
@@ -270,13 +270,17 @@ export function column(proj: Projects, t: Theme, b: Board, lay: Layout, ci: numb
       .on_item_secondary_click((key, e, cx) => cardMenu(proj, lay, ci, key, e, cx))
       .size_full().when(handle !== undefined, (el) => (handle === undefined ? el : el.track_scroll(handle))));
 
-  return v_flex().id(`pcolumn-${ci}`).w(w).flex_none().h_full().min_h(0).border(1).border_color(edge)
+  return ring(t, v_flex().id(`pcolumn-${ci}`).w(w).flex_none().h_full().min_h(0), edge, over ? t.blocked : active ? t.accent : null)
+    // Where it's drawn: a menu "." opens stands beside the selected card (card-menu.ts cardAnchor).
+    .on_bounds_change((box) => {
+      proj.colBox.set(ci, box);
+    })
     .on_mouse_down("left", (_e, cx) => {
       proj.app.focusSelf();
       cx.stop_propagation();
     })
     .child(head)
-    .when(drafting, (el) => el.child(h_flex().h(26).flex_none().mx(6).mt(4).px(6).gap(6).items_center().border(1).border_color(t.accent)
+    .when(drafting, (el) => el.child(ring(t, h_flex().h(26).flex_none().mx(6).mt(4).px(6).gap(6).items_center(), t.accent, t.accent)
       .child(div().text_size(11).text_color(t.accent).child("+"))
       .child(Input.new(proj.draft).flex_1().h_full().text_size(11).text_color(t.foreground))))
     .child(list);
@@ -310,6 +314,11 @@ export function clicked(proj: Projects, lay: Layout, ci: number, key: string, cx
 
   proj.app.focusSelf();
   cx.notify();
+}
+
+/** A column row's height as its list draws it: a lane's header, a pad, a card. */
+export function rowHeight(proj: Projects, r: ColumnRow, chars: number, fields: readonly Field[]): number {
+  return "lane" in r ? LANE_H : "pad" in r ? r.pad : cardH(proj, r.item, chars, fields);
 }
 
 export function laneRow(proj: Projects, t: Theme, r: { readonly lane: Lane; readonly n: number }, ci: number, i: number): Element {
@@ -350,14 +359,16 @@ export function card(proj: Projects, t: Theme, item: Item, a: At, ci: number, ch
   });
 
   const titleColor = lifted || sel ? t.foreground : c.kind === "draft" ? t.dim : t.muted;
+  // A firefly on the card in hand (none in a plain layout).
+  const wings = icon("wings", null);
 
   return v_flex().id(`pcard-${item.id}`).relative().w_full().h(cardH(proj, item, chars, fields)).pl(10).pr(8).pt(6).gap(4).flex_none()
     .hover((s) => s.bg(`${edgeTone(t)}55`))
     .when(sel && !lifted, (el) => lit(t, el, active))
-    .when(lifted, (el) => el.border(1).border_color(t.accent).child(dither(`${t.accent}30`, 1)))
+    .when(lifted, (el) => ring(t, el, t.accent, t.accent).child(dither(`${t.accent}30`, 1)))
     .when(!sel && !lifted, (el) => el.child(div().absolute().left(8).right(8).top(0).h(1).child(dither(edgeTone(t), 1))))
     .child(h_flex().relative().gap(7).items_start().text_size(12)
-      .when(lifted, (el) => el.child(svg(`${ART}/wings.svg`).w(16).h(6).mt(4).flex_none().text_color(t.working).loop("opacity", { from: 0.3, to: 1, period: 700 })))
+      .when(lifted && wings !== null, (el) => el.child(svg(wings ?? "").w(16).h(6).mt(4).flex_none().text_color(t.working).loop("opacity", { from: 0.3, to: 1, period: 700 })))
       .child(div().flex_none().text_color(sel || lifted ? t.accent : c.kind === "draft" ? t.dim : t.muted).child(num))
       .child(v_flex().flex_1().min_w(0).children(Arr.map(lines, (l, i) => div().id(`pt-${i}`).h(LINE).truncate().text_color(titleColor).child(l)))))
     .when(c.labels.length > 0, (el) => el.child(h_flex().relative().gap(4).pl(2).h(16).overflow_hidden().children(Arr.map(Arr.take(c.labels, 4), (l, i) =>
@@ -378,7 +389,7 @@ export function detail(proj: Projects, t: Theme, b: Board, lay: Layout): Element
   const item = proj.current(lay), active = proj.focus === "detail";
   const edge = active ? t.accent : edgeTone(t);
 
-  const frame = (body: Element, right?: string) => v_flex().id("pdetail").w(DETAIL_W).flex_none().h_full().min_h(0).border(1).border_color(edge)
+  const frame = (body: Element, right?: string) => ring(t, v_flex().id("pdetail").w(DETAIL_W).flex_none().h_full().min_h(0), edge, active ? t.accent : null)
     .on_mouse_down("left", (_e, cx) => {
       proj.focus = "detail";
       proj.app.focusSelf();
@@ -475,14 +486,14 @@ export function menuPanel(proj: Projects, t: Theme, b: Board, m: Menu): Element 
   const row = (id: string, text: string, { on = false, cur = false, dim = false, color = null, right = "", hex = null, toggle = false }: RowLook = {}) =>
     h_flex().id(id).relative().h(20).px(10).gap(7).items_center().text_size(11)
       .text_color(on ? t.foreground : dim ? t.dim : t.muted)
-      .when(on, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+      .when(on, (el) => (dithered() ? el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)) : lit(t, el, true)))
       .when(toggle, (el) => el.child(div().relative().flex_none().w(10).text_color(cur ? t.accent : t.dim).child(cur ? "■" : "□")))
       .when(color !== null, (el) => (color !== null ? el.child(div().relative().child(pip(t, "done", 7).text_color(color))) : el))
       .when(Boolean(hex), (el) => el.child(div().relative().size(8).flex_none().child(dither(`#${hex ?? ""}`, 1))))
       .child(div().relative().flex_1().min_w(0).truncate().child(text))
       .when(Boolean(right) || (cur && !toggle), (el) => el.child(div().relative().flex_none().max_w(220).truncate().text_size(10).text_color(t.dim).child(right || "current")));
 
-  const frame = (title: string, body: Element, w = 380) => v_flex().id("pmenu").absolute().top(36).left(Math.max(0, Math.round((proj.width - w) / 2))).w(w).bg(t.background).border(1).border_color(t.accent)
+  const frame = (title: string, body: Element, w = 380) => menuBox(t, v_flex().id("pmenu").absolute().top(36).left(Math.max(0, Math.round((proj.width - w) / 2))).w(w))
     .on_mouse_down("left", stop)
     .child(h_flex().relative().h(22).px(8).items_center().text_size(11)
       .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(t.accent, 1)))

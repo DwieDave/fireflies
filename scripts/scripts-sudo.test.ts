@@ -9,6 +9,7 @@
 // mock.module is process-wide: this file runs in its own `bun test`.
 import { test, expect, beforeEach } from "bun:test";
 import { Effect } from "effect";
+import type { ScriptsApp } from "../defaults/mods/scripts/fx.ts";
 import { find, texts, cx as mkcx } from "./dialog-stubs.ts";
 import { newHost, scriptsServices, standIn, turns } from "./scripts-host.ts";
 
@@ -93,8 +94,8 @@ const { default: Deck, useServices }: typeof import("../defaults/mods/scripts/ma
 
 useServices(scriptsServices(host).layer);
 
-/** Waits for one of nocturne's promises (the strip isn't on Effect yet), as an effect of the test. */
-const settle = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (cause) => new Error(String(cause)) });
+/** One of the strip's steps (nocturne's jobs.ts and prompt.ts, effects), on this file's services. */
+const strip = <A, E>(step: Effect.Effect<A, E, ScriptsApp>) => Effect.provide(step, scriptsServices(host).layer);
 
 const P = SUDO_PROMPT;
 const MAC = { host: "homelab", user: "developer", os: "Darwin", arch: "arm64" };
@@ -103,7 +104,7 @@ const switchHomelab = () => nixScripts({ darwinConfigurations: { homelab: { type
 /** The deck starts it; the strip runs the job. */
 const startSwitch = (folder = "/private/etc/nix-darwin") => Effect.gen(function* () {
   start(switchHomelab(), folder, null);
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
 
   return (host.terminals[host.terminals.length - 1] as any).address as string;
 });
@@ -131,12 +132,12 @@ test("a switch started from the deck: its prompt opens the password window over 
   expect((host.terminals as any[])[0].labels).toMatchObject({ "nocturne.script.plan": "darwin-rebuild:homelab", "nocturne.script.admin": "sudo", "nocturne.script.name": "switch homelab" });
 
   // Still building: nothing opens.
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened).toEqual([]);
 
   // sudo asks.
   fake.screens[t] = `building\nbuilt /nix/store/x-darwin-system\n${P}`;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(1);
 
   const spec = host.opened[0];
@@ -166,7 +167,7 @@ test("a switch started from the deck: its prompt opens the password window over 
 
   // Typed and enter: sudo takes it, the output moves on, the window closes.
   type(t, `${SECRET}\n`);
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.closed).toEqual(["ov1"]);
   expect((host.store.get(prompt.PROMPTS) as any)).toEqual({});
   expect(host.opened.length).toBe(1);
@@ -192,7 +193,7 @@ test("the window opens whether the runner is open as a window, as a pane, or clo
 
     const t = yield* startSwitch();
     fake.screens[t] = P;
-    yield* settle(() => prompt.watchPrompts());
+    yield* strip(prompt.watchPrompts);
     expect([runner, host.opened.length]).toEqual([runner, 1]);
     expect(host.opened[0].layout.children[1].content).toEqual({ terminal: t });
   }
@@ -201,7 +202,7 @@ test("the window opens whether the runner is open as a window, as a pane, or clo
 test("cancel presses ctrl-c in the run and closes the window; it stays closed while the run ends", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* startSwitch();
   fake.screens[t] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
 
   const { r, c } = bar(host.opened[0], "ov1");
   find(r, "pw-cancel")!.calls.on_click[0]({}, c);
@@ -212,33 +213,33 @@ test("cancel presses ctrl-c in the run and closes the window; it stays closed wh
 
   // The prompt still on screen until ctrl-c lands: nothing opens again.
   fake.screens[t] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(1);
 
   // The run ends: its record goes.
   (host.terminals as any[]) = [];
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect((host.store.get(prompt.PROMPTS) as any)).toEqual({});
 })));
 
 test("a wrong password: sudo asks again and the window stays (or comes back) until one is taken", () => Effect.runPromise(Effect.gen(function* () {
   const t = yield* startSwitch();
   fake.screens[t] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   type(t, "wrong\n");
   fake.screens[t] = `${P}\nSorry, try again.\n`;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   fake.screens[t] = `${P}\nSorry, try again.\n${P}`;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(1);
   expect(host.closed).toEqual([]);
 
   // Had it closed between tries (output moved on, then sudo asked again), it comes back.
   fake.screens[t] = "checking...\n";
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.closed).toEqual(["ov1"]);
   fake.screens[t] = `checking...\n${P}`;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(2);
   expect(host.opened[1].layout.children[1].content).toEqual({ terminal: t });
 })));
@@ -248,12 +249,12 @@ test("two switches asking at once get a window each, over their own terminals", 
   const b = yield* startSwitch("/srv/homelab");
   fake.screens[a] = P;
   fake.screens[b] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.map((s: any) => s.layout.children[1].content.terminal)).toEqual([a, b]);
   expect((host.store.get(prompt.PROMPTS) as any)).toEqual({ [a]: { id: "ov1" }, [b]: { id: "ov2" } });
 
   type(b, `${SECRET}\n`);
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.closed).toEqual(["ov2"]);
   expect((host.store.get(prompt.PROMPTS) as any)).toEqual({ [a]: { id: "ov1" } });
 })));
@@ -264,7 +265,7 @@ test("again: an ended switch started once more asks through the window again", (
   expect(run.plan).toBe("darwin-rebuild:homelab");
 
   restart({ ...run, live: false });
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
   const again = (host.terminals as any[])[(host.terminals as any[]).length - 1];
   expect(again.address).not.toBe(t);
   expect(again.labels["nocturne.script.plan"]).toBe("darwin-rebuild:homelab");
@@ -275,7 +276,7 @@ test("again: an ended switch started once more asks through the window again", (
   expect(ran[1]).toEqual(runArgs(switchHomelab(), "/private/etc/nix-darwin", null));
 
   fake.screens[again.address] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.at(-1).layout.children[1].content).toEqual({ terminal: again.address });
 })));
 
@@ -284,6 +285,6 @@ test("a run already floating (he's watching it) gets no window: he types there",
   (host.terminals as any[])[0].floating = true;
   (host.terminals as any[])[0].floating_view = 0;
   fake.screens[t] = P;
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened).toEqual([]);
 })));

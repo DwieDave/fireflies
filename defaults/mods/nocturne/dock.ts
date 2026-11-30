@@ -19,27 +19,28 @@
 // A new shell's terminal has no address until it's there: SHELL_KEY holds
 // { at, before } (the dock's panes when it was asked for) until the sky sees
 // a terminal pane in the dock that wasn't there before (newShell()), and pins it.
-import { spaces, run, shared, setShared, home, panes as panesNow } from "herdr";
+import { spaces, run, home, panes as panesNow } from "herdr";
 import type { PaneInfo, SpaceInfo } from "herdr";
-import { arrayOf, isNumber, isString, literal, nullable, object, oneOf, readShared, sharedKey, writeShared } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
+import { Array as Arr, Option, Schema } from "effect";
+import { sharedKey } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
+import { randomId, nowMs } from "./fx.ts";
 
 /** What to do in the dock once it's there: move a pane in, or open a web page,
  *  a files pane (at `path`, its slot `slot`: how its pin finds it) or a shell there. */
-const isDockThen = oneOf(object({ kind: literal("move"), pane: isString }), object({ kind: literal("web") }, { slot: isString, url: isString }),
-  object({ kind: literal("files"), slot: isString, path: isString }), object({ kind: literal("shell") }));
+const DockThenSchema = Schema.Union([Schema.Struct({ kind: Schema.Literal("move"), pane: Schema.String }), Schema.Struct({ kind: Schema.Literal("web"), slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) }), Schema.Struct({ kind: Schema.Literal("files"), slot: Schema.String, path: Schema.String }), Schema.Struct({ kind: Schema.Literal("shell") })]);
 
-export type DockThen = Guarded<typeof isDockThen>;
+export type DockThen = typeof DockThenSchema.Type;
 
 /** The dock's record: { id } once made; { making: { at, before: [ids], next } } while it's made
  *  (next: what to do there once it's made; not `then`, which would make the record a thenable). */
-const isDockRecord = object({}, { id: nullable(isString), making: object({}, { at: isNumber, before: arrayOf(isString), next: nullable(isDockThen) }) });
+const DockRecordSchema = Schema.Struct({ id: Schema.optionalKey(Schema.NullOr(Schema.String)), making: Schema.optionalKey(Schema.Struct({ at: Schema.optionalKey(Schema.Finite), before: Schema.optionalKey(Schema.Array(Schema.String)), next: Schema.optionalKey(Schema.NullOr(DockThenSchema)) })) });
 
-export type DockRecord = Guarded<typeof isDockRecord>;
+export type DockRecord = typeof DockRecordSchema.Type;
 
 /** shared() key: the dock's record (DockRecord). */
 export const DOCK_KEY = "nocturne.dock-space";
-const DOCK = sharedKey(DOCK_KEY, nullable(isDockRecord));
+const DOCK = sharedKey(DOCK_KEY, Schema.NullOr(DockRecordSchema));
 
 export const DOCK_NAME = "dock";
 
@@ -47,7 +48,7 @@ export const DOCK_NAME = "dock";
 export const MAKING = 10000;
 
 /** The dock's record now, or null. */
-const record = (): DockRecord | null => readShared(shared, DOCK, null);
+const record = (): DockRecord | null => readNow(DOCK, null);
 
 /** The dock's id from a record (DOCK_KEY), or null. */
 export const recordId = (rec: DockRecord | null): string | null => rec?.id || null;
@@ -59,7 +60,7 @@ type DockSpace = Pick<SpaceInfo, "id" | "machine" | "name" | "named">;
 export function findDock<S extends Pick<SpaceInfo, "id" | "machine">>(rec: DockRecord | null, all: readonly S[]): S | null {
   const id = recordId(rec);
 
-  return (id && all.find((s) => s.id === id && !s.machine)) || null;
+  return (id && Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === id && (s.machine == null || s.machine === "")))) || null;
 }
 
 /** A record adopted: the dock's id (null: given up) and what to do there now. */
@@ -76,12 +77,12 @@ export interface Adopted {
 export function adopt(rec: DockRecord | null, all: readonly DockSpace[], now: number): Adopted | null {
   const m = rec?.making;
 
-  if (!m) return null;
+  if (m == null) return null;
 
   const before = new Set(m.before ?? []);
-  const made = all.find((s) => !before.has(s.id) && !s.machine && s.named && s.name === DOCK_NAME);
+  const made = Option.getOrUndefined(Arr.findFirst(all, (s) => !before.has(s.id) && (s.machine == null || s.machine === "") && s.named && s.name === DOCK_NAME));
 
-  if (made) return { id: made.id, next: m.next ?? null };
+  if (made != null) return { id: made.id, next: m.next ?? null };
 
   if (now - (m.at ?? 0) > MAKING) return { id: null, next: null };
 
@@ -95,14 +96,14 @@ export const dockMaking = (): boolean => Boolean(record()?.making);
 export const dock = (): SpaceInfo | null => findDock(record(), spaces());
 
 /** This space is the dock. */
-export const isDock = (s: Pick<SpaceInfo, "id" | "machine"> | null | undefined): boolean => Boolean(s) && !s?.machine && s?.id === recordId(record());
+export const isDock = (s: Pick<SpaceInfo, "id" | "machine"> | null | undefined): boolean => Boolean(s) && (s?.machine == null || s?.machine === "") && s?.id === recordId(record());
 
 /** Does `next` in the dock space `id`. */
 export function act(id: string | null, next: DockThen | null): void {
-  if (!id || !next) return;
+  if (id == null || id === "" || next == null) return;
 
   if (next.kind === "move") {
-    if (next.pane) run("pane.move", { pane: next.pane, space: id });
+    if (next.pane !== "") run("pane.move", { pane: next.pane, space: id });
 
     return;
   }
@@ -114,7 +115,7 @@ export function act(id: string | null, next: DockThen | null): void {
   }
 
   if (next.kind === "shell") {
-    writeShared(setShared, SHELL, { at: Date.now(), before: dockPanes(id, spaces(), panesNow()).map((p) => p.pane) });
+    writeNow(SHELL, { at: nowMs(), before: Arr.map(dockPanes(id, spaces(), panesNow()), (p) => p.pane) });
     run("tab.new", { space: id });
 
     return;
@@ -122,11 +123,11 @@ export function act(id: string | null, next: DockThen | null): void {
 
   const slot = next.slot ?? newSlot();
 
-  run("tab.new", { space: id, mod: "browser", props: next.url ? { slot, url: next.url } : { slot } });
+  run("tab.new", { space: id, mod: "browser", props: next.url != null && next.url !== "" ? { slot, url: next.url } : { slot } });
 }
 
 /** A fresh slot for a web pane (browser keeps its page by slot). */
-export const newSlot = (): string => `dock-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const newSlot = (): string => `dock-${randomId()}`;
 
 /** Into the dock: there now, at once; else the dock is made first and `next`
  *  follows once the sky sees it (adoptDock). False: not taken (the dock is
@@ -134,7 +135,7 @@ export const newSlot = (): string => `dock-${Date.now().toString(36)}${Math.rand
 export function toDock(next: DockThen): boolean {
   const d = dock();
 
-  if (d) {
+  if (d != null) {
     act(d.id, next);
 
     return true;
@@ -142,9 +143,9 @@ export function toDock(next: DockThen): boolean {
 
   const making = record()?.making;
 
-  if (making && Date.now() - (making.at ?? 0) <= MAKING) return false;
+  if (making != null && nowMs() - (making.at ?? 0) <= MAKING) return false;
 
-  writeShared(setShared, DOCK, { making: { at: Date.now(), before: spaces().map((s) => s.id), next } });
+  writeNow(DOCK, { making: { at: nowMs(), before: Arr.map(spaces(), (s) => s.id), next } });
   run("space.new", { name: DOCK_NAME, folder: home(), machine: "" });
 
   return true;
@@ -153,11 +154,11 @@ export function toDock(next: DockThen): boolean {
 /** The sky calls this from a task after drawing: a dock being made that has
  *  appeared gets its id, and what was asked of it is done. */
 export function adoptDock(): boolean {
-  const r = adopt(record(), spaces(), Date.now());
+  const r = adopt(record(), spaces(), nowMs());
 
-  if (!r) return false;
+  if (r == null) return false;
 
-  writeShared(setShared, DOCK, r.id ? { id: r.id } : null);
+  writeNow(DOCK, r.id != null && r.id !== "" ? { id: r.id } : null);
   act(r.id, r.next);
 
   return true;
@@ -167,15 +168,15 @@ export function adoptDock(): boolean {
 
 /** shared() key: a shell asked for in the dock, { at, before: [pane ids in the dock then] }. */
 export const SHELL_KEY = "nocturne.dock-shell";
-const SHELL = sharedKey(SHELL_KEY, nullable(object({ at: isNumber, before: arrayOf(isString) })));
+const SHELL = sharedKey(SHELL_KEY, Schema.NullOr(Schema.Struct({ at: Schema.Finite, before: Schema.Array(Schema.String) })));
 
 export type ShellAsk = { readonly at: number; readonly before: readonly string[] };
 
 /** The panes in space `id` (`all`: spaces(), `list`: panes()). */
 export function dockPanes(id: string, all: readonly Pick<SpaceInfo, "id" | "tabs">[], list: readonly PaneInfo[]): PaneInfo[] {
-  const tabs = new Set(all.find((s) => s.id === id)?.tabs.map((c) => c.id) ?? []);
+  const tabs = new Set(Arr.map(Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === id))?.tabs ?? [], (c) => c.id));
 
-  return list.filter((p) => tabs.has(p.tab));
+  return Arr.filter(list, (p) => tabs.has(p.tab));
 }
 
 /**
@@ -186,26 +187,26 @@ export function dockPanes(id: string, all: readonly Pick<SpaceInfo, "id" | "tabs
  * only a running one); "gone" once it waited past MAKING ms; null: not yet.
  */
 export function newShell(ask: ShellAsk | null, inDock: readonly PaneInfo[], live: ReadonlySet<string>, now: number): string | "gone" | null {
-  if (!ask) return null;
+  if (ask == null) return null;
 
   const before = new Set(ask.before);
-  const made = inDock.find((p) => p.terminal && !before.has(p.pane) && live.has(p.terminal));
+  const made = Option.getOrUndefined(Arr.findFirst(inDock, (p) => p.terminal != null && !before.has(p.pane) && live.has(p.terminal)));
 
-  if (made?.terminal) return made.terminal;
+  if (made?.terminal != null && made?.terminal !== "") return made.terminal;
 
   return now - ask.at > MAKING ? "gone" : null;
 }
 
 /** A shell asked for in the dock is on its way. */
-export const shellWaiting = (): boolean => Boolean(readShared(shared, SHELL, null));
+export const shellWaiting = (): boolean => Boolean(readNow(SHELL, null));
 
 /** The sky calls this from a task after drawing (`live`: the core's live
  *  terminals): the new shell's terminal once it runs (the ask is then done), else null. */
 export function adoptShell(live: ReadonlySet<string>): string | null {
   const d = dock();
-  const r = newShell(readShared(shared, SHELL, null), d ? dockPanes(d.id, spaces(), panesNow()) : [], live, Date.now());
+  const r = newShell(readNow(SHELL, null), d != null ? dockPanes(d.id, spaces(), panesNow()) : [], live, nowMs());
 
-  if (r) writeShared(setShared, SHELL, null);
+  if (r != null && r !== "") writeNow(SHELL, null);
 
   return r === "gone" ? null : r;
 }

@@ -9,17 +9,19 @@
 import { div } from "gpui-kit";
 import type { Color, Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { terminals, panes, spaces, props, run, closeOverlay } from "herdr";
+import { panes, spaces, props, run, closeOverlay } from "herdr";
 import type { Theme } from "herdr";
-import { arrayOf, isBoolean, isString, literal, object } from "./guard.ts";
-import { isTerminal } from "./guards.ts";
 import Header from "./header.ts";
 import type { HeaderPane } from "./header.ts";
 import { dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, Schema } from "effect";
+import { terminalsNow } from "./draw.ts";
 
 /** The bar's props: the terminal, whether it floats, its overlay, the float's views' names. */
-const isPeekProps = object({}, { terminal: isString, float: isBoolean, overlay: isString, views: arrayOf(isString) });
+const PeekPropsSchema = Schema.Struct({ terminal: Schema.optionalKey(Schema.String), float: Schema.optionalKey(Schema.Boolean), overlay: Schema.optionalKey(Schema.String), views: Schema.optionalKey(Schema.Array(Schema.String)) });
+
+const isPeekProps = Schema.is(PeekPropsSchema);
 
 /** The bar's props now, proven (else none). */
 const peekProps = () => {
@@ -29,18 +31,20 @@ const peekProps = () => {
 };
 
 /** A status word, as herdr-core spells the ones a pip shows. */
-const isStatus = literal("working", "blocked", "done", "idle");
+const StatusSchema = Schema.Literals(["working", "blocked", "done", "idle"]);
+
+const isStatus = Schema.is(StatusSchema);
 
 /** The terminals listed now, parsed. */
-const listed = () => terminals().filter((x) => isTerminal(x));
+const listed = () => terminalsNow();
 
 export default class Peek extends Header {
   /** The terminal as a pane-like record, focused: the float has the keyboard. */
   override target(): HeaderPane | null {
     const terminal = peekProps().terminal;
-    const k = listed().find((x) => x.address === terminal);
+    const k = Option.getOrUndefined(Arr.findFirst(listed(), (x) => x.address === terminal));
 
-    if (!k) return null;
+    if (k == null) return null;
 
     const status = k.status;
 
@@ -48,7 +52,7 @@ export default class Peek extends Header {
   }
 
   override machine(): string | null {
-    return spaces().find((s) => s.active)?.machine ?? null;
+    return Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.machine ?? null;
   }
 
   /** No pane to focus: the row is plain, standing on a dithered night-blue horizon. */
@@ -66,16 +70,16 @@ export default class Peek extends Header {
 
         const overlay = peekProps().overlay;
 
-        if (overlay) closeOverlay(overlay);
+        if (overlay != null && overlay !== "") closeOverlay(overlay);
       })
       .child(label);
   }
 
   /** The float's views, when it has more than one: the shown one on a dithered plate. */
   views(t: Theme, terminal: string | undefined, names: readonly string[]): Element {
-    const shown = listed().find((x) => x.address === terminal)?.floating_view ?? 0;
+    const shown = Option.getOrUndefined(Arr.findFirst(listed(), (x) => x.address === terminal))?.floating_view ?? 0;
 
-    return h_flex().flex_none().gap(2).children(names.map((name, i) => h_flex().id(`peek-view-${i}`).relative().h(20).px(6).items_center()
+    return h_flex().flex_none().gap(2).children(Arr.map(names, (name, i) => h_flex().id(`peek-view-${i}`).relative().h(20).px(6).items_center()
       .text_color(i === shown ? t.foreground : t.dim)
       .hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => {
@@ -88,7 +92,7 @@ export default class Peek extends Header {
 
   override buttons(t: Theme, el: Element): Element {
     const { terminal, float, views } = peekProps();
-    const home = panes().some((p) => p.terminal === terminal);
+    const home = Arr.some(panes(), (p) => p.terminal === terminal);
 
     return el
       .when(Boolean(views && views.length > 1), (b) => b.child(this.views(t, terminal, views ?? [])))

@@ -25,7 +25,6 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { props } from "herdr";
-import { isString, object } from "./guard.ts";
 import { Prompt, Confirm } from "./dialog.ts";
 import Palette from "./palette.ts";
 import Peek from "./peek.ts";
@@ -40,13 +39,19 @@ import NewSpace from "./newspace.ts";
 import Menu, { KeysDialog } from "./menu.ts";
 import Toast from "./toast.ts";
 import { Welcome, WhatsNew, Keys, UpdateNote } from "./screens.ts";
+import { Schema } from "effect";
+import { freshDraw } from "./draw.ts";
+import { attach } from "./fx.ts";
+import type { Fx } from "./fx.ts";
 
-/** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...). */
+/** A role: what one copy of this mod is (the sidebar, the tab strip, a dialog ...).
+ *  Its init gets the copy's handle on the runtime (fx.ts): its loops, timers and
+ *  reads run there and end with the copy. */
 interface Role {
-  init?(props: Props | undefined, cx: Context): void;
+  init?(props: Props | undefined, cx: AsyncContext, fx: Fx): void;
   render(cx: Context): Element;
-  /** Fireflies' last call before the copy goes. */
-  closing?(cx: AsyncContext): void | Promise<void>;
+  /** Fireflies' last call before the copy goes (several roles close their own overlay). */
+  closing?(): void;
 }
 
 const ROLES: ReadonlyMap<string, new () => Role> = new Map<string, new () => Role>([
@@ -56,10 +61,13 @@ const ROLES: ReadonlyMap<string, new () => Role> = new Map<string, new () => Rol
 ]);
 
 /** The props that say a copy's role: its `role`, a dialog's `dialog`, a menu's `tab`, a notification's `title`. */
-const isRoleProps = object({}, { role: isString, dialog: isString, tab: isString, title: isString });
+const RolePropsSchema = Schema.Struct({ role: Schema.optionalKey(Schema.String), dialog: Schema.optionalKey(Schema.String), tab: Schema.optionalKey(Schema.String), title: Schema.optionalKey(Schema.String) });
+
+const isRoleProps = Schema.is(RolePropsSchema);
 
 export default class Nocturne extends View {
   role: Role | null = null;
+  fx: Fx | null = null;
 
   override init(p: Props | undefined, cx: AsyncContext): void {
     const raw = props() ?? p;
@@ -67,26 +75,34 @@ export default class Nocturne extends View {
     // The layout's terminal_menu and toast_mod open this mod with Fireflies' own
     // props, no role: a menu's { tab, target }, a notification's { title, ... }.
     // Its prompt_mod / confirm_mod / palette_mod say which with `dialog`.
-    const name = pr.role ?? pr.dialog ?? (pr.tab ? "menu" : pr.title !== undefined ? "toast" : undefined);
-    const R = name ? ROLES.get(name) : undefined;
+    const name = pr.role ?? pr.dialog ?? (pr.tab != null && pr.tab !== "" ? "menu" : pr.title !== undefined ? "toast" : undefined);
+    const R = name != null && name !== "" ? ROLES.get(name) : undefined;
 
-    this.role = R ? new R() : null;
-    this.role?.init?.(pr, cx);
+    const fx = attach(cx);
+
+    this.fx = fx;
+    this.role = R != null ? new R() : null;
+    this.role?.init?.(pr, cx, fx);
   }
 
   override render(cx: Context): Element {
-    if (!this.role) {
+    if (this.role == null) {
       const p = props();
 
       return div().child(`nocturne: no role "${isRoleProps(p) ? (p.role ?? "undefined") : "undefined"}"`);
     }
 
-    return this.role.render(cx);
+    // One listing and one reading of each shared key for the whole render (draw.ts).
+    const role = this.role;
+
+    return freshDraw(() => role.render(cx));
   }
 
   /** Fireflies' last call before the copy goes: passed on to its role as
-   *  closing() (several roles' close() closes their own overlay). */
-  override async close(cx: AsyncContext): Promise<void> {
-    await this.role?.closing?.(cx);
+   *  closing(), then everything the copy runs is stopped (the app waits 250 ms). */
+  override close(): Promise<void> | void {
+    this.role?.closing?.();
+
+    return this.fx?.close();
   }
 }

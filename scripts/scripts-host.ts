@@ -14,8 +14,8 @@ import { mock } from "bun:test";
 import { Effect, Layer, Queue } from "effect";
 import type { Schema } from "effect";
 import type { ExecResult } from "herdr";
-import { Commands } from "@fireflies/kit";
-import { execTest, hcTest, notifyTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { Commands, Notify } from "@fireflies/kit";
+import { execTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
 import { layouts, make, theme } from "./draw-record.ts";
 
 export { byId, callOf, handler, idOf, kids, make, texts, tree } from "./draw-record.ts";
@@ -129,10 +129,11 @@ export function scriptsServices(host: Host) {
     return host.hc(args);
   });
   const look = { spaces: () => host.spaces, panes: () => host.panes, focused: () => host.focused, terminals: () => host.terminals };
-  const notify = notifyTest();
-  const layer = Layer.mergeAll(commands, exec.layer, hc.layer, sharedTest(host.store).layer, workspaceTest(look).layer, notify.layer);
+  // A toast, through the kit or herdr's notify, lands in host.notes.
+  const notify = Layer.succeed(Notify, Notify.of({ post: (note) => Effect.sync(() => { host.notes.push(note); }) }));
+  const layer = Layer.mergeAll(commands, exec.layer, hc.layer, sharedTest(host.store).layer, workspaceTest(look).layer, notify);
 
-  return { layer, exec, hc, notify, say: (c: string) => Queue.offerUnsafe(said, c) };
+  return { layer, exec, hc, say: (c: string) => Queue.offerUnsafe(said, c) };
 }
 
 /** A timer the copy set (its sleeps), until the test moves the clock past it. */

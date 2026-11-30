@@ -10,7 +10,8 @@ import { placeMenu } from "@fireflies/menu-place";
 import { Array as Arr, Schema, String as Str } from "effect";
 import type { Hint } from "./kit.ts";
 import type { PickRow } from "./host.ts";
-import { dither, chip, stop, pip, lit, ART, veil, unzoom } from "./kit.ts";
+import { dither, chip, stop, pip, lit, ART, veil, unzoom, dithered, glyph } from "./kit.ts";
+import { TITLE_BAR, menuBox, tag, titleBar, titleShown } from "@fireflies/look";
 import { keysView } from "@fireflies/keyhelp";
 import Prs from "./prs.ts";
 import Actions from "./actions.ts";
@@ -36,6 +37,48 @@ export interface Confirm {
   readonly text: string;
   /** Runs on yes, with the cx of the key or click that said it. */
   readonly go: (cx: Context) => void;
+}
+
+/** A plain layout's pane: the tabs and the controls in a row of this height (the pane's header names the mod). */
+const PANE_TABS = 32;
+
+/** The top bar's height: nocturne's 36, the shared title bar's in a plain window, the tabs row in a plain pane. */
+export const headHeight = (v: GitHub): number => (dithered() ? 36 : titleShown(inPane(v)) ? TITLE_BAR : PANE_TABS);
+
+/** The top bar in a plain layout (docs/plain-look.md): the shared title bar with the repo, a fork's
+ *  way across, the branch as a tag, the tabs, how fresh it is and the controls as line icons; in a
+ *  pane (whose header names the mod) the tabs and the controls alone. */
+function plainHeader(v: GitHub, t: Theme, tabs: readonly Element[], status: Element): Element {
+  const r = v.repo, pane = inPane(v);
+  const where = r === null ? v.folder ?? "" : r.full;
+  const parent = r?.parent ?? "", child = r?.child ?? "", branch = r?.branch ?? "";
+  const tabRow = h_flex().flex_none().gap(2).children(tabs);
+
+  const controls = [
+    div().flex_1(),
+    div().flex_none().child(status),
+    chip(t, "gh-refresh", glyph("↻", "refresh-cw"), false, (cx) => v.refresh(cx, true)),
+    h_flex().id("gh-move-tip").flex_none().tooltip(pane ? "Out to a window · ctrl-t" : "Into a pane · ctrl-t")
+      .child(chip(t, "gh-move", glyph(pane ? "⧉" : "◧", pane ? "app-window" : "panel-left"), false, (cx) => move(v, cx))),
+    ...(v.overlay === null ? [] : [chip(t, "gh-close", glyph("✕", "x"), false, () => v.closeWindow())]),
+  ];
+
+  if (!titleShown(pane)) {
+    return h_flex().id("gh-head").relative().h(PANE_TABS).flex_none().overflow_hidden().px(8).gap(10).items_center().text_size(12.5)
+      .border_b(1).border_color(t.border).child(tabRow).children(controls);
+  }
+
+  const fork = parent === "" ? h_flex().gap(4).items_center().child(glyph("‹", "arrow-left")).child(child) : `fork of ${parent}`;
+
+  const parts = [
+    div().flex_shrink(1).min_w(0).max_w(320).truncate().text_color(t.muted).child(where),
+    ...(parent !== "" || child !== "" ? [chip(t, "gh-fork", fork, false, (cx) => v.switchFork(cx), t.dim)] : []),
+    ...(branch === "" ? [] : [tag(t, div().flex_none().text_color(t.ansi5).child(branch))]),
+    tabRow,
+    ...controls,
+  ];
+
+  return titleBar(t, { id: "gh-head", art: "moon-6", plain: "git-pull-request", title: "GitHub" }, parts);
 }
 
 /** The window's top bar: the moon, the repo (a fork's way across), the branch, the tabs, how fresh it is, ↻ and ✕. */
@@ -66,6 +109,8 @@ export function header(v: GitHub, t: Theme): Element {
     : v.stale !== "" ? word("failed", t.dim, said === "" ? "couldn't update" : `couldn't update · ${said}`)
     : live ? word("working", t.working, "live")
     : said === "" ? div() : word("done", t.dim, said);
+
+  if (!dithered()) return plainHeader(v, t, tabs, status);
 
   const r = v.repo;
   const parent = r?.parent ?? "", child = r?.child ?? "";
@@ -147,8 +192,8 @@ export function pickerPanel(v: GitHub, t: Theme): Element {
       .child(div().truncate().text_color(i === p.at ? t.foreground : t.muted).child(r.label))
       .when(Boolean(r.sub), (el) => el.child(div().truncate().text_size(10).text_color(t.dim).child(r.sub ?? "")))));
 
-  // A right-click's: at the press (flipped near the body's edges: menu-place.ts), narrower; else
-  // in the middle.
+  // A right-click's at the press, a key's beside the row or card it was opened for (flipped near
+  // the body's edges: menu-place.ts), narrower; else in the middle.
   const near = p.near ?? null;
   const w = near === null ? 560 : 380;
   const h = Math.min(420, 14 + 8 + Arr.reduce(p.rows, 0, (n, r) => n + rowHeight(r)));
@@ -168,7 +213,7 @@ export function pickerPanel(v: GitHub, t: Theme): Element {
       cx.notify();
     })
     .child(veil("gh-picker-scrim"))
-    .child(v_flex().id("gh-picker-box").when(at !== null, (el) => el.absolute().left(at?.x ?? 0).top(at?.y ?? 0)).w(w).max_h(420).bg(t.background).border(1).border_color(t.accent).py(4).overflow_y_scroll().track_scroll(v.pickerScroll)
+    .child(menuBox(t, v_flex().id("gh-picker-box").when(at !== null, (el) => el.absolute().left(at?.x ?? 0).top(at?.y ?? 0)).w(w).max_h(420)).py(4).overflow_y_scroll().track_scroll(v.pickerScroll)
       .on_mouse_down("left", stop)
       .child(div().px(10).pb(4).text_size(10).text_color(t.muted).child(p.title))
       .children(rows));

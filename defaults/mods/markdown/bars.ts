@@ -40,7 +40,7 @@ export function toolbar(v: Markdown, t: Theme): Element {
 
   return h_flex().id("md-toolbar").relative().h(34).flex_none().px(10).gap(8).items_center().text_size(11)
     .when(w >= 320, (el) => el.child(div().flex_none().text_color(t.muted).child("MD")))
-    .when(v.history.length > 0, (el) => el.child(v.chip(t, "md-back", glyph("‹", "arrow-left"), (cx) => v.back(cx))))
+    .when(v.history.length > 0, (el) => el.child(v.chip(t, "md-back", glyph("‹", "arrow-left"), () => v.back())))
     .child(h_flex().flex_1().min_w(0).gap(6).items_baseline()
       .child(div().flex_none().max_w_full().truncate().text_color(t.foreground).child(basename(v.path || "Markdown")))
       .when(w >= 420 && v.path !== "", (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim)

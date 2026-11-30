@@ -10,6 +10,7 @@
 // Pure functions: no herdr imports at run time, so the tests can load this file.
 
 import type { JarItem } from "./pins.ts";
+import { Array as Arr, Option } from "effect";
 
 /** A stop of the walk: an agent (its address), or a shelf item. */
 export type WalkStop = { readonly key: string; readonly agent: string } | { readonly key: string; readonly item: JarItem };
@@ -35,9 +36,9 @@ export function walkStops(pinned: readonly string[], shelf: readonly JarItem[], 
   const agent = (a: string): WalkStop => ({ key: a, agent: a });
 
   return [
-    ...pinned.map(agent),
-    ...shelf.flatMap((it): WalkStop[] => (seen.has(it.key) ? [] : [{ key: it.key, item: it }])),
-    ...rest.map(agent),
+    ...Arr.map(pinned, agent),
+    ...Arr.flatMap(shelf, (it): WalkStop[] => (seen.has(it.key) ? [] : [{ key: it.key, item: it }])),
+    ...Arr.map(rest, agent),
   ];
 }
 
@@ -48,7 +49,7 @@ const itemOf = (s: WalkStop): JarItem | null => ("item" in s ? s.item : null);
 function paneOf(s: WalkStop): string | undefined {
   const it = itemOf(s);
 
-  return it && "pane" in it ? it.pane?.pane : undefined;
+  return it != null && "pane" in it ? it.pane?.pane : undefined;
 }
 
 /**
@@ -61,7 +62,7 @@ function paneOf(s: WalkStop): string | undefined {
  * `f`: focused() ({ pane, terminal, shown, tab }).
  */
 export function walkAt(stops: readonly WalkStop[], f: WalkFocus | null | undefined, last: string | null = null): number {
-  if (!f) return -1;
+  if (f == null) return -1;
 
   const inTab = (s: WalkStop) => {
     const it = itemOf(s);
@@ -69,23 +70,23 @@ export function walkAt(stops: readonly WalkStop[], f: WalkFocus | null | undefin
     return it?.kind === "tab" && Boolean(f.tab) && it.tabInfo.id === f.tab;
   };
 
-  const tabAt = (pick: (s: WalkStop) => boolean) => stops.findIndex((s) => inTab(s) && pick(s));
+  const tabAt = (pick: (s: WalkStop) => boolean) => Option.getOrElse(Arr.findFirstIndex(stops, (s) => inTab(s) && pick(s)), () => -1);
   const wentTo = tabAt((s) => s.key === last);
 
   if (wentTo >= 0) return wentTo;
 
   const term = f.shown ?? f.terminal;
 
-  if (term) {
-    const i = stops.findIndex((s) => ("agent" in s && s.agent === term) || (itemOf(s)?.kind !== "pane" && itemOf(s)?.key === term));
+  if (term != null && term !== "") {
+    const i = Option.getOrElse(Arr.findFirstIndex(stops, (s) => ("agent" in s && s.agent === term) || (itemOf(s)?.kind !== "pane" && itemOf(s)?.key === term)), () => -1);
 
     if (i >= 0) return i;
   }
 
-  const here = f.pane ? stops.flatMap((s, i): (readonly [WalkStop, number])[] => (paneOf(s) === f.pane ? [[s, i]] : [])) : [];
-  const at = here.find(([s]) => s.key === last) ?? here[0];
+  const here = f.pane != null && f.pane !== "" ? Arr.flatMap(stops, (s, i): (readonly [WalkStop, number])[] => (paneOf(s) === f.pane ? [[s, i]] : [])) : [];
+  const at = Option.getOrElse(Arr.findFirst(here, ([s]) => s.key === last), () => here[0]);
 
-  return at ? at[1] : tabAt(() => true);
+  return at != null ? at[1] : tabAt(() => true);
 }
 
 /** The stop `dir` (+1 next, -1 previous) from `at`, wrapping both ways; from
@@ -93,7 +94,7 @@ export function walkAt(stops: readonly WalkStop[], f: WalkFocus | null | undefin
 export function walkNext(stops: readonly WalkStop[], at: number, dir: number): WalkStop | null {
   const n = stops.length;
 
-  if (!n) return null;
+  if (n === 0) return null;
 
   if (at < 0) return stops[dir > 0 ? 0 : n - 1] ?? null;
 

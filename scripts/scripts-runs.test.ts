@@ -5,6 +5,7 @@
 // process-wide: this file runs alone).
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
+import type { ScriptsApp } from "../defaults/mods/scripts/fx.ts";
 import { newHost, scriptsServices, standIn, turns } from "./scripts-host.ts";
 
 const host = newHost();
@@ -19,8 +20,8 @@ const deck: typeof import("../defaults/mods/scripts/main.ts") = require("../defa
 
 deck.useServices(scriptsServices(host).layer);
 
-/** Waits for one of nocturne's promises (the strip isn't on Effect yet), as an effect of the test. */
-const settle = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (cause) => new Error(String(cause)) });
+/** One of the strip's steps (nocturne's jobs.ts and prompt.ts, effects), on this file's services. */
+const strip = <A, E>(step: Effect.Effect<A, E, ScriptsApp>) => Effect.provide(step, scriptsServices(host).layer);
 
 const ok = () => ({ code: 0, stdout: '{"address":"t9"}', stderr: "" });
 
@@ -105,7 +106,7 @@ test("a pick runs hc run even though the deck is gone", () => Effect.runPromise(
   // ...the deck closes here; nothing of it runs any more.
   expect(host.hcs).toEqual([]);
   expect((host.store.get(JOBS) as any[]).length).toBe(1);
-  yield* settle(() => jobs.runJobs());             // the strip, on its next render
+  yield* strip(jobs.runJobs);             // the strip, on its next render
   expect(host.hcs).toEqual([runArgs(s, "/repo", null)]);
   expect(host.store.get(JOBS)).toEqual([]);
   expect(Object.keys(host.store.get("scripts.track") as object)).toEqual(["t9"]);
@@ -115,7 +116,7 @@ test("a pick runs hc run even though the deck is gone", () => Effect.runPromise(
 test("shift-enter also floats the new run", () => Effect.runPromise(Effect.gen(function* () {
   reset();
   start({ id: "x", name: "dev", runner: "bun", cmd: "bun run dev" }, "/repo", null, true);
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
   expect(host.runs).toEqual([["terminal.peek", { terminal: "t9", float: true }]]);
 })));
 
@@ -130,7 +131,7 @@ test("restart, stop and dismiss go through the strip too, in order", () => Effec
   // Dismissing forgets what the strip kept at once.
   expect(host.store.get("scripts.ended")).toEqual({});
   expect(host.hcs).toEqual([]);
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
   expect(host.hcs.map((a) => a.slice(0, 2))).toEqual([["kill", "t3"], ["rm", "t3"], ["run", "--bg"], ["kill", "t5"], ["rm", "t4"]]);
 })));
 
@@ -138,17 +139,17 @@ test("a start that fails says why in a toast", () => Effect.runPromise(Effect.ge
   reset();
   host.hc = (a) => (a[0] === "run" ? { code: 1, stdout: "", stderr: "error: no such folder\n" } : { code: 0, stdout: "", stderr: "" });
   start({ id: "x", name: "build", runner: "cargo", cmd: "cargo build" }, "/gone", null);
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
   expect(host.notes).toEqual([{ title: "couldn't start build", body: "error: no such folder", level: "error" }]);
 })));
 
 test("jobs run once, even asked twice at once; stale ones are dropped", () => Effect.runPromise(Effect.gen(function* () {
   reset();
   start({ id: "x", name: "a", runner: "just", cmd: "just a" }, "/repo", null);
-  yield* settle(() => Promise.all([jobs.runJobs(), jobs.runJobs()]));
+  yield* Effect.all([strip(jobs.runJobs), strip(jobs.runJobs)], { concurrency: "unbounded" });
   expect(host.hcs.length).toBe(1);
   host.store.set(JOBS, [{ at: Date.now() - 3600000, name: "old", steps: [{ hc: ["run", "old"], start: true }] }]);
-  yield* settle(() => jobs.runJobs());
+  yield* strip(jobs.runJobs);
   expect(host.hcs.length).toBe(1);
   expect(jobs.pendingJobs()).toBe(false);
 })));
@@ -181,7 +182,7 @@ test("a prompt opens one small window over the run's terminal, and output past i
   reset();
   host.terminals = [sw("t5")];
   screens({ t5: `built /nix/store/x\n${P}` });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(1);
   const spec = host.opened[0];
   expect(spec).toMatchObject({ kind: "dialog", modal: true, width: prompt.PROMPT_W, height: prompt.PROMPT_H });
@@ -190,14 +191,14 @@ test("a prompt opens one small window over the run's terminal, and output past i
   expect(host.store.get(prompt.PROMPTS)).toEqual({ t5: { id: "ov1" } });
   // Still asking (a wrong password, asked again): no second window, none host.closed.
   screens({ t5: `${P}\nSorry, try again.` });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   screens({ t5: `${P}\nSorry, try again.\n${P}` });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened.length).toBe(1);
   expect(host.closed).toEqual([]);
   // The password was taken: the window goes, the run carries on.
   screens({ t5: `${P}\nsetting up /etc...` });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.closed).toEqual(["ov1"]);
   expect(host.store.get(prompt.PROMPTS)).toEqual({});
 })));
@@ -206,9 +207,9 @@ test("a run already floating gets no window, and nothing closes it", () => Effec
   reset();
   host.terminals = [sw("t5", { floating: true })];
   screens({ t5: P });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   screens({ t5: "setting up /etc..." });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened).toEqual([]);
   expect(host.closed).toEqual([]);
 })));
@@ -217,9 +218,9 @@ test("a run that ends takes its window; a cancelled one doesn't come back", () =
   reset();
   host.terminals = [sw("t5")];
   screens({ t5: P });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   host.terminals = [];
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.closed).toEqual(["ov1"]);
   expect(host.store.get(prompt.PROMPTS)).toEqual({});
   // The bar's cancel marks it closed: the prompt still showing until ctrl-c lands opens nothing.
@@ -227,13 +228,13 @@ test("a run that ends takes its window; a cancelled one doesn't come back", () =
   host.terminals = [sw("t6")];
   host.store.set(prompt.PROMPTS, { t6: { closed: true } });
   screens({ t6: P });
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.opened).toEqual([]);
 })));
 
 test("only switch runs are read, and nothing at all while none runs", () => Effect.runPromise(Effect.gen(function* () {
   reset();
   host.terminals = [term("t1", lab("dev")), term("t2", {})];
-  yield* settle(() => prompt.watchPrompts());
+  yield* strip(prompt.watchPrompts);
   expect(host.hcs).toEqual([]);
 })));

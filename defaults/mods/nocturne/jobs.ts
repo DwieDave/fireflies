@@ -10,79 +10,86 @@
 // (scripts.ts trackRuns) and, with `watch`, floated over the tab; when it
 // fails, a toast says why.
 
-import { hc, run, shared, setShared, notify } from "herdr";
+import { shared } from "herdr";
 import type { ExecResult } from "herdr";
-import { arrayOf, isBoolean, isNumber, isString, object, parseJson, readSharedList, readSharedMap, sharedListKey, sharedMapKey, writeSharedMap } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isList } from "./guards.ts";
+import { String as Str, Schema, Option, Array as Arr, Effect, Semaphore } from "effect";
+import { sharedKey, listOf, mapOf, decodeJsonOption } from "@fireflies/kit";
+import { readNow, writeNow } from "./draw.ts";
+import { nowMs } from "./fx.ts";
+import { Commands, Hc, Notify } from "@fireflies/kit";
 
 export const JOBS = "scripts.jobs";
 
 /** A job as the scripts mod queues it (scripts/runs.ts enqueue). */
-const isJob = object({}, { at: isNumber, name: isString, watch: isBoolean, steps: arrayOf(object({ hc: arrayOf(isString) }, { start: isBoolean })) });
+const JobSchema = Schema.Struct({ at: Schema.optionalKey(Schema.Finite), name: Schema.optionalKey(Schema.String), watch: Schema.optionalKey(Schema.Boolean), steps: Schema.optionalKey(Schema.Array(Schema.Struct({ hc: Schema.Array(Schema.String), start: Schema.optionalKey(Schema.Boolean) }))) });
 
-type Job = Guarded<typeof isJob>;
+type Job = typeof JobSchema.Type;
 
-const JOBS_KEY = sharedListKey(JOBS, isJob);
+const JOBS_KEY = sharedKey(JOBS, listOf(JobSchema));
 
 /** Runs to follow: address -> when it was started (ms). */
-const TRACK = sharedMapKey("scripts.track", isNumber);
+const TRACK = sharedKey("scripts.track", mapOf(Schema.Finite));
 
 /** `hc run --json`'s answer, as far as it's read: the new terminal's address. */
-const isStarted = object({ address: isString });
+const StartedSchema = Schema.Struct({ address: Schema.String });
 
 // A job left from before a restart is stale, not something to do now.
 const STALE = 60000;
 
-let working = false;
+/** One run of the jobs at a time (two copies of the strip, a render and the timer): a run while one is under way does nothing. */
+const one = Semaphore.makeUnsafe(1);
 
 /** Jobs are waiting. */
 export const pendingJobs = (): boolean => {
   const jobs = shared(JOBS);
 
-  return isList(jobs) && jobs.length > 0;
+  return Arr.isArray(jobs) && jobs.length > 0;
 };
 
 /** Takes every waiting job (so another window's strip doesn't run them too)
- *  and runs them in order. */
-export async function runJobs(): Promise<void> {
-  if (working || !pendingJobs()) return;
+ *  and runs them in order, until none is waiting. */
+export const runJobs: Effect.Effect<void, never, Hc | Notify | Commands> = Effect.suspend(() => Effect.asVoid(one.withPermitsIfAvailable(1)(Effect.whileLoop({
+  while: pendingJobs,
+  body: () => takeJobs,
+  step: () => undefined,
+}))));
 
-  working = true;
+/** The waiting jobs, taken, and run in order (a stale one left over from before a restart is dropped). */
+const takeJobs = Effect.suspend(() => {
+  const jobs = readNow(JOBS_KEY, []);
 
-  const jobs = readSharedList(shared, JOBS_KEY);
+  writeNow(JOBS_KEY, []);
 
-  setShared(JOBS, []);
+  return Effect.forEach(Arr.filter(jobs, (job) => nowMs() - (job.at ?? 0) < STALE), (job) => runJob(job), { concurrency: 1, discard: true });
+});
 
-  try {
-    for (const job of jobs) if (Date.now() - (job.at ?? 0) < STALE) await runJob(job);
-  } finally {
-    working = false;
-  }
+/** A step's answer: hc's, or what it said when it couldn't run (as hc's own failure). */
+const stepRun = (argv: readonly string[]): Effect.Effect<ExecResult, never, Hc> =>
+  Effect.catchTag(Hc.use((x) => x.run(argv)), "ExecError", (e) => Effect.succeed({ code: -1, stdout: "", stderr: e.message }));
 
-  if (pendingJobs()) await runJobs();
-}
-
-async function runJob(job: Job): Promise<void> {
+/** One job's steps in order; a start that fails says why in a toast and ends the job. */
+const runJob = Effect.fnUntraced(function* (job: Job) {
   for (const step of job.steps ?? []) {
-    const r = await hc([...step.hc]).catch((cause: unknown): ExecResult => ({ code: -1, stdout: "", stderr: cause instanceof Error ? cause.message : String(cause) }));
+    const r = yield* stepRun(step.hc);
 
-    if (!step.start) continue;
+    if (step.start !== true) continue;
 
     if (r.code !== 0) {
-      notify({ title: `couldn't start ${job.name ?? "the script"}`, body: (r.stderr || r.stdout || "hc run failed").trim().split("\n").pop() ?? "", level: "error" });
+      const said = Str.trim(r.stderr !== "" ? r.stderr : r.stdout !== "" ? r.stdout : "hc run failed");
+
+      yield* Notify.use((n) => n.post({ title: `couldn't start ${job.name ?? "the script"}`, body: Option.getOrElse(Arr.last(Str.split(said, "\n")), () => ""), level: "error" }));
 
       return;
     }
 
     // Started; without an address in the answer, there's nothing to follow.
-    const address = parseJson(r.stdout, isStarted)?.address ?? null;
+    const address = Option.getOrUndefined(decodeJsonOption(StartedSchema)(r.stdout))?.address ?? "";
 
-    if (!address) continue;
+    if (address === "") continue;
 
     // A short script can end before the strip ever sees it live: follow it from here.
-    writeSharedMap(setShared, TRACK, new Map(readSharedMap(shared, TRACK)).set(address, Date.now()));
+    writeNow(TRACK, new Map(readNow(TRACK, new Map())).set(address, nowMs()));
 
-    if (job.watch) run("terminal.peek", { terminal: address, float: true });
+    if (job.watch === true) yield* Commands.use((c) => c.run("terminal.peek", { terminal: address, float: true }));
   }
-}
+});

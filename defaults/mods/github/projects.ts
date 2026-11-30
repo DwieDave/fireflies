@@ -28,7 +28,7 @@ import { SLOW, linksIn } from "./model.ts";
 import type { Pieces, Piece } from "./cache.ts";
 import { repoKey, newest, LIMITS } from "./cache.ts";
 import type { Hint } from "./kit.ts";
-import { dither, empty, ART } from "./kit.ts";
+import { dither, empty, icon } from "./kit.ts";
 import type { Board, Choices, Detail, Field, Item, ProjectList, ScopeProblem, StoredBoard, View } from "./board.ts";
 import type { At, Carry, Layout, Lane } from "./board-layout.ts";
 import type { Op } from "./board-edits.ts";
@@ -216,6 +216,9 @@ export default class Projects {
   error = "";
   settleAt = 0;
   width = 1000;
+
+  /** Each shown column's bounds as drawn (window px): where a keyed card menu stands (card-menu.ts cardAnchor). */
+  readonly colBox = new Map<number, { readonly x: number; readonly y: number; readonly width: number; readonly height: number }>();
 
   /** The characters a card's line holds, and the fields cards show, as last drawn. */
   chars = 24;
@@ -572,7 +575,7 @@ export default class Projects {
   static help(): KeyRow[] {
     return [
       ["h l ← →", "column"], ["j k ↓ ↑ g G home end", "card / first / last"], ["J K pgdn pgup", "scroll the card's detail"],
-      ["tab ⇧tab", "to the detail and back"], ["esc", "close the detail · clear the filter"], ["enter", "the card's detail (again: into it)"], ["space m", "carry it: hjkl moves, enter drops, esc puts back"],
+      ["tab ⇧tab", "to the detail and back"], ["esc", "close the detail · clear the filter"], ["enter", "the card's detail (again: into it)"], ["space m", "carry it: hjkl moves, enter drops, esc puts back"], [".", "the card's menu, beside it (a right-click: at the pointer)"],
       ["e", "edit its fields"], ["a", "add a draft to the column"], ["i", "make the draft an issue"], ["x", "archive (asks)"],
       ["/", "filter: assignee: label: status: is: repo: no: words"], ["v", "the project's views"], ["p", "projects (repo's, owner's)"],
       ["-", "fold the column"], ["z", "fold the swimlane"], ["w", "the column's limit"], ["L", "a link in the open card"], ["o", "on GitHub"], ["r", "refresh"],
@@ -586,9 +589,10 @@ export default class Projects {
 
     if (this.scope !== null) {
       const can = this.scope.need === "project" ? "change" : "read";
+      const moon = icon("moon-1", null);
 
       return v_flex().size_full().items_center().justify_center().gap(10).text_size(11)
-        .child(svg(`${ART}/moon-1.svg`).w(40).h(40).text_color(t.muted).opacity(0.6))
+        .child(moon === null ? div() : svg(moon).w(40).h(40).text_color(t.muted).opacity(0.6))
         .child(div().text_color(t.foreground).child("Projects need another permission"))
         .child(div().text_center().max_w(420).text_color(t.muted).child(`gh's token can't ${can} GitHub Projects. Run this in a terminal, then press r here:`))
         .child(h_flex().relative().px(10).h(24).items_center().text_size(12).child(dither(edge(t), 1)).child(div().relative().text_color(t.accent).child(this.scope.command)));
