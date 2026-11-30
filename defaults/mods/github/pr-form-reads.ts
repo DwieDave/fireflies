@@ -99,6 +99,8 @@ export const readLocal = (f: PrForm) => Effect.gen(function* () {
   const out = yield* Effect.orElseSucceed(git(f.repo, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)", "refs/heads"]), () => "");
 
   f.local = parseBranches(out);
+  // The push plan needs the clone's branches: they may come after GitHub's answer (reread's syncPush).
+  f.syncPush();
   yield* redraw;
 });
 

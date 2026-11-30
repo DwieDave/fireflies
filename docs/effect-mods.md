@@ -760,9 +760,11 @@ the forms' reads and sends (pr-form-reads.ts, dispatch-form-reads.ts,
 `FormSpec.send` an effect), the Projects edits and every gh action
 (`Host.act`) are runs on it, ended by `close`. The cache write runs on the
 mod's runtime so a close still waits for it. The tests run the window's
-effects through one shared stand-in, scripts/github-host.ts (`runOn`: redrawn
-through the test's cx, its sleeps on that cx's timers). What a read of it
-showed, and what closed each:
+effects through one shared stand-in, scripts/github-host.ts (`standIn`: the
+herdr and gpui stand-ins, the kit's services given with `useServices`, the
+view's context on a clock the test moves; `tabHost` for a tab made on its
+own; `until`, `flush`, `advance` and `settled` are effects a test returns
+through `run`). What a read of it showed, and what closed each:
 
 | weakness | where | now |
 |---|---|---|
@@ -780,9 +782,8 @@ showed, and what closed each:
 | A pane's slot from `Date.now` and `Math.random` | place.ts | `randomId` on the runtime's Clock and Random (as git's) |
 | Kept state compared and written as JSON text | lastview.ts, place.ts | Schema equivalence and encode |
 | Its own copy of "the folder for a window opened without one" | main.ts | the kit's `hereOf` |
-
-Left for later: the github tests (scripts/github*.test.ts) still drive the
-window with their own async herdr stand-ins; github-host.ts is where they go.
+| The new pull request's push toggle was added only when GitHub's answer came after the clone's branches: with git second, the form offered no push for a branch GitHub didn't have | pr-form-reads.ts readLocal, prForm.ts syncPush | both answers sync the toggle; one already shown keeps its value (github-forms.test.ts, both orders) |
+| Eight test files each carried their own herdr, gpui and cx copies, async exec stand-ins, `setTimeout` / `setImmediate` waits and promise queues; an exec stand-in that answered at once let a key finish a whole gh write before it returned | scripts/github-*.test.ts | github-host.ts (2026-11-30): one stand-in, the kit's services, an exec that answers on a later turn as the app's does, the test's clock; no async, await or promise in a test |
 
 **Wave 1: notifications, done (2026-11-23).** The whole mod in the Effect
 pass (`effect_sources` names `defaults/mods/notifications`): its findings
@@ -922,6 +923,33 @@ showed, and what closed each:
 | "Is Databases installed" was a promise over the app's own Files, outside the mod's services | main.ts | `databasesInstalled` on the mod's `Files` (a test gives the file) |
 | `Date.now()` (clicks, gg, a line's stamp, the changes record, the preview pane's ask), `Math.random()` (a web pane's slot), `JSON.stringify` (nocturne.reveal's and browser.open's argument) | input.ts, main.ts, routing.ts, file-ops.ts, search.ts, opening.ts, logic.ts | the runtime's Clock and Random (fx.ts `nowMs`, `newSlot`); the arguments through Schema |
 | Opened with no folder (`mod.open`, `pane.split {mod}`) it listed home | main.ts | the shown space's folder and machine (`hereOf`), else home |
+**Wave 1: finder, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/finder`): its 129 findings fixed, its
+guard.ts gone. `test` and git run through `Exec`, the preview's reads
+through `Files`, fff's `findFiles` / `grep` through the mod's own `Search`
+service (search.ts), the folder for a picker opened without one through the
+kit's `here`. Each copy attaches to the mod's runtime (fx.ts, `useServices`
+for tests) in `init`; its command loop, folder, searches, previews and the
+box's first focus are runs on it, ended by `close`. Its tests run on
+scripts/finder-host.ts (fff's answers as values or effects, a Deferred for a
+slow one; the key commands nocturne's opener sends reach the picker's loop
+through a queue; a clock the test moves). What a read of it showed, and what
+closed each:
+
+| weakness | where | now |
+|---|---|---|
+| Opened outside nocturne (`mod.open {name: "finder"}`) it said "No folder" | main.ts `init` | the shown space's folder by the kit's `here` (test: "opened without a folder…") |
+| Its searches were `cx.spawn` promises with a `seq` counter: an older answer was dropped but its work ran on, and nothing stopped them when the picker closed | `query` | keyed runs (`query`, latest wins): typing interrupts the wait and an older search; `close()` interrupts all (test: "closing the picker ends its runs") |
+| The scanning re-ask was a `cx.timer.after` that re-entered `query` from outside | `query` | the same run sleeps and asks again, so a key typed meanwhile takes it over |
+| Typing's pause was a `typed` counter over `cx.timer.after` | `typing` | a keyed run that sleeps first (the next key restarts it) |
+| The preview's read swallowed every failure as "can't show this file" (a missing file and a refusal alike), and a `want` field guarded against late loads | `loadPreview` | `Files.read`: none says "this file isn't there any more", a `FileError` says the app's reason; a keyed run (`preview`) instead of `want` (test) |
+| `git rev-parse` failure was `.catch(() => null)` | `findRoot` | `Effect.option`, the reason beside it (not a repository, or no git: the folder itself) |
+| `test -d` that couldn't run was a try/catch returning null | `findRoot` | `Effect.match` on `ExecError`: can't tell counts as there, said beside it |
+| Props and the opener's note read with guard.ts; `settings().zoom \|\| 1` let a negative zoom through | main.ts, parts.ts | `PickerPropsSchema`, `OPEN` as a kit `sharedKey`; a zoom that isn't positive is 1 |
+| The commands loop (`cx.spawn` + `for (;;)` + try/catch on `nextCommand`) never ended | `init` | a run on `Commands.next`, interrupted in `close()` |
+| The box's first focus was a `cx.timer.after` that outlived a picker closed within 200 ms | `init` | a run that sleeps, ended by `close()` |
+| `findFiles` / `grep` called from the view (no seam: each test file replaced the herdr module its own way, and waited with `setTimeout`) | main.ts, the tests | `Search`, its refusal a tagged `SearchFailed` handled by tag (the note); one stand-in (finder-host.ts) and no promise in the tests |
+| `Date.now()` twice per search | `searchNow` | `Clock` |
 
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
