@@ -2,7 +2,7 @@
 // repository but isn't in it. Used by nocturne (the command that opens it:
 // nocturne.scratchpad) and editor (the pane that edits it, saving as it's
 // typed). A library (docs/effect-mods.md): the app serves this one copy to
-// both by name (`import { locate } from "@fireflies/scratch"`).
+// both by name (`import { locateIn } from "@fireflies/scratch"`).
 //
 // Where a note lives: `<app home>/scratchpad/<name>-<hash>.md`, one per
 // repository. The repository is found by git's common dir (`git rev-parse
@@ -16,13 +16,11 @@
 // belongs to ({ name, dir, machine?, repo }), for agents and people looking for one.
 //
 // The finding runs on the kit's services (`ownerOf`, `locateIn`: `Exec`,
-// `Files`); `owner` and `locate` run them over the functions a caller hands
-// in (herdr's, or a test's). Saving as it's typed: `AutosaveFx` (effects on
+// `Files`; a test gives the kit's test layers). Saving as it's typed: `AutosaveFx` (effects on
 // the caller's runtime).
 
 import { Array as Arr, Clock, Deferred, Effect, Fiber, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
-import { Exec, Files, execService, filesService } from "@fireflies/kit";
-import type { exec as herdrExec, readTextFile as herdrRead, writeTextFile as herdrWrite } from "herdr";
+import { Exec, Files } from "@fireflies/kit";
 
 export const DIR = "scratchpad";
 export const INDEX = "index.json";
@@ -61,14 +59,6 @@ const readIndexText = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Re
 
 /** index.json as written: two-space indented, for people and agents reading it. */
 const writeIndexText = Schema.encodeOption(Schema.fromJsonString(Schema.Record(Schema.String, IndexEntrySchema), { space: 2 }));
-
-/** What locate() reads and writes with (herdr's, or a test's stand-ins). */
-export interface ScratchIo {
-  readonly exec: typeof herdrExec;
-  readonly appHome: string;
-  readonly readTextFile: typeof herdrRead;
-  readonly writeTextFile: typeof herdrWrite;
-}
 
 /** A short, stable hash of a string (FNV-1a, 8 hex digits). */
 export function hash(s: string): string {
@@ -155,12 +145,6 @@ export const ownerOf = Effect.fnUntraced(function* (folder: string, on: string |
   return { name: name === "" ? "home" : name, dir, repo: false } satisfies Owner;
 });
 
-/** What a folder's note belongs to. `exec` is herdr's; `on`: the machine of a
- *  space on another one. */
-export function owner(exec: typeof herdrExec, folder: string, on: string | null = null): Promise<Owner> {
-  return Effect.runPromise(Effect.provideService(ownerOf(folder, on), Exec, execService(exec)));
-}
-
 /** A note's file name: the name made safe for a file, and the hash. */
 export function fileName(who: Pick<Owner, "name" | "dir">, on: string | null = null): string {
   const safe = Str.slice(0, 60)(Str.replace(/^-+|-+$/g, "")(Str.replace(/[^\p{L}\p{N}._-]+/gu, "-")(who.name)));
@@ -238,14 +222,6 @@ export const locateIn = Effect.fnUntraced(function* (appHome: string, folder: st
 
   return { path, ...who } satisfies Note;
 });
-
-/** Finds (and records in the index) the note for a folder, with `io`'s functions. */
-export function locate(io: ScratchIo, folder: string, on: string | null = null): Promise<Note> {
-  return Effect.runPromise(locateIn(io.appHome, folder, on).pipe(
-    Effect.provideService(Exec, execService(io.exec)),
-    Effect.provideService(Files, filesService(io.readTextFile, io.writeTextFile)),
-  ));
-}
 
 /** Where an autosave is: written, waiting out the delay, writing, or the last write failed. */
 export type AutosaveState = "saved" | "pending" | "saving" | "error";

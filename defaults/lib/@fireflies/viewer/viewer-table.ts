@@ -10,7 +10,6 @@ import { h_flex } from "gpui-base";
 import * as herdr from "herdr";
 import type { Theme } from "herdr";
 import { Exec, Files } from "@fireflies/kit";
-import { FilesLive } from "@fireflies/kit/live";
 import { sniffKind, route, count } from "./kinds.ts";
 import { hexBytes } from "./image.ts";
 import type { Column, Table } from "./table.ts";
@@ -26,14 +25,6 @@ import type { default as Viewer } from "./viewer.ts";
  * this one. A `FileError` is the caller's to read as "not there".
  */
 export const databasesInstalled = Effect.map(waiting(Files.use((f) => f.read(`${herdr.appHome()}/mods/databases/mod.json`))), Option.isSome);
-
-/**
- * `databasesInstalled` for a caller not on Effect yet (the files pane's
- * start). Asked from a pane's start: a file that can't be read means "not
- * there", never a broken pane.
- */
-export const hasDatabases = (): Promise<boolean> =>
-  Effect.runPromise(databasesInstalled.pipe(Effect.orElseSucceed(() => false), Effect.provide(FilesLive)));
 
 /** What the Databases window opens: a SQLite file, read only until the person says otherwise. */
 const DatabasesConnect = Schema.Struct({ kind: Schema.Literal("sqlite"), path: Schema.String, readonly: Schema.Boolean, from: Schema.String });

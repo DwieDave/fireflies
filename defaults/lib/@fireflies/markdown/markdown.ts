@@ -18,7 +18,6 @@ import { appHome } from "herdr";
 import type { Theme } from "herdr";
 import { execOk, replaceWith } from "@fireflies/kit";
 import type { Exec, ExecError, ExitError } from "@fireflies/kit";
-import { ExecLive } from "@fireflies/kit/live";
 import { blocks, TASK } from "./markdown-parse.ts";
 
 /** The theme colours a callout is drawn in. */
@@ -184,19 +183,6 @@ const IMAGE_COPY = 'mkdir -p "$2" && [ -f "$1" ] || exit 3; s=$(cksum < "$1" | c
  *  reads only under the app's folder): its name under `cache/<dir>`. */
 export const imageCopy = (path: string, dir: string): Effect.Effect<string, ExecError | ExitError, Exec> =>
   Effect.map(execOk("sh", ["-c", IMAGE_COPY, "md-image", path, `${appHome()}/cache/${dir}`]), Str.trim);
-
-/**
- * `imageCopy` for a caller not on Effect yet (the editor's preview, the
- * Markdown viewer): the name, or null when the picture can't be copied. A
- * picture that can't be drawn shows as a link to its file, which is how its
- * failure is seen.
- */
-export const cacheImage = (path: string, dir: string): Promise<string | null> =>
-  Effect.runPromise(imageCopy(path, dir).pipe(
-    Effect.map((name) => (Str.isEmpty(name) ? null : name)),
-    Effect.orElseSucceed(() => null),
-    Effect.provide(ExecLive),
-  ));
 
 /** Each block's top, and the document's height. */
 export interface Tops {

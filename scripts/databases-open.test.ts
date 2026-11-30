@@ -38,7 +38,7 @@ mock.module("gpui-base", () => ({
 (globalThis as any).window = { paint_path: () => el };
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
-const { databasesInstalled, hasDatabases, openInDatabases } = await import("@fireflies/viewer");
+const { databasesInstalled, openInDatabases } = await import("@fireflies/viewer");
 const { Effect } = await import("effect");
 const { filesTest } = await import("@fireflies/kit/testing");
 const { drawStrip } = await import("../defaults/lib/@fireflies/viewer/viewer-bars.ts");
@@ -54,11 +54,7 @@ test("the files pane's menu: Open in Databases (b) on a database file, only with
   expect([isDatabaseFile("a.DB"), isDatabaseFile("a.db3"), isDatabaseFile("a.dbx")]).toEqual([true, true, false]);
 });
 
-test("installed is its mod.json there; the window opens on the file, read only, in nocturne by its command, else as its window", async () => {
-  installed = true;
-  expect(await hasDatabases()).toBe(true);
-  installed = false;
-  expect(await hasDatabases()).toBe(false);
+test("the window opens on the file, read only, in nocturne by its command, else as its window", () => {
   sharedState = { layout: "nocturne" };
   openInDatabases("/w/app.db", "the files pane");
   expect(ran.at(-1)).toEqual(['nocturne.databases:{"kind":"sqlite","path":"/w/app.db","readonly":true,"from":"the files pane"}', undefined]);

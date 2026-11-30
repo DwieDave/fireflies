@@ -632,7 +632,7 @@ with guard.ts (the editor's `OPEN_KEY`, `LAST_KEY`, `PATHS_KEY`), the
 library's key carries both its Schema (`schema`, for the kit) and a guard
 made from it (`guard`, `entry`), so both read the same shape; wave 1 drops
 the guard side. A library whose callers hand it herdr's functions
-(`owner(exec, …)`, `locate(io, …)`; envrc's `projectEnv(exec, …)` until 2026-11-30) runs its Effect
+(`owner(exec, …)`, `locate(io, …)`, envrc's `projectEnv(exec, …)`, all gone on 2026-11-30 once nothing called them) ran its Effect
 over them with the kit's `execService(exec)` / `filesService(read, write)`;
 a mod on the kit calls the Effect entries (`ownerOf`, `locateIn`,
 `probeIn`, `projectEnvIn`, `lookupIn`) with its own `Exec` and `Files`.
@@ -667,9 +667,10 @@ The viewer is a View on Effect: one runtime for the library
 commands and its native views' events as runs, `close()` interrupting them.
 A read still checks the view's `gen` after each wait (a newer file took its
 place), as before: keyed runs alone wouldn't cover a page drawn for the file
-before. Two entries stay promises for the mods not on Effect yet, each over
+before. Two entries stayed promises for the mods not on Effect yet, each over
 its Effect and the kit's live layer: `cacheImage` (`imageCopy`) and
-`hasDatabases` (`databasesInstalled`). The kit gained `replaceWith(pattern,
+`hasDatabases` (`databasesInstalled`); both went on 2026-11-30, once every
+caller ran the Effect. The kit gained `replaceWith(pattern,
 f)` (a replace with a function, which `Str.replace` doesn't take).
 What a read of them showed, and what closed each:
 
@@ -686,7 +687,7 @@ What a read of them showed, and what closed each:
 | The commands loop, the native events loop, the remote file's 4 s poll and the folder watch were `cx.spawn` / `cx.timer.every`: nothing stopped them when the preview pane closed | viewer.ts `init` | runs on the view's runtime; `close()` interrupts them (the poll's sleeps are cancelled with it) |
 | The PDF view's re-ask counted its own asks (`pdfAsk`); the player's length polled itself through 20 nested timers | viewer-native | a keyed run (`pdf-later`, latest wins) and one fiber that asks, then every 250 ms, 21 times at most |
 | A converter or a page renderer that couldn't run was `catch(() => null)` beside a separate file check | viewer-load `convertCopy`, `rasterPageOf` | `runTool`: whether it ran (`Effect.option`), the file it should have written the measure, said in one place |
-| The images cache copy swallowed every failure (`.catch(() => null)`) | markdown `cacheImage` | `imageCopy`: `ExecError` / `ExitError` (exit 3 not there, 4 not copied); its promise for unconverted mods returns null on purpose (the picture shows as its link) |
+| The images cache copy swallowed every failure (`.catch(() => null)`) | markdown `cacheImage` | `imageCopy`: `ExecError` / `ExitError` (exit 3 not there, 4 not copied) (the promise `cacheImage` for unconverted mods went once none called it) |
 | The Databases hand-off built its command's JSON by hand (`JSON.stringify`) | viewer-table `openInDatabases` | `DatabasesConnect`, the contract as a Schema, encoded |
 | "Is Databases installed" swallowed any failure in a `try` | viewer-table `hasDatabases` | `databasesInstalled` on `Files`; a `FileError` counts as not installed, said beside it |
 | The files pane's moves read with the importing mod's guard.ts | markdown `follow` | `FileChangeSchema`, entry by entry |

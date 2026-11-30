@@ -5,19 +5,35 @@
 // the last change, at once on close, never two writes at a time).
 import { test, expect, describe } from "bun:test";
 import { copiesOf } from "./mod-source.ts";
-import { readFileSync } from "node:fs";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { owner, notePath, fileName, isNote, noteName, repoName, absolute, locate, indexed, AutosaveFx, AUTOSAVE } from "@fireflies/scratch";
+import { FileError, Files, StaleFile } from "@fireflies/kit";
+import type { Exec, ExecOptions } from "@fireflies/kit";
+import { execTest, filesTest } from "@fireflies/kit/testing";
+import { ownerOf, notePath, fileName, isNote, noteName, repoName, absolute, locateIn, indexed, AutosaveFx, AUTOSAVE } from "@fireflies/scratch";
 
 const HOME = "/Users/dev/.config/herdr-app";
-/** A fake `exec` for `git rev-parse --git-common-dir` by folder: what git prints (relative in a main worktree). */
-const git = (answers: Record<string, string | null>) => async (cmd: string, args: string[], o: any) => {
+
+/** git's answers to `rev-parse --git-common-dir` by folder (relative in a main worktree), for the kit's execTest. */
+const git = (answers: Record<string, string | null>) => (cmd: string, args: readonly string[], o: ExecOptions | undefined) => {
   expect(cmd).toBe("git");
   expect(args).toEqual(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const a = answers[o.cwd];
+  const a = answers[o?.cwd ?? ""];
   return a == null ? { code: 128, stdout: "", stderr: "fatal: not a git repository" } : { code: 0, stdout: a + "\n", stderr: "" };
 };
+
+/** Runs `effect` with programs answered by `handler` (and `files`, when given). */
+const run = <A, E>(handler: Parameters<typeof execTest>[0], effect: Effect.Effect<A, E, Exec | Files>, files: Layer.Layer<Files> = filesTest().layer) =>
+  Effect.runPromise(Effect.provide(effect, Layer.mergeAll(execTest(handler).layer, files)));
+
+/** Files over `files` that `write` decides about (a test's index.json). */
+const filesOn = (files: Record<string, string>, write: (path: string, text: string, was: string | null) => Effect.Effect<void, FileError | StaleFile>) =>
+  Layer.succeed(Files, Files.of({
+    read: (p) => Effect.sync(() => Option.fromUndefinedOr(files[p])),
+    write,
+    list: () => Effect.succeedNone,
+    watch: () => Stream.never,
+  }));
 
 describe("which note", () => {
   const exec = git({
@@ -27,33 +43,32 @@ describe("which note", () => {
     "/code/other/app": ".git",                    // another repository with the same name
     "/srv/bare.git": ".",                         // a bare repository
   });
-  test("every worktree of a repository, and folders inside it, get the same note", async () => {
-    const a = notePath(HOME, await owner(exec, "/code/app"));
-    expect(notePath(HOME, await owner(exec, "/code/app/src"))).toBe(a);
-    expect(notePath(HOME, await owner(exec, "/wt/app-feature"))).toBe(a);
+  test("every worktree of a repository, and folders inside it, get the same note", () => run(exec, Effect.gen(function* () {
+    const a = notePath(HOME, yield* ownerOf("/code/app"));
+    expect(notePath(HOME, yield* ownerOf("/code/app/src"))).toBe(a);
+    expect(notePath(HOME, yield* ownerOf("/wt/app-feature"))).toBe(a);
     expect(a).toMatch(new RegExp(`^${HOME}/scratchpad/app-[0-9a-f]{8}\\.md$`));
-  });
-  test("two repositories with one name keep two notes", async () => {
-    expect(notePath(HOME, await owner(exec, "/code/other/app"))).not.toBe(notePath(HOME, await owner(exec, "/code/app")));
-  });
-  test("a folder outside git gets its own, named after the folder", async () => {
-    const w = await owner(exec, "/tmp/notes/");
+  })));
+  test("two repositories with one name keep two notes", () => run(exec, Effect.gen(function* () {
+    expect(notePath(HOME, yield* ownerOf("/code/other/app"))).not.toBe(notePath(HOME, yield* ownerOf("/code/app")));
+  })));
+  test("a folder outside git gets its own, named after the folder", () => run(exec, Effect.gen(function* () {
+    const w = yield* ownerOf("/tmp/notes/");
     expect(w).toEqual({ name: "notes", dir: "/tmp/notes", repo: false });
     expect(fileName(w)).toMatch(/^notes-[0-9a-f]{8}\.md$/);
-  });
+  })));
   test("a bare repository is named without .git; a submodule by its module", () => {
     expect(repoName("/srv/bare.git")).toBe("bare");
     expect(repoName("/code/app/.git")).toBe("app");
     expect(repoName("/code/app/.git/modules/vendor/ghostty")).toBe("ghostty");
   });
-  test("git missing or failing: the folder's own note", async () => {
-    const broken = async () => { throw new Error("no git"); };
-    expect(await owner(broken as any, "/code/app")).toEqual({ name: "app", dir: "/code/app", repo: false });
-  });
-  test("a space on another machine: a note of its own for the same path", async () => {
-    const w = await owner(exec, "/code/app");
+  test("git missing or failing: the folder's own note", () => run(() => { throw new Error("no git"); }, Effect.gen(function* () {
+    expect(yield* ownerOf("/code/app")).toEqual({ name: "app", dir: "/code/app", repo: false });
+  })));
+  test("a space on another machine: a note of its own for the same path", () => run(exec, Effect.gen(function* () {
+    const w = yield* ownerOf("/code/app");
     expect(fileName(w, "nas")).not.toBe(fileName(w));
-  });
+  })));
   test("names that aren't safe in a file name are made so", () => {
     expect(fileName({ name: "my repo/ü", dir: "/x" })).toMatch(/^my-repo-ü-[0-9a-f]{8}\.md$/);
   });
@@ -73,51 +88,52 @@ test("isNote and noteName: what the editor knows from a path", () => {
   expect(noteName(`${HOME}/scratchpad/my-repo-0a1b2c3d.md`)).toBe("my-repo");
 });
 
-test("git older than 2.31 (no --path-format): asked again without it", async () => {
+test("git older than 2.31 (no --path-format): asked again without it", () => {
   const asked: string[][] = [];
-  const old = async (_c: string, args: string[]) => { asked.push(args); return args.includes("--path-format=absolute") ? { code: 129, stdout: "", stderr: "error: unknown option `path-format=absolute'" } : { code: 0, stdout: ".git\n", stderr: "" }; };
-  expect(await owner(old as any, "/code/app")).toEqual({ name: "app", dir: "/code/app/.git", repo: true });
-  expect(asked.length).toBe(2);
+  const old = (_c: string, args: readonly string[]) => { asked.push([...args]); return args.includes("--path-format=absolute") ? { code: 129, stdout: "", stderr: "error: unknown option `path-format=absolute'" } : { code: 0, stdout: ".git\n", stderr: "" }; };
+  return run(old, Effect.gen(function* () {
+    expect(yield* ownerOf("/code/app")).toEqual({ name: "app", dir: "/code/app/.git", repo: true });
+    expect(asked.length).toBe(2);
+  }));
 });
 
-describe("locate: the note and the index", () => {
-  test("records the note in index.json once, keeping the others", async () => {
-    const files: Record<string, string> = { [`${HOME}/scratchpad/index.json`]: JSON.stringify({ "x-00000000.md": { name: "x", dir: "/x", repo: true } }) };
+describe("locateIn: the note and the index", () => {
+  const at = `${HOME}/scratchpad/index.json`;
+  test("records the note in index.json once, keeping the others", () => {
+    const files: Record<string, string> = { [at]: JSON.stringify({ "x-00000000.md": { name: "x", dir: "/x", repo: true } }) };
     const writes: string[] = [];
-    const io = {
-      exec: git({ "/code/app": ".git" }), appHome: HOME,
-      readTextFile: async (p: string) => files[p] ?? null,
-      writeTextFile: async (p: string, t: string, was: string | null) => { expect(was).toBe(files[p] ?? null); files[p] = t; writes.push(p); return null; },
-    };
-    const n = await locate(io, "/code/app");
-    expect(n).toMatchObject({ name: "app", dir: "/code/app/.git", repo: true });
-    const index = JSON.parse(files[`${HOME}/scratchpad/index.json`]);
-    expect(Object.keys(index).sort()).toEqual([n.path.split("/").pop(), "x-00000000.md"].sort());
-    expect(index[n.path.split("/").pop()!]).toEqual({ name: "app", dir: "/code/app/.git", repo: true });
-    await locate(io, "/code/app");
-    expect(writes.length).toBe(1);
+    const fs = filesOn(files, (p, t, was) => Effect.sync(() => { expect(was).toBe(files[p] ?? null); files[p] = t; writes.push(p); }));
+    return run(git({ "/code/app": ".git" }), Effect.gen(function* () {
+      const n = yield* locateIn(HOME, "/code/app");
+      expect(n).toMatchObject({ name: "app", dir: "/code/app/.git", repo: true });
+      const index = JSON.parse(files[at] ?? "{}");
+      const name = n.path.split("/").pop() ?? "";
+      expect(Object.keys(index).sort()).toEqual([name, "x-00000000.md"].sort());
+      expect(index[name]).toEqual({ name: "app", dir: "/code/app/.git", repo: true });
+      yield* locateIn(HOME, "/code/app");
+      expect(writes.length).toBe(1);
+    }), fs);
   });
-  test("an index that can't be read or written doesn't stop the note", async () => {
-    const io = { exec: git({}), appHome: HOME, readTextFile: async () => "{not json", writeTextFile: async () => { throw new Error("read-only"); } };
-    expect((await locate(io, "/tmp/n")).path).toMatch(/\/scratchpad\/n-[0-9a-f]{8}\.md$/);
+  test("an index that can't be read or written doesn't stop the note", () => {
+    const fs = filesOn({ [at]: "{not json" }, (path) => Effect.fail(FileError.make({ path, message: "read-only" })));
+    return run(git({}), Effect.gen(function* () {
+      expect((yield* locateIn(HOME, "/tmp/n")).path).toMatch(/\/scratchpad\/n-[0-9a-f]{8}\.md$/);
+    }), fs);
   });
-  test("another window writing the index meanwhile: read again and recorded, neither entry lost", async () => {
-    const at = `${HOME}/scratchpad/index.json`;
+  test("another window writing the index meanwhile: read again and recorded, neither entry lost", () => {
     const files: Record<string, string> = { [at]: JSON.stringify({ "x-00000000.md": { name: "x", dir: "/x", repo: true } }) };
     let raced = false;
-    const io = {
-      exec: git({ "/code/app": ".git" }), appHome: HOME,
-      readTextFile: async (p: string) => files[p] ?? null,
-      writeTextFile: async (p: string, t: string, was: string | null) => {
-        // The other window records its note between this one's read and write, once.
-        if (!raced) { raced = true; files[p] = JSON.stringify({ ...JSON.parse(files[p]!), "y-11111111.md": { name: "y", dir: "/y", repo: false } }); }
-        if (was !== (files[p] ?? null)) throw new Error("stale: the file changed since it was read");
-        files[p] = t;
-        return null;
-      },
-    };
-    const n = await locate(io, "/code/app");
-    expect(Object.keys(JSON.parse(files[at]!)).sort()).toEqual([n.path.split("/").pop(), "x-00000000.md", "y-11111111.md"].sort());
+    const fs = filesOn(files, (p, t, was) => Effect.suspend(() => {
+      // The other window records its note between this one's read and write, once.
+      if (!raced) { raced = true; files[p] = JSON.stringify({ ...JSON.parse(files[p] ?? "{}"), "y-11111111.md": { name: "y", dir: "/y", repo: false } }); }
+      if (was !== (files[p] ?? null)) return Effect.fail(StaleFile.make({ path: p, message: "stale: the file changed since it was read" }));
+      files[p] = t;
+      return Effect.void;
+    }));
+    return run(git({ "/code/app": ".git" }), Effect.gen(function* () {
+      const n = yield* locateIn(HOME, "/code/app");
+      expect(Object.keys(JSON.parse(files[at] ?? "{}")).sort()).toEqual([n.path.split("/").pop() ?? "", "x-00000000.md", "y-11111111.md"].sort());
+    }), fs);
   });
   test("indexed keeps the same object when nothing changes", () => {
     const i = indexed(new Map(), "/h/scratchpad/a-1.md", { name: "a", dir: "/a/.git", repo: true });
