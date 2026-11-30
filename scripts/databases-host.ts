@@ -152,6 +152,8 @@ export interface StandInOptions {
   readonly tree?: boolean;
   /** Where the test's clock starts (ms; the wall clock's now by default): a fixed start draws the same times every run. */
   readonly start?: number;
+  /** herdr's device() (a phone, a desktop: @fireflies/kit/testing's deviceTest); left out, the app has none (a desktop). */
+  readonly device?: () => unknown;
 }
 
 /** A text input: its text, its handlers, whether it's masked. */
@@ -204,6 +206,7 @@ export function standIn(options: StandInOptions = {}) {
     settings: () => ({ zoom: options.zoom?.() ?? 1, font_family: "Mono", ui_font_family: "Departure Mono" }),
     shared: (k: string) => h.shared[k] ?? null, setShared: (k: string, v: unknown) => { h.shared[k] = v; },
     spaces: () => h.spaces, terminals: () => h.terminals, theme: () => theme, window: () => ({ platform: h.platform }),
+    ...(options.device !== undefined ? { device: options.device } : {}),
     // The window reaches these through its services (useServices): a call here is a test's mistake.
     ...Object.fromEntries(["exec", "hc", "readTextFile", "writeTextFile", "nextCommand", "pickFile", "pickFolder"].map((name) => [name, () => { throw new Error(`herdr.${name}: the window's services answer this (databases-host.ts)`); }])),
   }));

@@ -216,6 +216,60 @@ finger-driven tablet, the one-column layout to a phone).
     names the provider with its plan and the read's age; the two cards stack
     at the phone's width, each at the largest scale its width allows (1x on
     a 393 px phone), as tall as that needs, and the body scrolls.
+21. databases' chips: the concept's tables · rows · query, with connections
+    first and structure and log after (every panel is a chip); a panel's
+    own tabs are a second row of chips.
+22. databases: a card lists its first 6 columns (+N more); a tap opens the
+    row as a form (every column a row), a tap on a value there edits it in a
+    sheet, staged until save as on the desktop; the head's ‹ closes the form,
+    the bar steps to the row before and after.
+23. databases' bar on the rows: the WHERE line (a tap opens it, the filter
+    as it stands shown in it) and run (applies it; nothing typed: read
+    again); on a query: the editor, run all and run (cancel while it runs).
+    Save and discard join any bar while changes are staged.
+24. databases: no swipes (no common act on a row the concept names); a hold
+    opens the desktop's own menu for what's held (a card: its row's, a
+    value: its cell's, which reaches its column's), a pinned connection's
+    with move up / down added (the desktop drags it).
+25. databases: sort ▾ lists the columns as a held menu, a pick goes ↑, ↓,
+    off as the desktop's s does; the filter chip's ✕ clears it.
+26. databases: turned sideways (wider than tall) the rows and results are
+    the desktop's grid (concept A: "rotate: the grid"); its cell selection
+    by drag is the desktop's, not a finger's.
+27. databases: the connection and export forms are sheets with their fields
+    in a scrolling column, the kind and choices as chips, the toggles as
+    rows 44 tall; the keys overview (a hardware keyboard's ?) keeps the
+    desktop's drawing.
+28. databases: a table tapped in the list shows its rows at once (the rows
+    chip); a schema or a database tapped stays in tables, as enter does.
+29. github: the top chips are the window's tabs (PRs N · actions · projects);
+    one level into a pull request they become the concept's PRs · checks ·
+    files · review, where files hands over to git's review (the desktop's
+    `d`) and review is the description and conversation. A tap on a pull
+    request opens its checks.
+30. github: a failing check (one with a job) is unfolded by default to its
+    failing step's last 6 lines; a tap folds it; a tap on any other check
+    opens its run on Actions (the desktop's enter). The run's jobs and the
+    job's log are read on the window's tick while the sheet shows them.
+31. github: "full log" is the job's log on the Actions tab (in the mod, not
+    a pane: a phone has one pane); "re-run failed" takes the first failing
+    check's run; both are in the checks' bar, re-run solid and asking.
+32. github: Actions goes one level at a time (runs → a run's jobs, in the
+    graph's column order → a job's steps → a step's log), each ‹ one back,
+    as the desktop's panels go left to right; no graph on a phone.
+33. github: no swipes (nothing in the concept); every act is a tap, a hold
+    or a button.
+34. github: a board's columns are a second chip row under the tabs; "move to
+    <column>" in a card's hold menu lands it on top of that column; folding
+    a column, a swimlane and a column's limit stay in ⋯ and change the
+    desktop's board (the phone shows every column).
+35. github: a form (a new pull request, a workflow run) takes the whole sheet
+    (its fields at the phone's width, the desktop's form drawing), cancel /
+    review and back / send in the bar: a dozen fields don't fit a foot sheet.
+36. github: an ask whose act destroys (cancel a run, archive a card) has its
+    yes in red ("yes, do it"); the rest a solid "yes".
+37. github: a pull request row's trail is its size (+a −d); its square is the
+    rollup's tone, hollow while queued.
 
 ## The checklist, per mod
 
@@ -227,16 +281,16 @@ the tests included. Each firefly ticks its rows in its report.
 | firefly (wave) | mods | concept | estimate |
 | --- | --- | --- | --- |
 | done (ios-touch) | git, file-tree | git: yes; files: flow only | done |
-| github (1) | github | yes: a PR's checks | 3 h |
-| databases (1) | databases | yes: rows as cards, the query bar at the foot | 3 h |
-| decks (1) | procs, scripts, usage | no (usage only in the flow) | 3 h |
+| done (touch-github) | github | yes: a PR's checks | done |
+| done (touch-databases) | databases | yes: rows as cards, the query bar at the foot | done |
+| done (touch-decks) | procs, scripts, usage | no (usage only in the flow) | done |
 | viewers (2) | markdown, preview, finder | no | 3 h |
 | editor (2) | editor | no | 4 h |
 | agents (2) | notifications, agent-graph | alerts: yes (a-reach.html) | 3 h |
 | dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
 | none | the rest | | desktop only |
 
-#### github (13469 lines; R3 H21 K1)
+#### github (13469 lines; R3 H21 K1): done
 
 - Draws: Pull requests / Actions / Projects as lazygit panels; forms (a new
   PR, a workflow dispatch); the links list; cards on boards.
@@ -250,6 +304,19 @@ the tests included. Each firefly ticks its rows in its report.
   step's lines; bar: full log (a pane) · re-run failed (solid, asks).
   Projects: a board's columns as chips, cards as rows, a hold moves a card.
   Forms as foot sheets.
+- [x] Desktop pinned: every state of scripts/github-states.ts in both looks
+  (scripts/github-touch.desktop.json).
+- [x] The sheet: phone.ts (head, chips, page, bar, the held menu),
+  phone-prs.ts, phone-actions.ts, phone-projects.ts, phone-popups.ts.
+- [x] Every key's place: phone-acts.ts `PLACES` by the keys ? lists
+  (`windowHelp` and each tab's `help()`); the test walks them and finds
+  each drawn place on its screen. Right-click (the PR list's, a card's): the
+  hold menus. Hover (a row's chips, a card's state): drawn in the row.
+  Drags (splitters, the graph's pan): one column on a phone.
+- [x] Popups as sheets: the confirm, the picker (L, the menus), the
+  comment, the Projects menus and a field's value, a draft; forms take the
+  sheet.
+- [x] scripts/github-touch.test.ts in the bar; `"forms"` in mod.json.
 
 #### databases (12909 lines; R6 H30 K1; look-rest owns it now)
 
@@ -261,6 +328,12 @@ the tests included. Each firefly ticks its rows in its report.
   'open' ×`, `+ filter`, `sort ▾`); rows as cards (a column per line);
   tap a card: edit in a form; rotate: the desktop's grid; the query field and
   run at the foot. Key table: phone-acts.ts like git's.
+- Done (touch-databases): phone.ts (head, chips, bars), phone-lists.ts
+  (connections, tables, structure, log), phone-cards.ts (cards, a row's
+  form, the filter chips, the WHERE and query bars), phone-popups.ts and
+  phone-forms.ts (every popup a sheet), phone-acts.ts (FINGER, HELD, MORE,
+  BAR); `"forms"` in mod.json; scripts/databases-touch.test.ts pins the
+  desktop (44 trees, both looks) and walks keys.ts. Decisions 13 to 20.
 
 #### procs (4566 lines; R4 H11 K1), scripts (2965; R2 H7 K1), usage (607; H3 K1)
 

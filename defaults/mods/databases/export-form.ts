@@ -31,9 +31,9 @@ import type { DbRun } from "./app.ts";
 export type ExportOf = { readonly table: TableRef } | { readonly result: ResultSet; readonly name: string };
 
 /** Which rows of a table. */
-type Which = "whole" | "page" | "filtered";
+export type Which = "whole" | "page" | "filtered";
 
-const WHICH_NAME = { whole: "the whole table", page: "this page", filtered: "the filtered rows" } as const satisfies { readonly [W in Which]: string };
+export const WHICH_NAME = { whole: "the whole table", page: "this page", filtered: "the filtered rows" } as const satisfies { readonly [W in Which]: string };
 
 /** Output kept of a whole table's read. */
 const EXPORT_LIMIT = 64 * 1024 * 1024;

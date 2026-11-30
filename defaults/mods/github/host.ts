@@ -65,7 +65,8 @@ export interface Host {
   openDiff(number: number): void;
   showRun(runId: number, jobId: number | null, cx: Context): void;
   showRuns(filter: RunFilter, cx: Context): void;
-  ask(text: string, go: (cx: Context) => void): void;
+  /** A yes / no; `danger`: it destroys (a phone's yes is red). */
+  ask(text: string, go: (cx: Context) => void, danger?: boolean): void;
   /** Runs a gh action: says how it went (`ok`, or gh's words), then reads again soon. */
   act(effect: Effect.Effect<unknown, GhError, GithubServices>, ok: string, cx: Context, after?: () => void): void;
   kick(cx: Context): void;

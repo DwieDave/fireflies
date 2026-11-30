@@ -1,6 +1,10 @@
 {
   "place": "none",
   "focusable": true,
+  "forms": [
+    "desktop",
+    "phone"
+  ],
   "overlay": {
     "kind": "window",
     "key": "github",

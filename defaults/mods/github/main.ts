@@ -60,7 +60,7 @@ import { slug } from "./remotes.ts";
 import { type Doc, type Entry, lookup } from "./cache.ts";
 import * as store from "./store.ts";
 import { type Axis, type Hint, type Note, hints, empty, unzoom, unzoomSize, noteOf, dithered } from "./kit.ts";
-import { canvas, frameBox } from "@fireflies/look";
+import { canvas, frameBox, phone } from "@fireflies/look";
 import { bindTab, tabActions } from "@fireflies/form-keys";
 import type { Host, Picker, ReadOptions, ResizeOptions, RunFilter } from "./host.ts";
 import Prs from "./prs.ts";
@@ -71,6 +71,7 @@ import { TabIdSchema, header, headHeight, helpPanel, pickerPanel, confirmBar } f
 import { windowKey, pickerKey } from "./window-keys.ts";
 import { refresh, warm, persist, SAVE_EVERY } from "./window-reads.ts";
 import { STATE, WINDOW_KEY, besidePane, keptFor, saveCopy } from "./place.ts";
+import { Touch, phoneTick, phoneWindow } from "./phone.ts";
 
 export const WINDOW = "github.window";
 
@@ -217,6 +218,9 @@ export default class GitHub extends View implements Host {
   /** The other tab, once read behind the shown one. */
   warmed: Set<Tab> | null = null;
   handle: FocusHandle | null = null;
+
+  /** What the phone's sheet keeps beside this state (phone.ts): a press, a held menu, folded checks. */
+  readonly touch = new Touch();
 
   /** The copy's handle on the runtime (fx.ts) and its own cx, from init: what its effects run with. */
   fx: GithubFx | null = null;
@@ -379,6 +383,8 @@ export default class GitHub extends View implements Host {
     if (this.closed) return;
 
     if (this.wantForm !== null) this.openForm(cx);
+
+    if (phone()) phoneTick(this);
 
     if (this.now() - this.beatAt >= BEAT) this.beat();
     this.save(false);
@@ -555,9 +561,9 @@ export default class GitHub extends View implements Host {
     return this.resizing?.key === key;
   }
 
-  /** A yes / no in the bar; `go` runs on yes with that key's or click's cx. */
-  ask(text: string, go: (cx: Context) => void): void {
-    this.confirm = { text, go };
+  /** A yes / no in the bar; `go` runs on yes with that key's or click's cx (`danger`: it destroys; a phone's yes is red). */
+  ask(text: string, go: (cx: Context) => void, danger = false): void {
+    this.confirm = { text, go, danger };
   }
 
   /** Runs a gh action (window-life.ts acted); says how it went, then reads again soon. */
@@ -606,6 +612,8 @@ export default class GitHub extends View implements Host {
   }
 
   override render(): Element {
+    if (phone()) return phoneWindow(this);
+
     const t = theme();
     let body: Element;
 

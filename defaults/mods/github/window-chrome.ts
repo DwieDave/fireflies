@@ -37,6 +37,8 @@ export interface Confirm {
   readonly text: string;
   /** Runs on yes, with the cx of the key or click that said it. */
   readonly go: (cx: Context) => void;
+  /** It destroys (a cancel, an archive): a phone draws its yes in red. */
+  readonly danger?: boolean;
 }
 
 /** A plain layout's pane: the tabs and the controls in a row of this height (the pane's header names the mod). */
@@ -144,12 +146,18 @@ export function header(v: GitHub, t: Theme): Element {
     .when(Boolean(v.overlay), (el) => el.child(chip(t, "gh-close", "✕", false, () => v.closeWindow())));
 }
 
-/** ?: every key of the tab and the window (keyhelp.ts). */
-export function helpPanel(v: GitHub, t: Theme): Element {
+/** The window's own keys as ? lists them (the tab's come from its help()). */
+export function windowHelp(v: GitHub): Hint[] {
   const fork = v.tab === "projects" ? "F" : "p F";
   const parent = v.repo?.parent ?? "", child = v.repo?.child ?? "";
   const forkRow: Hint[] = parent !== "" ? [[fork, `the parent, ${parent}`]] : child !== "" ? [[fork, `back to the fork, ${child}`]] : [];
-  const all: Hint[] = [["1 2 3 [ ]", "pull requests / actions / projects"], ["r", "read again now"], ...forkRow, inPane(v) ? ["q", "close the pane (from the top)"] : ["esc q", "close (from the top)"], ["ctrl-t", inPane(v) ? "out to a window" : "into a pane"], ["?", "keys"]];
+
+  return [["1 2 3 [ ]", "pull requests / actions / projects"], ["r", "read again now"], ...forkRow, inPane(v) ? ["q", "close the pane (from the top)"] : ["esc q", "close (from the top)"], ["ctrl-t", inPane(v) ? "out to a window" : "into a pane"], ["?", "keys"]];
+}
+
+/** ?: every key of the tab and the window (keyhelp.ts). */
+export function helpPanel(v: GitHub, t: Theme): Element {
+  const all = windowHelp(v);
   const tab = TAB_HELP[v.tab]();
   const name = TAB_NAME[v.tab];
 
