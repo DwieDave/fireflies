@@ -1,7 +1,7 @@
-// A Projects card's menu: its actions (the same as its keys: enter, e, m, i,
-// o, x) in the window's picker (window-chrome.ts pickerPanel, placed by
+// A Projects card's menu: its actions (the same as its keys: enter, e, space,
+// i, o, x) in the window's picker (window-chrome.ts pickerPanel, placed by
 // @fireflies/menu-place). A right-click selects the card and opens it at the
-// press; "." opens it beside the selected card (`cardAnchor`), in the middle
+// press; m opens it beside the selected card (`cardAnchor`), in the middle
 // when that card isn't drawn.
 
 import { Array as Arr, Number as Num, Option, String as Str } from "effect";
@@ -18,7 +18,7 @@ import type { default as Projects } from "./projects.ts";
 
 /** A card's actions in its menu: the words, and the key that does it. */
 const ACTIONS: readonly (readonly [string, string])[] = [
-  ["Open its detail", "enter"], ["Edit its fields…", "e"], ["Carry it", "m"], ["Make it an issue…", "i"], ["Open it on GitHub", "o"], ["Archive it…", "x"],
+  ["Open its detail", "enter"], ["Edit its fields…", "e"], ["Carry it", "space"], ["Make it an issue…", "i"], ["Open it on GitHub", "o"], ["Archive it…", "x"],
 ];
 
 /** A column as projects-draw.ts column() draws it: its border, its head, the draft row while one
@@ -98,7 +98,7 @@ export function cardMenu(proj: Projects, lay: Layout, ci: number, key: string, e
   cx.notify();
 }
 
-/** "." on the board: the selected card's menu beside it (in the middle when it isn't drawn); false with no card selected. */
+/** m on the board: the selected card's menu beside it (in the middle when it isn't drawn); false with no card selected. */
 export function keyedCardMenu(proj: Projects, b: Board, lay: Layout): boolean {
   const item = proj.current(lay);
 

@@ -230,7 +230,7 @@ test:
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
-    bun test scripts/effect-kit.test.ts
+    bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
     bun test scripts/effect-bundle.test.ts
     # TypeScript mods: guard.ts and keyhelp.d.ts are one file each in every mod that has them; guard.ts proves or refuses data.

@@ -197,7 +197,7 @@ const states = () => Effect.gen(function* () {
   call((c) => tab.key("e", { modifiers: {} }, c));
   draw("projects-fields-menu", () => tab.render(theme, SIZE));
   call((c) => tab.key("escape", { modifiers: {} }, c));
-  call((c) => tab.key("m", { modifiers: {} }, c));
+  call((c) => tab.key("space", { modifiers: {} }, c));
   draw("projects-carrying", () => tab.render(theme, SIZE));
   call((c) => tab.key("escape", { modifiers: {} }, c));
   tab.detailOpen = true;
