@@ -6,7 +6,7 @@
 
 import type { HoverPart } from "./lsp-replies.ts";
 import { follow } from "@fireflies/markdown/paths";
-import { String as Str } from "effect";
+import { Option, String as Str } from "effect";
 
 /** A link's words without Markdown's marks (`code`, *emphasis*). */
 function plain(label: string): string {
@@ -28,7 +28,9 @@ export function cardLinks(parts: readonly HoverPart[] | null | undefined): CardL
     if (u === "" || Str.startsWith("#")(u) || seen.has(u)) return;
 
     seen.add(u);
-    out.push({ label: label === url ? u : plain(label) || u, url: u });
+    const words = plain(label);
+
+    out.push({ label: label === url || words === "" ? u : words, url: u });
   };
 
   for (const p of parts ?? []) {
@@ -38,13 +40,13 @@ export function cardLinks(parts: readonly HoverPart[] | null | undefined): CardL
     // Where each link starts, its words and its address.
     const found: [number, string, string][] = [];
 
-    for (const m of t.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)/g)) if ((m[1] === undefined || m[1] === "")) found.push([m.index, m[2] ?? "", m[3] ?? ""]);
+    for (const m of Str.matchAll(/(!?)\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^\s)]+)(?:\s+"[^"]*")?\s*\)/g)(t)) if ((m[1] === undefined || m[1] === "")) found.push([m.index ?? 0, m[2] ?? "", m[3] ?? ""]);
 
-    for (const m of t.matchAll(/^[ \t]*\[([^\]]+)\]:[ \t]*(\S+)/gm)) found.push([m.index, m[1] ?? "", m[2] ?? ""]);
+    for (const m of Str.matchAll(/^[ \t]*\[([^\]]+)\]:[ \t]*(\S+)/gm)(t)) found.push([m.index ?? 0, m[1] ?? "", m[2] ?? ""]);
 
-    for (const m of t.matchAll(/<((?:https?|file):\/\/[^>\s]+)>/g)) found.push([m.index, m[1] ?? "", m[1] ?? ""]);
+    for (const m of Str.matchAll(/<((?:https?|file):\/\/[^>\s]+)>/g)(t)) found.push([m.index ?? 0, m[1] ?? "", m[1] ?? ""]);
 
-    for (const m of t.matchAll(/(^|[^(<[\w/])(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"`])/g)) found.push([m.index + (m[1] ?? "").length, m[2] ?? "", m[2] ?? ""]);
+    for (const m of Str.matchAll(/(^|[^(<[\w/])(https?:\/\/[^\s<>()[\]]*[^\s<>()[\].,;:!?'"`])/g)(t)) found.push([(m.index ?? 0) + (m[1] ?? "").length, m[2] ?? "", m[2] ?? ""]);
 
     for (const [, label, url] of found.sort((a, b) => a[0] - b[0])) add(label, url);
   }
@@ -78,7 +80,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
   // A place written after the path (`src/a.rs:12:5`), before follow() reads it as a scheme or a name.
   let place: { line: number; col: number | null } | null = null;
   let href = raw;
-  const tail = raw.match(/^(.*[^:\d]):(\d+)(?::(\d+))?$/);
+  const tail = Option.getOrNull(Str.match(/^(.*[^:\d]):(\d+)(?::(\d+))?$/)(raw));
 
   if (tail?.[1] !== undefined && !/^[a-z][a-z0-9+.-]*:\/\/[^/]*$/i.test(tail[1])) {
     href = tail[1];
@@ -92,7 +94,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
   if (to.kind === "web" || to.kind === "other") return { kind: to.kind, url: to.url };
 
   // `#L12`, `#L12,5`, `#L12%2C5`, `#L12C5`.
-  let hash = Str.includes("#")(href) ? Str.slice(href.indexOf("#") + 1)(href) : "";
+  let hash = Option.match(Str.indexOf("#")(href), { onNone: () => "", onSome: (at) => Str.slice(at + 1)(href) });
 
   try {
     hash = decodeURIComponent(hash);
@@ -100,7 +102,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
     /* as written */
   }
 
-  const m = hash.match(/^L(\d+)(?:[,:C](\d+))?/i);
+  const m = Option.getOrNull(Str.match(/^L(\d+)(?:[,:C](\d+))?/i)(hash));
 
   if (m !== null) place = { line: Number(m[1]), col: (m[2] !== undefined && m[2] !== "") ? Number(m[2]) : null };
 
@@ -111,7 +113,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
 export function linkWhere(to: LinkTarget | null | undefined): string {
   if ((to === null || to === undefined)) return "";
 
-  if (to.kind === "file") return `${Str.split(to.path, "/").pop() ?? ""}${to.line ? `:${to.line}` : ""}`;
+  if (to.kind === "file") return `${Str.split(to.path, "/").pop() ?? ""}${to.line !== null && to.line !== 0 ? `:${to.line}` : ""}`;
 
   if (to.kind === "web") {
     try {

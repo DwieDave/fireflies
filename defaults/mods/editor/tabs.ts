@@ -18,7 +18,7 @@ import type { KeyRow } from "@fireflies/keyhelp";
 import { ICON_SIZE } from "@fireflies/viewer/file-icons";
 import { kindOf } from "@fireflies/viewer/kinds";
 import { basename, dirname } from "./logic.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** Where a file goes among the tabs: its index, and whether it's a new tab. */
 export interface Placed {
@@ -110,7 +110,7 @@ export function unsavedNote(docs: readonly UnsavedDoc[]): string | null {
 
   if (only === undefined) return null;
 
-  if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted ? "deleted, unsaved" : "unsaved changes"}`;
+  if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted === true ? "deleted, unsaved" : "unsaved changes"}`;
 
   const names = Arr.map(dirty, (d) => basename(d.path));
 
@@ -180,7 +180,7 @@ export function visibleTabs(widths: readonly number[], active: number, room: num
 
   if (n === 0) return { from: 0, to: 0, before: 0, after: 0 };
 
-  const total = widths.reduce((a, b) => a + b, 0);
+  const total = Arr.reduce(widths, 0, (a, b) => a + b);
 
   if (total <= room) return { from: 0, to: n, before: 0, after: 0 };
 
@@ -444,7 +444,7 @@ export function tabMenuKey(items: readonly MenuItem[], at: number, e: KeyEvent):
   if (key === "up" || ch === "k") return { at: (at + n - 1) % n, act: null, close: false, taken: true };
 
   if (key === "enter" || key === "space") return { at, act: items[at]?.act ?? null, close: true, taken: true };
-  const hit = items.find((x) => x.key === ch);
+  const hit = Option.getOrUndefined(Arr.findFirst(items, (x) => x.key === ch));
 
   if (hit !== undefined) return { at, act: hit.act, close: true, taken: true };
 
@@ -456,7 +456,7 @@ export function tabMenuKey(items: readonly MenuItem[], at: number, e: KeyEvent):
  *  another): its text when it has unsaved changes, what's on disk, the caret,
  *  the first line shown, its Markdown view, wrap, drawn. Undo stays behind:
  *  it lives in the editor it was typed in. */
-export function handover(d: HandoverFrom, slot: string, now = Date.now()): Handover {
+export function handover(d: HandoverFrom, slot: string, now: number): Handover {
   let caret: EditorPosition = { line: 0, col: 0 };
   let top = 0;
 
@@ -517,6 +517,6 @@ export type Handover = Guarded<typeof isHandover>;
 export const HANDOVER_KEY = sharedKey(HANDOVER, nullable(isHandover));
 
 /** A handover meant for this editor (`slot`) and file, fresh (10 s). */
-export function handoverFor(h: Handover | null | undefined, slot: string | null | undefined, path: string | null | undefined, now = Date.now()): Handover | null {
-  return h && h.slot === slot && h.path === path && now - h.at < 10000 ? h : null;
+export function handoverFor(h: Handover | null | undefined, slot: string | null | undefined, path: string | null | undefined, now: number): Handover | null {
+  return h !== null && h !== undefined && h.slot === slot && h.path === path && now - h.at < 10000 ? h : null;
 }

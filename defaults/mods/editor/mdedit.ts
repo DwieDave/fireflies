@@ -16,7 +16,7 @@
 import type { Done, Pos, Sel } from "./md-text.ts";
 import { caret, ordered, pos, split } from "./md-text.ts";
 import { inline, link, links, spanCovering } from "./md-inline.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Record as Rec, String as Str } from "effect";
 
 /** A command's title, its menu key and the mark it writes. */
 export type CommandInfo = readonly [title: string, key: string, mark: string];
@@ -42,7 +42,7 @@ export const COMMANDS = {
 export type CommandName = keyof typeof COMMANDS;
 
 /** The commands by name (a name from a key or the palette is data). */
-const BY_NAME: ReadonlyMap<string, CommandInfo> = new Map<string, CommandInfo>(Object.entries(COMMANDS));
+const BY_NAME: ReadonlyMap<string, CommandInfo> = new Map<string, CommandInfo>(Rec.toEntries(COMMANDS));
 
 /** A command's [title, key, mark], or undefined for a name that isn't one. */
 export const commandInfo = (name: string): CommandInfo | undefined => BY_NAME.get(name);
@@ -84,7 +84,7 @@ const ACTIONS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["code", (t, s) => inline(t, s, "`", "code")],
   ["link", link],
   ["heading-up", (t, s) => heading(t, s, (l) => (l === 0 ? 1 : Math.max(1, l - 1)))],
-  ["heading-down", (t, s) => heading(t, s, (l) => (l === 0 ? 0 : l === 6 ? 0 : l + 1))],
+  ["heading-down", (t, s) => heading(t, s, (l) => (l === 0 || l === 6 ? 0 : l + 1))],
   ["bullets", bullets],
   ["numbers", numbers],
   ["task", task],

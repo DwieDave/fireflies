@@ -130,7 +130,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   const req = readShared(shared, OPEN_KEY, null);
   const asked = req && req.slot === null && req.path === pr.path && Date.now() - (req.at ?? 0) < 10000 ? req : null;
   // A tab popped out of another editor into this new one: what it had (tabs.ts handover).
-  const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path);
+  const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path, Date.now());
 
   ed.docs = Arr.map(start.paths, (path) => newDoc(ed, path, path === pr.path && !keptAny ? { look: pr.look === true || asked?.look === true, view: asked?.view ?? null, hand: handed } : {}));
 

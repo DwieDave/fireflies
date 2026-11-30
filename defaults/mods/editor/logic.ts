@@ -12,7 +12,8 @@ import type { Guarded } from "./guard.ts";
 import { isNumber, isString, object, oneOf, parseJson } from "./guard.ts";
 import type { Json, JsonObject } from "./guards.ts";
 import { isJson, isJsonObject } from "./guards.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect";
+import { replaceWith } from "@fireflies/kit";
 
 /** A language server to try: its argv and the settings it gets. */
 export interface ServerSpec {
@@ -79,7 +80,7 @@ export const ROOTS: ReadonlyMap<string, RootMarkers> = new Map<string, RootMarke
 
 /** LSP's languageId for a language id and path. */
 export function languageId(lang: string, path = ""): string {
-  const ext = Str.toLowerCase((path.match(/\.([^./]+)$/)?.[1] ?? ""));
+  const ext = Str.toLowerCase(Option.getOrElse(Option.flatMap(Str.match(/\.([^./]+)$/)(path), (m) => Option.fromUndefinedOr(m[1])), () => ""));
 
   if (lang === "tsx") return "typescriptreact";
 
@@ -153,7 +154,7 @@ export function serverCandidates(lang: string, settings: Pick<EditorLanguage, "s
 
   if (own !== undefined && own.length > 0) {
     // Another build of a built-in server (a path, a wrapper) keeps its settings.
-    const same = list.find((s) => programName(s.argv[0]) === programName(own[0]));
+    const same = Option.getOrUndefined(Arr.findFirst(list, (s) => programName(s.argv[0]) === programName(own[0])));
 
     return [{ argv: own, settings: merge(same?.settings ?? null, extra) }];
   }
@@ -167,16 +168,16 @@ function merge(a: Json, b: Json): Json {
 
   if (!isJsonObject(a) || !isJsonObject(b)) return b;
 
-  const out = new Map<string, Json>(Object.entries(a));
+  const out = new Map<string, Json>(Rec.toEntries(a));
 
-  for (const [k, v] of Object.entries(b)) {
+  for (const [k, v] of Rec.toEntries(b)) {
     const was = a[k];
 
     if (was !== undefined) out.set(k, merge(was, v));
     else if (v !== null) out.set(k, v);
   }
 
-  return Object.fromEntries(out);
+  return Rec.fromEntries(out);
 }
 
 /** A shell script that prints, one per line, every folder from `dir` up to /
@@ -193,7 +194,7 @@ export function rootScript(markers: readonly string[]): string {
 export function pickRoot(lang: string, output: string | null | undefined, dir: string): string {
   const lines = Arr.flatMap(Str.split((output ?? ""), "\n"), (l) => (Str.trim(l) !== "" ? [Str.trim(l)] : []));
   const isGit = (l: string): boolean => l === "git" || Str.startsWith("git ")(l);
-  const git = lines.find(isGit)?.slice(3).trim() || null;
+  const git = Option.getOrNull(Option.filter(Option.map(Arr.findFirst(lines, isGit), (l) => Str.trim(Str.slice(3)(l))), (g) => g !== ""));
   const marked = Arr.filter(lines, (l) => !isGit(l));
   const inside = (git !== null && git !== "") ? Arr.filter(marked, (d) => d === git || Str.startsWith(git + "/")(d)) : marked;
   const outermost = inside.at(-1);
@@ -205,7 +206,7 @@ export function pickRoot(lang: string, output: string | null | undefined, dir: s
 
 /** `file://` URI for a path, as LSP servers expect (percent-encoded). */
 export function uri(path: string): string {
-  return "file://" + encodeURI(path).replace(/[?#]/g, encodeURIComponent);
+  return "file://" + replaceWith(/[?#]/g, (m) => encodeURIComponent(m[0]))(encodeURI(path));
 }
 
 /** The path a `file://` URI names. */
@@ -221,12 +222,14 @@ export function pathOf(u: string): string | null {
 
 /** "~/x" for paths under home. */
 export function tilde(path: string, home: string | null | undefined): string {
-  return home && (path === home || Str.startsWith(home + "/")(path)) ? "~" + Str.slice(home.length)(path) : path;
+  if (home === null || home === undefined || home === "") return path;
+
+  return path === home || Str.startsWith(home + "/")(path) ? "~" + Str.slice(home.length)(path) : path;
 }
 
-export const dirname = (p: string): string => (p.lastIndexOf("/") > 0 ? Str.slice(0, p.lastIndexOf("/"))(p) : "/");
+export const dirname = (p: string): string => Option.match(Option.filter(Str.lastIndexOf("/")(p), (at) => at > 0), { onNone: () => "/", onSome: (at) => Str.slice(0, at)(p) });
 
-export const basename = (p: string): string => Str.slice(p.lastIndexOf("/") + 1)(p);
+export const basename = (p: string): string => Option.match(Str.lastIndexOf("/")(p), { onNone: () => p, onSome: (at) => Str.slice(at + 1)(p) });
 
 /** The moonfly roles a capture name colors with (moonfly.vim's groups), by capture name. */
 export type SyntaxColors = ReturnType<typeof syntaxColors>;
@@ -286,7 +289,7 @@ const byNames = new WeakMap<SyntaxColors, ReadonlyMap<string, Color>>();
 
 /** The color for a capture name (data: a grammar's): its own, else its root's, else none. */
 export function colorOf(colors: SyntaxColors, name: string): Color | null {
-  const byName = byNames.get(colors) ?? new Map<string, Color>(Object.entries(colors));
+  const byName = byNames.get(colors) ?? new Map<string, Color>(Rec.toEntries(colors));
 
   byNames.set(colors, byName);
 
@@ -477,7 +480,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
 
   if (s.status === "env") return { short: "loading .envrc…", text: `Loading this project's environment (${t(s.envrc)}/.envrc); its language server starts when it's there.`, fix: "A flake's first load can take minutes; the editor works meanwhile." };
 
-  if (s.status === "exited") return { short: `${s.name} stopped`, text: `${s.name} stopped${s.note ? `: ${s.note}` : "."}`, fix: "cmd-r reloads the file and starts it again." };
+  if (s.status === "exited") return { short: `${s.name} stopped`, text: `${s.name} stopped${s.note !== "" ? `: ${s.note}` : "."}`, fix: "cmd-r reloads the file and starts it again." };
 
   if (s.why === "remote") return { short: "", text: "Files on another machine open without a language server.", fix: null };
 
@@ -486,7 +489,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
   const names = s.why === "missing" ? Arr.join(s.names, " or ") : "";
 
   if (s.why !== "missing" || names === "") {
-    return lang && lang !== "text"
+    return lang !== "" && lang !== "text"
       ? { short: "", text: `No language server is set up for ${lang} files.`, fix: `settings.json: editor.languages.${lang}.server, its argv, adds one.` }
       : { short: "", text: "Plain text: no language server.", fix: null };
   }
@@ -495,7 +498,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
   const where = s.envrc === undefined ? null : t(s.envrc);
 
   if (s.envKind === "blocked") {
-    return { short: "direnv allow", text: `${where}/.envrc isn't allowed${s.denied ? " (denied)" : ""}, so its environment isn't loaded, and ${names} isn't on PATH.`, fix: `Run \`direnv allow\` in ${where}.` };
+    return { short: "direnv allow", text: `${where}/.envrc isn't allowed${s.denied === true ? " (denied)" : ""}, so its environment isn't loaded, and ${names} isn't on PATH.`, fix: `Run \`direnv allow\` in ${where}.` };
   }
 
   if (s.envKind === "no-direnv") {
@@ -503,7 +506,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
   }
 
   if (s.envKind === "failed") {
-    return { short: ".envrc failed", text: `${where}/.envrc didn't load${s.envNote ? `: ${s.envNote}` : "."} ${names} isn't on PATH.`, fix: `Run \`direnv reload\` in ${where} to see why.` };
+    return { short: ".envrc failed", text: `${where}/.envrc didn't load${s.envNote !== null && s.envNote !== undefined && s.envNote !== "" ? `: ${s.envNote}` : "."} ${names} isn't on PATH.`, fix: `Run \`direnv reload\` in ${where} to see why.` };
   }
 
   if (s.envKind === "ready") {
@@ -591,12 +594,9 @@ export function changeBetween(from: string, to: string): RangedChange | null {
 
   const pos = (text: string, o: number): LspPosition => {
     const before = Str.slice(0, o)(text);
-    const nl = before.lastIndexOf("\n");
-    let line = 0;
+    const lines = Str.split(before, "\n");
 
-    for (let i = before.indexOf("\n"); i >= 0; i = before.indexOf("\n", i + 1)) line++;
-
-    return { line, character: o - (nl + 1) };
+    return { line: lines.length - 1, character: (lines[lines.length - 1] ?? "").length };
   };
 
   return { range: { start: pos(from, s), end: pos(from, from.length - e) }, text: Str.slice(s, to.length - e)(to) };

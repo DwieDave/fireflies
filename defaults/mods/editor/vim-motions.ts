@@ -459,6 +459,7 @@ function screenMotion(b: Buffer, vim: Vim, key: string, count: number, hasCount:
     case "L": {
       const top = Math.max(0, Math.min(b.last, vim.top ?? 0));
       const bottom = Math.max(top, Math.min(b.last, top + (vim.rows ?? 2 * page) - 1));
+
       const line = Match.value(key).pipe(
         Match.when("H", () => Math.min(bottom, top + count - 1)),
         Match.when("L", () => Math.max(top, bottom - count + 1)),

@@ -258,7 +258,7 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
     path,
   );
 
-  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path) }));
+  if (at.added) ed.docs.splice(at.index, 0, newDoc(ed, path, { look, view, hand: handoverFor(readShared(shared, HANDOVER_KEY, null), ed.slot, path, Date.now()) }));
 
   const d = ed.docs[at.index];
 
@@ -288,7 +288,7 @@ export function popOut(ed: EditorPane, cx: Context, d: Doc | null = ed.cur, wher
   const me = ownPane(ed);
   const slot = newSlot();
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, slot));
+  writeShared(setShared, HANDOVER_KEY, handover(d, slot, Date.now()));
 
   const paneProps = (ed.on !== null && ed.on !== "") ? { path: d.path, slot, popped: true, on: ed.on } : { path: d.path, slot, popped: true };
 
@@ -308,7 +308,7 @@ export function popIn(ed: EditorPane, cx: Context, d: Doc | null = ed.cur): void
 
   if (target === null) return ed.say("no other editor in this tab");
 
-  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot));
+  writeShared(setShared, HANDOVER_KEY, handover(d, target.slot, Date.now()));
   writeShared(setShared, OPEN_KEY, { slot: target.slot, path: d.path, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: Date.now() });
   run("pane.focus", { pane: target.pane });
   leave(ed, cx, d);

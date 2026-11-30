@@ -168,6 +168,7 @@ export function applyOperator(b: Buffer, vim: Vim, op: Operator, r: Span, reg: s
       const t = b.text(from, to);
 
       const swap = (s: string): string => Arr.join(Arr.map([...s], (c) => (c === Str.toUpperCase(c) ? Str.toLowerCase(c) : Str.toUpperCase(c))), "");
+
       const f = (s: string): string => {
         if (op === "gu") return Str.toLowerCase(s);
 

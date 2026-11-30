@@ -10,7 +10,7 @@ import type { Guarded } from "./guard.ts";
 import { arrayOf, isBoolean, isNull, isNumber, isString, literal, nullable, object, oneOf } from "./guard.ts";
 import { isList } from "./guards.ts";
 import { pathOf } from "./logic.ts";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 
 /** A place in a server's text: zero-based line, UTF-16 character. */
 export const isLspPosition = object({ line: isNumber, character: isNumber });
@@ -131,7 +131,7 @@ export function lineNotes(list: readonly Problem[], colors: SeverityColors): Lin
 
 /** A message's first line, shortened to `max` characters. */
 export function firstLine(message: string, max = 120): string {
-  const line = Str.split(message, "\n").find((l) => Str.trim(l)) ?? "";
+  const line = Option.getOrElse(Arr.findFirst(Str.split(message, "\n"), (l) => Str.trim(l) !== ""), () => "");
 
   return line.length > max ? Str.slice(0, max - 1)(line) + "…" : line;
 }
@@ -171,9 +171,9 @@ export function nextProblem<P extends Placed>(all: readonly P[], line: number, c
   const at = line * 1e6 + col;
   const sorted = [...list].sort((a, b) => key(a) - key(b));
 
-  if (dir > 0) return sorted.find((d) => key(d) > at) ?? sorted[0] ?? null;
+  if (dir > 0) return Option.getOrElse(Arr.findFirst(sorted, (d) => key(d) > at), () => sorted[0] ?? null);
 
-  return [...sorted].reverse().find((d) => key(d) < at) ?? sorted[sorted.length - 1] ?? null;
+  return Option.getOrElse(Arr.findLast(sorted, (d) => key(d) < at), () => sorted[sorted.length - 1] ?? null);
 }
 
 /** A hover's marked text: MarkupContent ({ kind, value }) or a MarkedString's
@@ -241,7 +241,7 @@ export function splitMarkdown(md: string): HoverPart[] {
 
 /** "42", "42:7", ":42", "42,7": one-based line and column; null otherwise. */
 export function parseGoto(s: string | null | undefined): { line: number; col: number } | null {
-  const m = Str.trim((s ?? "")).match(/^:?(\d+)(?:[:,.](\d+))?$/);
+  const m = Option.getOrNull(Str.match(/^:?(\d+)(?:[:,.](\d+))?$/)(Str.trim(s ?? "")));
 
   if (m === null) return null;
 
@@ -313,9 +313,7 @@ export function progressWord(progress: ReadonlyMap<string, Work> | null | undefi
   const rank = (p: Work): number => {
     if (BACKGROUND_WORK.test(p.title ?? "")) return WORK_ORDER.length + 1;
 
-    const i = WORK_ORDER.findIndex((re) => re.test(p.title ?? ""));
-
-    return i < 0 ? WORK_ORDER.length : i;
+    return Option.getOrElse(Arr.findFirstIndex(WORK_ORDER, (re) => re.test(p.title ?? "")), () => WORK_ORDER.length);
   };
 
   const p = [...(progress?.values() ?? [])].sort((a, b) => rank(a) - rank(b))[0];
@@ -323,7 +321,7 @@ export function progressWord(progress: ReadonlyMap<string, Work> | null | undefi
   if (p === undefined) return null;
 
   const title = Str.trim(Str.replace(/\s+/g, " ")(Str.toLowerCase((p.title ?? "working"))));
-  const count = (p.message ?? "").match(/\b(\d+\/\d+)\b/)?.[1];
+  const count = Option.getOrUndefined(Option.flatMap(Str.match(/\b(\d+\/\d+)\b/)(p.message ?? ""), (m) => Option.fromUndefinedOr(m[1])));
   const tail = count ?? (p.percentage !== undefined && Number.isFinite(p.percentage) ? `${Math.round(p.percentage)}%` : "");
   const word = tail !== "" ? `${title} ${tail}` : `${title}…`;
 

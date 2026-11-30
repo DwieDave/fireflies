@@ -14,7 +14,7 @@ import type { Command } from "./vim-parse.ts";
 import { Array as Arr, String as Str } from "effect";
 
 /** The mode each visual key enters. */
-const VISUAL_KEYS: Readonly<Record<string, Mode>> = { v: "visual", V: "vline", "<C-v>": "vblock" };
+const VISUAL_KEYS = { v: "visual", V: "vline", "<C-v>": "vblock" } as const satisfies Readonly<Record<string, Mode>>;
 
 /** What D Y C S do to the selection's whole lines. */
 const LINE_OPS = { D: "d", Y: "y", C: "c", S: "c" } as const satisfies Readonly<Record<"D" | "Y" | "C" | "S", Operator>>;
@@ -177,7 +177,7 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
     case "v":
     case "V":
     case "<C-v>": {
-      const want = VISUAL_KEYS[key] ?? "vblock";
+      const want = VISUAL_KEYS[key];
 
       if (vim.mode === want) {
         leaveVisual(vim, b);
