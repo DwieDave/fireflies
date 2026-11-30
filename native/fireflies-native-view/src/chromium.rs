@@ -32,12 +32,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// The helper apps' names, as Chromium looks for them beside the framework:
-/// `<HELPER_BASE>.app`, `<HELPER_BASE> (GPU).app`, … Its processes find the
-/// helper by `browser_subprocess_path` and pick the variant by its suffix.
-pub const HELPER_BASE: &str = "Fireflies Helper";
-pub const HELPER_SUFFIXES: [&str; 5] = ["", " (GPU)", " (Renderer)", " (Plugin)", " (Alerts)"];
-pub const FRAMEWORK: &str = "Chromium Embedded Framework.framework";
+pub use crate::cef_layout::{FRAMEWORK, HELPER_BASE, HELPER_SUFFIXES};
+use crate::cef_layout;
 
 /// What the handlers learn about one browser, read by `state`.
 #[derive(Default)]
@@ -74,33 +70,173 @@ thread_local! {
     static SENDING: Cell<bool> = const { Cell::new(false) };
     /// `sendEvent:` as the app class had it before ours wrapped it.
     static SEND_EVENT: Cell<Option<Imp>> = const { Cell::new(None) };
+    /// This run's sandbox: on, or off and why (`sandbox_state`).
+    static SANDBOX: RefCell<Option<Result<(), String>>> = const { RefCell::new(None) };
+    /// When the sandboxed start counts as come up (its trial file goes).
+    static TRIAL_UNTIL: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// The first start's steps (`startup_timings`).
+    static STARTUP: RefCell<Vec<(&'static str, f64)>> = const { RefCell::new(Vec::new()) };
+    /// When the first start began: later steps (the first browser, its first paint) count from it.
+    static T0: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    /// Views waiting for Chromium's start (`defer`), told when it is done.
+    static WAITING: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// A start is scheduled (`defer`, `warm_after`).
+    static SCHEDULED: Cell<bool> = const { Cell::new(false) };
+    /// New browsers' views, see-through until their first paint (`reveal`), with a time it happens anyway.
+    static HIDDEN: RefCell<HashMap<String, (Retained<NSView>, std::time::Instant)>> = RefCell::new(HashMap::new());
 }
 
-/// Where Chromium lives (`<app home>/chromium`, crate::cef_install).
+/// A step of the first start, at most once, in ms since it began.
+fn step(name: &'static str) {
+    let Some(t0) = T0.with(Cell::get) else { return };
+    STARTUP.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.iter().any(|(n, _)| *n == name) {
+            s.push((name, t0.elapsed().as_secs_f64() * 1000.0));
+        }
+    });
+}
+
+/// Whether a new Chromium view should wait for Chromium's start (not tried
+/// yet in this run). The start then runs on a later turn of the run loop, so
+/// the frame that asked for the view shows first with the mod's placeholder
+/// under it (the start itself holds the main thread: loading the framework,
+/// `initialize`). The view gets `chromium.starting`, then `chromium.started
+/// { ok, error }`; its mod draws again and the view is made then.
+pub fn defer(key: &str) -> bool {
+    if STARTED.with(Cell::get).is_some() {
+        return false;
+    }
+    let new = WAITING.with(|w| {
+        let mut w = w.borrow_mut();
+        let new = !w.iter().any(|k| k == key);
+        if new {
+            w.push(key.to_owned());
+        }
+        new
+    });
+    if new {
+        crate::macos::emit_event(key, 0, "chromium.starting", json!({}));
+    }
+    schedule(0.05);
+    true
+}
+
+/// Starts Chromium `seconds` from now if nothing has (the app warms it when
+/// new web panes open in Chromium, so the first one opens at once).
+pub fn warm_after(seconds: f64) {
+    if MainThreadMarker::new().is_some() && STARTED.with(Cell::get).is_none() && present() {
+        schedule(seconds);
+    }
+}
+
+fn schedule(seconds: f64) {
+    if SCHEDULED.with(|s| s.replace(true)) {
+        return;
+    }
+    let block = block2::RcBlock::new(|_t: std::ptr::NonNull<NSTimer>| {
+        SCHEDULED.with(|s| s.set(false));
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let r = ensure_started(mtm);
+        let waiting = WAITING.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        for key in waiting {
+            crate::macos::emit_event(&key, 0, "chromium.started", json!({ "ok": r.is_ok(), "error": r.as_ref().err() }));
+        }
+    });
+    let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(seconds, false, &block) };
+    unsafe {
+        let run_loop: Retained<AnyObject> = msg_send![objc2::class!(NSRunLoop), mainRunLoop];
+        let common = objc2_foundation::NSString::from_str("kCFRunLoopCommonModes");
+        let _: () = msg_send![&*run_loop, addTimer: &*timer, forMode: &*common];
+    }
+}
+
+/// How long a new page may stay see-through before it shows anyway.
+const REVEAL_AFTER: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// A new browser's view stays see-through until its page has painted, so the
+/// mod's placeholder shows under it instead of Chromium's white, then fades in.
+fn hide_until_painted(key: &str, view: &Retained<NSView>) {
+    view.setAlphaValue(0.0);
+    HIDDEN.with(|h| h.borrow_mut().insert(key.to_owned(), (view.clone(), std::time::Instant::now() + REVEAL_AFTER)));
+}
+
+/// `key`'s page has painted (or loaded, failed, or waited long enough): it fades in.
+fn reveal(key: &str) {
+    let Some((view, _)) = HIDDEN.with(|h| h.borrow_mut().remove(key)) else { return };
+    step("first paint");
+    unsafe {
+        let ctx = objc2::class!(NSAnimationContext);
+        let _: () = msg_send![ctx, beginGrouping];
+        let current: Retained<AnyObject> = msg_send![ctx, currentContext];
+        let _: () = msg_send![&*current, setDuration: 0.16f64];
+        let animator: Retained<AnyObject> = msg_send![&*view, animator];
+        let _: () = msg_send![&*animator, setAlphaValue: 1.0f64];
+        let _: () = msg_send![ctx, endGrouping];
+    }
+}
+
+/// The pages that waited `REVEAL_AFTER` show anyway.
+fn reveal_overdue() {
+    let now = std::time::Instant::now();
+    let due: Vec<String> = HIDDEN.with(|h| h.borrow().iter().filter(|(_, (_, at))| now >= *at).map(|(k, _)| k.clone()).collect());
+    for k in due {
+        reveal(&k);
+    }
+}
+
+/// Forgets a view that goes before it was shown.
+pub fn forget(key: &str) {
+    HIDDEN.with(|h| h.borrow_mut().remove(key));
+    WAITING.with(|w| w.borrow_mut().retain(|k| k != key));
+}
+
+/// Where Chromium lives (`<app home>/chromium`, crate::cef_install): the
+/// download, the profile, the log.
 pub fn home() -> Option<PathBuf> {
     crate::cef_install::home()
 }
 
-/// The bundle the framework and helpers sit in. Chromium's processes find
-/// each other by the outer bundle's identifier (the main process is given it
-/// as `main_bundle_path`; a helper looks four levels up from its executable),
+/// The downloaded layout's own bundle. Chromium's processes find each other
+/// by the outer bundle's identifier (the main process is given it as
+/// `main_bundle_path`; a helper looks four levels up from its executable),
 /// so outside the app bundle they get one of their own: a bundle with no
 /// executable, only `Contents/Info.plist` and `Contents/Frameworks`.
 pub const BUNDLE: &str = "Fireflies Chromium.app";
 pub const BUNDLE_ID: &str = "dev.herdr.app.chromium";
 
-pub fn bundle_dir() -> Option<PathBuf> {
-    Some(crate::cef_install::build_dir(&home()?).join(BUNDLE))
+/// Where this run's Chromium is (crate::cef_layout): inside the app, else
+/// the data folder.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// The bundle Chromium's processes meet by (`main_bundle_path`).
+    pub bundle: PathBuf,
+    /// Its `Contents/Frameworks`: the framework and the helper apps.
+    pub frameworks: PathBuf,
+    /// Inside the app (built or installed with it), not downloaded.
+    pub bundled: bool,
 }
 
-/// `Contents/Frameworks` of that bundle: the framework and the helper apps.
-pub fn frameworks_dir() -> Option<PathBuf> {
-    Some(crate::cef_install::frameworks_dir(&home()?))
+pub fn place() -> Option<Place> {
+    if let Some((app, frameworks)) = cef_layout::this_app_bundled() {
+        return Some(Place { bundle: app, frameworks, bundled: true });
+    }
+    let home = home()?;
+    Some(Place {
+        bundle: crate::cef_install::build_dir(&home).join(BUNDLE),
+        frameworks: crate::cef_install::frameworks_dir(&home),
+        bundled: false,
+    })
 }
 
-/// Whether the framework is in place and the app has its helper (Chromium can start).
+/// Whether Chromium can start: bundled in the app, or downloaded with the
+/// app's helper to build the helper apps from.
 pub fn present() -> bool {
-    frameworks_dir().is_some_and(|d| d.join(FRAMEWORK).join("Chromium Embedded Framework").exists()) && helper_source().is_some()
+    match place() {
+        Some(p) if p.bundled => true,
+        Some(p) => p.frameworks.join(FRAMEWORK).join(cef_layout::FRAMEWORK_BINARY).exists() && helper_source().is_some(),
+        None => false,
+    }
 }
 
 /// The helper executable the app ships beside its own (`fireflies-cef-helper`).
@@ -112,64 +248,33 @@ pub fn helper_source() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-/// The helper apps Chromium starts its processes from, beside the framework
-/// (they find it at ../../.. from their executable). Built from the app's own
-/// helper executable: (re)written when missing or when the app's helper
-/// changed (an update), so they always match the app.
-pub fn prepare_helpers(dir: &std::path::Path) -> Result<(), String> {
+/// The downloaded layout's helper apps, beside the framework (they find it at
+/// ../../.. from their executable), and its outer bundle's Info.plist. Built
+/// from the app's own helper executable: (re)written when missing or when
+/// the app's helper changed (an update), so they always match the app.
+pub fn prepare_helpers(place: &Place) -> Result<(), String> {
     let src = helper_source().ok_or("the app has no Chromium helper (fireflies-cef-helper)")?;
-    let bundle_plist = dir.parent().map(|c| c.join("Info.plist"));
-    if let Some(p) = bundle_plist.filter(|p| !p.exists()) {
-        let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-    <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
-    <key>CFBundleName</key><string>Fireflies Chromium</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>LSUIElement</key><true/>
-</dict></plist>
-"#
-        );
-        std::fs::write(&p, plist).map_err(|e| format!("bundle: {e}"))?;
+    let plist = place.bundle.join("Contents").join("Info.plist");
+    if !plist.exists() {
+        std::fs::create_dir_all(&place.frameworks).map_err(|e| format!("bundle: {e}"))?;
+        std::fs::write(&plist, cef_layout::outer_info_plist(BUNDLE_ID)).map_err(|e| format!("bundle: {e}"))?;
     }
-    let bytes = std::fs::read(&src).map_err(|e| format!("helper: {e}"))?;
-    for suffix in HELPER_SUFFIXES {
-        let name = format!("{HELPER_BASE}{suffix}");
-        let contents = dir.join(format!("{name}.app/Contents"));
-        let exe = contents.join("MacOS").join(&name);
-        if std::fs::read(&exe).is_ok_and(|b| b == bytes) {
-            continue;
-        }
-        std::fs::create_dir_all(contents.join("MacOS")).map_err(|e| format!("helper folder: {e}"))?;
-        let tmp = exe.with_extension("new");
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("helper: {e}"))?;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &exe).map_err(|e| format!("helper: {e}"))?;
-        let id = match suffix {
-            "" => String::new(),
-            s => format!(".{}", s.trim_matches([' ', '(', ')']).to_ascii_lowercase()),
-        };
-        let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-    <key>CFBundleExecutable</key><string>{name}</string>
-    <key>CFBundleIdentifier</key><string>{BUNDLE_ID}.helper{id}</string>
-    <key>CFBundleName</key><string>{name}</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>{version}</string>
-    <key>LSUIElement</key><true/>
-    <key>LSFileQuarantineEnabled</key><false/>
-    <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-</dict></plist>
-"#,
-            version = crate::cef_install::CEF_VERSION.split('+').next().unwrap_or("0"),
-        );
-        std::fs::write(contents.join("Info.plist"), plist).map_err(|e| format!("helper: {e}"))?;
-    }
-    Ok(())
+    cef_layout::write_helpers(&place.frameworks, &src, BUNDLE_ID, crate::cef_install::CEF_VERSION.split('+').next().unwrap_or("0"))
+}
+
+/// The app's main bundle as Chromium sees it (`NSBundle.mainBundle`): what
+/// the sandbox lets a helper read.
+fn main_bundle() -> Option<PathBuf> {
+    let path = objc2_foundation::NSBundle::mainBundle().bundlePath();
+    Some(PathBuf::from(path.to_string()))
+}
+
+pub use crate::cef_layout::{NO_SANDBOX_ENV, SANDBOX_TRIAL};
+const TRIAL_SECONDS: u64 = 15;
+
+/// Whether this start runs Chromium sandboxed, and if not, why (for the log).
+fn sandbox_choice(framework: &std::path::Path, helper: &std::path::Path, trial: &std::path::Path) -> Result<(), String> {
+    cef_layout::sandbox_choice(main_bundle().as_deref(), framework, helper, Some(trial), std::env::var_os(NO_SANDBOX_ENV).is_some())
 }
 
 fn report(key: &str, generation: &AtomicU64, name: &'static str, data: Value) {
@@ -181,6 +286,8 @@ fn pump() {
         return;
     }
     do_message_loop_work();
+    end_trial();
+    reveal_overdue();
     // What the DevTools frontends sent: to their pages, on this (CEF's UI) thread.
     for (token, message) in crate::devtools::take_inbox() {
         let Some(target) = crate::devtools::target_of(&token) else { continue };
@@ -195,6 +302,17 @@ fn pump() {
         host.send_dev_tools_message(Some(&message));
     }
     IN_PUMP.with(|p| p.set(false));
+}
+
+/// A sandboxed start that has run `TRIAL_SECONDS` came up: its trial file goes.
+fn end_trial() {
+    let due = TRIAL_UNTIL.with(|t| t.get().is_some_and(|at| std::time::Instant::now() >= at));
+    if due {
+        TRIAL_UNTIL.with(|t| t.set(None));
+        if let Some(h) = home() {
+            let _ = std::fs::remove_file(h.join(SANDBOX_TRIAL));
+        }
+    }
 }
 
 wrap_app! {
@@ -250,35 +368,47 @@ pub fn started() -> bool {
 }
 
 fn start() -> Result<(), String> {
-    let dir = frameworks_dir().ok_or("Chromium has no home folder")?;
+    T0.with(|t| t.set(Some(std::time::Instant::now())));
+    let place = place().ok_or("Chromium has no home folder")?;
     if !present() {
         return Err("Chromium isn't installed: enable it in Settings".into());
     }
-    prepare_helpers(&dir)?;
-    let bundle = bundle_dir().ok_or("no bundle")?;
-    let framework = dir.join(FRAMEWORK);
-    let helper = dir.join(format!("{HELPER_BASE}.app/Contents/MacOS/{HELPER_BASE}"));
-    let lib = framework.join("Chromium Embedded Framework");
+    if !place.bundled {
+        prepare_helpers(&place)?;
+    }
+    step("helpers");
+    let framework = place.frameworks.join(FRAMEWORK);
+    let helper = cef_layout::helper_exe(&place.frameworks, "");
+    let home = home().ok_or("no home")?;
+    let trial = home.join(SANDBOX_TRIAL);
+    let sandbox = sandbox_choice(&framework, &helper, &trial);
+    let lib = framework.join(cef_layout::FRAMEWORK_BINARY);
     let name = std::ffi::CString::new(lib.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
     // Loads the framework of the pinned build; its initializers run on the
     // main thread, as CEF expects. Never unloaded while the app runs.
     if load_library(Some(unsafe { &*name.as_ptr().cast() })) != 1 {
         return Err(format!("can't load the Chromium framework at {}", framework.display()));
     }
+    step("framework");
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     install_app_protocol()?;
-    let profile = home().ok_or("no home")?.join("profile");
+    let profile = home.join("profile");
     std::fs::create_dir_all(&profile).map_err(|e| format!("profile folder: {e}"))?;
     // CEF compares the cache path with the root by prefix: both resolved
     // (/var/tmp is /private/var/tmp).
     let profile = std::fs::canonicalize(&profile).map_err(|e| format!("profile folder: {e}"))?;
     let args = args::Args::new();
+    if sandbox.is_ok() {
+        // Removed again once Chromium has run a while (pump).
+        let _ = std::fs::write(&trial, b"");
+        TRIAL_UNTIL.with(|t| t.set(Some(std::time::Instant::now() + std::time::Duration::from_secs(TRIAL_SECONDS))));
+    }
     let settings = Settings {
-        // No sandbox yet (fireflies_cef_helper.rs says why).
-        no_sandbox: 1,
+        // On where the layout allows it (crate::cef_layout says why not).
+        no_sandbox: i32::from(sandbox.is_err()),
         external_message_pump: 1,
         multi_threaded_message_loop: 0,
-        main_bundle_path: CefString::from(bundle.to_string_lossy().as_ref()),
+        main_bundle_path: CefString::from(place.bundle.to_string_lossy().as_ref()),
         framework_dir_path: CefString::from(framework.to_string_lossy().as_ref()),
         browser_subprocess_path: CefString::from(helper.to_string_lossy().as_ref()),
         root_cache_path: CefString::from(profile.to_string_lossy().as_ref()),
@@ -291,8 +421,17 @@ fn start() -> Result<(), String> {
     };
     let mut app = FirefliesApp::new();
     if initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) != 1 {
+        let _ = std::fs::remove_file(&trial);
+        TRIAL_UNTIL.with(|t| t.set(None));
         return Err(format!("Chromium did not initialize (see {})", profile.join("chromium.log").display()));
     }
+    step("initialize");
+    let line = match &sandbox {
+        Ok(()) => format!("fireflies: Chromium runs in its sandbox ({})", if place.bundled { "inside the app" } else { "its layout allows it" }),
+        Err(why) => format!("fireflies: Chromium runs WITHOUT its sandbox: {why}"),
+    };
+    log_line(&profile, &line);
+    SANDBOX.with(|s| *s.borrow_mut() = Some(sandbox));
     let block = block2::RcBlock::new(|_t: std::ptr::NonNull<NSTimer>| pump());
     let timer = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block) };
     // Also while a menu tracks or a window resizes (the default mode stops then).
@@ -303,6 +442,32 @@ fn start() -> Result<(), String> {
     }
     PUMP.with(|p| *p.borrow_mut() = Some(timer));
     Ok(())
+}
+
+/// A line in the app's log (stderr) and in Chromium's own (`profile/chromium.log`).
+fn log_line(profile: &std::path::Path, line: &str) {
+    eprintln!("{line}");
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(profile.join("chromium.log")) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// Whether Chromium runs sandboxed in this app, and why not: `{ on, why }`
+/// (null before it starts). In `native.debug` and the capabilities.
+pub fn sandbox_state() -> Value {
+    SANDBOX.with(|s| match &*s.borrow() {
+        None => Value::Null,
+        Some(Ok(())) => json!({ "on": true, "why": null }),
+        Some(Err(why)) => json!({ "on": false, "why": why }),
+    })
+}
+
+/// How long the first start took, step by step, in ms since it began:
+/// `[{ step, ms }]` (helpers, framework, initialize, browser: the first one
+/// made, first paint: its page painted). In `native.debug`.
+pub fn startup_timings() -> Value {
+    STARTUP.with(|s| Value::Array(s.borrow().iter().map(|(n, ms)| json!({ "step": n, "ms": (ms * 10.0).round() / 10.0 })).collect()))
 }
 
 /// CEF requires the application object to implement CefAppProtocol
@@ -395,8 +560,10 @@ pub fn create(
         None,
     )
     .ok_or("Chromium could not create a browser")?;
+    step("browser");
     watch_media(&browser);
     let view = browser_view(&browser)?;
+    hide_until_painted(key, &view);
     Ok((view, ChromiumView { key: key.to_owned(), browser, info, generation: gen_cell, devtools_token: None }))
 }
 
@@ -510,6 +677,7 @@ impl ChromiumView {
     }
 
     pub fn close(&self) {
+        forget(&self.key);
         if let Some(t) = &self.devtools_token {
             OBSERVERS.with(|o| o.borrow_mut().remove(t));
             crate::devtools::forget(t);
@@ -593,7 +761,19 @@ fn watch_media(browser: &Browser) {
     let Some(mut params) = dictionary_value_create() else { return };
     params.set_string(Some(&CefString::from("source")), Some(&CefString::from(MEDIA_SCRIPT)));
     host.execute_dev_tools_method(0, Some(&CefString::from("Page.addScriptToEvaluateOnNewDocument")), Some(&mut params));
+    let Some(mut paint) = dictionary_value_create() else { return };
+    paint.set_string(Some(&CefString::from("source")), Some(&CefString::from(PAINT_SCRIPT)));
+    host.execute_dev_tools_method(0, Some(&CefString::from("Page.addScriptToEvaluateOnNewDocument")), Some(&mut paint));
 }
+
+/// The top document has painted: two animation frames after its content is
+/// parsed. Said once per document (`{ type: "paint" }`); the view fades in.
+const PAINT_SCRIPT: &str = r#"(() => {
+  if (window.__firefliesPaint || window !== window.top) return; window.__firefliesPaint = true;
+  const M = "⁣fireflies:";
+  const tell = () => requestAnimationFrame(() => requestAnimationFrame(() => console.debug(M + JSON.stringify({ type: "paint" }))));
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", tell, { once: true }); else tell();
+})();"#;
 
 wrap_client! {
     struct FirefliesClient {
@@ -672,6 +852,10 @@ wrap_display_handler! {
             let Some(text) = message.map(|m| m.to_string()) else { return 0 };
             let Some(rest) = text.strip_prefix(MARK) else { return 0 };
             let Ok(v) = serde_json::from_str::<Value>(rest) else { return 1 };
+            if v["type"] == "paint" {
+                reveal(&self.key);
+                return 1;
+            }
             if v["type"] == "video" {
                 let has = v["has"].as_bool().unwrap_or(false);
                 self.info.lock().unwrap().video = has;
@@ -705,6 +889,9 @@ wrap_load_handler! {
                 i.can_forward = can_go_forward != 0;
                 page_state(&i)
             };
+            if is_loading == 0 {
+                reveal(&self.key);
+            }
             report(&self.key, &self.generation, if is_loading != 0 { "load.start" } else { "load.finish" }, state);
         }
         fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
@@ -739,6 +926,7 @@ wrap_load_handler! {
             if code == -3 {
                 return;
             }
+            reveal(&self.key);
             let mut state = page_state(&self.info.lock().unwrap());
             state["message"] = json!(error_text.map(|t| t.to_string()).unwrap_or_default());
             state["code"] = json!(code);

@@ -38,7 +38,7 @@ need that cache warm).
 | `vendor/gpui-pre` | GPUI (`gpui-pre` 0.3.8 with Fireflies' `HERDR:` changes) | `gpui = { package = "gpui-pre", version = "=0.3.8", default-features = false }` and `[patch.crates-io] gpui-pre = { path = … }` | a `gpui::Platform` of its own, run with `Application::with_platform(..).run_embedded(..)` |
 | `vendor/gpui-pre-apple` | the Metal renderer and the GCD dispatcher shared by Apple platforms | `gpui_apple = { package = "gpui-pre-apple", version = "=0.3.8", features = ["runtime_shaders"] }`, patched by path | builds its platform on the `pub` items: `metal_renderer::{Context, MetalRenderer}` (`MetalRenderer::from_layer` takes a `CAMetalLayer` on iOS, `update_drawable_size`, `draw`, `sprite_atlas`), `AppleDispatcher::new`; `runtime_shaders` compiles the Metal shaders at start (no offline `metal` tool for the iOS SDK in the build) |
 | `vendor/taffy` | the layout engine with Fireflies' changes | `[patch.crates-io] taffy = { path = … }` | nothing |
-| `vendor/gpui-kit/crates/shell` | the mods' runtime: QuickJS, TypeScript stripping, the element tree, `ScriptView` | `gpui-shell = { path = … }` (default feature `quickjs`) | registers the `herdr` module (`gpui_shell::export_module(HostModule::new("herdr").declarations(..))`), serves the libraries (`gpui_shell::library_modules::export_libraries`), then `ShellRuntime::new`, `load_application`, `mount_application`. `gpui_shell::host` (the command-line host) is not compiled for iOS |
+| `vendor/gpui-kit/crates/shell` | the mods' runtime: QuickJS, TypeScript stripping, the element tree, `ScriptView` | `gpui-shell = { path = … }` (default feature `quickjs`) | registers the `herdr` module (`gpui_shell::export_module(HostModule::new("herdr").declarations(..))`), serves the libraries (`gpui_shell::library_modules::export_libraries`), then `ShellRuntime::new`, `load_application`, `mount_application`. `gpui_shell::host` (the command-line host) is not compiled for iOS; `on_long_press` is how a mod hears a hold ("Touch") |
 | `vendor/gpui-kit/crates/shell/rquickjs-compat` | LLRT's `rquickjs` name routed to quickjs-jit | `[patch.crates-io] rquickjs = { path = … }` | nothing |
 | `vendor/quickjs-jit-runtime` | quickjs-jit's runtime with longbridge/quickjs-jit#38 | `[patch."https://github.com/longbridge/quickjs-jit"] quickjs-jit-runtime = { path = … }` | `quickjs-jit-sys` with `features = ["bindgen"]` (no prebuilt bindings for the iOS targets), `LIBCLANG_PATH` to Xcode's libclang |
 | `vendor/gpui-kit/crates/base`, `crates/fps` | what `gpui-shell` builds on | through `gpui-shell` | nothing |
@@ -126,42 +126,35 @@ side }` (src/mods.rs `desktop_device`). The iOS host answers `"phone"` or
 
 ## Touch: what a finger is to a mod
 
-`@fireflies/menu-place`'s `pressable()` (ios-touch) builds tap, hold and swipe
-on what a mod can listen to: left-button `on_mouse_down`, `on_mouse_move`,
-`on_mouse_up` with positions in window pixels, and `cx.timer.after`. A host
-that wants those three gestures has to deliver a finger as exactly that: a
-left-button down where the finger lands, moves with the left button held
-while it moves, an up where it lifts.
+A phone host feeds GPUI's gesture arena (vendor/gpui-pre `src/gestures.rs`,
+dispatched by `Window::dispatch_touch_event` in `src/window.rs`) by
+dispatching `PlatformInput::Touch`; it fakes no mouse events. What a mod
+hears of a finger:
 
-GPUI's gesture arena (vendor/gpui-pre `src/gestures.rs`, dispatched by
-`Window::dispatch_touch_event` in `src/window.rs`), which a host feeds by
-dispatching `PlatformInput::Touch`, does not do that:
-
-| the finger | what the arena dispatches | what `pressable()` sees |
+| the finger | what the arena dispatches | what a mod hears |
 | --- | --- | --- |
-| lands | nothing yet (a pending touch; a long-press timer starts) | no down |
-| lifts within the slop | a left `MouseDownEvent` and a `MouseUpEvent` together, at the lift point, `click_count` counting multi-taps | a tap: down and up at once |
-| moves past the slop | `ScrollWheelEvent`s with a `TouchPhase` (Started, Moved, Ended), then momentum ticks | no move: a swipe never starts; scroll containers scroll |
-| rests past the long-press time | a `LongPressEvent` (only an element that claims it keeps it) | nothing: `gpui-shell` gives mods no long-press or touch-drag listener, so a hold never fires |
+| lands | nothing yet (a pending touch; a long-press timer starts) | nothing |
+| lifts within the slop | a left `MouseDownEvent` and `MouseUpEvent` together at the lift point, `click_count` counting multi-taps | a tap: `on_click`, `on_mouse_down`/`on_mouse_up` at once |
+| moves past the slop | `ScrollWheelEvent`s locked to the dominant axis, `touch_phase` started, moved, ended, then momentum ticks | `on_scroll_wheel` with `delta` and `touch_phase`: a sideways swipe is a horizontal run of these; scroll containers scroll |
+| rests past the long-press time | a `LongPressEvent`, then its moves and its lift when an element claims it | `on_long_press` (below) |
 
-So the two agree on a tap and nowhere else. The iOS host chooses, per
-surface (it already routes a pan at its start for terminal programs that take
-the mouse):
+`.on_long_press((e, cx) => …)` (vendor/gpui-kit's shell over GPUI's
+`InteractiveElement::on_long_press`, both `HERDR:`, typed in
+`defaults/types/gpui-kit.d.ts` as `LongPressEvent`):
+`{ touch_phase: "started" | "moved" | "ended" | "cancelled", position, start_position, local_position, bounds }`,
+positions in window px. It fires on the element the finger came down on;
+`"started"` is the hold, and it claims the touch, so the lift is no click
+and moving on is no scroll; that element then hears `"moved"`, `"ended"` or
+`"cancelled"`. The desktop never makes one (a mouse held down stays a
+press), so a mod wires it unconditionally.
 
-- **A mod's surface gets mouse events.** The host dispatches
-  `MouseDown`/`MouseMove` (left pressed)/`MouseUp` itself instead of
-  `Touch`: tap, hold and swipe work as `pressable()` builds them; GPUI's
-  overflow-scroll containers inside that mod no longer pan under the finger
-  (they see no wheel events), so a scrolling mod list scrolls through the
-  kit's own swipe or the host's scroll view.
-- **A mod's surface gets the arena.** Scrolling and flinging work in every
-  overflow container and a tap is a click; hold and swipe need a
-  long-press and a touch-drag listener exposed to mods by `gpui-shell`
-  (`LongPressEvent` and `TouchDragEvent` exist in vendor/gpui-pre), which is
-  an API change to the runtime and Developer's call.
-
-Nothing in this repository changes for either: the desktop has a real mouse,
-and `herdr.device().pointer` tells a mod which world it is in.
+GPUI's `TouchDragEvent` (a drag an element claims when the finger lands)
+stays out of the shell: claiming it before the finger moves would take every
+touch on a row away from the list's scrolling, and a swipe already reaches a
+mod through `on_scroll_wheel`. So `@fireflies/menu-place`'s `pressable()`
+can build a tap on `on_click`, a hold on `on_long_press` and a swipe on
+`on_scroll_wheel`'s horizontal `touch_phase` run, the same on the
+simulator and the phone, with no mouse events faked by the host.
 
 ## Which mods a form ships
 

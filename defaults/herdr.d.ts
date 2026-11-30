@@ -802,6 +802,10 @@ export interface ChromiumStatus {
   readonly dataBytes?: number;
   /** Chromium runs in this app now: a removal finishes when the app restarts. */
   readonly started?: boolean;
+  /** Chromium is inside the app (Fireflies.app/Contents/Frameworks): installed, nothing to download or remove. */
+  readonly bundled?: boolean;
+  /** Whether Chromium runs in CEF's sandbox (only inside the app), and why not; null until it starts. */
+  readonly sandbox?: { readonly on: boolean; readonly why: string | null } | null;
 }
 /** HUP: one whitelisted action on this mod's view `id` (see capabilities), e.g. ("v", "pdf.goToPage", { page: 2 }),
  *  ("v", "media.pause"), ("v", "browser.navigate", { url }), ("v", "state"). Throws on unknown actions. */

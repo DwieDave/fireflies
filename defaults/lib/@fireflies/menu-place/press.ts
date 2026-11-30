@@ -13,12 +13,14 @@
 //   presses.offset(id)          how far the row has slid (its swipe drawn)
 //   presses.wheel(id, phase, …) the same from GPUI's gesture arena: its scroll phases
 //
-// Two ways a host can hand a finger to a mod (docs/ios-submodule.md, Touch):
-// as mouse events (down, moves with the left button held, up): tap, hold and
-// swipe all work; or through GPUI's gesture arena: a tap (a down and an up at
-// once) and a swipe (the scroll phases, `wheel`) work, a hold does not
-// until gpui-shell hands mods the arena's long press. Until then a surface
-// with holds (every phone layout's rows) needs mouse events.
+//   presses.longPress(id, …)    the arena's hold (on_long_press "started"), once
+//
+// Two ways a host can hand a finger to a mod (docs/ios-submodule.md, Touch),
+// both read: mouse events (down, moves with the left button held, up: the
+// hold on this file's timer) or GPUI's gesture arena (a tap as a down and an
+// up at once, a swipe as scroll phases, `wheel`, a hold as `on_long_press`,
+// `longPress`). Whichever fires a hold first opens the menu; the other opens
+// no second one.
 
 import type { Pt } from "./index.ts";
 
@@ -165,6 +167,28 @@ export class Presses<C> {
     else this.end(cx);
 
     return sliding;
+  }
+
+  /**
+   * The arena's hold (`on_long_press`, GPUI's own time): "started" is the
+   * hold, on the press the mouse path began or, under the arena (which sends
+   * no down while the finger rests), on a press begun here; a press already
+   * held (the mouse path's timer was first) opens no second menu. "ended" and
+   * "cancelled" let the held press go (the arena's lift is no click). True
+   * when the hold ran.
+   */
+  longPress(id: string, phase: "started" | "moved" | "ended" | "cancelled", at: Pt, on: PressHandlers<C>, cx: C): boolean {
+    const p = this.now;
+
+    if (phase !== "started") {
+      if (phase !== "moved" && p !== null && p.id === id && p.held) this.cancel();
+
+      return false;
+    }
+
+    if (p === null || p.id !== id) this.start(id, at, on);
+
+    return this.held(id, cx);
   }
 
   /** Forgets the press (the view closed a list, a scroll began elsewhere). */

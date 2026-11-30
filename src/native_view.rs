@@ -135,6 +135,12 @@ pub fn register_events(copy: u64, tx: async_channel::Sender<String>) {
     if !SINK_SET.with(|s| s.replace(true)) {
         // Chromium's framework, helpers and profile: the app's data folder.
         ensure_home();
+        // New web panes open in Chromium: it starts a few seconds after the
+        // app, so the first one opens at once (its start holds the main thread).
+        #[cfg(all(target_os = "macos", feature = "chromium"))]
+        if matches!(crate::settings::get().web_engine, crate::settings::WebEngine::Chromium) {
+            fireflies_native_view::chromium::warm_after(4.0);
+        }
         fireflies_native_view::macos::set_event_sink(|ev| {
             let Some(copy) = copy_of(&ev.key) else { return };
             if ev.name == "view.press" {

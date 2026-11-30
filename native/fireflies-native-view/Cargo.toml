@@ -16,6 +16,13 @@ name = "fireflies-cef-helper"
 path = "src/bin/fireflies_cef_helper.rs"
 required-features = ["chromium"]
 
+# One window, one Chromium page, by this crate's own path: for checks by eye
+# (the chrome-sandbox report has how to run it).
+[[example]]
+name = "chromium-harness"
+path = "examples/chromium_harness.rs"
+required-features = ["chromium"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
