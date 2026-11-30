@@ -1,9 +1,9 @@
 #!/bin/sh
-# Launches (or relaunches) one firefly of the Effect batch from its committed brief.
+# Launches (or relaunches) one firefly of the current batch from its committed brief.
 #   .claude/handoff/launch.sh <name> [worktree]
 # The brief is briefs/<name>.md + briefs/_common.md + the rules block of
 # .claude/agent-brief.md, with <name> and <orchestrator> filled in. A brief
-# that carries the line "own rules" (fx-k8s: another repository) gets neither.
+# that carries the line "own rules" (look-k8s: another repository) gets neither.
 # Prints the terminal id. Run it from the orchestrator's own terminal.
 set -eu
 name=$1

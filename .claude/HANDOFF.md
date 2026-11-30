@@ -1,6 +1,46 @@
-# Handoff: after the Effect batch of 2026-11-30
+# Handoff: the batch of 2026-11-30 (Chromium sandbox, themeable, iOS)
 
-Read CLAUDE.md first; this file is the state it does not hold. The batch is
+Read CLAUDE.md first; this file is the state it does not hold.
+
+## Running now
+
+Developer, 2026-11-30: "Now tackle the chrome panes point from the scratchpad
+using the fireflies /orchestrate. Also make the mods themeable and prepare
+them for the ios release so that the fireflies ios mods reuse the code and we
+can use the fireflies repo as submodule in the ios repo."
+
+Five fireflies, each from a committed brief (`.claude/handoff/briefs/<name>.md`
++ `_common.md` + the rules block), each resumable: relaunch with
+`.claude/handoff/launch.sh <name>` (look-k8s: second argument
+/Volumes/data/coding/fireflies-k8s-wt/look-k8s) and it reads "Where I am" in
+its report file. Watch with `.claude/handoff/watch.sh <name> <t>`.
+
+| firefly | does | bar |
+| --- | --- | --- |
+| chrome-sandbox | CEF's macOS sandbox on; the first Chromium tab opens smoothly | Rust: `cargo test --locked` + bun |
+| look-rest | plain look of usage, then databases; a sweep over all mods | mods |
+| ios-seam | docs/ios-submodule.md, neutral cfg/pub changes, `herdr.device`, the host-surface table, a proof branch `feat/fireflies-submodule` in /Volumes/data/coding/fireflies-ios-wt/submodule | Rust |
+| ios-touch | kit `Device`, look density, hold menus, mod.json forms; git and file-tree on the phone; docs/touch-mods.md | mods |
+| look-k8s | plain look of fireflies-k8s (own repository, branch feat/look-k8s) | its own |
+
+Decided by the orchestrator, Developer's to overrule: no iOS platform code
+comes into this repository (only neutral seams); the phone design is concept A
+as picked on 2026-11-22; ios-touch does the foundation and two model mods, and
+a second wave (one firefly per group of mods, from docs/touch-mods.md) does the
+rest once that is merged; the iOS proof is a branch nobody merges for him.
+
+Open question to Developer: chrome-sandbox cannot prove the sandbox without a
+Chromium window. It will propose a harness launched outside the tab's launchd
+coalition and wait for his yes.
+
+Merge loop as in CLAUDE.md, with `.claude/handoff/test.sh <tag>` for the bar.
+Merge the commit a report names, never a branch head. Ship once, when the last
+is merged. fireflies-k8s: merge feat/look-k8s into its local main; the push is
+still Developer's yes.
+
+## The Effect batch of 2026-11-30 (done, shipped at 93e9823a)
+
+The batch is
 done: every mod is on Effect (docs/effect-mods.md), with its plain look and
 placed context menus, merged into `integrate` at 4e4b1cd0, green on the whole
 bar (134 justfile test lines, log
@@ -17,7 +57,7 @@ findings); browser was converted without waiting for the Chromium panes;
 nocturne's plain look covers what a plain layout loads (dialogs, menus,
 toasts, palette, keys dialog), not the parts only its own layout draws.
 
-## Left
+### Left
 
 - fireflies-k8s is converted in its own repository
   (/Volumes/data/coding/fireflies-k8s, local main at 71113b1, 10 commits ahead
