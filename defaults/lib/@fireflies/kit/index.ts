@@ -1,6 +1,6 @@
 // @fireflies/kit: what a mod written with Effect stands on (docs/effect-mods.md).
 //
-//   import { modRuntime, Exec, Shared, sharedKey, decodeJson, policy } from "@fireflies/kit";
+//   import { modRuntime, Exec, Shared, sharedKey, decodeJson, policy, Device } from "@fireflies/kit";
 //   import { Live, toast } from "@fireflies/kit/live";        // the app's services (imports herdr)
 //   import { execTest, sharedTest, … } from "@fireflies/kit/testing";   // bun tests
 //
@@ -19,3 +19,5 @@ export * from "./runtime.ts";
 export * from "./http.ts";
 
 export * from "./text.ts";
+
+export * from "./device.ts";

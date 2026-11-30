@@ -323,6 +323,8 @@ test:
     bun test scripts/themes.test.ts
     # @fireflies/look (docs/plain-look.md): in nocturne each primitive draws what the mods draw (recorded trees equal git's panel, dither, band); in main the cards, flat fills, line icons. Its own process: it stands in for gpui and herdr.
     bun test scripts/look.test.ts
+    # the mods on a phone (docs/touch-mods.md): the kit's Device and its test layer, mod.json's forms, the density, the touch parts in both looks at both densities, the hold menu and the press. Its own process: it stands in for gpui and herdr.
+    bun test scripts/touch-kit.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
