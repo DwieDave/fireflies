@@ -4,7 +4,7 @@
 // drag), and the helpers its parts share (zoom, the checker, paths).
 
 import { Array as Arr, Context as Services, Effect, Option, Record as Rec, Schema, String as Str } from "effect";
-import { PathBuilder, Background } from "gpui-kit";
+import { PathBuilder } from "gpui-kit";
 import type { Color, Context, Element, MouseButtonEvent, Point } from "gpui-kit";
 import * as herdr from "herdr";
 import { settings, window as appWindow } from "herdr";
@@ -17,7 +17,7 @@ import type { DbTable, Separator, Table } from "./table.ts";
 import { MAX_BYTES } from "./table.ts";
 import type { Patch } from "./diff.ts";
 import type { default as Viewer } from "./viewer.ts";
-import { flat } from "@fireflies/layout-look";
+import { fill } from "@fireflies/look";
 
 export const MOD = "preview";
 
@@ -276,14 +276,9 @@ export const nativeViews = (): boolean => {
   }
 };
 
-/** A 50% checker filling the parent, `cell` px squares (as ../nocturne/kit.ts dither). */
-export function checker(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
-
-  if (plain !== null) return plain;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom() * dpr())))).absolute().top(0).left(0).size_full();
-}
+/** A 50% checker filling the parent, `cell` px squares: look's fill (flat in a plain layout, but a
+ *  coarse one, a picture's transparency, stays a checker there too). */
+export const checker = (color: Color, cell = 1): Element => fill(color, cell);
 
 export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 export const dirname = (p: string): string => Str.replace(/\/[^/]*$/, "")(p) || "/";

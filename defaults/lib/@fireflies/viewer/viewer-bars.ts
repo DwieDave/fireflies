@@ -12,12 +12,13 @@ import { percent } from "./image.ts";
 import { keyList } from "./keys.ts";
 import { keysHint, keysView } from "@fireflies/keyhelp";
 import { fileIcon, iconColor, iconSvg, ICON_SIZE } from "./file-icons.ts";
-import { held, lastPart, unzoom, basename, MOD, stop, checker, ART } from "./viewer-state.ts";
+import { held, lastPart, unzoom, basename, MOD, stop, checker } from "./viewer-state.ts";
 import { goTo } from "./viewer-load.ts";
 import { actual, copyPath, editable, fit, openInSystem, pageGo, ready, reveal, turn, zoomBy } from "./viewer-pan.ts";
 import { openInDatabases } from "./viewer-table.ts";
 import type { default as Viewer } from "./viewer.ts";
 import { edge } from "@fireflies/tones";
+import { icon, pick } from "@fireflies/look";
 
 /** A control on the bar or the strip; tab / shift-tab reach it in drawing order. */
 export function chip(v: Viewer, t: Theme, id: string, label: string, action: (cx: Context) => void, on = false): Element {
@@ -269,8 +270,11 @@ export function standIn(v: Viewer, t: Theme): Element {
 }
 
 export function emptyView(v: Viewer, t: Theme, title: string, hint: string | null, offer = false): Element {
-  return v_flex().size_full().items_center().justify_center().gap(10).px(16).text_size(11)
-    .child(svg(`${ART}/moon-8.svg`).w(44).h(44).text_color(t.muted).opacity(0.6))
+  const base = v_flex().size_full().items_center().justify_center().gap(10).px(16).text_size(pick(11, 12.5));
+  // The moon is nocturne's art: a plain layout's empty page has none.
+  const moon = icon("moon-8", null);
+
+  return (moon === null ? base : base.child(svg(moon).w(44).h(44).text_color(t.muted).opacity(0.6)))
     .child(div().text_color(t.foreground).child(title))
     .when(Boolean(hint), (el) => el.child(div().text_center().text_color(t.muted).child(hint ?? "")))
     .when(offer && v.on === null && Str.isNonEmpty(v.path), (el) => el.child(h_flex().pt(4).text_color(t.muted)

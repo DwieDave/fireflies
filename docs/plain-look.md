@@ -162,9 +162,15 @@ In plain only what the cards need: header heights, gutters.
 
 | library | plain look | who |
 | --- | --- | --- |
-| `@fireflies/keyhelp` (0a) | `hint()` / `hintBar()`: keys as `kbd()` chips, the bar's top edge `rule()`; `keysView()`'s rule and chosen row `rule()` / `lit()` | themes firefly, right after wave 0 merges (one library, one firefly) |
-| `@fireflies/toolground` (0a) | the tab strip's plate and ledge: `fill()` flat, the horizon `rule()` | themes firefly, after wave 0 |
-| `@fireflies/viewer` (0b) | `viewer-bars.ts` buttons and chips; `viewer-views.ts` checker stays (a picture's transparency) | themes firefly, after wave 0 |
+| `@fireflies/keyhelp` (0a) | `hint()` / `hintBar()`: keys as `kbd()` chips, the bar's top edge `rule()`; `keysView()`'s rule and chosen row `rule()` / `lit()`. ✓ (look-rest) its own dither is look's `fill()` | themes firefly, right after wave 0 merges (one library, one firefly) |
+| `@fireflies/toolground` (0a) | the tab strip's plate and ledge: `fill()` flat, the horizon `rule()`. ✓ (look-rest) `dither` is look's `fill()`, the plate's foot and the ledge `rule()` (1 px in plain) | themes firefly, after wave 0 |
+| `@fireflies/viewer` (0b) | `viewer-bars.ts` buttons and chips; `viewer-views.ts` checker stays (a picture's transparency). ✓ (look-rest) `checker()` is look's `fill()` (a cell over 2 px stays a checker in plain); `emptyView`'s moon is `icon("moon-8", null)`: none in plain | themes firefly, after wave 0 |
+
+The three were proven in look-rest (2026-11-30): scripts/libs-look.test.ts
+pins keyhelp's bar, overview and chip, toolground's plate and ledge, the
+viewer's checker and empty page to integrate's calls in nocturne
+(scripts/fixtures/libs) and checks plain has no checker but the coarse one,
+a 1 px horizon and no moon.
 | `@fireflies/form-keys`, `@fireflies/menu-place`, `@fireflies/dividers` | no chrome of their own | none |
 | `@fireflies/tones`, `@fireflies/layout-look` (0a) | look imports them by name and re-exports them (`import { edge, dithered } from "@fireflies/look"` works) | done |
 
@@ -553,6 +559,7 @@ popover. The shots are owed while scratch apps are off.
 | `rendered-units.ts:itemBody` | fill ×1, metric ×1 | `fill()`, `textWidth()` / `pick()` |
 | `rendered-units.ts:unitBody` | fill ×1 | `fill()` |
 | `scratch-bar.ts:saveWord` | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| `scratch-bar.ts:moreChip` ✓ (look-rest) | box ×1, art ×1 | `boxed()`; nocturne's pixel dots (mods/editor/art/more.svg), the ellipsis line icon in plain (editor-look.test.ts) |
 | `tab-menu.ts:dropZone` | fill ×1 | `fill()` |
 | `tab-menu.ts:tabMenuView` | menu ×1, lit ×1, fill ×2, box ×1 | `menuBox()`, `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `vim-ops.ts:applyOperator` | title ×1 | `titleBar()` / `heading()` |
@@ -695,7 +702,7 @@ Window row. The shots are owed while scratch apps are off.
 | `kit.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `kit.ts:horizon` | rule ×1 | `rule()` |
 | `kit.ts:kbd` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `kit.ts:logo` | art ×1 | `icon(art, plain)` / `dot()` |
+| `kit.ts:logo` ✓ (look-rest) | art ×1 | `icon(logo, "sparkles")`: an agent's 1-bit logo in nocturne, the sparkles line icon in plain, as github's graph marks an agent (`icon("wings", "sparkles")`); the row names the agent. Nocturne pinned call for call (scripts/fixtures/notifications) |
 | `kit.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
 | `overview.ts:butBox` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `overview.ts:empty` | art ×1 | `icon(art, plain)` / `dot()` |

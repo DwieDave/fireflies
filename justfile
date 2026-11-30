@@ -323,6 +323,8 @@ test:
     bun test scripts/themes.test.ts
     # @fireflies/look (docs/plain-look.md): in nocturne each primitive draws what the mods draw (recorded trees equal git's panel, dither, band); in main the cards, flat fills, line icons. Its own process: it stands in for gpui and herdr.
     bun test scripts/look.test.ts
+    # The libraries' own fills by layout: keyhelp, toolground and the viewer pinned to integrate's calls in nocturne, look's flat fill, rule and no moon in plain.
+    bun test scripts/libs-look.test.ts
     # the mods on a phone (docs/touch-mods.md): the kit's Device and its test layer, mod.json's forms, the density, the touch parts in both looks at both densities, the hold menu and the press. Its own process: it stands in for gpui and herdr.
     bun test scripts/touch-kit.test.ts
     # git on a phone: the sheet at 393x852 in both looks (the chips, Staged and Changes, swipes, holds, the commit bar, popups as sheets), every key's action given a place, the desktop's trees as recorded before (scripts/git-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
