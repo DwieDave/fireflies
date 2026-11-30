@@ -54,7 +54,7 @@ export function drawToolbar(v: Files, t: Theme, w: number, focused: boolean): El
     .children(fit.branch && (branch !== null && branch !== "") ? [div().flex_none().max_w(140).truncate().text_color(t.ansi2).child(branch)] : [])
     .when(fit.changed, (el) => el.child(div().flex_none().text_color(t.ansi3).child(`±${changed}`)))
     .when(fit.look, (el) => el.child(lookChip(v, t)))
-    .when(fit.edit, (el) => el.child(toolChip(v, t, "nf-edit", "edit", (cx) => v.edit("", cx))))
+    .when(fit.edit, (el) => el.child(toolChip(v, t, "nf-edit", "edit", () => v.edit(""))))
     .when(fit.close, (el) => el.child(h_flex().id("nf-close").relative().size(20).flex_none().items_center().justify_center()
       .text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .on_mouse_down("left", stop)
@@ -212,9 +212,9 @@ export function footer(v: Files, t: Theme, searching: boolean): Element | null {
     return line()
       .child(div().text_color(a.trash !== "" ? t.foreground : t.ansi1).child(a.set !== undefined ? deleteManyQuestion(a.set, Boolean(a.trash)) : deleteQuestion(a.name, a.dir, Boolean(a.trash))))
       .child(keys(
-        hintKey(v, t, "nf-ask-yes", "y", a.trash !== "" ? "move to the Trash" : "delete", (cx) => {
+        hintKey(v, t, "nf-ask-yes", "y", a.trash !== "" ? "move to the Trash" : "delete", () => {
           v.ask = null;
-          removeAsked(v, a, cx);
+          removeAsked(v, a);
         }),
         hintKey(v, t, "nf-ask-no", "esc", "keep it", () => {
           v.ask = null;
@@ -249,8 +249,8 @@ export function footer(v: Files, t: Theme, searching: boolean): Element | null {
     return line()
       .child(div().text_color(t.accent).child(`${n} marked${v.range !== null ? " · marking a range (V ends)" : ""}`))
       .child(keys(
-        hintKey(v, t, "nf-set-d", "d", "delete", (cx) => askDelete(v, markedRows(v)[0], cx)),
-        hintKey(v, t, "nf-set-x", "x", "cut", (cx) => cutRow(v, markedRows(v)[0], cx)),
+        hintKey(v, t, "nf-set-d", "d", "delete", () => askDelete(v, markedRows(v)[0])),
+        hintKey(v, t, "nf-set-x", "x", "cut", () => cutRow(v, markedRows(v)[0])),
         hintKey(v, t, "nf-set-y", "y", "copy paths", (cx) => copySet(v, cx)),
         hintKey(v, t, "nf-set-esc", "esc", "unmark", () => v.unmark())));
   }

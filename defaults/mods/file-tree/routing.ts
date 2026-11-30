@@ -22,6 +22,7 @@ import { mapOf, readShared, sharedKey, writeShared } from "@fireflies/kit";
 import type { EditorView } from "@fireflies/editor-route";
 import { EDITOR, editorProps, isScratchpad } from "@fireflies/editor-route";
 import { keptFor } from "./tree.ts";
+import { nowMs } from "./fx.ts";
 import type { default as Files } from "./main.ts";
 
 export const PREVIEW = "preview";
@@ -113,7 +114,7 @@ export function showInPreview(pane: PaneInfo, abs: string): void {
   const slot = editorProps(pane).slot;
 
   if ((slot !== undefined && slot !== "") && previewFile(pane) !== abs) {
-    writeShared(setShared, SHOW_KEY, { slot, path: abs, n: (readShared(shared, SHOW_KEY, null)?.n ?? 0) + 1, at: Date.now() });
+    writeShared(setShared, SHOW_KEY, { slot, path: abs, n: (readShared(shared, SHOW_KEY, null)?.n ?? 0) + 1, at: nowMs() });
   }
 
   run("pane.focus", { pane: pane.pane });

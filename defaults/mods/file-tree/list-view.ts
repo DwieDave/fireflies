@@ -32,7 +32,7 @@ export function drawRow(v: Files, t: Theme, r: Row, focused: boolean): Element {
   const marked = v.marked.has(r.path);
   const dragged = Boolean(v.drag?.paths.includes(r.path));
   const target = Boolean(v.drag?.ok) && v.drag?.into === r.path && r.path !== "";
-  const mark = cut ? "cut" : r.hit === true ? ((r.git !== null && r.git !== "") && markColor(t, r.git) ? r.git : null) : v.marks.get(`${v.root}/${r.path}`) ?? null;
+  const mark = cut ? "cut" : r.hit === true ? ((r.git !== null && r.git !== "") && markColor(t, r.git) !== null ? r.git : null) : v.marks.get(`${v.root}/${r.path}`) ?? null;
   const hidden = Str.startsWith(".")(r.name);
   const tinted = (mark !== null && mark !== "") && mark !== "•" ? markColor(t, mark) : null;
   const color = doomed ? t.ansi1 : cut ? t.dim : sel ? t.foreground : tinted ?? (hidden || r.ignored === true ? t.dim : r.dir ? t.foreground : t.muted);

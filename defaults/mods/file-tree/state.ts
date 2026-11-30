@@ -4,10 +4,10 @@
 // the shapes the pane holds (the name row, the delete question, the menu, a
 // drag, the preview's target). main.ts's Files holds these fields.
 
-import { Array as Arr, Option, Schema, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Order, Result, Schema, String as Str } from "effect";
 import type * as herdr from "herdr";
-import { exec, home, appHome } from "herdr";
-import { listOf, mapOf, sharedKey } from "@fireflies/kit";
+import { home, appHome } from "herdr";
+import { ExitError, execOk, listOf, mapOf, sharedKey } from "@fireflies/kit";
 import type { MenuItem, Row } from "./logic.ts";
 import { ClipSchema, FileChangeSchema, FiltersSchema } from "./logic.ts";
 import type { At, Entry, Side } from "./split-size.ts";
@@ -50,7 +50,7 @@ export const isPreviewFile = (name: string): boolean => viewerFor(name)?.other =
 /** Markdown files open in the viewer (markdown.open), not the editor. */
 export const isMarkdown = (name: string): boolean => viewerFor(name)?.open === "markdown.open";
 
-export const isEdit = (argv0: string | undefined): boolean => argv0 === EDIT || Boolean(argv0?.endsWith(`/${EDIT}`));
+export const isEdit = (argv0: string | undefined): boolean => argv0 !== undefined && (argv0 === EDIT || Str.endsWith(`/${EDIT}`)(argv0));
 
 export const ART = "mods/nocturne/art";
 export const MOD = "file-tree";
@@ -121,22 +121,23 @@ export const tilde = (p: string | null): string => {
   return p === null || p === "" ? "" : p === h ? "~" : Str.startsWith(`${h}/`)(p) ? `~${Str.slice(h.length)(p)}` : p;
 };
 
-/** A folder's entries, folders first, capped at PER_FOLDER (+1 to tell it was cut). */
-export async function directory(path: string, on: string | null): Promise<Entry[]> {
-  const script = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
-  const r = await exec("sh", ["-c", script, "files", path], { on });
+/** Lists a folder's entries as kind\0name\0 pairs (.git left out), PER_FOLDER + 1 at most; fails when it isn't a folder. */
+const LIST = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
 
-  if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
+/** LIST's output as entries, in its order. */
+export const parseListing = (out: string): Entry[] =>
+  Arr.filterMap(Arr.chunksOf(Str.split(out, "\0"), 2), (pair) => (pair.length === 2 ? Result.succeed({ name: pair[1] ?? "", dir: pair[0] === "d" }) : Result.failVoid));
 
-  const fields = Str.split(r.stdout, "\0");
-  const out: Entry[] = [];
+/** A folder's entries (+1 past PER_FOLDER to tell it was cut), on the pane's machine: an ExitError says why it can't be listed. */
+export const directory = Effect.fn("directory")(function* (path: string, on: string | null) {
+  const out = yield* execOk("sh", ["-c", LIST, "files", path], { on }).pipe(Effect.catchTag("ExitError", (e) =>
+    Effect.fail(ExitError.make({ command: e.command, code: e.code, stderr: e.stderr, message: Str.trim(e.stderr) !== "" ? Str.trim(e.stderr) : "Cannot list this folder" }))));
 
-  for (let i = 0; i + 1 < fields.length; i += 2) out.push({ name: fields[i + 1] ?? "", dir: fields[i] === "d" });
+  return parseListing(out);
+});
 
-  return out;
-}
-
-export const byName = (a: Entry, b: Entry): number => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name);
+/** Folders first, then by name as the person's locale orders it. */
+export const byName: Order.Order<Entry> = Order.make((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : Str.localeCompare(b.name)(a.name)));
 
 /** A caught error's message. */
 export const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));

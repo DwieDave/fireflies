@@ -73,17 +73,17 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
       break;
     case "pane": openPane(v, p); break;
     case "root": v.go(p !== "" ? `${v.root}/${p}` : v.root, cx); break;
-    case "edit": v.edit(p, cx); break;
+    case "edit": v.edit(p); break;
     case "nvim": nvim(v, row); break;
-    case "open": v.openFile(p, cx); break;
-    case "viewer": openViewer(v, p, cx); break;
+    case "open": v.openFile(p); break;
+    case "viewer": openViewer(v, p); break;
     case "other":
-      if (viewerFor(p)?.other === "system") v.openFile(p, cx, true);
-      else v.edit(p, cx);
+      if (viewerFor(p)?.other === "system") v.openFile(p, true);
+      else v.edit(p);
 
       break;
-    case "terminal": terminalEdit(v, p, cx); break;
-    case "web": openWeb(v, p, cx); break;
+    case "terminal": terminalEdit(v, p); break;
+    case "web": openWeb(v, p); break;
     case "databases": openInDatabases(`${v.root}/${p}`, "the files pane"); break;
     case "copy": copyPath(v, p, cx); break;
     case "copy-rel": copyPath(v, p, cx, true); break;
@@ -92,12 +92,12 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
     case "new-file": startDraft(v, "file", row, cx); break;
     case "new-folder": startDraft(v, "folder", row, cx); break;
     case "rename": startRename(v, row, cx); break;
-    case "cut": cutRow(v, row, cx); break;
-    case "paste": paste(v, row, cx); break;
-    case "delete": askDelete(v, row, cx); break;
+    case "cut": cutRow(v, row); break;
+    case "paste": paste(v, row); break;
+    case "delete": askDelete(v, row); break;
     case "look": toggleLook(v, cx); break;
-    case "delete-set": askDelete(v, row, cx); break;
-    case "cut-set": cutRow(v, row, cx); break;
+    case "delete-set": askDelete(v, row); break;
+    case "cut-set": cutRow(v, row); break;
     case "copy-set": copySet(v, cx); break;
     case "unmark": v.unmark(); break;
   }

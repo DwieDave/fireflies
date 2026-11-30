@@ -16,6 +16,7 @@ import { parent } from "./logic.ts";
 import { toggleLook, resizeLook } from "./look.ts";
 import { closePane, terminalEdit, nvim, previewRow, openPane, copyPath, revealRow } from "./opening.ts";
 import { viewerFor } from "./state.ts";
+import { nowMs } from "./fx.ts";
 import { rootRow } from "./menu.ts";
 import { lensStep, lensStops } from "./fit.ts";
 
@@ -165,7 +166,7 @@ export function keyDown(v: Files, e: KeyEvent, cx: Context): void {
 function markKey(v: Files, l: ListKey): boolean {
   const { k, m, low, upper, rows, i, row, moved } = l;
 
-  if (k === "escape" && (v.marked.size || v.range)) v.unmark();
+  if (k === "escape" && (v.marked.size !== 0 || v.range !== null)) v.unmark();
   else if (m.shift && (k === "down" || k === "up") && row !== undefined) {
     // shift-↑↓: marks while moving, from where it started.
     if (v.range === null) v.range = { anchor: row.path, base: new Set(v.marked), shift: true };
@@ -210,9 +211,9 @@ function editKey(v: Files, l: ListKey): boolean {
   else if (low === "i" && upper) v.setFilter("ignored", cx);
   else if (low === "a") startDraft(v, upper ? "folder" : "file", row ?? null, cx);
   else if (low === "r" && upper) startRename(v, row, cx);
-  else if (low === "p" && upper) paste(v, row ?? null, cx);
-  else if (k === "x") cutRow(v, row, cx);
-  else if (k === "d") askDelete(v, row, cx);
+  else if (low === "p" && upper) paste(v, row ?? null);
+  else if (k === "x") cutRow(v, row);
+  else if (k === "d") askDelete(v, row);
   else if (k === "/" || e.key_char === "/") startFind(v, cx);
   else return false;
 
@@ -236,13 +237,15 @@ function moveKey(v: Files, l: ListKey): boolean {
     moved(rows.length - 1);
     v.gAt = 0;
   } else if (k === "g") {
-    if (Date.now() - v.gAt < 500) {
+    const now = nowMs();
+
+    if (now - v.gAt < 500) {
       v.gAt = 0;
       moved(0);
-    } else v.gAt = Date.now();
+    } else v.gAt = now;
   } else if ((k === "l" || k === "right" || k === "enter") && row?.head === true) reveal(v, row.path, cx);
   else if ((k === "l" || k === "right") && row !== undefined) {
-    if (!row.dir) v.openFile(row.path, cx);
+    if (!row.dir) v.openFile(row.path);
     else if (!v.folders.has(row.path)) v.toggle(row.path, cx);
     else selectRow(v, rows, i + 1);
   } else if ((k === "h" || k === "left") && row !== undefined && row.hit !== true) {
@@ -250,7 +253,7 @@ function moveKey(v: Files, l: ListKey): boolean {
     else if (row.depth > 0) selectRow(v, rows, Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.path === parent(row.path)), () => -1));
   } else if (k === "enter" && row !== undefined) {
     if (row.dir) v.toggle(row.path, cx);
-    else v.openFile(row.path, cx);
+    else v.openFile(row.path);
   }
   else return false;
 
@@ -262,13 +265,13 @@ function moveKey(v: Files, l: ListKey): boolean {
 function openKey(v: Files, l: ListKey): boolean {
   const { k, m, low, row, cx } = l;
 
-  if (k === "E" || (low === "e" && m.shift)) terminalEdit(v, row?.path ?? "", cx);
+  if (k === "E" || (low === "e" && m.shift)) terminalEdit(v, row?.path ?? "");
   else if (k === "e") {
-    if (row !== undefined && !row.dir && viewerFor(row.path)?.other === "system") v.openFile(row.path, cx, true);
-    else v.edit(row?.path ?? "", cx);
+    if (row !== undefined && !row.dir && viewerFor(row.path)?.other === "system") v.openFile(row.path, true);
+    else v.edit(row?.path ?? "");
   } else if (k === "v") nvim(v, row ?? null);
-  else if (k === "w" && row !== undefined && !row.dir) openWeb(v, row.path, cx);
-  else if (k === "p") previewRow(v, row, cx);
+  else if (k === "w" && row !== undefined && !row.dir) openWeb(v, row.path);
+  else if (k === "p") previewRow(v, row);
   else if (k === "o") openPane(v, row?.dir === true ? row.path : "");
   else if (k === "Y" || (low === "y" && m.shift)) copyPath(v, row?.path ?? "", cx, true);
   else if (k === "y") copyPath(v, row?.path ?? "", cx);
@@ -283,7 +286,7 @@ function openKey(v: Files, l: ListKey): boolean {
     const into = row.dir ? row.path : Str.includes("/")(row.path) ? parent(row.path) : "";
 
     if (into !== "") v.go(`${v.root}/${into}`, cx);
-  } else if (k === "r") v.refresh(cx);
+  } else if (k === "r") v.refresh();
   else return false;
 
   return true;

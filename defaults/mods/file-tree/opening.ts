@@ -3,12 +3,12 @@
 // files pane of a folder; copying paths; closing a pane of its own; what the
 // pane shows, for its header.
 
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
 import type { Context } from "gpui-kit";
 import * as herdr from "herdr";
 import { editorProps, openInEditor } from "@fireflies/editor-route";
-import { exec, run, panes, spaces, terminals, focused, home, shared, setShared } from "herdr";
-import { readShared, writeShared } from "@fireflies/kit";
+import { run, panes, spaces, terminals, focused, home, shared, setShared } from "herdr";
+import { Exec, readShared, writeShared } from "@fireflies/kit";
 import type { Row } from "./logic.ts";
 import { nvimLaunch, parent, relativeTo } from "./logic.ts";
 import type { EditorPlace } from "./state.ts";
@@ -18,6 +18,7 @@ import { noteMine, ownEditor, ownPreview, showInPreview } from "./routing.ts";
 import { keptFor, liveSlots, rowAt } from "./tree.ts";
 import type { default as Files } from "./main.ts";
 import { absOf } from "./file-ops.ts";
+import { nowMs } from "./fx.ts";
 import { setOf } from "./drag.ts";
 
 /** This copy's own pane (found by its slot). */
@@ -52,11 +53,11 @@ export function besidePane(v: Files): herdr.PaneInfo | null {
 /** Edits a file (relative to the root) in the app's editor (editor),
  *  beside this tab's other panes; a folder, or a file on another machine, in
  *  $EDITOR (terminalEdit). */
-export function editPath(v: Files, path: string, cx: Context): void {
+export function editPath(v: Files, path: string): void {
   const row = rowAt(v, path);
 
   if ((v.on !== null && v.on !== "") || path === "" || row?.dir === true) {
-    terminalEdit(v, path, cx);
+    terminalEdit(v, path);
 
     return;
   }
@@ -88,7 +89,7 @@ export function toEditor(v: Files, path: string, ask: EditorAsk): void {
 
 /** Opens a file or folder (relative to the root; "" is the root) in $EDITOR: in this
  *  tab's nvim when it is listening, else in a new terminal pane to this one's left. */
-export function terminalEdit(v: Files, path: string, cx: Context): void {
+export function terminalEdit(v: Files, path: string): void {
   const abs = path !== "" ? `${v.root}/${path}` : v.root;
   const { tab, pane } = editorPlace(v);
   // One socket per tab; ids from other machines carry a "machine/" prefix.
@@ -104,12 +105,12 @@ export function terminalEdit(v: Files, path: string, cx: Context): void {
     return;
   }
 
-  cx.spawn(async () => {
-    const r = await exec(editTool(v.on), ["--remote", key, abs], { cwd: v.root, on: v.on }).catch(() => null);
-
-    if (r?.code === 0) run("pane.focus", { pane: pane.pane });
-    else open();
-  });
+  // That nvim takes the file; one that isn't listening any more (or a wrapper that can't run): a new terminal.
+  v.fx?.run(Exec.use((x) => x.run(editTool(v.on), ["--remote", key, abs], { cwd: v.root, on: v.on })).pipe(
+    Effect.map((r) => r.code === 0),
+    Effect.catchTag("ExecError", () => Effect.succeed(false)),
+    Effect.map((took) => (took ? run("pane.focus", { pane: pane.pane }) : open())),
+  ));
 }
 
 /** Neovim (the one on PATH) in a new terminal beside: on a file, in its
@@ -132,16 +133,11 @@ export function openPane(v: Files, path: string): void {
 }
 
 /** The copied note goes after a moment. */
-export function copiedNow(v: Files, cx: Context): void {
-  const at = Date.now();
-
-  v.copied = at;
-  cx.timer.after(1400, (cx) => {
-    if (v.copied === at) {
-      v.copied = 0;
-      cx.notify();
-    }
-  });
+export function copiedNow(v: Files): void {
+  v.copied = nowMs();
+  v.fx?.run(Effect.andThen(Effect.sleep(1400), Effect.sync(() => {
+    v.copied = 0;
+  })), { key: "copied" });
 }
 
 /** A path as y (absolute; another machine's as `machine:/path`) or Y copies it: relative to
@@ -152,7 +148,7 @@ function copied(v: Files, abs: string, relative: boolean): string {
 
   const shown = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
   const folder = shown !== undefined && (shown.machine ?? null) === (v.on ?? null) ? shown.folder : "";
-  const space = folder !== "" && (v.on || Str.replace(/\/+$/, "")(folder) !== home()) ? [folder] : [];
+  const space = folder !== "" && ((v.on !== null && v.on !== "") || Str.replace(/\/+$/, "")(folder) !== home()) ? [folder] : [];
 
   return relativeTo(abs, [...space, v.root]);
 }
@@ -164,7 +160,7 @@ export function copySet(v: Files, cx: Context, relative = false): void {
 
   cx.write_to_clipboard(Arr.join(paths, "\n"));
   v.copiedText = `${paths.length} ${relative ? "relative paths" : "paths"} copied`;
-  copiedNow(v, cx);
+  copiedNow(v);
 }
 
 /** y: the row's path (the root's for ""); Y (`relative`): relative to the space's folder (copied()). */
@@ -177,7 +173,7 @@ export function copyPath(v: Files, path: string, cx: Context, relative = false):
 
   cx.write_to_clipboard(copied(v, path !== "" ? `${v.root}/${path}` : v.root, relative));
   v.copiedText = relative ? "relative path copied" : null;
-  copiedNow(v, cx);
+  copiedNow(v);
 }
 
 /** f: the row in the system's file manager, selected (nocturne.reveal); under another
@@ -187,9 +183,12 @@ export function revealRow(v: Files, row: Row): void {
 
   const abs = row.path !== "" ? `${v.root}/${row.path}` : v.root;
 
-  if (shared("layout") === "nocturne") run(`nocturne.reveal:${JSON.stringify({ path: abs })}`);
+  if (shared("layout") === "nocturne") Option.map(revealJson({ path: abs }), (json) => run(`nocturne.reveal:${json}`));
   else run("files.open", { path: row.dir ? abs : parent(abs), in: "system" });
 }
+
+/** nocturne.reveal's argument. */
+const revealJson = Schema.encodeOption(Schema.fromJsonString(Schema.Struct({ path: Schema.String })));
 
 /** Closes this pane (the panel too); from the panel, the keyboard goes back where it came from.
  *  Not close(): Fireflies calls that as cleanup once the pane is gone. */
@@ -208,8 +207,8 @@ export function closePane(v: Files): void {
 
 /** p: a file in the app's viewer pane for it (the preview, Markdown), on
  *  purpose; others in the editor. */
-export function previewRow(v: Files, row: Row | undefined, cx: Context): void {
-  if (row !== undefined && !row.dir && row.head === undefined) openViewer(v, row.path, cx);
+export function previewRow(v: Files, row: Row | undefined): void {
+  if (row !== undefined && !row.dir && row.head === undefined) openViewer(v, row.path);
 }
 
 /** Opens a file: a preview file in a preview pane (this pane's own, else
@@ -218,23 +217,23 @@ export function previewRow(v: Files, row: Row | undefined, cx: Context): void {
  *  another machine the viewers' panes, as before (the editor's drawn tabs
  *  read this computer's files). `other` (alt-double-click, `e`): Markdown,
  *  tables and patches as text, a picture in the system's app. */
-export function openFileAt(v: Files, path: string, cx: Context, other = false): void {
+export function openFileAt(v: Files, path: string, other = false): void {
   const viewer = viewerFor(path);
 
-  if (viewer === null || (other && viewer.other === "edit")) v.edit(path, cx);
+  if (viewer === null || (other && viewer.other === "edit")) v.edit(path);
   else if (other) run(viewer.open, { path: `${v.root}/${path}`, in: "system", ...(v.on !== null && v.on !== "" ? { on: v.on } : null) });
-  else if ((v.on !== null && v.on !== "") || isPreviewFile(path)) openViewer(v, path, cx);
+  else if ((v.on !== null && v.on !== "") || isPreviewFile(path)) openViewer(v, path);
   else openLooked(v, path);
 }
 
 /** A file in the app's viewer pane for it (the Markdown viewer, the
  *  preview), beside this tab's editor or its first other pane (else this
  *  one); a file without one in the editor. */
-export function openViewer(v: Files, path: string, cx: Context): void {
+export function openViewer(v: Files, path: string): void {
   const viewer = viewerFor(path);
 
   if (viewer === null) {
-    v.edit(path, cx);
+    v.edit(path);
 
     return;
   }
