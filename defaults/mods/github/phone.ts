@@ -28,7 +28,8 @@ import type { Screen } from "./phone-acts.ts";
 import { prPage, prsPage, failureReads } from "./phone-prs.ts";
 import { jobPage, logPage, runPage, runsPage } from "./phone-actions.ts";
 import { boardPage, cardPage } from "./phone-projects.ts";
-import { formSheet, phoneOver } from "./phone-popups.ts";
+import { phoneOver } from "./phone-popups.ts";
+import { formSheet } from "./phone-forms.ts";
 import type { default as GitHub } from "./main.ts";
 
 /** A menu the phone opened (a hold, ⋯): its first line, its entries. */
@@ -183,7 +184,7 @@ export function phoneWindow(v: GitHub): Element {
     });
 
   const form = v.state === "ready" ? v.shown().form : null;
-  const sheet = v.state !== "ready" ? waiting(v, t, d) : form !== null ? formSheet(v, t, d, form) : sheetOf(v, t, d, pageOf(v, t, d, screenOf(v)));
+  const sheet = v.state !== "ready" ? waiting(v, t, d) : form !== null ? formSheet(t, d, form) : sheetOf(v, t, d, pageOf(v, t, d, screenOf(v)));
   const handle = v.handle;
   const drawn = (handle === null ? root : root.track_focus(handle)).children(sheet);
   const held = v.touch.held;

@@ -4,15 +4,15 @@
 // sheet at the foot with its two buttons; the picker (a menu, L's links) and
 // the Projects menus are a hold's menu at the foot without keys; a comment,
 // a draft's title or a field's value is a sheet at the foot with its field;
-// a form (a new pull request, a workflow run) takes the whole sheet, its
-// review and send in the bar.
+// a form takes the whole sheet and its open list is a sheet at the foot
+// (phone-forms.ts).
 
 import type { Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import { Input, Textarea, h_flex } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, Option, String as Str } from "effect";
-import { actionBar, barButton, field, footSheet, heldMenu, sheetHead } from "@fireflies/look";
+import { barButton, field, footSheet, heldMenu } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import { valueText } from "./board-cards.ts";
 import { choose, menuFields, options, submitValue } from "./projects-menus.ts";
@@ -20,6 +20,7 @@ import { addDraft } from "./projects-edits.ts";
 import type { Menu } from "./projects.ts";
 import type { PickRow } from "./host.ts";
 import { item } from "./phone-acts.ts";
+import { formPicker } from "./phone-forms.ts";
 import type { default as GitHub } from "./main.ts";
 
 /** A sheet's question and its words. */
@@ -155,26 +156,8 @@ function draftSheet(v: GitHub, t: Theme, d: Density): Element | null {
 
 /** What lies over the sheet now, if anything (the phone's own held menu is phone.ts'). */
 export function phoneOver(v: GitHub, t: Theme, d: Density): Element | null {
-  return confirmSheet(v, t, d) ?? pickerMenu(v, t, d) ?? commentSheet(v, t, d) ?? projectsMenu(v, t, d) ?? draftSheet(v, t, d);
-}
+  const form = v.state === "ready" ? v.shown().form : null;
+  const picking = form === null ? null : formPicker(t, d, form, v.size.height);
 
-/** A tab's open form. */
-type OpenForm = NonNullable<ReturnType<GitHub["shown"]>["form"]>;
-
-/** A form (a new pull request, a workflow run) as the whole sheet: its fields at the phone's width, review and send in the bar. */
-export function formSheet(v: GitHub, t: Theme, d: Density, form: OpenForm): Element[] {
-  const review = form.stage !== "edit";
-  const room = { width: Math.max(200, v.size.width - 16), height: Math.max(200, v.size.height - d.head - 8 - (24 + d.button + d.insets.bottom)) };
-
-  const buttons = form.stage === "sending"
-    ? [barButton(t, d, { id: "ghp-form-sending", label: "sending…", grow: 1, off: true, go: () => {} })]
-    : review
-      ? [barButton(t, d, { id: "ghp-form-back", label: "back", grow: 1, go: (cx) => form.back(cx) }), barButton(t, d, { id: "ghp-form-send", label: form.spec.sendWord ?? "send", solid: true, grow: 1, go: (cx) => form.send(cx) })]
-      : [barButton(t, d, { id: "ghp-form-cancel", label: "cancel", grow: 1, go: () => form.cancel() }), barButton(t, d, { id: "ghp-form-review", label: "review", solid: true, grow: 1, go: (cx) => form.review(cx) })];
-
-  return [
-    sheetHead(t, d, { id: "ghp-head", title: form.spec.title, sub: review ? "check what will be sent" : "fill in, then review", art: "moon-6", plain: "git-pull-request", back: (cx) => (review ? form.back(cx) : form.cancel()) }),
-    div().id("ghp-form").flex_1().min_h(0).px(8).child(form.render(t, room)),
-    actionBar(t, d, "ghp-bar", [h_flex().gap(10).children(buttons)]),
-  ];
+  return picking ?? confirmSheet(v, t, d) ?? pickerMenu(v, t, d) ?? commentSheet(v, t, d) ?? projectsMenu(v, t, d) ?? draftSheet(v, t, d);
 }

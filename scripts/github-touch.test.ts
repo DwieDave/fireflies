@@ -316,15 +316,75 @@ test("the Projects tab: the columns as chips, the cards as rows; a hold moves a 
   expect(byId(v.render(), "ghp-fields-box")).toBeDefined();
 })));
 
-test("a new pull request takes the sheet: its fields at the phone's width, cancel and review in the bar", () => run(Effect.gen(function* () {
+for (const look of ["nocturne", "main"] as const) {
+  test(`${look}: a new pull request takes the sheet: fields 48 tall at text 14, toggles and lists as rows of 44, a list opens as a sheet at the foot; review shows the commands`, () => run(Effect.gen(function* () {
+    const v = yield* onPhone(look);
+    tap(v, "ghp-bar-new");
+    const form = v.prs.form;
+    yield* stand.until(() => (form.field("reviewers")?.options() ?? null) !== null && (form.field("base")?.options() ?? null) !== null);
+    let d = v.render();
+    expect(byId(d, "ghp-form")).toBeDefined();
+    expect(texts(byId(d, "ghp-bar"))).toEqual(["cancel", "review"]);
+    expect(JSON.stringify(callOf(byId(d, "ghp-ff-title"), "min_h"))).toBe("[[48]]");
+    expect(json(byId(d, "ghp-ff-title"))).toContain('["text_size",[14]]');
+    expect(JSON.stringify(callOf(byId(d, "ghp-ff-draft"), "min_h"))).toBe("[[44]]");
+    expect(JSON.stringify(callOf(byId(d, "ghp-ff-base"), "min_h"))).toBe("[[48]]");
+    expect(json(d).includes('"rounded"')).toBe(look === "main");
+    // a toggle flips on a tap
+    tap(v, "ghp-ff-draft");
+    expect(form.value("draft")).toBe(true);
+    // a choice: its list at the foot, rows of 44; a tap picks and closes it
+    tap(v, "ghp-ff-base");
+    d = v.render();
+    expect(byId(d, "ghp-fpick-box")).toBeDefined();
+    expect(JSON.stringify(callOf(byId(d, "ghp-fpick-0"), "min_h"))).toBe("[[44]]");
+    const picked = texts(byId(d, "ghp-fpick-1"))[1];
+    tap(v, "ghp-fpick-1");
+    expect(form.picker).toBe(null);
+    expect(form.value("base")).toBe(picked);
+    // a multi stays open until done
+    tap(v, "ghp-ff-reviewers");
+    tap(v, "ghp-fpick-0");
+    expect(form.picker).not.toBe(null);
+    expect((form.value("reviewers") as string[]).length).toBe(1);
+    tap(v, "ghp-fpick-done");
+    expect(form.picker).toBe(null);
+    // typed, reviewed: the commands at the phone's sizes, back and send in the bar
+    const title = form.inputOf(form.field("title"));
+    title.set_value("Phone forms");
+    call((c) => title.handlers.change?.({}, c));
+    tap(v, "ghp-form-review");
+    d = v.render();
+    expect(form.stage).toBe("confirm");
+    expect(byId(d, "ghp-fc-0")).toBeDefined();
+    expect(json(byId(d, "ghp-fc-0"))).toContain('["text_size",[13]]');
+    expect(texts(byId(d, "ghp-bar"))[0]).toBe("back");
+    tap(v, "ghp-form-back");
+    tap(v, "ghp-form-cancel");
+    expect(v.prs.form).toBe(null);
+  })));
+}
+
+test("a workflow run on the phone: its choices as fields that open their lists, its toggles as rows", () => run(Effect.gen(function* () {
   const v = yield* onPhone("main");
-  tap(v, "ghp-bar-new");
-  yield* stand.flush;
+  tap(v, "ghp-tab-actions");
+  tap(v, "ghp-bar-dispatch");
+  const form = v.actions.form;
+  yield* stand.until(() => (form.field("workflow")?.options() ?? null) !== null);
+  if (form.value("workflow") === "") {
+    tap(v, "ghp-ff-workflow");
+    tap(v, "ghp-fpick-0");
+  }
+  yield* stand.until(() => form.field("in:1:dry") !== null);
   const d = v.render();
-  expect(byId(d, "ghp-form")).toBeDefined();
-  expect(texts(byId(d, "ghp-bar"))).toEqual(["cancel", "review"]);
-  tap(v, "ghp-form-cancel");
-  expect(v.prs.form).toBe(null);
+  expect(JSON.stringify(callOf(byId(d, "ghp-ff-workflow"), "min_h"))).toBe("[[48]]");
+  expect(JSON.stringify(callOf(byId(d, "ghp-ff-in:1:dry"), "min_h"))).toBe("[[44]]");
+  tap(v, "ghp-ff-in:1:dry");
+  expect(form.value("in:1:dry")).toBe(false);
+  tap(v, "ghp-ff-in:1:level");
+  expect(byId(v.render(), "ghp-fpick-box")).toBeDefined();
+  tap(v, "ghp-fpick-1");
+  expect(form.value("in:1:level")).toBe("debug");
 })));
 
 test("every key's act has a place on the phone (the bar, a hold, ⋯, the chips, ‹, a tap, or a finger's own), and each drawn place is there", () => run(Effect.gen(function* () {
