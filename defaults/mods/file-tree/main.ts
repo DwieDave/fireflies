@@ -117,7 +117,7 @@
 // (cmd-e's panel, files.open's pane), from pane.go ("focus"), and from
 // cmd-e on an open panel (nocturne/files.ts focusFiles: "take-panel").
 
-import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, Entity, FocusHandle, KeyEvent, Modifiers } from "gpui-kit";
 import type { Props } from "gpui-shell";
@@ -150,6 +150,9 @@ import type { Size } from "@fireflies/viewer";
 import { newLook, DIVIDER } from "./split-size.ts";
 import type { ViewerProps } from "@fireflies/viewer";
 import { databasesInstalled } from "@fireflies/viewer";
+
+/** A folder as the app names one: a path, not empty. */
+const readFolder = Schema.decodeUnknownOption(Schema.NonEmptyString);
 
 export default class Files extends View {
   /** This copy's handle on the mod's runtime (init attaches it): its reads, file operations, watch and timers. */
@@ -323,8 +326,8 @@ export default class Files extends View {
 
     if (this.lookState.on) mountLook(this, cx);
 
-    // A space without a folder of its own (a half-made one) counts as none.
-    const found = shown !== null ? Option.filter(shown.folder, (f) => typeof f === "string" && f !== "") : Option.none<string>();
+    // The space's folder read where it enters: one without a folder of its own (a half-made space) counts as none.
+    const found = shown !== null ? Option.flatMap(shown.folder, readFolder) : Option.none<string>();
 
     reroot(this, Option.getOrElse(Option.orElse(given, () => found), home), cx);
 
