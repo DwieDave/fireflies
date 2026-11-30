@@ -38,7 +38,6 @@ quickjs = [
 [dependencies]
 gpui.workspace = true
 gpui-fast = { workspace = true, optional = true }
-gpui_platform.workspace = true
 gpui-fast-platform = { workspace = true, optional = true }
 gpui-base = { workspace = true, features = ["inspector"] }
 gpui-fps.workspace = true
@@ -92,6 +91,12 @@ gpui-fast = { workspace = true, features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# HERDR: the command-line host (`host`) opens its window through the desktop
+# platform; an embedder on iOS brings its own platform and runs the runtime
+# through `Application::with_platform` (docs/ios-submodule.md).
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+gpui_platform.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = [
