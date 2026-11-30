@@ -52,6 +52,8 @@
 //   gg / G         top / bottom                  r  refresh
 //   /              filter (esc clears)           H  dotfiles  I  ignored files
 //   o              a folder in a new files pane  y  copy the path
+//   Y              copy the path relative to the space's folder (else the root)
+//   f              show it in the system's file manager, selected (nocturne.reveal; not another machine's)
 //   w              an HTML file as a page in the web pane (the shown tab's: a new front tab; else one beside)
 //   m              the right-click menu          q  close
 //   a / A          new file / new folder: a name row in the selected folder, or beside the selected file
@@ -115,6 +117,7 @@
 // (cmd-e's panel, files.open's pane), from pane.go ("focus"), and from
 // cmd-e on an open panel (nocturne/files.ts focusFiles: "take-panel").
 
+import { Array as Arr, Option, String as Str } from "effect";
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, Entity, FocusHandle, KeyEvent, Modifiers } from "gpui-kit";
 import type { Props } from "gpui-shell";
@@ -122,7 +125,7 @@ import * as herdr from "herdr";
 import type { Theme } from "herdr";
 import { v_flex, VirtualListScrollHandle, InputState } from "gpui-base";
 import { props, theme, settings, run, panes, spaces, focused, nextCommand, home, shared, setShared } from "herdr";
-import { readShared, readSharedMap, writeSharedMap } from "./guard.ts";
+import { readShared, writeShared } from "@fireflies/kit";
 import type { Filters, HeadRow, HitRow, Nav, Row, TreeRow, Act } from "./logic.ts";
 import { filterDefaults, newNav, navGo, navBack, navForward, rangePaths } from "./logic.ts";
 // The preview split: the preview pane's own viewer (a copy of preview/viewer.ts).
@@ -243,9 +246,9 @@ export default class Files extends View {
       cx.notify();
     });
 
-    const kept = slot ? readSharedMap(shared, FILTERS).get(slot) : undefined;
+    const kept = slot !== null && slot !== "" ? readShared(shared, FILTERS, new Map()).get(slot) : undefined;
 
-    this.filters = kept ? { hidden: kept.hidden === true, ignored: kept.ignored === true } : filterDefaults(settings());
+    this.filters = kept !== undefined ? { hidden: kept.hidden === true, ignored: kept.ignored === true } : filterDefaults(settings());
 
     const input = InputState.new({ placeholder: "filter files" });
 
@@ -281,14 +284,14 @@ export default class Files extends View {
     });
 
     name.on("blur", (_e, cx) => {
-      if (this.naming && this.draft && !this.draft.busy) this.endDraft(cx, false);
+      if (this.naming && this.draft !== null && !this.draft.busy) this.endDraft(cx, false);
 
       this.naming = false;
       cx.notify();
     });
 
     name.on("change", (_e, cx) => {
-      if (this.msg?.draft) this.msg = null;
+      if (this.msg?.draft === true) this.msg = null;
 
       cx.notify();
     });
@@ -302,7 +305,7 @@ export default class Files extends View {
     this.scroll = VirtualListScrollHandle.new();
     this.handle = cx.focus_handle();
 
-    const look = slot ? readSharedMap(shared, LOOK).get(slot) : undefined;
+    const look = slot !== null && slot !== "" ? readShared(shared, LOOK, new Map()).get(slot) : undefined;
 
     this.lookState = { ...newLook(), ...look };
     this.lookProps = { embedded: true, path: null, on: this.on };
@@ -321,10 +324,10 @@ export default class Files extends View {
     }
 
     // Remote folders can't be watched: poll those instead.
-    cx.timer.every(this.on ? 15000 : 30000, (cx) => this.refresh(cx));
+    cx.timer.every(this.on !== null && this.on !== "" ? 15000 : 30000, (cx) => this.refresh(cx));
     cx.spawn(async (cx) => {
       for (;;) {
-        const c = (await nextCommand()).replace(`${MOD}.`, "");
+        const c = Str.replace(`${MOD}.`, "")((await nextCommand()));
 
         if (c === "focus" || (c === "take-panel" && !this.alone && this.isFocusedPane())) this.takeKeys(cx);
         else if (c === "keys" && (this.alone || this.isFocusedPane())) this.keysShown = !this.keysShown;
@@ -355,24 +358,24 @@ export default class Files extends View {
 
   /** The shown tab's id. */
   shownTab(): string | undefined {
-    return spaces().find((s) => s.active)?.tabs.find((c) => c.active)?.id;
+    return Option.getOrUndefined(Option.flatMap(Arr.findFirst(spaces(), (s) => s.active), (s) => Arr.findFirst(s.tabs, (c) => c.active)))?.id;
   }
 
   /** The panel in the shown tab (a pane without a path of its own). */
   panel(): herdr.PaneInfo | null {
     const tab = this.shownTab();
 
-    return panes().find((p) => p.mod === MOD && p.tab === tab && !isAlone(p.props)) ?? null;
+    return Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.mod === MOD && p.tab === tab && !isAlone(p.props))) ?? null;
   }
 
   /** Takes the keyboard, with a row picked so j / k start somewhere. */
   takeKeys(cx: Context | null): void {
     this.focus();
 
-    if (!this.sel) {
+    if (this.sel === null || this.sel === "") {
       const rows = this.shown();
 
-      if (rows.length) selectRow(this, rows, 0);
+      if (rows.length !== 0) selectRow(this, rows, 0);
     }
 
     cx?.notify();
@@ -383,7 +386,7 @@ export default class Files extends View {
     const from = readShared(shared, FROM, null);
     const mine = ownPane(this) ?? this.panel();
 
-    if (from && from !== mine?.pane && panes().some((p) => p.pane === from)) run("pane.focus", { pane: from });
+    if ((from !== null && from !== "") && from !== mine?.pane && Arr.some(panes(), (p) => p.pane === from)) run("pane.focus", { pane: from });
     else run("pane.go", { direction: "left" });
   }
 
@@ -393,7 +396,7 @@ export default class Files extends View {
   go(folder: string, cx: Context): void {
     const step = navGo(this.nav, this.root, folder);
 
-    if (!step) return;
+    if (step === null) return;
 
     this.nav = step.nav;
     reroot(this, step.to, cx);
@@ -403,7 +406,7 @@ export default class Files extends View {
   back(cx: Context): void {
     const step = navBack(this.nav, this.root);
 
-    if (!step) return;
+    if (step === null) return;
 
     const from = this.root;
 
@@ -415,7 +418,7 @@ export default class Files extends View {
   forward(cx: Context): void {
     const step = navForward(this.nav, this.root);
 
-    if (!step) return;
+    if (step === null) return;
 
     this.nav = step.nav;
     reroot(this, step.to, cx);
@@ -456,9 +459,9 @@ export default class Files extends View {
     this.filters = name === "hidden" ? { ...this.filters, hidden: !this.filters.hidden } : { ...this.filters, ignored: !this.filters.ignored };
 
     // Kept per pane, by slot; panes that are gone drop out.
-    if (this.slot) writeSharedMap(setShared, FILTERS, keptFor(this, readSharedMap(shared, FILTERS), this.slot, this.filters));
+    if (this.slot !== null && this.slot !== "") writeShared(setShared, FILTERS, keptFor(this, readShared(shared, FILTERS, new Map()), this.slot, this.filters));
 
-    if (this.query.trim()) this.search(cx);
+    if ((Str.trim(this.query)) !== "") this.search(cx);
 
     cx.notify();
   }
@@ -471,7 +474,7 @@ export default class Files extends View {
   natives(action: string, args: { readonly visible: boolean } | null = null): void {
     for (const id of NATIVE_IDS) {
       try {
-        herdr.nativeViewCall(id, action, args ? { visible: args.visible } : {});
+        herdr.nativeViewCall(id, action, args !== null ? { visible: args.visible } : {});
       } catch {
         // None of that kind.
       }
@@ -583,30 +586,30 @@ export default class Files extends View {
     if (path === DRAFT || (this.draft?.kind === "rename" && this.draft.path === path)) return;
 
     // The release that ends a drag isn't a click.
-    if (this.drag || this.dropped) {
+    if (this.drag !== null || this.dropped) {
       this.dropped = false;
 
       return;
     }
 
     const rows = this.shown();
-    const row = rows.find((r) => r.path === path);
+    const row = Option.getOrUndefined(Arr.findFirst(rows, (r) => r.path === path));
 
-    if (!row) return;
+    if (row === undefined) return;
 
     const mods = this.mods;
 
     // cmd-click: the row joins or leaves the marks (the keyboard's row too, the
     // first time, as a selection grows in Finder); shift-click: every row from
     // the last clicked one to this one.
-    if ((mods?.platform || mods?.shift) && !row.head) {
+    if ((mods?.platform || mods?.shift) && row.head !== true) {
       if (mods.shift) {
-        const a = rows.findIndex((r) => r.path === (this.anchor ?? this.sel));
+        const a = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.path === (this.anchor ?? this.sel)), () => -1);
         const b = rows.indexOf(row);
 
         this.marked = new Set(rangePaths(rows, a < 0 ? b : a, b));
       } else {
-        if (!this.marked.size && this.sel && this.sel !== path && rows.some((r) => r.path === this.sel && !r.head)) this.marked = new Set([this.sel]);
+        if (this.marked.size === 0 && (this.sel !== null && this.sel !== "") && this.sel !== path && Arr.some(rows, (r) => r.path === this.sel && r.head !== true)) this.marked = new Set([this.sel]);
 
         markToggle(this, path);
       }
@@ -621,7 +624,7 @@ export default class Files extends View {
     }
 
     // A plain click: one row, the marks go.
-    if (this.marked.size) this.unmark();
+    if (this.marked.size !== 0) this.unmark();
 
     this.anchor = path;
 
@@ -633,7 +636,7 @@ export default class Files extends View {
     this.sel = path;
     this.focus();
 
-    if (row.head) reveal(this, path, cx);
+    if (row.head === true) reveal(this, path, cx);
     else if (!row.dir) {
       if (again) this.openFile(path, cx, this.alt);
     } else if (again) {
@@ -693,7 +696,7 @@ export default class Files extends View {
     const focused = Boolean(this.handle?.is_focused()) || this.typing || this.naming;
     const list = listOf(this, rows);
     const w = this.size.width;
-    const searching = Boolean(this.query.trim());
+    const searching = Boolean(Str.trim(this.query));
     const body = listBody(this, t, rows, list, focused);
     const foot = footer(this, t, searching);
     const { side, px } = placeLook(this, cx);
@@ -709,13 +712,13 @@ export default class Files extends View {
 
     const el = withPointer(this, root)
       .child(this.toolbar(t, w, focused))
-      .child(this.lens(t, w, rows.filter((r) => !r.head).length))
-      .children(side === null || px === null ? [area, ...(foot ? [foot] : [])] : [this.split(t, side, px, area, foot)])
-      .children(menu ? [menuBox(this, t, menu)] : [])
+      .child(this.lens(t, w, Arr.filter(rows, (r) => r.head !== true).length))
+      .children(side === null || px === null ? [area, ...(foot !== null ? [foot] : [])] : [this.split(t, side, px, area, foot)])
+      .children(menu !== null ? [menuBox(this, t, menu)] : [])
       // What's dragged, beside the pointer.
-      .children(drag ? [ghost(this, t, drag)] : []);
+      .children(drag !== null ? [ghost(this, t, drag)] : []);
 
-    return this.handle ? el.track_focus(this.handle) : el;
+    return this.handle !== null ? el.track_focus(this.handle) : el;
   }
 
 }

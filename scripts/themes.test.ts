@@ -20,7 +20,6 @@ const CONVERTED = ["nocturne", ...NOCTURNE_MODS];
 const ALLOWED: Record<string, readonly string[]> = {
   // the veil under an in-window popup: black dims under any theme, as the layout's scrim does
   "databases/kit.ts": ["#0000008c"],
-  "github/kit.ts": ["#0000008c"],
   "git/draw.ts": ["#0000008c"],
   // @fireflies/look's veil(): nocturne's dithered #0000008c, upstream's flat black at 35% (#00000059)
   "../lib/@fireflies/look/paint.ts": ["#0000008c", "#00000059"],
@@ -237,6 +236,6 @@ test("git's and github's mod.json open the window nocturne opens (same kind, key
 test("the frame palette's window rows open mods that say how their window opens", () => {
   const palette = readFileSync(`${import.meta.dir}/../defaults/frame/palette/main.js`, "utf8");
   const opened = [...palette.matchAll(/\["mod\.open", \{ name: "([\w-]+)" \}, "Window"/g)].map((m) => m[1]!);
-  expect(opened.sort()).toEqual(["databases", "git", "github", "procs", "scripts"]);
+  expect(opened.sort()).toEqual(["databases", "git", "github", "notifications", "procs", "scripts"]);
   for (const m of opened) expect([m, Boolean(modJson(m).overlay)]).toEqual([m, true]);
 });

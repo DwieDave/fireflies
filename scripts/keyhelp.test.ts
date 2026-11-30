@@ -136,7 +136,7 @@ test("script runner: ? opens the overview, ? or esc closes it", async () => {
 
 test("notifications: ? opens the overview, ? or esc closes it", async () => {
   const m = await import("../defaults/mods/notifications/overview.ts");
-  const v: any = surface(m.default, ["key", "keysStrip"], { but: null, keysShown: false, cursor: 0, list: () => [], current: () => null });
+  const v: any = surface(m.default, ["key", "keysStrip"], { but: null, menu: null, keysShown: false, cursor: 0, list: () => [], current: () => null });
   opensAndCloses("notifications", (e) => v.key(e, cx()), () => v.keysShown, () => v.keysStrip(theme));
 });
 
@@ -168,7 +168,7 @@ test("web pane: ? opens the overview in the page's place, ? or esc closes it", a
 test("files: ? opens the overview, ? or esc closes it", async () => {
   const m = await import("../defaults/mods/file-tree/main.ts");
   const v: any = surface(m.default, ["key", "keysStrip"], { menu: null, typing: false, query: "", alone: false, keysShown: false, shown: () => [], sel: null, folders: new Set(), root: "/r",
-    input: { focus() {} }, handle: { focus() {} }, size: { width: 280, height: 600 } });
+    input: { focus() {} }, handle: { focus() {} }, size: { width: 280, height: 600 }, ask: null, draft: null, drag: null, msg: null, stop: null, marked: new Set(), range: null, press: null, pressed: null, lookState: { on: false } });
   opensAndCloses("files", (e) => v.key(e, cx()), () => v.keysShown, () => v.keysStrip(theme));
 });
 

@@ -3,12 +3,14 @@
 // (flipped left or up near the pane's edges), m under the selected row (above
 // it near the foot), the root's by m in the middle: menu-place.ts.
 
+import { Array as Arr, Option, String as Str } from "effect";
 import { div } from "gpui-kit";
 import type { Context, Element, KeyEvent } from "gpui-kit";
 import type { Theme } from "herdr";
+import { window as appWindow } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import type { Row, TreeRow, Act } from "./logic.ts";
-import { ROW_H, keyColumn, menuItems, setMenuItems, treeTop } from "./logic.ts";
+import { ROW_H, keyColumn, menuItems, revealLabel, setMenuItems, treeTop } from "./logic.ts";
 import type { Menu } from "./state.ts";
 import type { Anchor, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
@@ -16,7 +18,7 @@ import { viewerFor, tilde, MENU_ROW } from "./state.ts";
 import { stop, dither } from "./paint.ts";
 import { toggleLook } from "./look.ts";
 import { openWeb, reveal } from "./search.ts";
-import { closePane, copyPath, copySet, nvim, openPane, openViewer, terminalEdit } from "./opening.ts";
+import { closePane, copyPath, copySet, nvim, openPane, openViewer, revealRow, terminalEdit } from "./opening.ts";
 import type { default as Files } from "./main.ts";
 import { askDelete, clipNow, cutRow, paste, startDraft, startRename } from "./file-ops.ts";
 import { scrolled, setOf, treeBox } from "./drag.ts";
@@ -31,7 +33,7 @@ export function rootRow(v: Files): TreeRow {
 /** A listed row's rectangle in the pane (layout px) while it's drawn in the tree: what a key's
  *  menu stands at; null for the root (the empty space) or a row out of sight. */
 export function rowRect(v: Files, row: Row): Rect | null {
-  const i = row.path ? v.listed.findIndex((r) => r.path === row.path) : -1;
+  const i = row.path !== "" ? Option.getOrElse(Arr.findFirstIndex(v.listed, (r) => r.path === row.path), () => -1) : -1;
 
   if (i < 0) return null;
 
@@ -44,13 +46,15 @@ export function rowRect(v: Files, row: Row): Rect | null {
 /** Opens a row's menu at `at` (a press, pane px), else (a key) at the row: rowRect. */
 export function openMenu(v: Files, row: Row, cx: Context | null, at: Anchor = rowRect(v, row)): void {
   // On a marked row (with others marked): the set's entries first.
-  const set = row.path && v.marked.has(row.path) ? setOf(v, row) : [];
+  const set = row.path !== "" && v.marked.has(row.path) ? setOf(v, row) : [];
   const clip = Boolean(clipNow(v));
+  // Another machine's files have no file manager here.
+  const reveal = v.on !== null && v.on !== "" ? null : revealLabel(appWindow().platform);
 
-  const all = set.length > 1 ? setMenuItems(row, set.length, { pane: v.alone, clip, look: v.lookState.on })
-    : menuItems(row, { pane: v.alone, clip, look: v.lookState.on, web: !v.on, viewer: !row.dir && Boolean(viewerFor(row.path)), databases: !v.on && v.dbMod });
+  const all = set.length > 1 ? setMenuItems(row, set.length, { pane: v.alone, clip, look: v.lookState.on, reveal })
+    : menuItems(row, { pane: v.alone, clip, look: v.lookState.on, web: v.on === null || v.on === "", viewer: !row.dir && Boolean(viewerFor(row.path)), databases: (v.on === null || v.on === "") && v.dbMod, reveal });
 
-  const items = row.head ? all.filter((x) => x.act !== "root") : all;
+  const items = row.head === true ? Arr.filter(all, (x) => x.act !== "root") : all;
 
   v.sel = row.path || v.sel;
   v.menu = { row, items, at, n: 0 };
@@ -63,12 +67,12 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
 
   switch (act) {
     case "toggle":
-      if (row.head) reveal(v, p, cx);
+      if (row.head === true) reveal(v, p, cx);
       else v.toggle(p, cx);
 
       break;
     case "pane": openPane(v, p); break;
-    case "root": v.go(p ? `${v.root}/${p}` : v.root, cx); break;
+    case "root": v.go(p !== "" ? `${v.root}/${p}` : v.root, cx); break;
     case "edit": v.edit(p, cx); break;
     case "nvim": nvim(v, row); break;
     case "open": v.openFile(p, cx); break;
@@ -82,6 +86,8 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
     case "web": openWeb(v, p, cx); break;
     case "databases": openInDatabases(`${v.root}/${p}`, "the files pane"); break;
     case "copy": copyPath(v, p, cx); break;
+    case "copy-rel": copyPath(v, p, cx, true); break;
+    case "reveal": revealRow(v, row); break;
     case "close": closePane(v); break;
     case "new-file": startDraft(v, "file", row, cx); break;
     case "new-folder": startDraft(v, "folder", row, cx); break;
@@ -100,10 +106,10 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
 export function menuKey(v: Files, e: KeyEvent, cx: Context): void {
   const m = v.menu;
 
-  if (!m) return;
+  if (m === null) return;
 
   const k = e.key;
-  const char = e.modifiers.shift && /^[a-z]$/.test(k) ? k.toUpperCase() : k;
+  const char = e.modifiers.shift && /^[a-z]$/.test(k) ? Str.toUpperCase(k) : k;
 
   if (k === "escape" || k === "m") v.menu = null;
   else if (k === "j" || k === "down") m.n = Math.min(m.items.length - 1, m.n + 1);
@@ -113,11 +119,11 @@ export function menuKey(v: Files, e: KeyEvent, cx: Context): void {
 
     const it = m.items[m.n];
 
-    if (it) v.act(it.act, m.row, cx);
+    if (it !== undefined) v.act(it.act, m.row, cx);
   } else {
-    const it = m.items.find((x) => x.key === char && x.key !== "enter");
+    const it = Option.getOrUndefined(Arr.findFirst(m.items, (x) => x.key === char && x.key !== "enter"));
 
-    if (!it) return;
+    if (it === undefined) return;
 
     v.menu = null;
     v.act(it.act, m.row, cx);
@@ -137,10 +143,10 @@ export function menuBox(v: Files, t: Theme, m: Menu): Element {
   const edge = (where: "top" | "bottom"): Element => h_flex().absolute().left(0).right(0).h(13).items_center().text_size(11)
     .when(where === "top", (el) => el.top(-6)).when(where === "bottom", (el) => el.bottom(-6))
     .child(div().h(1).w(8).flex_none().bg(t.accent))
-    .when(where === "top", (el) => el.child(div().flex_shrink(1).min_w(0).px(4).truncate().text_color(t.foreground).child(m.row.path ? m.row.name.split("/").pop() ?? "" : tilde(v.root))))
+    .when(where === "top", (el) => el.child(div().flex_shrink(1).min_w(0).px(4).truncate().text_color(t.foreground).child(m.row.path !== "" ? Str.split(m.row.name, "/").pop() ?? "" : tilde(v.root))))
     .child(div().h(1).flex_1().min_w(8).bg(t.accent));
 
-  const rows = m.items.map((it, i) => h_flex().id(`nf-mi-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11)
+  const rows = Arr.map(m.items, (it, i) => h_flex().id(`nf-mi-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11)
     .hover((s) => s.bg(`${edgeTone(t)}66`))
     .on_mouse_move((_e, cx) => {
       if (m.n !== i) {
