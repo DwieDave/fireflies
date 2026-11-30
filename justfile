@@ -172,6 +172,8 @@ test:
     bun test scripts/file-tree-preview.test.ts
     # Where the files pane opens a file: a picture in its own preview pane, else its editor's tab; a text file turning that preview pane into the editor (file-tree routing.ts, preview main.ts), with stand-ins.
     bun test scripts/file-tree-open.test.ts
+    # The files pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 23 states (hashes in scripts/file-tree-look.nocturne.json); main's plain.
+    bun test scripts/file-tree-look.test.ts
     # The viewer is a library (@fireflies/viewer): no mod carries a copy of its files.
     bun test scripts/preview-shared.test.ts
     # The viewer's reads under the engine's turn budget: the first bytes a kind needs, a long head a slice a turn, a cut-off read says so (mocks herdr: alone).

@@ -65,6 +65,8 @@ export interface Found {
 /** What the files pane sees of the app, and what it did there: a test sets and reads these. */
 export interface Host {
   props: any;
+  /** The shown layout's tree (nocturne's: the dithered look; null: none) and its name in shared("layout"). */
+  layout: any;
   panes: any[];
   spaces: any[];
   terminals: any[];
@@ -94,7 +96,7 @@ const NO: ExecResult = { code: 1, stdout: "", stderr: "" };
 
 /** A host with nothing in it, at home in /home/me, zoom 1, on Linux. */
 export const newHost = (): Host => ({
-  props: {}, panes: [], spaces: [], terminals: [], shared: {}, settings: { zoom: 1 }, focused: null, platform: "linux", native: true,
+  props: {}, layout: null, panes: [], spaces: [], terminals: [], shared: {}, settings: { zoom: 1 }, focused: null, platform: "linux", native: true,
   exec: () => NO, find: () => ({ files: [], scanning: false }), files: new Map(), highlight: () => [],
   execs: [], commands: [], nativeCalls: [], clipboard: [], texts: new Map(),
 });
@@ -111,12 +113,13 @@ const reply = (r: Reply | { code: number; stdout: string | null; stderr?: string
   (Effect.isEffect(r) ? r : Effect.succeed({ code: r.code, stdout: r.stdout ?? "", stderr: r.stderr ?? "" }));
 
 /** The theme the stand-in's herdr gives (moonfly's colors). */
-export const theme: any = { background: "#080808", foreground: "#c6c6c6", hover: "#1c1c1c", ansi0: "#323437", ansi1: "#ff5454", ansi2: "#8cc85f", ansi3: "#e3c78a", ansi4: "#80a0ff", ansi5: "#cf87e8", ansi8: "#949494", ansi12: "#74b2ff", accent: "#80a0ff", muted: "#949494", dim: "#5F6D6D" };
+export const theme: any = new Proxy({ background: "#080808", foreground: "#c6c6c6", hover: "#1c1c1c", ansi0: "#323437", ansi1: "#ff5454", ansi2: "#8cc85f", ansi3: "#e3c78a", ansi4: "#80a0ff", ansi5: "#cf87e8", ansi8: "#949494", ansi12: "#74b2ff", accent: "#80a0ff", muted: "#949494", dim: "#5F6D6D",
+  border: "#323437", input: "#323437", popover: "#101010", raised: "#181818", selected: "#1c1c1c", canvas: "#050505", ring: "#80a0ff" }, { get: (o: any, k) => o[k] ?? "#808080" });
 
 /** The herdr stand-in over `h`: what a render or a key reads, and the viewer library's calls. */
 export function herdrOf(h: Host): Record<string, any> {
   return {
-    props: () => h.props, theme: () => theme, settings: () => h.settings, layout: () => null,
+    props: () => h.props, theme: () => theme, settings: () => h.settings, layout: () => h.layout,
     run: (name: string, args: any) => { h.commands.push([name, args]); return null; },
     panes: () => h.panes, spaces: () => h.spaces, terminals: () => h.terminals, focused: () => h.focused,
     shared: (k: string) => h.shared[k] ?? null, setShared: (k: string, v: any) => { h.shared[k] = v; return null; },
@@ -170,8 +173,8 @@ const modFiles = (dir: string, under = ""): string[] => readdirSync(join(dir, un
 });
 
 /** Copies the mod `mod` with `standins` for the app's modules: `require(file)` loads a module of the copy. */
-export function copyMod(mod: string, standins: Record<string, Record<string, unknown>>, replace: Record<string, Record<string, unknown>> = {}) {
-  const src = new URL(`../defaults/mods/${mod}/`, import.meta.url).pathname;
+export function copyMod(mod: string, standins: Record<string, Record<string, unknown>>, replace: Record<string, Record<string, unknown>> = {}, from?: string) {
+  const src = from ?? new URL(`../defaults/mods/${mod}/`, import.meta.url).pathname;
   const copy = copier(`mod-${mod}-`, standins, replace);
 
   for (const f of modFiles(src)) copy.write(join(src, f), join(copy.dir, f));
@@ -186,6 +189,10 @@ export interface LoadOptions {
   readonly base?: Record<string, unknown>;
   /** A module of the mod to leave out ("./x.ts": its stand-in). */
   readonly replace?: Record<string, Record<string, unknown>>;
+  /** Another copy of the mod's folder to load (the one at integrate, to record what it drew). */
+  readonly from?: string;
+  /** The list draws its rows (all of them) as children, for a test of what they look like. */
+  readonly drawRows?: boolean;
 }
 
 /**
@@ -228,7 +235,9 @@ export function loadFileTree(h: Host = newHost(), options: LoadOptions = {}) {
     PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) },
   };
   const base = {
-    h_flex: () => new Element(), v_flex: () => new Element(), v_virtual_list: () => new Element(), Scrollbar: { vertical: () => new Element() },
+    h_flex: () => new Element(), v_flex: () => new Element(), Scrollbar: { vertical: () => new Element() },
+    v_virtual_list: (id: string, n: number, _h: unknown, _key: unknown, rows: (r: { start: number; end: number }) => unknown[]) =>
+      (options.drawRows === true ? (new Element("v_virtual_list", id) as any).children(rows({ start: 0, end: n })) : new Element()),
     VirtualListScrollHandle: { new: () => ({ scroll_to_item(i: number) { scrolled.push(i); }, offset: () => ({ x: 0, y: -scrollTop.y }) }) },
     InputState: { new: inputStandIn(cx) }, Input: { new: (s: any) => { if (s) s.drawn = true; return new Element("input"); } },
     TextView: { markdown: (_id: string, text: string) => new Element("markdown", text) },
@@ -239,7 +248,7 @@ export function loadFileTree(h: Host = newHost(), options: LoadOptions = {}) {
 
   (globalThis as any).window = { paint_path: () => new Element() };
 
-  const require = copyMod("file-tree", standins, options.replace ?? {});
+  const require = copyMod("file-tree", standins, options.replace ?? {}, options.from);
   const fx = require("fx.ts");
 
   const exec = Layer.succeed(Exec, Exec.of({
