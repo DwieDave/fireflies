@@ -12,8 +12,11 @@ import { togglePicker } from "./picker.ts";
 import type { Binding } from "./keymap.ts";
 
 import { openEntries } from "./palette-open.ts";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Record as Rec } from "effect";
 import { terminalsNow } from "./draw.ts";
+import { rawText } from "./schemas.ts";
+import { replaceWith } from "@fireflies/kit";
+import { firstValue } from "./kit.ts";
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
 
@@ -389,7 +392,7 @@ export const OUT_FAMILIES = {
 } as const;
 
 /** The commands OUT names: what stays out (data looks a command up here). */
-const OUT_NAMES: ReadonlySet<string> = new Set(Object.keys(OUT));
+const OUT_NAMES: ReadonlySet<string> = new Set(Rec.keys(OUT));
 
 /** An entry's group and title. */
 interface Titled {
@@ -401,7 +404,7 @@ interface Titled {
 function titleOf(name: string): Titled {
   const [noun = "", verb = ""] = Str.split(name, ".");
 
-  return { group: Str.toUpperCase(noun.charAt(0)) + Str.slice(1)(noun), title: `${Str.replace(/_/g, " ")(verb)} ${noun}`.replace(/^./, (c) => Str.toUpperCase(c)) };
+  return { group: Str.toUpperCase(Str.slice(0, 1)(noun)) + Str.slice(1)(noun), title: replaceWith(/^./, (m) => Str.toUpperCase(m[0]))(`${Str.replace(/_/g, " ")(verb)} ${noun}`) };
 }
 
 /** Core commands for what's focused or waiting now: the focused pane and
@@ -483,7 +486,7 @@ export function entries(): Listed[] {
   const list: Entry[] = [...findEntries(), ...paneEntries(), ...windowEntries(), ...openEntries(), ...named, ...stateEntries()];
 
   for (const l of layouts()) {
-    const t = LAYOUT_NAMES.get(l) ?? Str.toUpperCase(l.charAt(0)) + Str.slice(1)(l);
+    const t = LAYOUT_NAMES.get(l) ?? Str.toUpperCase(Str.slice(0, 1)(l)) + Str.slice(1)(l);
 
     list.push({ name: "layout.switch", args: { name: l }, group: "Layout", title: `Layout: ${t}`, words: `look ${l}` });
   }
@@ -497,7 +500,7 @@ export function entries(): Listed[] {
     list.push({ name: c.name, args: {}, ...titleOf(c.name), words: c.about });
   }
 
-  return Arr.map(list, (e) => ({ ...e, id: `${e.name}:${JSON.stringify(e.args)}` }));
+  return Arr.map(list, (e) => ({ ...e, id: `${e.name}:${rawText(e.args)}` }));
 }
 
 /** The keys.json sections in force now, strongest first: the focused pane's
@@ -519,12 +522,12 @@ const HELD = ["ctrl", "alt", "shift", "cmd"] as const;
  *  keys.json), in macOS glyphs. A key a stronger section binds to something
  *  else isn't this entry's (cmd-p is the file picker in Nocturne, not Fireflies'). */
 export function keyOf(e: Pick<Entry, "name" | "args" | "bind">, bound: readonly Binding[], mac: boolean, order: readonly string[] = sections()): string | null {
-  const v = Object.values(e.args)[0];
+  const v = firstValue(e.args);
   const want = e.bind ?? (v === undefined ? e.name : `${e.name}:${String(v)}`);
   const rank = (b: Binding) => order.indexOf(b.section);
 
   const k = Option.getOrUndefined(Arr.findFirst(bound, (b) => rank(b) >= 0 && b.action === want
-    && !Arr.some(bound, (o) => rank(o) >= 0 && rank(o) < rank(b) && Str.trim(o.keys) === Str.trim(b.keys) && o.action !== want)))?.keys.trim();
+    && !Arr.some(bound, (o) => rank(o) >= 0 && rank(o) < rank(b) && Str.trim(o.keys) === Str.trim(b.keys) && o.action !== want)))?.keys;
 
   if (k == null || k === "") return null;
 

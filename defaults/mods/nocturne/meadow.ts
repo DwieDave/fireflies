@@ -24,6 +24,7 @@ import { edge as edgeTone } from "@fireflies/tones";
 import { Array as Arr, String as Str, Effect } from "effect";
 import { act, nowMs } from "./fx.ts";
 import { Hc } from "@fireflies/kit";
+import { firstOf } from "./kit.ts";
 
 /** How the sidebar's wings beat (sky-plan.ts FLAP): by status, a landing one
  *  as a working one; 3 cells deep; resting ones and a calm sky hold them still. */
@@ -100,7 +101,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
   // ones keep to one. The focused one stands in a moonlit path: a dithered band
   // behind its name that thins out in three steps, and only its name is bright;
   // its firefly's square wears the corner ticks, as its cell does on the rail.
-  const title = givenName(a.address) ?? (a.program.agent ? a.program.name : a.title || a.program.name || a.address);
+  const title = givenName(a.address) ?? (a.program.agent ? a.program.name : firstOf(a.title, a.program.name) ?? a.address);
   const naming = sky.naming === a.address;
   const resting = a.status === "idle" || lane < 32;
   const elsewhere = a.space_name !== "" && a.space !== sky.shownSpace ? a.space_name : null;
@@ -142,7 +143,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
       : v_flex().ml(-2).max_w(w - x - 44).min_w(0).relative().pl(6).pr(4).py(1).gap(1)
         .child(resting
           ? h_flex().min_w(0).gap(6).items_baseline()
-            .child(tagged(div().flex_none().max_w(w - x - 54 - (tag ? 16 : 0)).truncate().text_size(11).text_color(whereColor).child(title)))
+            .child(tagged(div().flex_none().max_w(w - x - 54 - (tag !== null && tag !== "" ? 16 : 0)).truncate().text_size(11).text_color(whereColor).child(title)))
             .when(Boolean(elsewhere), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(elsewhere ?? "")))
           : tagged(div().truncate().text_size(11).text_color(whereColor).child(title)))
         .when(!resting && Boolean(sub), (el) => el.child(a.status === "done"

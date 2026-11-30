@@ -46,7 +46,7 @@ export interface Here {
 /** Where things would open now: the shown space and tab, the focused pane and its folder. */
 export function here(): Here {
   const space = Option.getOrNull(Arr.findFirst(spaces(), (s) => s.active));
-  const tab = space?.tabs.find((c) => c.active)?.id ?? null;
+  const tab = Option.getOrUndefined(Arr.findFirst(space?.tabs ?? [], (c) => c.active))?.id ?? null;
   const f = focused();
   const pane = Option.getOrElse(Arr.findFirst(panes(), (p) => p.focused && p.tab === tab), () => (f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.pane === f.pane)) : null));
   // Its live folder, else the mod pane's, the space's terminals', the space's (folders.ts).

@@ -67,11 +67,13 @@ import { DRAG_START, gapAt, dropIndex, stakeAt, stake, lift } from "./tabdrag.ts
 import type { Gap, StakeAt } from "./tabdrag.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Predicate, Effect } from "effect";
+import { Array as Arr, Option, String as Str, Predicate, Effect, Match } from "effect";
 import { readNow, writeNow } from "./draw.ts";
 import type { Fx } from "./fx.ts";
 import { Commands } from "@fireflies/kit";
 import { attach } from "./fx.ts";
+import { firstOf } from "./kit.ts";
+import { sameCursor } from "./nav.ts";
 
 const chrome = (n: string) => `mods/workspace-chrome/${n}.svg`;
 
@@ -152,7 +154,7 @@ export default class Tabs {
     // Scripts that failed since the last look get a toast.
     // The deck's queued jobs (jobs.ts) run here, on the render queueing them
     // causes; the loop catches any that render missed.
-    fx.run(Effect.forever(Effect.andThen(Effect.sleep(1500), Effect.all([runJobs, Effect.andThen(trackRuns, Effect.sync(() => tellFailures(scriptRuns())))], { discard: true }))), { redraw: false });
+    fx.run(Effect.forever(Effect.andThen(Effect.sleep(1500), Effect.all([runJobs, Effect.andThen(trackRuns, Effect.sync(() => tellFailures(scriptRuns())))], { concurrency: 1, discard: true }))), { redraw: false });
     // A switch's sudo prompt gets its small window (prompt.ts); it reads only while one runs.
     fx.run(Effect.forever(Effect.andThen(Effect.sleep(700), watchPrompts)), { redraw: false });
     // The keyboard (nav.ts): the row and control the cursor is on, the rows as last drawn.
@@ -211,7 +213,11 @@ export default class Tabs {
 
     this.row = row;
 
-    const start = row === "tabs" ? Option.getOrUndefined(Arr.findFirst(items, (x) => x.active === true))?.id : row === "head" ? Option.getOrUndefined(Arr.findFirst(items, (x) => x.id !== "name"))?.id : null;
+    const start = Match.value(row).pipe(
+      Match.when("tabs", () => Option.getOrUndefined(Arr.findFirst(items, (x) => x.active === true))?.id),
+      Match.when("head", () => Option.getOrUndefined(Arr.findFirst(items, (x) => x.id !== "name"))?.id),
+      Match.orElse(() => null),
+    );
 
     this.cursor = Arr.some(items, (x) => x.id === id) ? id : Arr.some(items, (x) => x.id === this.cursor) ? this.cursor : (start ?? items[0]?.id ?? null);
   }
@@ -295,7 +301,7 @@ export default class Tabs {
       id: c.id, go: () => c.go(), menu: () => paneMenu(fp, true), rename: () => renamePane(fp), close: () => run("pane.close", { pane: fp.pane }),
     })) : [];
 
-    const tab = space?.tabs.find((c) => c.active)?.id;
+    const tab = Option.getOrUndefined(Arr.findFirst(space?.tabs ?? [], (c) => c.active))?.id;
 
     const parked = Arr.map(Arr.filter(all, (p) => p.tab === tab && p.parked), (p): StripItem => ({
       id: `park:${p.pane}`, pane: p.pane,
@@ -420,7 +426,7 @@ export default class Tabs {
       // "+ new" in its own block (newbutton.ts) draws its own ring.
       : this.cursor === "tab-new" && newButtonNode() != null ? { region: "new", item: "tab-new" } : null;
 
-    if (JSON.stringify(want) !== JSON.stringify(readNow(CURSOR_KEY, null))) writeNow(CURSOR_KEY, want);
+    if (!sameCursor(want, readNow(CURSOR_KEY, null))) writeNow(CURSOR_KEY, want);
   }
 
   /** Is the cursor on this control of the strip's own row? */
@@ -445,7 +451,7 @@ export default class Tabs {
 
     // Held on a cut-off end: the strip scrolls on, the stake by each tab brought in.
     this.edges.dragAt(e.position.x, cx, (g) => {
-      if (this.drag) this.drag.gap = g;
+      if (this.drag != null) this.drag.gap = g;
     });
 
     if (this.drag.gap?.id === gap.id && this.drag.gap.after === gap.after) return;
@@ -575,8 +581,11 @@ export default class Tabs {
 
   /** ?: the keys of the row the cursor is on (menu.ts openKeys, keyhelp.ts's overview). */
   openHelp(): string {
-    return this.row === "head" ? openKeys("pane header keys", HEADER_HELP)
-      : this.row === "parked" ? openKeys("parked pane keys", PARKED_HELP) : openKeys("tab strip keys", STRIP_HELP);
+    return Match.value(this.row).pipe(
+      Match.when("head", () => openKeys("pane header keys", HEADER_HELP)),
+      Match.when("parked", () => openKeys("parked pane keys", PARKED_HELP)),
+      Match.orElse(() => openKeys("tab strip keys", STRIP_HELP)),
+    );
   }
 
   /** A tab on the strip: its number, icon and name (an unnamed tab goes by its
@@ -591,7 +600,7 @@ export default class Tabs {
     // A mod pane's name and mark (header.ts modLook: Databases, a launcher's mod such as Kubernetes).
     const look = modLook(lead?.mod);
     // An unnamed tab goes by its lead pane: the name it was given, else its agent's, mod's or program's.
-    const name = c.named ? c.name : givenName(lead?.terminal) ?? (lead?.name != null && lead.name !== "" ? lead.name : null) ?? (prog?.agent === true ? prog.name : look?.[0] || lead?.title || prog?.name || c.name);
+    const name = c.named ? c.name : givenName(lead?.terminal) ?? (lead?.name != null && lead.name !== "" ? lead.name : null) ?? (prog?.agent === true ? prog.name : firstOf(look?.[0], lead?.title, prog?.name) ?? c.name);
     const lifted = this.drag?.id === c.id;
     const icon = prog?.icon;
     const tint = c.active ? t.foreground : t.dim;
@@ -642,7 +651,7 @@ export default class Tabs {
 
     const t = theme();
     const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
-    const shown = (space?.tabs ?? []).filter((c) => !c.settled || c.active);
+    const shown = Arr.filter(space?.tabs ?? [], (c) => !c.settled || c.active);
     const on = this.navOn;
 
     this.collect(space, shown);
@@ -650,8 +659,8 @@ export default class Tabs {
     if (on && this.item() == null) this.place(this.liveRows().includes(this.row) ? this.row : "tabs");
 
     this.tell(on);
-    this.order = (space?.tabs ?? []).map((c) => c.id);
-    this.edges.frame(shown.map((c) => c.id), shown.find((c) => c.active)?.id ?? null);
+    this.order = Arr.map(space?.tabs ?? [], (c) => c.id);
+    this.edges.frame(Arr.map(shown, (c) => c.id), Option.getOrUndefined(Arr.findFirst(shown, (c) => c.active))?.id ?? null);
 
     const drag = this.drag;
     const at = drag != null ? stakeAt(this.order, Arr.map(shown, (c) => c.id), drag.id, dropIndex(this.order, drag.id, drag.gap)) : null;

@@ -137,7 +137,7 @@ export class Popup {
     const deeper = this.levels.length > 0;
     const here = live[this.cursor];
 
-    if ((k === "right" || (k === "l" && !ctrl && here?.sub)) && here?.sub != null) {
+    if ((k === "right" || (k === "l" && !ctrl && here?.sub != null)) && here?.sub != null) {
       this.open(here);
 
       return true;

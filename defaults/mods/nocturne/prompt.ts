@@ -115,7 +115,7 @@ export const watchPrompts: Effect.Effect<void, never, Hc> = Effect.suspend(() =>
         writeNow(PROMPTS_KEY, now);
       }
     }
-  }), { discard: true }), Effect.sync(() => {
+  }), { concurrency: 1, discard: true }), Effect.sync(() => {
     // A run that ended takes its window with it (an overlay with its terminal closes by itself).
     const left = promptsNow();
     const gone = Arr.filter([...left.keys()], (a) => !Arr.some(live, (t) => t.address === a));

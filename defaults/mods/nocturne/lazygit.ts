@@ -28,7 +28,7 @@ export const isLazygit = (p: { readonly program?: { readonly key: string } | und
 /** The lazygit pane in the shown tab, if any. */
 export function lazygitPane(): PaneInfo | null {
   const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
-  const tab = space?.tabs.find((c) => c.active)?.id;
+  const tab = Option.getOrUndefined(Arr.findFirst(space?.tabs ?? [], (c) => c.active))?.id;
 
   return Option.getOrNull(Arr.findFirst(panes(), (p) => p.tab === tab && isLazygit(p)));
 }

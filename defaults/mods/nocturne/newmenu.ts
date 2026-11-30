@@ -117,7 +117,7 @@ export function shortcut(name: string, section = "global"): string {
     }
 
     const held = new Set(Arr.map(parts, (m) => alias.get(Str.toLowerCase(m)) ?? Str.toLowerCase(m)));
-    const label = key.length === 1 ? Str.toUpperCase(key) : Str.toUpperCase(key.charAt(0)) + Str.toLowerCase(Str.slice(1)(key));
+    const label = key.length === 1 ? Str.toUpperCase(key) : Str.toUpperCase(Str.slice(0, 1)(key)) + Str.toLowerCase(Str.slice(1)(key));
 
     return Arr.join([...Arr.flatMap(HELD, (m) => (held.has(m) ? [names.get(m) ?? m] : [])), label], mac ? "" : "+");
   }), " ");

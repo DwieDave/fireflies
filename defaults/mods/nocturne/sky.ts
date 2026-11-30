@@ -510,7 +510,7 @@ export default class Sky {
 
     if (outTabs != null) cx.timer.after(0, () => setShared(TABS_KEY, outTabs));
 
-    if ((this.missing.size || this.missingTabs.size) && !this.tidyLater) {
+    if ((this.missing.size !== 0 || this.missingTabs.size !== 0) && !this.tidyLater) {
       this.tidyLater = true;
       cx.timer.after(PIN_GONE + 200, (later) => {
         this.tidyLater = false;
@@ -520,7 +520,7 @@ export default class Sky {
   }
 
   redraw(cx: Context, sp: readonly SpaceInfo[]): void {
-    const tab = Option.getOrUndefined(Arr.findFirst(sp, (s) => s.active))?.tabs.find((c) => c.active)?.id;
+    const tab = Option.getOrUndefined(Arr.findFirst(Option.getOrUndefined(Arr.findFirst(sp, (s) => s.active))?.tabs ?? [], (c) => c.active))?.id;
 
     if (!REDRAW_ON_SHOW || tab == null || tab === "" || tab === this.shownTab) return;
 
@@ -538,7 +538,7 @@ export default class Sky {
       const nudged = Arr.filter(panes(), (p) => p.tab === tab && p.terminal != null && p.terminal !== "" && p.app === "claude-code" && p.status !== "blocked");
 
       // A nudge a terminal didn't take leaves its old frame: nothing to say.
-      return Effect.forEach(nudged, (p) => Effect.catchTag(Hc.use((x) => x.run(["keys", p.terminal ?? "", "x", "backspace"])), "ExecError", () => Effect.void), { discard: true });
+      return Effect.forEach(nudged, (p) => Effect.catchTag(Hc.use((x) => x.run(["keys", p.terminal ?? "", "x", "backspace"])), "ExecError", () => Effect.void), { concurrency: 1, discard: true });
     })), { redraw: false });
   }
 
@@ -636,7 +636,7 @@ export default class Sky {
     this.glowSky = { folded: this.folded, h: Math.round(this.size.height / zoom), lift: this.folded ? this.usage.railHeight : this.usage.height + (on ? 20 : 0) };
 
     const g = this.glowAt;
-    const key = JSON.stringify([this.glowSky, this.railTop]);
+    const key = `${String(this.glowSky.folded)}|${this.glowSky.h ?? ""}|${this.glowSky.lift ?? ""}|${this.railTop}`;
 
     if (g?.on === true && (g.calm !== calm() || this.glowKey !== key)) {
       const next = { ...g, calm: calm() };

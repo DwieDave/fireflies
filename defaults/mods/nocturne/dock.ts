@@ -174,7 +174,7 @@ export type ShellAsk = { readonly at: number; readonly before: readonly string[]
 
 /** The panes in space `id` (`all`: spaces(), `list`: panes()). */
 export function dockPanes(id: string, all: readonly Pick<SpaceInfo, "id" | "tabs">[], list: readonly PaneInfo[]): PaneInfo[] {
-  const tabs = new Set(Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === id))?.tabs.map((c) => c.id) ?? []);
+  const tabs = new Set(Arr.map(Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === id))?.tabs ?? [], (c) => c.id));
 
   return Arr.filter(list, (p) => tabs.has(p.tab));
 }

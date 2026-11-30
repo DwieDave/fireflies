@@ -43,10 +43,11 @@ import type { Stop } from "@fireflies/form-keys";
 import { openSpacePicker, pickerOpen, WIDTH as PICKER_WIDTH } from "./newspace.ts";
 import { EDIT_SPACE_KEY, openMenu, newWorktree } from "./menu.ts";
 import { isDock } from "./dock.ts";
-import { SPACE_ROWS, spaceRowsOf } from "./tabmove.ts";
+import { SPACE_ROWS, SPACE_ROWS_KEY, spaceRowsOf } from "./tabmove.ts";
+import type { SpaceRowOf } from "./tabmove.ts";
 import type { Nav, NavActs } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Effect } from "effect";
+import { Array as Arr, Option, String as Str, Effect, Schema } from "effect";
 import { readNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
 import { Exec, redraw } from "@fireflies/kit";
@@ -79,10 +80,10 @@ interface Repo {
  *  /.git): the folder's, a bare repo's without .git, or, for one hidden
  *  beside its worktrees (<project>/.bare), its project's. */
 export function repoName(main: string): string {
-  const parts = main.replace(/\/+$/, "").split("/");
+  const parts = Str.split(Str.replace(/\/+$/, "")(main), "/");
   const last = parts.at(-1) ?? "";
 
-  return last === ".bare" ? parts.at(-2) ?? last : last.replace(/\.git$/, "");
+  return last === ".bare" ? parts.at(-2) ?? last : Str.replace(/\.git$/, "")(last);
 }
 
 export type SpaceRow = { readonly s: SpaceInfo; readonly depth: number } | { readonly header: string; readonly key: string };
@@ -103,6 +104,12 @@ interface Pressed {
   readonly when: number;
 }
 
+/** A repo key's folder: what follows its machine ("<machine>|<folder>"). */
+const afterBar = (key: string): string => Str.slice(Option.getOrElse(Str.indexOf("|")(key), () => -1) + 1)(key);
+
+/** The same rows (published again only when they changed). */
+const sameRows = Schema.toEquivalence(SPACE_ROWS_KEY.schema);
+
 /** A folder's repo (its main checkout and its top), null when it isn't in one; none when git couldn't
  *  run (asked again on the next scan). */
 const repoOf = (folder: string, on: string | null): Effect.Effect<Option.Option<Repo | null>, never, Exec> =>
@@ -112,7 +119,7 @@ const repoOf = (folder: string, on: string | null): Effect.Effect<Option.Option<
 
       return Option.some(r.code === 0 && common != null && common !== "" && top != null && top !== "" ? { main: Str.replace(/\/\.git$/, "")(common), top } : null);
     }),
-    Effect.catchTag("ExecError", () => Effect.succeed(Option.none())),
+    Effect.catchTag("ExecError", () => Effect.succeedNone),
   );
 
 export default class Spaces {
@@ -214,7 +221,7 @@ export default class Spaces {
 
         this.asking.add(key);
 
-        return repoOf(Str.slice(key.indexOf("|") + 1)(key), s.machine ?? null).pipe(
+        return repoOf(afterBar(key), s.machine ?? null).pipe(
           Effect.tap(Option.match({
             onNone: () => Effect.void,
             onSome: (repo) => Effect.andThen(Effect.sync(() => this.repos.set(key, repo)), redraw),
@@ -286,7 +293,7 @@ export default class Spaces {
         continue;
       }
 
-      out.push({ header: repoName(Str.slice(g.indexOf("|") + 1)(g)), key: g });
+      out.push({ header: repoName(afterBar(g)), key: g });
 
       for (const k of list) out.push({ s: k, depth: 1 });
     }
@@ -297,17 +304,16 @@ export default class Spaces {
   }
 
   /** What `rows` gave last, as published (tabmove.ts SPACE_ROWS). */
-  published = "";
+  published: readonly SpaceRowOf[] | null = null;
 
   /** Publishes the rows' order and indents for the menus that list spaces
    *  (tabmove.ts: a tab moved to another space), when they changed. */
   publishRows(rows: readonly SpaceRow[]): void {
     const list = spaceRowsOf(rows);
-    const sig = JSON.stringify(list);
 
-    if (sig === this.published) return;
+    if (this.published !== null && sameRows(list, this.published)) return;
 
-    this.published = sig;
+    this.published = list;
     setShared(SPACE_ROWS, list);
   }
 
@@ -370,7 +376,7 @@ export default class Spaces {
 
     if (m?.kind !== "rename") return;
 
-    run("space.rename", { id: m.s.id, name: this.input?.value().trim() ?? "" });
+    run("space.rename", { id: m.s.id, name: Str.trim(this.input?.value() ?? "") });
     this.start(null, cx);
   }
 

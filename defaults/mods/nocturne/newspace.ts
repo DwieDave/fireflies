@@ -262,12 +262,11 @@ export default class NewSpace {
     const all = panes();
 
     this.found.here = here != null && here !== "" && here !== this.home ? here : null;
-    this.found.spaces = Arr.filter(spaces(), (s) => (s.machine ?? null) === this.on && s.id !== this.space?.id)
-      .flatMap((s) => {
-        const path = spaceFolder(s, all);
+    this.found.spaces = Arr.flatMap(Arr.filter(spaces(), (s) => (s.machine ?? null) === this.on && s.id !== this.space?.id), (s: SpaceInfo) => {
+      const path = spaceFolder(s, all);
 
-        return path != null && path !== "" ? [{ path, branch: s.branch ?? null }] : [];
-      });
+      return path != null && path !== "" ? [{ path, branch: s.branch ?? null }] : [];
+    });
   }
 
   /** Asks git and the disk, once: here's checkout, the repos' worktrees, the checkouts beside them. */
@@ -637,7 +636,7 @@ export default class NewSpace {
 
   /** What enter does now, in words (the footer). */
   say(all: readonly PickRow[]): string {
-    return sayNow({ error: this.error, naming: this.naming, name: this.nameInput?.value().trim() ?? "", cursor: this.cursor, query: this.query, space: this.space, home: this.home }, all);
+    return sayNow({ error: this.error, naming: this.naming, name: Str.trim(this.nameInput?.value() ?? ""), cursor: this.cursor, query: this.query, space: this.space, home: this.home }, all);
   }
 
   /** The list's children: the rows with their section heads, the rule before

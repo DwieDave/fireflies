@@ -34,7 +34,7 @@ export const gridify = ({ tab = null, columns = null }: { readonly tab?: string 
 
 const moveAll = Effect.fnUntraced(function* (tab: string | null, columns: number | null) {
   const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => (tab != null && tab !== "" ? Arr.some(s.tabs, (c) => c.id === tab) : s.active)));
-  const home = tab ?? space?.tabs.find((c) => c.active)?.id;
+  const home = tab ?? Option.getOrUndefined(Arr.findFirst(space?.tabs ?? [], (c) => c.active))?.id;
 
   if (space == null || home == null || home === "") return;
   const placed = Arr.filter(panes(), (p) => p.tab === home && !p.parked);

@@ -45,13 +45,14 @@ import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
+import { firstValue } from "./kit.ts";
 
 /** A menu row's command arguments (the commands these rows run). */
 type MenuArgs = { terminal?: string; pane?: string | null; id?: string; space?: string | null; direction?: "right" | "down"; to?: "menu" | "program"; tab?: string };
 
 /** The keys bound to a command (pane.split:right style too), as keys.json spells them. */
 function shortcut(name: string, args: MenuArgs): string {
-  const value = Object.values(args)[0];
+  const value = firstValue(args);
 
   return Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.section === "global" && (b.action === name || b.action === `${name}:${String(value)}`)))?.keys ?? "";
 }
@@ -101,14 +102,13 @@ export function moveTargets(pane: string | null | undefined, ps: readonly PaneIn
   if (p == null) return null;
 
   const space = Option.getOrUndefined(Arr.findFirst(all, (s) => Arr.some(s.tabs, (c) => c.id === p.tab)));
-  const here = (space?.tabs ?? []).filter((c) => c.id !== p.tab && !c.settled);
+  const here = Arr.filter(space?.tabs ?? [], (c) => c.id !== p.tab && !c.settled);
 
-  const others = Arr.filter(all, (s) => s.id !== space?.id && (s.machine ?? null) === (space?.machine ?? null))
-    .flatMap((s) => {
-      const tabs = Arr.filter(s.tabs, (c) => !c.settled);
+  const others = Arr.flatMap(Arr.filter(all, (s) => s.id !== space?.id && (s.machine ?? null) === (space?.machine ?? null)), (s: SpaceInfo) => {
+    const tabs = Arr.filter(s.tabs, (c) => !c.settled);
 
-      return tabs.length !== 0 ? [{ space: s, tabs }] : [];
-    });
+    return tabs.length !== 0 ? [{ space: s, tabs }] : [];
+  });
 
   const fresh = Arr.filter(ps, (x) => x.tab === p.tab).length > 1;
 
@@ -151,9 +151,9 @@ export function moveItems(t: Theme, pane: string | null | undefined): PopupItem[
 
   // The levels are worked out when shown, so they follow tabs coming and going.
   const tabsOf = (sid: string) => (): PopupItem[] => {
-    const x = moveTargets(pane)?.spaces.find((y) => y.space.id === sid);
+    const x = Option.getOrUndefined(Arr.findFirst(moveTargets(pane)?.spaces ?? [], (y) => y.space.id === sid));
 
-    return (x?.tabs ?? []).map((c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id)));
+    return Arr.map(x?.tabs ?? [], (c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id)));
   };
 
   const level = (): PopupItem[] => {
@@ -164,7 +164,7 @@ export function moveItems(t: Theme, pane: string | null | undefined): PopupItem[
     return [
       ...Arr.map(now.here, (c) => tabRow(c, mark("panel-right"), tabName(c), go(c.id))),
       ...(now.fresh ? [{ id: "move-new", mark: mark("plus"), name: "a new tab", hint: "", go: go(null) }] : []),
-      ...(now.spaces.length !== 0 && (now.here.length || now.fresh) ? [{ rule: true } as const] : []),
+      ...(now.spaces.length !== 0 && (now.here.length !== 0 || now.fresh) ? [{ rule: true } as const] : []),
       ...Arr.map(now.spaces, ({ space: s, tabs }): PopupItem => {
         const only = tabs.length === 1 ? tabs[0] : undefined;
 

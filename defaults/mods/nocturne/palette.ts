@@ -79,7 +79,7 @@ function fuzzyFrom(q: string, t: string, length: number, from: number): Match | 
   const hits: number[] = [];
 
   for (const ch of q) {
-    const i = t.indexOf(ch, at);
+    const i = Option.getOrElse(Option.map(Str.indexOf(ch)(Str.slice(at)(t)), (k) => k + at), () => -1);
 
     if (i < 0) return null;
 
@@ -93,6 +93,9 @@ function fuzzyFrom(q: string, t: string, length: number, from: number): Match | 
 
   return { score: score - length * 0.02, hits };
 }
+
+/** The recents as kept in the palette's storage. */
+const encodeRecent = Schema.encodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 function loadRecent(): string[] {
   try {
@@ -177,7 +180,7 @@ export default class Palette {
     this.recent = [e.id, ...Arr.filter(this.recent, (r) => r !== e.id)].slice(0, 20);
 
     try {
-      localStorage.setItem("recent", JSON.stringify(this.recent));
+      Option.map(encodeRecent(this.recent), (json) => localStorage.setItem("recent", json));
     } catch {
       /* recents are a nicety */
     }

@@ -137,7 +137,7 @@ export function markPath(p: Marked | null | undefined): string {
 }
 
 /** A mod pane's kind in a word ("web", "editor", "files", "databases"), null for a terminal. */
-export const modKind = (p: Marked | null | undefined): string | null => (p?.mod != null && p?.mod !== "" ? (modLook(p.mod)?.[0] ?? p.mod).toLowerCase() : null);
+export const modKind = (p: Marked | null | undefined): string | null => (p?.mod != null && p?.mod !== "" ? Str.toLowerCase(modLook(p.mod)?.[0] ?? p.mod) : null);
 
 /** What a pane is called: the name a person gave its terminal, else the pane
  *  (`pane.rename`), its mod's name, its agent's or shell's, its title, its program's. */

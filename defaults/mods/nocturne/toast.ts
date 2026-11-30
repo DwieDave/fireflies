@@ -21,7 +21,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, setShared } from "herdr";
 import { ART, dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
 import { sharedKey, listOf } from "@fireflies/kit";
 import { StoredCommandSchema, commandOf, storedCommand, argsOf } from "./schemas.ts";
 import type { Command } from "./schemas.ts";
@@ -161,7 +161,7 @@ export default class Toast {
     const line = ask?.line ?? p.body;
     // Sized to its text (fitHeight): every line shows; else one line each, cut off.
     const fit = p.fitHeight === true;
-    const text = (value: string) => (fit ? div().child(value) : div().truncate().child(value.split("\n", 1)[0] ?? ""));
+    const text = (value: string) => (fit ? div().child(value) : div().truncate().child(Str.split(value, "\n")[0]));
 
     return h_flex().id("nocturne-toast").relative().bg(t.background).border(1).border_color(edge(t))
       .when(fit, (el) => el.w_full().min_h(70).flex_none().pl(6))

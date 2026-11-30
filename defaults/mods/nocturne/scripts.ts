@@ -91,7 +91,7 @@ export const trackRuns: Effect.Effect<void, never, Hc> = Effect.suspend(() => {
 
   if (gone.length === 0) return Effect.void;
 
-  return Effect.asVoid(checking.withPermitsIfAvailable(1)(Effect.flatMap(Effect.forEach(gone, (a) => Effect.map(lastRecord(a), (rec) => [a, rec] as const)), (records) => Effect.sync(() => {
+  return Effect.asVoid(checking.withPermitsIfAvailable(1)(Effect.flatMap(Effect.forEach(gone, (a) => Effect.map(lastRecord(a), (rec) => [a, rec] as const), { concurrency: 1 }), (records) => Effect.sync(() => {
     const ended = new Map(readNow(ENDED_KEY, new Map()));
     const now = new Map(readNow(TRACK, new Map()));
 
@@ -139,7 +139,7 @@ export interface ScriptRun {
 export function scriptRuns(): ScriptRun[] {
   return Arr.map(scriptTerminals(), (t) => ({
       address: t.address, name: t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"], admin: t.labels?.["nocturne.script.admin"] || null,
-      plan: t.labels?.["nocturne.script.plan"] || null, on: Str.includes("/")(t.address) ? Str.slice(0, t.address.lastIndexOf("/"))(t.address) : null, live: t.state !== "finished",
+      plan: t.labels?.["nocturne.script.plan"] || null, on: Str.includes("/")(t.address) ? Str.slice(0, Option.getOrElse(Str.lastIndexOf("/")(t.address), () => 0))(t.address) : null, live: t.state !== "finished",
       code: t.exit_code ?? null, reason: t.reason ?? null, started: t.created_ms ?? 0, ended: t.finished_ms ?? 0,
     }))
     .sort((a, b) => Number(b.live) - Number(a.live) || a.started - b.started);

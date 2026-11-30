@@ -25,7 +25,7 @@ export function modFolder(pane: Pick<PaneInfo, "mod" | "props"> | null | undefin
 
   if (pr.folder != null && pr.folder !== "") return pr.folder;
 
-  if (pr.path?.startsWith("/") === true) return Str.replace(/\/[^/]*$/, "")(pr.path) || "/";
+  if (pr.path !== undefined && Str.startsWith("/")(pr.path)) return Str.replace(/\/[^/]*$/, "")(pr.path) || "/";
 
   return null;
 }

@@ -66,10 +66,18 @@ export function rawOf(value: Json): RawJson {
 export function canonical(value: Json): string {
   if (isJsonList(value)) return `[${Arr.join(Arr.map(value, (v) => canonical(v)), ",")}]`;
 
-  if (isJsonMap(value)) return `{${Arr.join(Arr.map(Arr.sort(Arr.fromIterable(value.keys()), Order.String), (k) => `${JSON.stringify(k)}:${canonical(value.get(k) ?? null)}`), ",")}}`;
+  if (isJsonMap(value)) return `{${Arr.join(Arr.map(Arr.sort(Arr.fromIterable(value.keys()), Order.String), (k) => `${jsonText(k)}:${canonical(value.get(k) ?? null)}`), ",")}}`;
 
-  return JSON.stringify(value);
+  return jsonText(value);
 }
+
+/** A JSON value as JSON text (keys in the order they are). */
+const jsonText = (value: Json): string => rawText(rawOf(value));
+
+/** A JSON value as it arrives, as JSON text: a label shows it, a list keys by it. */
+export const rawText = (value: RawJson): string => Option.getOrElse(encodeJsonText(value), () => "null");
+
+const encodeJsonText = Schema.encodeOption(Schema.fromJsonString(Schema.Json));
 
 /** A command as stored or handed on (a notification's action, a dialog's command): its name and arguments. */
 export const StoredCommandSchema = Schema.Struct({ name: Schema.String, args: Schema.optionalKey(Schema.JsonObject) });

@@ -14,7 +14,7 @@ import type { JarItem, PaneRecord, SortedAgents, TabRecord } from "./pins.ts";
 // The toolbar's ground and the dither fill: toolground.ts (the same file in
 // ../nocturne and ../notifications).
 import { dither } from "@fireflies/toolground";
-import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect, Record as Rec } from "effect";
 
 export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
 
@@ -26,6 +26,14 @@ import type { ExecError, ExitError, Hc } from "@fireflies/kit";
 import { act, nowMs } from "./fx.ts";
 
 export const ART = "mods/nocturne/art";
+
+/** A command's first argument's value (`pane.split:right` style: the one a key spells after the colon). */
+export const firstValue = <V>(args: { readonly [name: string]: V }): V | undefined => Rec.values(args)[0];
+
+/** The first of `names` that says something (not null, undefined or ""). */
+export const firstOf = (...names: readonly (string | null | undefined)[]): string | undefined =>
+  Option.getOrUndefined(Arr.findFirst(names, (n): n is string => n != null && n !== ""));
+
 export const FONT = "Departure Mono";
 
 /** A tool button whose lit look isn't its drop-down: `lit` draws it lit, `open`
@@ -106,9 +114,9 @@ export function pin(terminal: string | null | undefined, on = !pinned(terminal))
 /** The sidebar's agent order (pins.ts sortAgents): { pinned, rest, all }. */
 export function sortedAgents(): SortedAgents<AgentInfo> {
   // The labels by address, looked up once: the sort asks for them in every comparison.
-  const labels = new Map(terminalsNow().map((x): readonly [string, Labels] => [x.address, x.labels ?? {}]));
+  const labels = new Map(Arr.map(terminalsNow(), (x): readonly [string, Labels] => [x.address, x.labels ?? {}]));
 
-  return sortAgents([...agents()], agentRank, (terminal) => (terminal ? labels.get(terminal) : undefined) ?? {});
+  return sortAgents([...agents()], agentRank, (terminal) => (terminal != null && terminal !== "" ? labels.get(terminal) : undefined) ?? {});
 }
 
 /** The mod panes' pins (pins.ts PANES_KEY), as stored. */
@@ -138,7 +146,7 @@ export function pinTab(tab: string | null | undefined, on = !tabPinnedNow(tab)):
 }
 
 /** The shown tab (the focused space's), or null. */
-export const shownTab = (): string | null => focused()?.tab ?? Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs.find((c) => c.active)?.id ?? null;
+export const shownTab = (): string | null => focused()?.tab ?? Option.getOrUndefined(Arr.findFirst(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs ?? [], (c) => c.active))?.id ?? null;
 
 /** nocturne.pin-tab: pins the shown tab to the jar's shelf, or unpins it. */
 export function pinShownTab(): void {
@@ -213,7 +221,7 @@ export function movePin(key: string | null | undefined, dir: number): void {
 
   if (times.length === 0) return;
 
-  act(Effect.forEach(Arr.filter(times, ([k]) => !isPaneKey(k) && !isTabKey(k)), ([k, at]) => label(k, AT_LABEL, String(at)), { discard: true }));
+  act(Effect.forEach(Arr.filter(times, ([k]) => !isPaneKey(k) && !isTabKey(k)), ([k, at]) => label(k, AT_LABEL, String(at)), { concurrency: 1, discard: true }));
 
   if (Arr.some(times, ([k]) => isPaneKey(k))) storeRecords(retime(paneRecordsNow(), times));
 
@@ -256,6 +264,9 @@ export const WEB_SHOW = "browser.show";
 /** The browser's record of a tab to show (WEB_SHOW): the browser reads it. */
 const WEB_SHOW_KEY = sharedKey(WEB_SHOW, Schema.Struct({ slot: Schema.NullOr(Schema.String), tab: Schema.String, at: Schema.Finite }));
 
+/** browser.show's argument as JSON: the web pane's slot and the tab to show. */
+const encodeShow = Schema.encodeOption(Schema.fromJsonString(Schema.Struct({ slot: Schema.NullOr(Schema.String), tab: Schema.String })));
+
 /** A web pane's props, as far as a tab pin reads them: its slot. */
 const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String) });
 
@@ -279,12 +290,12 @@ export function goToPin(it: JarItem): void {
 
     writeNow(WEB_SHOW_KEY, { ...want, at: nowMs() });
     run("pane.focus", { pane: it.pane.pane });
-    run(`browser.show:${JSON.stringify(want)}`);
+    Option.map(encodeShow(want), (arg) => run(`browser.show:${arg}`));
 
     return;
   }
 
-  if (it.kind === "pane" || (it.kind === "terminal" && it.pane)) {
+  if (it.kind === "pane" || (it.kind === "terminal" && it.pane != null)) {
     run("pane.focus", { pane: it.pane?.pane });
 
     return;
@@ -305,7 +316,7 @@ export function unpin(it: JarItem): void {
  *  and a pane can't move to another machine's core) that isn't there already.
  *  Any kind: a terminal (an agent's too), an editor, a files pane, a web page. */
 export function dockable(p: PaneInfo | null | undefined): p is PaneInfo {
-  return Boolean(p) && p?.pane.includes("/") !== true && !isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === p?.tab))));
+  return p != null && !Str.includes("/")(p.pane) && !isDock(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === p?.tab))));
 }
 
 /** Moves a pane into the dock (dock.ts: a tab of its own in the space tied to
@@ -422,7 +433,7 @@ export function eyebrow(t: Theme, text: string): Element {
 export function hash(s: string): number {
   let h = 2166136261;
 
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ Option.getOrElse(Str.charCodeAt(i)(s), () => 0), 16777619);
 
   return h >>> 0;
 }
@@ -469,7 +480,7 @@ export function keyedAt(): Rect | null {
 export function keyedSpec(spec: OverlaySpec): OverlaySpec {
   const box = keyedAt();
 
-  if (box == null || (spec.kind !== "dialog" && (spec.kind !== "popup" || spec.at))) return spec;
+  if (box == null || (spec.kind !== "dialog" && (spec.kind !== "popup" || spec.at != null))) return spec;
 
   return { ...spec, ...overlayOf({ rect: box }) };
 }

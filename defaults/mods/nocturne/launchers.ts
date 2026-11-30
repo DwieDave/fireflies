@@ -75,14 +75,13 @@ const launcherOf = (dir: string, mod: string): Effect.Effect<Option.Option<Launc
       onNone: () => Effect.succeed(Option.none<Launcher>()),
       onSome: (text) => Effect.map(decodeModJson(text), (m) => Option.filter(Option.map(Option.fromUndefinedOr(m.launcher), (l) => ({ ...l, mod })), (l) => l.window === true || l.pane === true)),
     })),
-    Effect.catchTag("DecodeError", (e) => {
+    Effect.catchTags({ DecodeError: (e) => {
       if (toldOdd.has(mod)) return Effect.succeed(Option.none<Launcher>());
 
       toldOdd.add(mod);
 
       return Effect.as(Notify.use((n) => n.post({ title: `${mod}: its launcher is left out`, body: `mods/${mod}/mod.json: ${e.message}`, level: "warning" })), Option.none<Launcher>());
-    }),
-    Effect.catchTag("FileError", () => Effect.succeed(Option.none<Launcher>())),
+    }, FileError: () => Effect.succeed(Option.none<Launcher>()) }),
   );
 };
 
@@ -90,8 +89,9 @@ const launcherOf = (dir: string, mod: string): Effect.Effect<Option.Option<Launc
  *  can't be listed leaves the list as it was. */
 export const readLaunchers: Effect.Effect<void, FileError, Files | Notify> = Effect.gen(function* () {
   const dir = `${herdr.appHome()}/mods`;
-  const names = Option.getOrElse(yield* Files.use((f) => f.list(dir)), () => []);
-  const found = Arr.getSomes(yield* Effect.forEach(Arr.filter(names, plainName), (mod) => launcherOf(dir, mod)));
+  const listed = yield* Files.use((f) => f.list(dir));
+  const read = yield* Effect.forEach(Arr.filter(Option.getOrElse(listed, () => []), plainName), (mod) => launcherOf(dir, mod), { concurrency: 1 });
+  const found = Arr.getSomes(read);
 
   if (!sameLaunchers(found, launchers())) writeNow(LAUNCHERS, found);
 });

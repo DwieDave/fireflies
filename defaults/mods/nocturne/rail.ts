@@ -19,11 +19,11 @@ import { flyMark } from "./winged.ts";
 import { pinTile } from "./shelf.ts";
 import type Sky from "./sky.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, String as Str, Option } from "effect";
 
 /** The rail's name for a space: its first letter, and the next one small ("Mo"). */
 export function initials(name: string): string {
-  const chars = name.match(/[\p{L}\p{N}]/gu) ?? [];
+  const chars = Option.getOrElse(Str.match(/[\p{L}\p{N}]/gu)(name), () => []);
   const first = chars[0];
 
   return first != null && first !== "" ? Str.toUpperCase(first) + Str.toLowerCase((chars[1] ?? "")) : "·";

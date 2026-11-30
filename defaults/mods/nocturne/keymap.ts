@@ -12,6 +12,7 @@ import { SIDEBAR_HELP, STRIP_HELP, HEADER_HELP, PARKED_HELP, MENU_HELP } from ".
 import type { HelpLine } from "./nav.ts";
 import { Array as Arr, Option, String as Str, Schema, Predicate } from "effect";
 import { decodeJsonOption } from "@fireflies/kit";
+import { rawText } from "./schemas.ts";
 
 /** A binding as keys() lists it. */
 export type Binding = ReturnType<typeof keys>[number];
@@ -256,7 +257,7 @@ function groupOf(section: string, action: string): string {
 
 /** The first plain sentence of a command's `about` (commands()): a user's own binding's label. */
 function fromAbout(about: string | undefined): string | null {
-  const s = Str.split((about ?? ""), /(?<=[.:;])\s|\s\(/)[0]?.replace(/[.:;]$/, "").trim() ?? "";
+  const s = Str.trim(Str.replace(/[.:;]$/, "")(Str.split(about ?? "", /(?<=[.:;])\s|\s\(/)[0] ?? ""));
 
   return s || null;
 }
@@ -271,14 +272,14 @@ export function keyLabel(action: string | null | undefined, commands: readonly C
   if (Str.startsWith("{")(action)) {
     const o = Option.getOrUndefined(decodeJsonOption(CommandCallSchema)(action));
 
-    return o != null ? keyLabel(o.command, commands) + (o.args ? ` ${JSON.stringify(o.args)}` : "") : action;
+    return o != null ? keyLabel(o.command, commands) + (o.args !== undefined && o.args !== null ? ` ${rawText(o.args)}` : "") : action;
   }
 
   const own = WORDS.get(action);
 
   if (own != null && own !== "" && Predicate.isString(own)) return own;
 
-  if (Str.startsWith("send:")(action)) return "Types " + JSON.stringify(Str.slice(5)(action));
+  if (Str.startsWith("send:")(action)) return "Types " + rawText(Str.slice(5)(action));
 
   const name = Str.split(action, ":")[0] ?? "";
   const arg = Arr.join(Str.split(action, ":").slice(1), ":");

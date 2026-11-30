@@ -27,9 +27,10 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { StoredCommandSchema, commandOf, argsOf } from "./schemas.ts";
 import type { Command } from "./schemas.ts";
+import { replaceWith } from "@fireflies/kit";
 
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
-const cap = (s: string | undefined) => (s ?? "").replace(/^./, (c) => Str.toUpperCase(c));
+const cap = (s: string | undefined) => replaceWith(/^./, (m) => Str.toUpperCase(m[0]))(s ?? "");
 
 /** The props Fireflies opens the dialogs with (the shipped dialogs' own): the command
  *  a dialog runs (the prompt adds { name } to its arguments). */
@@ -167,7 +168,7 @@ export class Prompt {
 
   save(): void {
     const command = commandNow();
-    const name = this.input?.value().trim() ?? "";
+    const name = Str.trim(this.input?.value() ?? "");
 
     this.close();
 

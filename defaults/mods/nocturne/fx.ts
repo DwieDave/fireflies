@@ -11,20 +11,22 @@
 // - A render or a key reads the clock and the random numbers through the
 //   runtime (`nowMs`, `randomId`), never Date or Math.random.
 
-import { Clock, Effect, Exit, Layer, Random, Schema } from "effect";
+import { Clock, Effect, Exit, Layer, Random, Schema, String as Str } from "effect";
 import * as herdr from "herdr";
 import type { AsyncContext } from "gpui-kit";
 import { causeMessage, describe, modRuntime } from "@fireflies/kit";
 import type { ViewFx } from "@fireflies/kit";
 import { Live, toast } from "@fireflies/kit/live";
 import { UsageEndpoint } from "@fireflies/usage-limits";
+import type { HttpClient } from "effect/http";
 
 const layer = Layer.provideMerge(UsageEndpoint.layer, Live);
 
 export const runtime = modRuntime(layer);
 
-/** What Nocturne's effects may use: the app's services and the usage endpoints. */
-export type Services = Layer.Success<typeof layer>;
+/** What Nocturne's effects may use: the app's services and the usage endpoints (Effect's HttpClient,
+ *  marked unstable, stays inside the usage endpoints). */
+export type Services = Exclude<Layer.Success<typeof layer>, HttpClient.HttpClient>;
 
 /** A copy's handle on the runtime (main.ts attaches one per copy). */
 export type Fx = ViewFx<Services>;
@@ -75,5 +77,5 @@ export const randomId = (): string => runtime.now(Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis;
   const n = yield* Random.nextIntBetween(0, 36 ** 4);
 
-  return now.toString(36) + n.toString(36).padStart(4, "0");
+  return now.toString(36) + Str.padStart(4, "0")(n.toString(36));
 }));

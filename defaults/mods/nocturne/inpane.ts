@@ -90,7 +90,7 @@ export function openAs(mod: PaneMod, ask: Ask, connect: Omit<ConnectArgs, "as"> 
 
 /** A command `<name>:<value>` for one of these mods (the sky's loop): opened, true; else false. */
 export function openAsCommand(command: string): boolean {
-  const at = command.indexOf(":");
+  const at = Option.getOrElse(Str.indexOf(":")(command), () => -1);
 
   if (at < 0) return false;
 

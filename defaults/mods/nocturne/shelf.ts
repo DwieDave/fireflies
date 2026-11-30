@@ -22,6 +22,7 @@ import { Array as Arr, String as Str, Schema, Predicate } from "effect";
 import { sharedKey, mapOf } from "@fireflies/kit";
 import { jsonMapOf, titlesKey } from "./schemas.ts";
 import { readNow } from "./draw.ts";
+import { firstOf } from "./kit.ts";
 
 /** A web pane's props, as far as its name goes: its slot and the address it opened on. */
 export const WebPropsSchema = Schema.Struct({ slot: Schema.optionalKey(Schema.String), url: Schema.optionalKey(Schema.String) });
@@ -42,7 +43,7 @@ export function webName(p: { readonly props?: unknown } | null | undefined, tab:
   const tabs = slot === undefined || tab == null || tab === "" ? undefined : readNow(TAB_TITLES, new Map()).get(slot);
   const title = slot === undefined ? null : tab != null && tab !== "" ? (tabs != null ? jsonMapOf(tabs).get(tab) : undefined) : readNow(TITLES, new Map()).get(slot);
 
-  if (title) return String(title);
+  if (title != null && title !== "" && title !== 0) return String(title);
 
   try {
     return new URL(String(pr.url)).host || "Web";
@@ -87,9 +88,9 @@ export function shownFile(p: PaneInfo | null | undefined): string | null {
   const pr = isFileProps(p.props) ? p.props : {};
   const title = pr.slot != null && pr.slot !== "" ? readNow(titlesKey(p.mod ?? ""), new Map()).get(pr.slot) : undefined;
 
-  if (title?.startsWith("Scratchpad · ") === true) return "scratchpad.md";
+  if (title !== undefined && Str.startsWith("Scratchpad · ")(title)) return "scratchpad.md";
 
-  return title?.replace(/ ●$/, "") || pr.path || (p.mod === "markdown" ? "note.md" : null);
+  return firstOf(title === undefined ? undefined : Str.replace(/ ●$/, "")(title), pr.path) ?? (p.mod === "markdown" ? "note.md" : null);
 }
 
 /** What a tile wears, `size` px, `bright` (lit, focused, under the pointer or
@@ -208,8 +209,8 @@ export function pinWhere(sky: Sky, it: JarItem): string {
   const kind = it.kind === "pane" ? modKind(p) : (program?.name != null && program?.name !== "" && !program.shell ? program.name : "shell");
   const space = p != null ? sky.tabSpace.get(p.tab) : null;
 
-  return [kind != null && kind !== "" && Str.toLowerCase(kind) !== Str.toLowerCase(pinName(it)) ? kind : null,
-    space != null && space.id !== sky.shownSpace ? space.name : null, p?.parked === true ? "parked" : null].flatMap((x) => (x != null && x !== "" ? [x] : [])).join(" · ");
+  return Arr.join(Arr.flatMap([kind != null && kind !== "" && Str.toLowerCase(kind) !== Str.toLowerCase(pinName(it)) ? kind : null,
+    space != null && space.id !== sky.shownSpace ? space.name : null, p?.parked === true ? "parked" : null], (x) => (x != null && x !== "" ? [x] : [])), " · ");
 }
 
 /**

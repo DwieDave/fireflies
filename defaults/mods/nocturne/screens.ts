@@ -29,7 +29,7 @@ import { ART, dither, pip, tracked } from "./kit.ts";
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import type { HelpLine } from "./nav.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect, Match } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import type { Fx } from "./fx.ts";
@@ -272,7 +272,7 @@ export class Welcome {
 
   /** The page shown now. */
   body(t: Theme): Element {
-    return this.page === 1 ? this.pageOne(t) : this.page === 2 ? this.pageTwo(t) : this.pageThree(t);
+    return Match.value(this.page).pipe(Match.when(1, () => this.pageOne(t)), Match.when(2, () => this.pageTwo(t)), Match.orElse(() => this.pageThree(t)));
   }
 
   render(): Element {

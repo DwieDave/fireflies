@@ -19,7 +19,7 @@ import { NAME_PANE, EDIT_SPACE_KEY, openToSpace } from "./menu.ts";
 import { TOASTS, toastKey } from "./toast.ts";
 import { updateShown, dismissUpdate } from "./screens.ts";
 import type { Entry, EntryArgs } from "./palette-entries.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Match } from "effect";
 import { writeNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
 
@@ -35,7 +35,7 @@ function panelEntries(): Entry[] {
   const out: Entry[] = [];
 
   for (const p of panels()) {
-    const where = p.fixed === "float" ? "floating over the tab" : p.fixed === "edge" ? "down the right edge" : "beside the focused pane";
+    const where = Match.value(p.fixed).pipe(Match.when("float", () => "floating over the tab"), Match.when("edge", () => "down the right edge"), Match.orElse(() => "beside the focused pane"));
 
     // The script runner's window entry is toolEntries' "Run a script…"; the processes' "Processes and ports…".
     if (p.id !== "scripts" && p.id !== "procs") {

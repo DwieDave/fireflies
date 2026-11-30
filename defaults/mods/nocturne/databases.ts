@@ -39,6 +39,9 @@ export const ConnectArgsSchema = Schema.Struct({ kind: Schema.Literals(["postgre
 
 export type ConnectArgs = typeof ConnectArgsSchema.Type;
 
+/** A connection as JSON, for databases.connect. */
+const encodeConnect = Schema.encodeOption(Schema.fromJsonString(ConnectArgsSchema));
+
 /** The open window's overlay id, or null. */
 export function databasesOpen(): string | null {
   const w = readNow(WINDOW, null);
@@ -85,7 +88,7 @@ export function openDatabases(): void {
 export function connectDatabases(args: ConnectArgs): void {
   const { as: _as, ...connect } = args;
 
-  if ((databasesOpen() ?? "") !== "") run(`databases.connect:${JSON.stringify(connect)}`);
+  if ((databasesOpen() ?? "") !== "") Option.map(encodeConnect(connect), (json) => run(`databases.connect:${json}`));
   else openWindow({ ...place(), connect });
 }
 

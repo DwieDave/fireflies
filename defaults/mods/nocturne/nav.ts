@@ -20,6 +20,9 @@ export const CURSOR_KEY = sharedKey(CURSOR, Schema.NullOr(Schema.Struct({ region
 
 export type ChromeCursor = NonNullable<typeof CURSOR_KEY.schema.Type>;
 
+/** The same cursor (the strip writes CURSOR only when it moved). */
+export const sameCursor = Schema.toEquivalence(CURSOR_KEY.schema);
+
 /** A block of the layout tree (layout()), as far as Nocturne reads it. */
 export interface LayoutNode {
   readonly id?: string;

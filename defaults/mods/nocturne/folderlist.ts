@@ -11,7 +11,7 @@
 //   recent   folders spaces were made in or attached to here before
 // Home is never a row: "no folder" (a space starting in ~) is its own row.
 
-import { Array as Arr, String as Str, Predicate } from "effect";
+import { Array as Arr, String as Str, Predicate, Option } from "effect";
 
 /** Where a row comes from: a source, the typed path's folder (self), a folder in it
  *  (path), the typed path itself (typed), or the space's folder now (now). */
@@ -63,7 +63,7 @@ export function folderName(p: string | null | undefined, home: string): string {
 /** The parent folder of `p` ("/" at the top). */
 export function parentOf(p: string): string {
   const s = Str.replace(/\/+$/, "")(p);
-  const i = s.lastIndexOf("/");
+  const i = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
 
   return i <= 0 ? "/" : Str.slice(0, i)(s);
 }
@@ -85,7 +85,7 @@ export function splitPath(q: string, home: string): SplitPath {
   const s = Str.trim(q);
 
   if (s === "~") return { dir: home, prefix: "", shown: "~/" };
-  const cut = s.lastIndexOf("/");
+  const cut = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
   const shown = Str.slice(0, cut + 1)(s);
 
   return { dir: untilde(shown || "/", home), prefix: Str.slice(cut + 1)(s), shown };
@@ -108,7 +108,7 @@ export function fuzzy(q: string, text: string): { readonly score: number; readon
   let last = -2;
 
   for (const ch of needle) {
-    const i = hay.indexOf(ch, from);
+    const i = Option.getOrElse(Option.map(Str.indexOf(ch)(Str.slice(from)(hay)), (k) => k + from), () => -1);
 
     if (i < 0) return null;
     hits.push(i);
@@ -182,7 +182,7 @@ export function rank(rows: readonly FolderRow[], q: string, home: string): Ranke
       const name = fuzzy(s, r.name);
       const path = name != null ? null : fuzzy(s, tilde(r.path, home));
       // Path-only matches all rank alike: they keep the sources' order (here first).
-      const best = name != null ? { score: name.score + 10, hits: name.hits } : path && { score: 0, hits: [] };
+      const best = name != null ? { score: name.score + 10, hits: name.hits } : path != null ? { score: 0, hits: [] } : null;
 
       return best != null ? [{ row: { ...r, hits: best.hits }, score: best.score, i }] : [];
     })
@@ -206,13 +206,13 @@ export interface PathView {
 export function pathRows(q: string, home: string, names: readonly string[], git: ReadonlySet<string> = new Set()): PathView {
   const { dir, prefix, shown } = splitPath(q, home);
   const p = Str.toLowerCase(prefix);
-  const visible = Arr.filter(names, (n) => Str.startsWith(".")(p) || !Str.startsWith(".")(n)).sort((a, b) => a.localeCompare(b));
+  const visible = Arr.filter(names, (n) => Str.startsWith(".")(p) || !Str.startsWith(".")(n)).sort((a, b) => Str.localeCompare(b)(a));
   const starts = Arr.filter(visible, (n) => Str.startsWith(p)(Str.toLowerCase(n)));
   const inside = p !== "" ? Arr.filter(visible, (n) => !Str.startsWith(p)(Str.toLowerCase(n)) && Str.includes(p)(Str.toLowerCase(n))) : [];
 
   const row = (n: string): RankedRow => {
     const path = dir === "/" ? `/${n}` : `${dir}/${n}`;
-    const at = Str.toLowerCase(n).indexOf(p);
+    const at = Option.getOrElse(Str.indexOf(p)(Str.toLowerCase(n)), () => -1);
 
     return { path, name: n, from: "path", tag: git.has(n) ? "git" : "", hits: p !== "" ? Arr.map([...p], (_, k) => at + k) : [] };
   };
@@ -245,7 +245,7 @@ export function up(q: string): string {
   const s = Str.replace(/\/+$/, "")(Str.trim(q));
 
   if (s === "" || s === "~" || s === "") return q;
-  const cut = s.lastIndexOf("/");
+  const cut = Option.getOrElse(Str.lastIndexOf("/")(s), () => -1);
 
   return cut < 0 ? q : Str.slice(0, cut + 1)(s);
 }
@@ -302,7 +302,7 @@ export function checkoutsFrom(stdout: string, files: ReadonlySet<string> = new S
 
     return g !== "" ? [{ path: Str.replace(/\/\.git$/, "")(g), worktree: files.has(g) }] : [];
   })
-    .sort((a, b) => a.path.localeCompare(b.path));
+    .sort((a, b) => Str.localeCompare(b.path)(a.path));
 }
 
 /** `s` at most `n` characters, its end kept: "…/coding/fireflies" (cut at a / when one is near). */
@@ -312,7 +312,7 @@ export function tail(s: string, n: number): string {
 
   if (str.length <= max) return str;
   const rest = Str.slice(str.length - (max - 1))(str);
-  const cut = rest.indexOf("/");
+  const cut = Option.getOrElse(Str.indexOf("/")(rest), () => -1);
 
   return `…${cut > 0 && cut < rest.length / 2 ? Str.slice(cut)(rest) : rest}`;
 }

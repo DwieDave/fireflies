@@ -29,6 +29,7 @@ import type { Theme } from "herdr";
 import { dither, TOOL_LOOK } from "./kit.ts";
 import type { ToolLook } from "@fireflies/toolground";
 import type { Gap } from "./tabdrag.ts";
+import { Array as Arr, Option } from "effect";
 
 // Where the tabs end and the tools begin (kit.ts toolGround, TOOL_LOOK): the
 // tabs dissolve into the night under the seam in SEAM[look].steps dithered
@@ -116,7 +117,7 @@ export function cutOff(view: Span, tabs: readonly (Span | undefined)[], fade: nu
   let right = 0;
 
   for (const t of tabs) {
-    if (!t) continue;
+    if (t == null) continue;
 
     if (scrolled && t.x < c.left - EPS) left += 1;
     else if (t.x + t.width > c.right + EPS) right += 1;
@@ -147,7 +148,7 @@ export function nextCut(view: Span, tabs: readonly (Span | undefined)[], fade: n
   const c = clearOf(view, fade, scrolled);
 
   if (dir > 0) {
-    const k = tabs.findIndex((t) => t !== undefined && t.x + t.width > c.right + EPS);
+    const k = Option.getOrElse(Arr.findFirstIndex(tabs, (t) => t !== undefined && t.x + t.width > c.right + EPS), () => -1);
 
     return k < 0 ? null : k;
   }
@@ -156,8 +157,8 @@ export function nextCut(view: Span, tabs: readonly (Span | undefined)[], fade: n
 
   let k: number | null = null;
 
-  tabs.forEach((t, i) => {
-    if (t && t.x < c.left - EPS) k = i;
+  Arr.forEach(tabs, (t, i) => {
+    if (t != null && t.x < c.left - EPS) k = i;
   });
 
   return k;
@@ -196,7 +197,7 @@ export class StripScroll {
   /** Each render: the shown tabs and the shown one. Another shown tab, or a tab
    *  added, closed or moved, asks for the shown one to be brought into view. */
   frame(ids: readonly string[], active: string | null): void {
-    const key = `${active ?? ""}|${ids.join(",")}`;
+    const key = `${active ?? ""}|${Arr.join(ids, ",")}`;
 
     if (key !== this.key) {
       this.key = key;
@@ -213,16 +214,16 @@ export class StripScroll {
     const v = this.view;
     const c = this.cut;
 
-    if (!v) return false;
+    if (v == null) return false;
 
     return x >= v.x && x <= v.x + v.width && (c.left > 0 || c.right > 0 || c.scrolled);
   }
 
   /** The cut-off counts again; a change redraws the marks. */
   recount(cx: Context): void {
-    if (!this.view) return;
+    if (this.view == null) return;
 
-    const c = cutOff(this.view, this.ids.map((id) => this.boxes.get(id)), this.fade(), this.scrolled());
+    const c = cutOff(this.view, Arr.map(this.ids, (id) => this.boxes.get(id)), this.fade(), this.scrolled());
 
     if (c.left === this.cut.left && c.right === this.cut.right && c.scrolled === this.cut.scrolled) return;
 
@@ -236,7 +237,7 @@ export class StripScroll {
 
     const tab = this.boxes.get(this.ids[i] ?? "");
 
-    if (!this.view || !tab) {
+    if (this.view == null || tab == null) {
       this.handle?.scroll_to_item(i + 1);
 
       return;
@@ -249,9 +250,9 @@ export class StripScroll {
 
   /** Brings in the next tab beyond an end: the gap by it (for a drag's stake), or null with none. */
   step(dir: 1 | -1): Gap | null {
-    if (!this.view) return null;
+    if (this.view == null) return null;
 
-    const k = nextCut(this.view, this.ids.map((id) => this.boxes.get(id)), this.fade(), this.scrolled(), dir);
+    const k = nextCut(this.view, Arr.map(this.ids, (id) => this.boxes.get(id)), this.fade(), this.scrolled(), dir);
     const id = k === null ? undefined : this.ids[k];
 
     if (k === null || id === undefined) return null;
@@ -266,7 +267,7 @@ export class StripScroll {
   dragAt(x: number, cx: Context, moved: (gap: Gap) => void): void {
     const v = this.view;
     const f = this.fade();
-    const dir = !v ? 0 : x > v.x + v.width - f && this.cut.right > 0 ? 1 : x < v.x + f && this.cut.scrolled ? -1 : 0;
+    const dir = v == null ? 0 : x > v.x + v.width - f && this.cut.right > 0 ? 1 : x < v.x + f && this.cut.scrolled ? -1 : 0;
 
     if (dir === (this.edge?.dir ?? 0)) return;
 
@@ -277,7 +278,7 @@ export class StripScroll {
     const task = cx.timer.every(EDGE_MS, (later) => {
       const gap = this.step(dir);
 
-      if (gap) moved(gap);
+      if (gap != null) moved(gap);
       else this.stopEdge();
 
       later.notify();
@@ -315,9 +316,9 @@ export class StripScroll {
   strip(el: Element, tabs: readonly Element[], end: Element): Element {
     const h = this.handle;
 
-    return el.overflow_x_scroll().when(Boolean(h), (e) => (h ? e.track_scroll(h) : e))
+    return el.overflow_x_scroll().when(h != null, (e) => (h != null ? e.track_scroll(h) : e))
       .on_bounds_change((b, cx) => {
-        const wider = !this.view || Math.abs(this.view.width - b.width) > EPS;
+        const wider = this.view == null || Math.abs(this.view.width - b.width) > EPS;
 
         this.view = spanOf(b);
         this.recount(cx);

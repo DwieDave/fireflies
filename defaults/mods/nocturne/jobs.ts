@@ -60,7 +60,7 @@ const takeJobs = Effect.suspend(() => {
 
   writeNow(JOBS_KEY, []);
 
-  return Effect.forEach(Arr.filter(jobs, (job) => nowMs() - (job.at ?? 0) < STALE), (job) => runJob(job), { discard: true });
+  return Effect.forEach(Arr.filter(jobs, (job) => nowMs() - (job.at ?? 0) < STALE), (job) => runJob(job), { concurrency: 1, discard: true });
 });
 
 /** A step's answer: hc's, or what it said when it couldn't run (as hc's own failure). */

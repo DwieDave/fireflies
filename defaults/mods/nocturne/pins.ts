@@ -305,7 +305,7 @@ export function jarItems(from: JarSources): JarItem[] {
   }
 
   for (const t of from.terminals) {
-    if (isAgent.has(t.address) || (t.state && t.state !== "live") || !isPinned(t.labels)) continue;
+    if (isAgent.has(t.address) || (t.state !== undefined && t.state !== "" && t.state !== "live") || !isPinned(t.labels)) continue;
 
     out.push({ kind: "terminal", key: t.address, terminal: t, pane: Option.getOrNull(Arr.findFirst(from.panes, (p) => p.terminal === t.address)), at: pinnedAt(t.labels) });
   }

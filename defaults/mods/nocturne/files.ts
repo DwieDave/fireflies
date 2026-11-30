@@ -41,9 +41,9 @@ const isFilesProps = Schema.is(FilesPropsSchema);
 
 /** The files panel in the shown tab, if any (not a files pane of its own). */
 export function filesPane(): PaneInfo | null {
-  const tab = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs.find((c) => c.active)?.id;
+  const tab = Option.getOrUndefined(Arr.findFirst(Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active))?.tabs ?? [], (c) => c.active))?.id;
 
-  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && p.props.path)));
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === MOD && p.tab === tab && !(isFilesProps(p.props) && (p.props.path ?? "") !== "")));
 }
 
 /** A slot names a files pane, so it keeps its own filters. */
@@ -110,9 +110,11 @@ export function focusFiles(): void {
 export function revealArgv(platform: string, abs: string): readonly [string, string[]] {
   if (platform === "macos") return ["open", ["-R", abs]];
 
-  if (platform === "windows") return ["explorer", [`/select,${abs.replace(/\//g, "\\")}`]];
+  if (platform === "windows") return ["explorer", [`/select,${Str.replace(/\//g, "\\")(abs)}`]];
 
-  return ["xdg-open", [abs.replace(/\/[^/]+\/*$/, "") || "/"]];
+  const parent = Str.replace(/\/[^/]+\/*$/, "")(abs);
+
+  return ["xdg-open", [parent === "" ? "/" : parent]];
 }
 
 const PathArgSchema = Schema.Struct({ path: Schema.String });
@@ -121,11 +123,11 @@ const pathArg = decodeJsonOption(PathArgSchema);
 
 /** The path a command names (`{"path"}` or the bare path), `~/` the home; null unless absolute. */
 function pathOf(value: string): string | null {
-  let path = value.trim();
+  let path = Str.trim(value);
 
-  if (path.startsWith("{")) path = Option.match(pathArg(path), { onNone: () => "", onSome: (v) => v.path });
+  if (Str.startsWith("{")(path)) path = Option.match(pathArg(path), { onNone: () => "", onSome: (v) => v.path });
 
-  if (path === "~" || path.startsWith("~/")) path = `${home()}${path.slice(1)}`;
+  if (path === "~" || Str.startsWith("~/")(path)) path = `${home()}${Str.slice(1)(path)}`;
 
   return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path) ? path : null;
 }
@@ -153,12 +155,12 @@ const reveal = (path: string): Effect.Effect<void, never, Exec | Notify> => {
 export function pathCommand(c: string, cx: { write_to_clipboard(text: string): void }): boolean {
   const m = /^(copy-path|reveal):([\s\S]*)$/.exec(c);
 
-  if (!m) return false;
+  if (m == null) return false;
 
   const [, what, value = ""] = m;
   const path = pathOf(value);
 
-  if (!path) {
+  if (path == null || path === "") {
     tell("error", `nocturne.${what}`, "give an absolute path: {\"path\": \"/…\"}");
 
     return true;
