@@ -7,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, MouseButtonEvent } from "gpui-kit";
 import type { Theme } from "herdr";
 import { String as Str } from "effect";
-import { ART, boxed, dithered, dot, edge, kbd as chip, pick, rule } from "@fireflies/look";
+import { boxed, dithered, dot, edge, icon, kbd as chip, pick, rule } from "@fireflies/look";
 import type { ItemType } from "./model.ts";
 
 export { TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
@@ -26,9 +26,10 @@ export function pip(color: Color, size = 6, blink = false): Element {
   return blink ? blinking(el) : el;
 }
 
-/** An agent's logo, tinted: its identity (the 1-bit mark Nocturne drew for it), in either look. */
+/** An agent's mark, tinted: its logo (the 1-bit mark Nocturne draws for it) in nocturne; in a
+ *  plain layout the sparkles line icon, as GitHub marks an agent's work there (its name says which). */
 export function logo(key: string, color: Color, size = 12): Element {
-  return svg(`${ART}/logo-${Str.isEmpty(key) ? "agent" : key}.svg`).size(size).flex_none().text_color(color);
+  return svg(icon(`logo-${Str.isEmpty(key) ? "agent" : key}`, "sparkles")).size(size).flex_none().text_color(color);
 }
 
 /** The line under a header: nocturne's dithered 2 px strip, a 1 px border line in a plain layout. */

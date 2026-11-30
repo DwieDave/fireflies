@@ -122,4 +122,7 @@ test("in main (herdr-app's default): the popover frame, rounded rows and buttons
   expect(has(d, "rounded([6])")).toBe(true); // the chosen row
   expect(has(d, "art/fireflies.svg")).toBe(false);
   expect(has(d, 'id(["ov-menu"])')).toBe(true);
+  // The agents' marks: no 1-bit logo, the sparkles line icon (as GitHub marks an agent's work).
+  expect(has(d, "art/logo-")).toBe(false);
+  expect(has(d, "plain/sparkles.svg")).toBe(true);
 });
