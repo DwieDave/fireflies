@@ -310,7 +310,7 @@ test("configuration names and store paths never reach a shell as code", () => {
   } finally { t.done(); }
 });
 
-test("a switch remembers its plan, so restarting it builds and activates again", async () => {
+test("a switch remembers its plan, so restarting it builds and activates again", () => {
   const s = nixScripts({ darwinConfigurations: { homelab: { type: "unknown" } } }, MAC).find((x: any) => x.name === "switch homelab");
   expect(s).toMatchObject({ admin: "sudo", plan: "darwin-rebuild:homelab", cmd: "darwin-rebuild switch --flake '.#homelab'" });
 });

@@ -5,12 +5,13 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import type { Theme } from "herdr";
-import { isString } from "./guard.ts";
+import { Array as Arr, Predicate, String as Str } from "effect";
+import { nowMs } from "./fx.ts";
 import type { Row } from "./detect.ts";
 import type { Run, Tone } from "./runs.ts";
 import { elapsed, tone } from "./runs.ts";
 import { hint } from "@fireflies/keyhelp";
-import { short, SECTION, CHIP, CHIPS_W, ICON, OWN, ROW, aside } from "./state.ts";
+import { short, SECTION, CHIP, CHIPS_W, ICON, OWN, ROW, aside, keepSpaces } from "./state.ts";
 import type { Asked, Chip, Item, Top } from "./state.ts";
 import { toneColor } from "./paint.ts";
 import { boxed, dot, hairline, heading, icon, lit, pick, radius } from "@fireflies/look";
@@ -47,7 +48,7 @@ export function section(t: Theme, label: string, aside: string | Element | null)
 
   if (aside === null || aside === "") return head;
 
-  return head.child(isString(aside) ? div().flex_none().text_size(10).text_color(t.dim).child(aside) : aside);
+  return head.child(Predicate.isString(aside) ? div().flex_none().text_size(10).text_color(t.dim).child(aside) : aside);
 }
 
 /** The row under the cursor: a dithered band and a blue edge, like Nocturne's menus (@fireflies/look lit). */
@@ -78,7 +79,8 @@ export function runChip(t: Theme, id: string, c: Chip, go: (cx: Context) => void
 
 /** The chips on a run's row: watch and again, then set apart remove (stop while it runs). */
 export function runChips(v: ScriptsDeck, t: Theme, r: Run, i: number) {
-  const asked = (what: Asked) => v.asking?.address === r.address && v.asking.what === what && Date.now() < v.asking.until;
+  const now = nowMs();
+  const asked = (what: Asked) => v.asking?.address === r.address && v.asking.what === what && now < v.asking.until;
 
   return h_flex().id(`chips-${i}`).relative().max_w(CHIPS_W).flex_none().gap(4).items_center()
     .child(runChip(t, `w-${i}`, { mark: ICON("eye"), key: "w", tip: r.live ? "Watch it (w, enter)" : "Its output (w, enter)" }, (cx) => v.act("watch", r, cx)))
@@ -107,11 +109,11 @@ export function runRow(v: ScriptsDeck, t: Theme, r: Run, i: number, on: boolean)
     .child(div().relative().w(8).flex_none().flex().items_center().child(pip(color, r.live)))
     .child(h_flex().relative().flex_1().min_w(0).gap(6).items_center()
       .child(div().min_w(0).truncate().child(r.name))
-      .when(Boolean(r.admin), (el) => el.child(lock(t, on))))
+      .when(r.admin !== null && r.admin !== "", (el) => el.child(lock(t, on))))
     // With its chips showing, they take the runner's badge's place, before
     // the status and the time: those stay in their columns on every row,
     // and only this row's name gives up room.
-    .when(Boolean(r.runner) && !show, (el) => el.child(div().relative().child(badge(t, r.runner, on))))
+    .when(r.runner !== "" && !show, (el) => el.child(div().relative().child(badge(t, r.runner, on))))
     .when(show, (el) => el.child(runChips(v, t, r, i)))
     .child(div().relative().w(58).flex_none().text_size(11).truncate().text_color(r.reason === "killed" ? t.dim : color).child(r.word))
     .child(div().relative().w(46).flex_none().text_size(11).text_color(t.dim).flex().justify_end().child(elapsed(r)));
@@ -119,23 +121,27 @@ export function runRow(v: ScriptsDeck, t: Theme, r: Run, i: number, on: boolean)
 
 /** A script's name, the matched letters in blue. */
 export function nameCell(t: Theme, text: string, hits: readonly number[], base: Color) {
-  if (!hits.length) return div().truncate().text_color(base).child(text);
+  if (hits.length === 0) return div().truncate().text_color(base).child(text);
 
   const parts: [string, boolean][] = [];
-  let cur = "", lit = false;
+  let cur = "";
+  let lit = false;
 
-  [...text].forEach((ch, i) => {
-    const h = hits.includes(i);
+  for (const [i, ch] of Arr.fromIterable(text).entries()) {
+    const h = Arr.contains(hits, i);
 
-    if (h !== lit && cur) { parts.push([cur, lit]); cur = ""; }
+    if (h !== lit && cur !== "") {
+      parts.push([cur, lit]);
+      cur = "";
+    }
 
     lit = h;
     cur += ch;
-  });
+  }
 
-  if (cur) parts.push([cur, lit]);
+  if (cur !== "") parts.push([cur, lit]);
 
-  return h_flex().min_w(0).overflow_hidden().children(parts.map(([s, h]) => div().flex_none().text_color(h ? t.accent : base).child(s.replace(/ /g, " "))));
+  return h_flex().min_w(0).overflow_hidden().children(Arr.map(parts, ([s, h]) => div().flex_none().text_color(h ? t.accent : base).child(keepSpaces(s))));
 }
 
 export function scriptRow(v: ScriptsDeck, t: Theme, row: Row, i: number, on: boolean, running: boolean) {
@@ -149,9 +155,9 @@ export function scriptRow(v: ScriptsDeck, t: Theme, row: Row, i: number, on: boo
     .child(div().relative().child(badge(t, s.runner, on, 52)))
     .child(h_flex().relative().flex_none().max_w(250).min_w(0).gap(6).items_center()
       .child(nameCell(t, s.name, row.hits, on ? t.foreground : t.muted))
-      .when(Boolean(s.admin), (el) => el.child(lock(t, on)))
-      .when(Boolean(s.here), (el) => el.child(div().flex_none().text_size(10).text_color(t.accent)
-        .child((v.sys.os ?? "").toLowerCase() === "darwin" ? "this mac" : "this machine")))
+      .when(s.admin !== undefined, (el) => el.child(lock(t, on)))
+      .when(s.here === true, (el) => el.child(div().flex_none().text_size(10).text_color(t.accent)
+        .child(Str.toLowerCase(v.sys.os ?? "") === "darwin" ? "this mac" : "this machine")))
       .when(running, (el) => el.child(pip(t.working, true))))
     // The name comes first; what it runs takes the room that's left.
     .child(h_flex().relative().flex_1().min_w(0).justify_end()
@@ -172,25 +178,32 @@ export function keyHint(t: Theme, id: string, key: string, what: string) {
 export function tally(v: ScriptsDeck, t: Theme, all: readonly Run[]) {
   const tones: readonly Tone[] = ["running", "failed", "ok", "stopped"];
 
-  const parts = tones.flatMap((k) => {
-    const c = all.filter((r) => tone(r) === k).length;
+  const parts = Arr.flatMap(tones, (k) => {
+    const c = Arr.filter(all, (r) => tone(r) === k).length;
 
-    return c ? [[k, c] as const] : [];
+    return c > 0 ? [[k, c] as const] : [];
   });
 
-  return h_flex().flex_none().gap(8).items_center().children(parts.map(([k, c]) => h_flex().id(`tally-${k}`).gap(4).items_center()
+  return h_flex().flex_none().gap(8).items_center().children(Arr.map(parts, ([k, c]) => h_flex().id(`tally-${k}`).gap(4).items_center()
     .child(pip(toneColor(t, k), false))
     .child(div().text_size(10).text_color(k === "running" ? t.muted : t.dim).child(String(c)))));
 }
 
-export function emptyView(v: ScriptsDeck, t: Theme) {
-  const say = !v.folder ? "No folder here: open a space or focus a terminal in one."
-    : v.failed ? `Couldn't look in ${short(v.folder)}: ${v.failed}`
-    : v.looking && !v.scripts ? "looking…"
-    : v.query ? `Nothing matches "${v.query}".`
-    : `Nothing to run in ${short(v.folder)}: no package.json, justfile, Makefile, Cargo.toml, deno.json, pyproject.toml, Taskfile, mise.toml, composer.json, go.mod, scripts/ or bin/.`;
+/** What an empty list says: no folder, a probe that failed, still looking, no match, nothing to run. */
+function emptySay(v: ScriptsDeck): string {
+  if (v.folder === null || v.folder === "") return "No folder here: open a space or focus a terminal in one.";
 
-  return div().px(12).py(12).text_size(11).text_color(t.dim).child(say);
+  if (v.failed !== null && v.failed !== "") return `Couldn't look in ${short(v.folder)}: ${v.failed}`;
+
+  if (v.looking && v.scripts === null) return "looking…";
+
+  if (v.query !== "") return `Nothing matches "${v.query}".`;
+
+  return `Nothing to run in ${short(v.folder)}: no package.json, justfile, Makefile, Cargo.toml, deno.json, pyproject.toml, Taskfile, mise.toml, composer.json, go.mod, scripts/ or bin/.`;
+}
+
+export function emptyView(v: ScriptsDeck, t: Theme) {
+  return div().px(12).py(12).text_size(11).text_color(t.dim).child(emptySay(v));
 }
 
 /** The rows' places and how far the list scrolls. */
@@ -204,16 +217,20 @@ interface Placed {
 export function placeRows(v: ScriptsDeck, rows: readonly Row[], cur: Item | undefined, runs: number, listH: number): Placed {
   // The scripts: each row (and its group's head) at a fixed y, scrolled to keep the cursor in sight.
   const tops: Top[] = [];
+  const grouped = Str.trim(v.query) === "";
   let y = 0;
-  rows.forEach((r, i) => {
-    const head = !v.query.trim() && (i === 0 || r.head !== rows[i - 1]?.head);
+
+  for (const [i, r] of rows.entries()) {
+    const head = grouped && (i === 0 || r.head !== rows[i - 1]?.head);
+
     tops.push({ head, title: y, row: y + (head ? SECTION : 0) });
     y += (head ? SECTION : 0) + ROW;
-  });
+  }
+
   const max = Math.max(0, y - listH);
   const sel = cur?.kind === "script" ? tops[v.cursor - runs] : undefined;
 
-  if (sel) {
+  if (sel !== undefined) {
     const from = sel.head ? sel.title : sel.row;
 
     if (from < v.scroll) v.scroll = from;

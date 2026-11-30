@@ -744,7 +744,9 @@ are off.
 
 #### scripts (2771 lines of its own, 3 functions): done
 
-The reference. The three rows the scan still finds are converted: the glyphs
+The reference. Its Effect conversion (fx-wave2, 2026-11-30) left nocturne as it
+was, proven by draw tests against integrate's trees in eight states
+(scripts-look.test.ts). The three rows the scan still finds are converted: the glyphs
 go through `glyph()`, `runChip` keeps its border with `radius(5)`, `state.ts`
 names the art folder the primitives take over.
 
