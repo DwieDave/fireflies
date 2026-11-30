@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/usage/phone.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs defaults/mods/menu/phone.ts defaults/mods/confirm/phone.ts defaults/mods/prompt/phone.ts defaults/mods/toast/phone.ts"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/usage/phone.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs defaults/mods/menu/phone.ts defaults/mods/confirm/phone.ts defaults/mods/prompt/phone.ts defaults/mods/toast/phone.ts defaults/mods/help/phone.ts"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -349,6 +349,8 @@ test:
     bun test scripts/prompt-touch.test.ts
     # A notification on a phone: the desktop's trees pinned, a line 56 tall in the look's frame, a tap runs its action, a login's whole command and copy as a button, no hover.
     bun test scripts/toast-touch.test.ts
+    # The keybind list on a phone: the desktop's trees pinned, a sheet (the head, the groups, a row per key, the filter in the bar), the field not focused at open, ‹ closes, every key given a place.
+    bun test scripts/help-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.

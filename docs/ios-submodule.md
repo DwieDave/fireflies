@@ -198,7 +198,7 @@ the kit a `Files` layer of its own.
 | `home` | machine | 17: databases, editor, file-tree, finder, git, machine-add, markdown, menu, nocturne, pane, preview, procs, scripts, terminals-bar, terminals-pane, win98, worktree |
 | `appHome` | machine | 10: browser, databases, editor, file-tree, git, github, markdown, nocturne, preview, procs |
 | `checking` | window | — |
-| `device` | window | 22: agent-graph, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, nocturne, notifications, pip, preview, procs, prompt, scripts, toast, usage |
+| `device` | window | 23: agent-graph, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, help, markdown, menu, nocturne, notifications, pip, preview, procs, prompt, scripts, toast, usage |
 | `readTextFile` | machine | 16: agent-graph, browser, changes, databases, editor, file-tree, files, finder, git, github, machine-add, markdown, nocturne, notifications, preview, usage |
 | `writeTextFile` | machine | 13: agent-graph, browser, databases, editor, file-tree, finder, git, github, markdown, nocturne, notifications, preview, usage |
 | `highlight` | window | 7: databases, editor, file-tree, finder, git, nocturne, preview |
@@ -224,10 +224,10 @@ the kit a `Files` layer of its own.
 | `setAgentOrder` | window | 2: agents, nocturne |
 | `terminals` | window | 19: agent-graph, agents, browser, databases, diff, equalize-panes, file-tree, finder, git, menu, nocturne, notifications, peek, picker, pip, procs, scripts, usage, win98 |
 | `focused` | window | 20: agent-graph, agents, browser, changes, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, markdown, nocturne, notifications, pip, procs, scripts, usage |
-| `layout` | window | 28: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, nocturne, notifications, pane, pip, preview, procs, prompt, scripts, spaces, tabs, toast, usage, win98, workspace-chrome |
+| `layout` | window | 29: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, help, markdown, menu, nocturne, notifications, pane, pip, preview, procs, prompt, scripts, spaces, tabs, toast, usage, win98, workspace-chrome |
 | `layouts` | window | 2: nocturne, win98 |
 | `commands` | window | 2: help, nocturne |
-| `window` | window | 32: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, machine-add, markdown, menu, new-menu, nocturne, notifications, pip, preview, procs, prompt, scripts, spaces, tabs, terminals-bar, toast, usage, win98, workspace-chrome, workspace-status |
+| `window` | window | 33: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, help, machine-add, markdown, menu, new-menu, nocturne, notifications, pip, preview, procs, prompt, scripts, spaces, tabs, terminals-bar, toast, usage, win98, workspace-chrome, workspace-status |
 | `setWindowTitle` | window | — |
 | `setBadge` | window | — |
 | `placement` | window | 1: win98 |
@@ -237,13 +237,13 @@ the kit a `Files` layer of its own.
 | `updates` | desktop | 3: nocturne, win98, workspace-chrome |
 | `presentUpdateNotes` | desktop | 1: nocturne |
 | `feedbackIssue` | desktop | — |
-| `settings` | window | 27: agent-graph, browser, changes, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, markdown, menu, nocturne, notifications, picker, pip, preview, procs, prompt, scripts, tabs, toast, usage, win98 |
+| `settings` | window | 28: agent-graph, browser, changes, confirm, databases, diff, editor, equalize-panes, file-tree, files, finder, git, github, help, markdown, menu, nocturne, notifications, picker, pip, preview, procs, prompt, scripts, tabs, toast, usage, win98 |
 | `keys` | window | 9: editor, equalize-panes, finder, help, menu, new-menu, nocturne, notifications, workspace-status |
 | `openOverlay` | window | 22: agents, browser, databases, diff, editor, file-tree, git, github, menu, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, tabs, terminals-bar, win98, worktree |
 | `closeOverlay` | window | 24: agents, browser, confirm, databases, diff, equalize-panes, finder, git, github, help, machine-add, menu, new-menu, nocturne, notifications, peek, picker, pip, procs, prompt, scripts, toast, win98, worktree |
 | `notify` | window | 12: agent-graph, browser, diff, editor, file-tree, github, markdown, nocturne, notifications, procs, scripts, usage |
 | `props` | window | 32: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, help, machine-add, markdown, menu, new-menu, nocturne, notifications, pane, peek, picker, pip, preview, procs, prompt, scripts, terminals-pane, toast, win98, workspace-chrome, worktree |
-| `shared` | window | 29: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, menu, new-menu, nocturne, notifications, picker, pip, preview, procs, prompt, scripts, spaces, tabs, toast, usage, win98, workspace-chrome |
+| `shared` | window | 30: agent-graph, agents, browser, confirm, databases, diff, editor, equalize-panes, file-tree, finder, git, github, help, markdown, menu, new-menu, nocturne, notifications, picker, pip, preview, procs, prompt, scripts, spaces, tabs, toast, usage, win98, workspace-chrome |
 | `setShared` | window | 23: agent-graph, agents, browser, databases, diff, editor, file-tree, finder, git, github, markdown, new-menu, nocturne, notifications, picker, pip, preview, procs, scripts, spaces, usage, win98, workspace-chrome |
 | `nextCommand` | window | 19: agent-graph, browser, databases, diff, editor, equalize-panes, file-tree, finder, git, github, markdown, nocturne, notifications, pip, preview, procs, scripts, usage, win98 |
 | `watchFolder` | machine | 16: agent-graph, browser, changes, databases, editor, file-tree, files, finder, git, github, markdown, nocturne, notifications, preview, spaces, usage |
@@ -268,7 +268,7 @@ the kit a `Files` layer of its own.
 | finder | `closeOverlay`, `findFiles`, `focused`, `grep`, `highlight`, `home`, `keys`, `languageOf`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme` | `Commands`, `Exec`, `Files`, `Workspace` | `editor-route`, `look` | `exec`, `findFiles`, `grep`, `home`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | git | `agents`, `appHome`, `closeOverlay`, `focused`, `highlight`, `home`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme`, `watchFolder`, `window` | `Commands`, `Exec`, `Files`, `Workspace` | `form-keys`, `keyhelp`, `layout-look`, `look`, `menu-place`, `tones` | `appHome`, `exec`, `home`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | github | `appHome`, `closeOverlay`, `focused`, `openOverlay`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme`, `window` | `Commands`, `Exec`, `Files`, `Notify`, `Shared` | `form-keys`, `keyhelp`, `look`, `markdown`, `menu-place`, `tones` | `appHome`, `exec`, `readTextFile`, `watchFolder`, `writeTextFile` |
-| help | `closeOverlay`, `commands`, `keys`, `props`, `theme` | — | — | — |
+| help | `closeOverlay`, `commands`, `keys`, `props`, `theme` | — | `look` | — |
 | machine-add | `closeOverlay`, `exec`, `hc`, `home`, `props`, `readTextFile`, `run`, `spaces`, `theme`, `window` | — | `form-keys` | `exec`, `hc`, `home`, `readTextFile` |
 | markdown | `focused`, `home`, `panes`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `theme`, `window` | `Commands`, `Exec`, `Files`, `Notify` | `editor-route`, `keyhelp`, `look`, `markdown` | `appHome`, `exec`, `home`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | menu | `closeOverlay`, `exec`, `home`, `keys`, `openOverlay`, `panes`, `pickFolder`, `props`, `run`, `spaces`, `terminals`, `theme` | — | `look`, `menu-place` | `exec`, `home`, `pickFolder` |
