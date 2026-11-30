@@ -946,6 +946,11 @@ the highlighted line shows where it will land.
   Enter follows, `] [` headings, `h` back, `r` raw, `e` edit, `f` files, `y`
   copy the path, `?` the keys, Esc lets go. Commands for the shown viewers:
   `markdown.down`, `.up`, `.top`, `.bottom`, `.raw`, `.back`, `.reload`.
+  On a phone (`phone()`, markdown/phone.ts; docs/touch-mods.md) the viewer is a
+  sheet: the file over its folder in the head (‹ back after a followed .md
+  link; ⋯ raw or rendered, edit, the folder in files, copy the path, read
+  again), the text at 15 px scrolled by the finger; a tap follows a link or
+  shows a picture, a tap on a task's box (a 44 px square) ticks it.
 - **Previews**: the same goes for files you look at but don't edit: pictures
   (`.png`, `.jpg` / `.jpeg`, `.gif`, `.webp`, `.bmp`, `.tif` / `.tiff`, `.ico`,
   `.svg`, `.avif`, `.heic` / `.heif`), PDFs (`.pdf`), tables (`.csv`, `.tsv`),
@@ -1011,6 +1016,15 @@ the highlighted line shows where it will land.
   `.zoom_out`, `.fit`, `.actual`, `.next`, `.prev`, `.page_next`, `.page_prev`,
   `.rotate`, `.background`, `.reload`. The files panes' preview split shows
   files with this same viewer (Files panes).
+  On a phone (`phone()`, @fireflies/viewer's viewer-phone.ts; docs/touch-mods.md)
+  the preview pane is a sheet: the file over its kind, facts and place in the
+  folder in the head, ⋯ the rest of the bar and keys (open in its app, edit as
+  text, files, copy, turn, the background, a PDF's first and last page, a
+  patch's files, read again), a database's tables as chips, the file at the
+  phone's width (pinch zooms, a drag pans, a double tap fits or shows 100%),
+  and the bar at the foot: fit / 100%, a PDF's pages, the folder's files. A
+  kind the Mac draws in its own view (a PDF there, fonts, audio, video) says
+  it's shown on the desktop. A viewer embedded in another mod keeps its look.
 - **Editing files**: source code and other text people edit (every language
   `languageOf` knows, plus Makefiles, Dockerfiles, `.env`, SQL, Ruby, ...)
   opens in the editor (`editor`): a link to one in a terminal (a
@@ -1523,6 +1537,11 @@ the highlighted line shows where it will land.
   right names its key); the same key again closes it. ↑↓ or ctrl-p / ctrl-n
   pick, pgup / pgdn page, enter opens in the editor (grep: at the line),
   ctrl-r regex, ctrl-t fuzzy lines, esc closes. The hint bar lists every key.
+  On a phone (`phone()`, finder/phone.ts; docs/touch-mods.md) it's a sheet:
+  the mode over the folder and the count in the head (‹ closes; ⋯ in grep:
+  regex, fuzzy lines), the modes as chips, the results as rows (a file's git
+  mark and name over its folder; grep's files over their numbered lines), a
+  tap opens one as enter does, the query in the bar at the foot. No preview.
   A `query` prop starts the box with text. Opened without a folder
   (`mod.open {"name": "finder"}`, in any layout) it searches the shown space's
   folder by the same rule as the script runner. A file it can't preview says
