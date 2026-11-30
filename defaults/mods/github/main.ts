@@ -475,7 +475,7 @@ export default class GitHub extends View implements Host {
     // waited for, within the quarter second the app gives cleanup.
     const closing = this.fx?.close(), saving = this.saving;
 
-    return saving === null ? closing : runtime.runtime.runPromise(Effect.asVoid(Fiber.await(saving)));
+    return saving === null ? closing : runtime.managed().runPromise(Effect.asVoid(Fiber.await(saving)));
   }
 
   /** Opens a link like any mod's (a web pane beside the focused pane, or the
