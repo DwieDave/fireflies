@@ -199,7 +199,7 @@ test("file-tree opens Markdown as a tab of the editor to read (its preview) on a
   view.key({ key: "p", modifiers: {} }, cx);
   expect(commands.at(-1)).toEqual(["markdown.open", { path: "/repo/docs/My Plan.md", pane: "p1" }]);
   view.on = "box";
-  view.openFile("docs/My Plan.md", cx);
+  view.openFile("docs/My Plan.md");
   expect(commands.at(-1)).toEqual(["markdown.open", { path: "/repo/docs/My Plan.md", pane: "p1", on: "box" }]);
 });
 
@@ -307,8 +307,7 @@ test("the document view: source lines to heights and back, anchors, and measurin
 
 const walk = (el: any): any[] => (el && typeof el === "object" && Array.isArray(el.nodes) ? [el, ...el.nodes.flatMap(walk)] : []);
 
-// The look (@fireflies/look) paints its dither with a path: a builder whose calls chain.
-const mdStandinsMod = { herdr, "gpui-kit": { ...kit, PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) } }, "gpui-base": base, "gpui-shell": {} };
+const mdStandinsMod = { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} };
 const linkLogic = await importMod("markdown/links.ts", mdStandinsMod);
 const { linksOf, documentLinks, nextLink, nextHeading } = linkLogic;
 
@@ -341,64 +340,4 @@ test("document links carry their block (tasks, callouts and footnotes too); tab 
   expect(more.map((l: any) => l.href)).toEqual(["a.md", "b.md", "#fn-n", "c.md"]);
 });
 
-test("the viewer: tab marks a link's block and shows where it goes, enter follows, ] [ headings, f y ?, esc backs out", async () => {
-  // The viewer's files imported for real (bars.ts, links.ts, the libraries), the app's modules stand-ins.
-  const { default: Markdown } = await importMod("markdown/main.ts", mdStandinsMod);
-  const painter = (globalThis as any).window;
-  (globalThis as any).window = { paint_path: () => new Element() };
-  const view: any = Object.create(Markdown.prototype);
-  const text = "# Top\nRead [next](next.md).\n\n![shot](shot.png)\n\n## Later\nSee [web](https://x.example).";
-  const doc = new MarkdownDoc("md");
-  doc.setText(text);
-  doc.parts.forEach((p: any, i: number) => doc.heights.set(p.key, [30, 70, 200, 30, 70][i]));
-  doc.viewH = 150;
-  const rawDoc = new MarkdownDoc("md-raw");
-  rawDoc.setText(fenced(text));
-  world.panes = [];
-  Object.assign(view, {
-    path: "/d/a.md", on: null, slot: "m1", handle: { focus() {}, is_focused: () => true }, raw: false, history: [], images: new Map(),
-    text, error: null, doc, rawDoc, links: documentLinks(doc.parts), sel: null, width: 700, gen: 1,
-  });
-  const opened: string[] = [];
-  view.open = (p: string) => { opened.push(p); view.sel = null; };
-  let clip = "";
-  const cx = { notify() {}, stop_propagation() {}, write_to_clipboard: (s: string) => { clip = s; } };
-  const key = (k: string, extra: any = {}) => view.key({ key: k, modifiers: {}, ...extra }, cx);
-  commands.length = 0;
-  key("tab");
-  expect(view.sel).toBe(0);
-  const strings = (el: any) => walk(el).flatMap((e: any) => e.nodes.filter((n: any) => typeof n === "string"));
-  expect(strings(view.render())).toEqual(expect.arrayContaining(["enter", "next", "next.md", "1/3"]));
-  key("tab");
-  expect(view.sel).toBe(1);
-  // The picture's block is lower down: it scrolls into view.
-  expect(doc.scrollY).toBeGreaterThan(0);
-  key("enter");
-  expect(commands.at(-1)).toEqual(["preview.open", { path: "/d/shot.png" }]);
-  // Nothing chosen: shift-tab starts from the last link in view.
-  key("tab", { modifiers: { shift: true } });
-  expect(view.sel).toBe(1);
-  key("escape");
-  expect(view.sel).toBe(null);
-  key("tab", { modifiers: { shift: true } });
-  key("tab", { modifiers: { shift: true } });
-  expect(view.sel).toBe(0);
-  key("enter");
-  expect(opened).toEqual(["/d/next.md"]);
-  // ] goes to the next heading.
-  doc.scrollY = 0;
-  key("]", { key_char: "]" });
-  expect(doc.scrollY).toBeGreaterThan(200);
-  key("[", { key_char: "[" });
-  // The first heading, where an #anchor puts it.
-  expect(doc.scrollY).toBe(12);
-  key("f");
-  expect(commands.at(-1)).toEqual(["pane.split", { edge: "right", px: 280, mod: "file-tree", props: { folder: "/d", on: null } }]);
-  key("y");
-  expect(clip).toBe("/d/a.md");
-  key("/", { key_char: "?", modifiers: { shift: true } });
-  expect(strings(view.render())).toEqual(expect.arrayContaining(["tab ⇧tab", "links", "] [", "headings"]));
-  key("escape");
-  expect(view.keysShown).toBe(false);
-  (globalThis as any).window = painter;
-});
+// The viewer itself, by keys and as it reads, watches and writes: scripts/markdown-view.test.ts.

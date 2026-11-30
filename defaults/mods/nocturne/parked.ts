@@ -11,17 +11,19 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, theme, shared } from "herdr";
-import { isString, object, readShared } from "./guard.ts";
+import { panes, props, theme } from "herdr";
 import { dither, pip, navRing } from "./kit.ts";
 import { CURSOR_KEY } from "./nav.ts";
 import { mark, middleCloses, paneMenu, paneName } from "./header.ts";
 import type { MiddleHeld } from "./header.ts";
 import { edge } from "@fireflies/tones";
-
+import { Array as Arr, Option, Schema } from "effect";
+import { readNow } from "./draw.ts";
 
 /** A chip's props from the app: its pane. */
-const isChipProps = object({}, { pane: isString });
+const ChipPropsSchema = Schema.Struct({ pane: Schema.optionalKey(Schema.String) });
+
+const isChipProps = Schema.is(ChipPropsSchema);
 
 export default class Parked {
   hovered = false;
@@ -35,11 +37,11 @@ export default class Parked {
     const t = theme();
     const pr = props();
     const pane = isChipProps(pr) ? pr.pane : undefined;
-    const p = panes().find((x) => x.pane === pane);
+    const p = Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === pane));
 
-    if (!p) return div();
+    if (p == null) return div();
 
-    const c = readShared(shared, CURSOR_KEY, null);
+    const c = readNow(CURSOR_KEY, null);
     const on = c?.region === "parked" && c.pane === p.pane;
     const lit = this.hovered || on;
     const st = p.status;

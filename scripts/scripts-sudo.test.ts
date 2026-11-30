@@ -83,6 +83,10 @@ const { start, restart, runs, runArgs } = await import("../defaults/mods/scripts
 const { nixScripts, SUDO_PROMPT } = await import("../defaults/mods/scripts/nix.ts");
 const jobs = await import("../defaults/mods/nocturne/jobs.ts");
 const prompt = await import("../defaults/mods/nocturne/prompt.ts");
+// Nocturne's jobs and prompt watch are effects: run on its runtime over this file's herdr stand-in.
+const { runtime } = await import("../defaults/mods/nocturne/fx.ts");
+const runJobs = () => runtime.runtime.runPromise(jobs.runJobs);
+const watchPrompts = () => runtime.runtime.runPromise(prompt.watchPrompts);
 const { default: Deck } = await import("../defaults/mods/scripts/main.ts");
 
 const P = SUDO_PROMPT;
@@ -92,7 +96,7 @@ const switchHomelab = () => nixScripts({ darwinConfigurations: { homelab: { type
 /** The deck starts it; the strip runs the job. */
 async function startSwitch(folder = "/private/etc/nix-darwin") {
   start(switchHomelab(), folder, null);
-  await jobs.runJobs();
+  await runJobs();
 
   return st.terms[st.terms.length - 1].address as string;
 }
@@ -120,12 +124,12 @@ test("a switch started from the deck: its prompt opens the password window over 
   expect(st.terms[0].labels).toMatchObject({ "nocturne.script.plan": "darwin-rebuild:homelab", "nocturne.script.admin": "sudo", "nocturne.script.name": "switch homelab" });
 
   // Still building: nothing opens.
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened).toEqual([]);
 
   // sudo asks.
   st.screens[t] = `building\nbuilt /nix/store/x-darwin-system\n${P}`;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.length).toBe(1);
 
   const spec = st.opened[0];
@@ -155,7 +159,7 @@ test("a switch started from the deck: its prompt opens the password window over 
 
   // Typed and enter: sudo takes it, the output moves on, the window closes.
   type(t, `${SECRET}\n`);
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.closed).toEqual(["ov1"]);
   expect(st.shared[prompt.PROMPTS]).toEqual({});
   expect(st.opened.length).toBe(1);
@@ -176,7 +180,7 @@ test("the window opens whether the runner is open as a window, as a pane, or clo
 
     const t = await startSwitch();
     st.screens[t] = P;
-    await prompt.watchPrompts();
+    await watchPrompts();
     expect([runner, st.opened.length]).toEqual([runner, 1]);
     expect(st.opened[0].layout.children[1].content).toEqual({ terminal: t });
   }
@@ -185,7 +189,7 @@ test("the window opens whether the runner is open as a window, as a pane, or clo
 test("cancel presses ctrl-c in the run and closes the window; it stays closed while the run ends", async () => {
   const t = await startSwitch();
   st.screens[t] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
 
   const { r, c } = bar(st.opened[0], "ov1");
   find(r, "pw-cancel")!.calls.on_click[0]({}, c);
@@ -196,33 +200,33 @@ test("cancel presses ctrl-c in the run and closes the window; it stays closed wh
 
   // The prompt still on screen until ctrl-c lands: nothing opens again.
   st.screens[t] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.length).toBe(1);
 
   // The run ends: its record goes.
   st.terms = [];
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.shared[prompt.PROMPTS]).toEqual({});
 });
 
 test("a wrong password: sudo asks again and the window stays (or comes back) until one is taken", async () => {
   const t = await startSwitch();
   st.screens[t] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
   type(t, "wrong\n");
   st.screens[t] = `${P}\nSorry, try again.\n`;
-  await prompt.watchPrompts();
+  await watchPrompts();
   st.screens[t] = `${P}\nSorry, try again.\n${P}`;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.length).toBe(1);
   expect(st.closed).toEqual([]);
 
   // Had it closed between tries (output moved on, then sudo asked again), it comes back.
   st.screens[t] = "checking...\n";
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.closed).toEqual(["ov1"]);
   st.screens[t] = `checking...\n${P}`;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.length).toBe(2);
   expect(st.opened[1].layout.children[1].content).toEqual({ terminal: t });
 });
@@ -232,12 +236,12 @@ test("two switches asking at once get a window each, over their own terminals", 
   const b = await startSwitch("/srv/homelab");
   st.screens[a] = P;
   st.screens[b] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.map((s: any) => s.layout.children[1].content.terminal)).toEqual([a, b]);
   expect(st.shared[prompt.PROMPTS]).toEqual({ [a]: { id: "ov1" }, [b]: { id: "ov2" } });
 
   type(b, `${SECRET}\n`);
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.closed).toEqual(["ov2"]);
   expect(st.shared[prompt.PROMPTS]).toEqual({ [a]: { id: "ov1" } });
 });
@@ -248,7 +252,7 @@ test("again: an ended switch started once more asks through the window again", a
   expect(run.plan).toBe("darwin-rebuild:homelab");
 
   restart({ ...run, live: false });
-  await jobs.runJobs();
+  await runJobs();
   const again = st.terms[st.terms.length - 1];
   expect(again.address).not.toBe(t);
   expect(again.labels["nocturne.script.plan"]).toBe("darwin-rebuild:homelab");
@@ -259,7 +263,7 @@ test("again: an ended switch started once more asks through the window again", a
   expect(ran[1]).toEqual(runArgs(switchHomelab(), "/private/etc/nix-darwin", null));
 
   st.screens[again.address] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened.at(-1).layout.children[1].content).toEqual({ terminal: again.address });
 });
 
@@ -268,6 +272,6 @@ test("a run already floating (he's watching it) gets no window: he types there",
   st.terms[0].floating = true;
   st.terms[0].floating_view = 0;
   st.screens[t] = P;
-  await prompt.watchPrompts();
+  await watchPrompts();
   expect(st.opened).toEqual([]);
 });

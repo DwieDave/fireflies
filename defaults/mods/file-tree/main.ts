@@ -117,21 +117,23 @@
 // (cmd-e's panel, files.open's pane), from pane.go ("focus"), and from
 // cmd-e on an open panel (nocturne/files.ts focusFiles: "take-panel").
 
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, Entity, FocusHandle, KeyEvent, Modifiers } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import * as herdr from "herdr";
 import type { Theme } from "herdr";
 import { v_flex, VirtualListScrollHandle, InputState } from "gpui-base";
-import { props, theme, settings, run, panes, spaces, focused, nextCommand, home, shared, setShared } from "herdr";
-import { readShared, writeShared } from "@fireflies/kit";
+import { props, theme, settings, run, panes, spaces, focused, home, shared, setShared } from "herdr";
+import { Commands, hereOf, readShared, redraw, writeShared } from "@fireflies/kit";
 import type { Filters, HeadRow, HitRow, Nav, Row, TreeRow, Act } from "./logic.ts";
 import { filterDefaults, newNav, navGo, navBack, navForward, rangePaths } from "./logic.ts";
 // The preview split: the preview pane's own viewer (a copy of preview/viewer.ts).
 import type { Menu, Draft, Ask, Msg, MarkRange, Drag, Press, LookDir, Geo, FilesProps, SayHow, Hit } from "./state.ts";
 import { isFilesProps, FILTERS, LOOK, MOD, isAlone, FROM, NATIVE_IDS, DRAFT, DOUBLE } from "./state.ts";
-import { keptFor, loadFolderOf, refreshTree, reroot, shownRows, toggleFolder, treeRows, watchTree } from "./tree.ts";
+import { keptFor, refreshTree, reroot, shownRows, toggleFolder, treeRows, watchTree } from "./tree.ts";
+import type { FilesFx } from "./fx.ts";
+import { attach, nowMs } from "./fx.ts";
 import { mountLook, scrollLookBy, toggleLook, placeLook } from "./look.ts";
 import { enterRow, reveal, runSearch } from "./search.ts";
 import { editPath, openFileAt, ownPane, publish } from "./opening.ts";
@@ -147,9 +149,14 @@ import type { At, Entry, LookState, Side } from "./split-size.ts";
 import type { Size } from "@fireflies/viewer";
 import { newLook, DIVIDER } from "./split-size.ts";
 import type { ViewerProps } from "@fireflies/viewer";
-import { hasDatabases } from "@fireflies/viewer";
+import { databasesInstalled } from "@fireflies/viewer";
+
+/** A folder as the app names one: a path, not empty. */
+const readFolder = Schema.decodeUnknownOption(Schema.NonEmptyString);
 
 export default class Files extends View {
+  /** This copy's handle on the mod's runtime (init attaches it): its reads, file operations, watch and timers. */
+  fx: FilesFx | null = null;
   on: string | null = null;
   slot: string | null = null;
   // A pane of its own (a folder link, files.open): closes itself, opens files beside itself.
@@ -237,14 +244,21 @@ export default class Files extends View {
     const own = props();
     const pr: FilesProps = isFilesProps(own) ? own : isFilesProps(p) ? p : {};
     const slot = pr.slot ?? null;
+    const given = Option.firstSomeOf(Arr.map([pr.path, pr.folder], (p) => Option.filter(Option.fromNullishOr(p), Str.isNonEmpty)));
+    // Opened without a folder (mod.open, pane.split {mod}): the shown space's, by the kit's one rule; else home.
+    const shown = Option.isNone(given) ? hereOf({ spaces: spaces(), panes: panes(), focused: focused() }) : null;
 
-    this.on = pr.on ?? null;
+    this.on = shown !== null ? shown.on : pr.on ?? null;
     this.slot = slot;
-    this.alone = Boolean(pr.path);
-    cx.spawn(async (cx) => {
-      this.dbMod = await hasDatabases();
-      cx.notify();
-    });
+    this.alone = pr.path !== undefined && pr.path !== null && pr.path !== "";
+
+    const fx = attach(cx);
+
+    this.fx = fx;
+    // A mods folder that can't be read: no Databases entry in a database file's menu.
+    fx.run(databasesInstalled.pipe(Effect.orElseSucceed(() => false), Effect.map((installed) => {
+      this.dbMod = installed;
+    })));
 
     const kept = slot !== null && slot !== "" ? readShared(shared, FILTERS, new Map()).get(slot) : undefined;
 
@@ -312,30 +326,40 @@ export default class Files extends View {
 
     if (this.lookState.on) mountLook(this, cx);
 
-    reroot(this, pr.path || pr.folder || home(), cx);
+    // The space's folder read where it enters: one without a folder of its own (a half-made space) counts as none.
+    const found = shown !== null ? Option.flatMap(shown.folder, readFolder) : Option.none<string>();
+
+    reroot(this, Option.getOrElse(Option.orElse(given, () => found), home), cx);
 
     // Opened as the focused pane (cmd-e, files.open): the keyboard comes here,
     // which the app leaves with the window for a mod pane. Again a little
     // later, as the editor does, in case the window took it back meanwhile.
-    for (const ms of [0, 120, 400]) {
-      cx.timer.after(ms, (cx) => {
-        if (this.isFocusedPane() && !this.typing && !this.finding) this.takeKeys(cx);
-      });
+    for (const ms of [1, 120, 400]) {
+      fx.run(Effect.andThen(Effect.sleep(ms), Effect.sync(() => {
+        if (this.isFocusedPane() && !this.typing && !this.finding) this.takeKeys(null);
+      })));
     }
 
     // Remote folders can't be watched: poll those instead.
-    cx.timer.every(this.on !== null && this.on !== "" ? 15000 : 30000, (cx) => this.refresh(cx));
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const c = Str.replace(`${MOD}.`, "")((await nextCommand()));
+    const every = this.on !== null && this.on !== "" ? 15000 : 30000;
 
-        if (c === "focus" || (c === "take-panel" && !this.alone && this.isFocusedPane())) this.takeKeys(cx);
-        else if (c === "keys" && (this.alone || this.isFocusedPane())) this.keysShown = !this.keysShown;
-        else if (c === "look" && (this.alone || this.isFocusedPane())) toggleLook(this, cx);
+    fx.run(Effect.forever(Effect.andThen(Effect.sleep(every), Effect.sync(() => this.refresh()))));
+    fx.run(Effect.forever(Commands.use((c) => c.next).pipe(
+      Effect.tap((c) => Effect.sync(() => this.command(Str.replace(`${MOD}.`, "")(c), cx))),
+      Effect.andThen(redraw),
+    )));
+  }
 
-        cx.notify();
-      }
-    });
+  /** A key command to the files panes (keys.json, the palette, nocturne's cmd-e). */
+  command(c: string, cx: Context): void {
+    if (c === "focus" || (c === "take-panel" && !this.alone && this.isFocusedPane())) this.takeKeys(null);
+    else if (c === "keys" && (this.alone || this.isFocusedPane())) this.keysShown = !this.keysShown;
+    else if (c === "look" && (this.alone || this.isFocusedPane())) toggleLook(this, cx);
+  }
+
+  /** The pane is gone: its reads, watch, timers and command loop end with it. */
+  override close(): Promise<void> | undefined {
+    return this.fx?.close();
   }
 
   /** The filter's text. */
@@ -426,19 +450,15 @@ export default class Files extends View {
 
   // ---- the tree
 
-  async loadFolder(path: string, gen: number): Promise<void> {
-    return loadFolderOf(this, path, gen);
+  refresh(): void {
+    return refreshTree(this);
   }
 
-  refresh(cx: Context): void {
-    return refreshTree(this, cx);
+  watch(): void {
+    return watchTree(this);
   }
 
-  watch(cx: Context): void {
-    return watchTree(this, cx);
-  }
-
-  toggle(path: string, cx: Context): void {
+  toggle(path: string, cx: Context | null): void {
     return toggleFolder(this, path, cx);
   }
 
@@ -491,7 +511,7 @@ export default class Files extends View {
   /** Hits for the query, under their folders: fff's index of the root
    *  (findFiles); where it can't go (home, /, another machine), the folders
    *  listed so far. */
-  search(cx: Context): void {
+  search(cx: Context | null): void {
     return runSearch(this, cx);
   }
 
@@ -500,8 +520,8 @@ export default class Files extends View {
   /** Edits a file (relative to the root) in the app's editor (editor),
    *  beside this tab's other panes; a folder, or a file on another machine, in
    *  $EDITOR (terminalEdit). */
-  edit(path: string, cx: Context): void {
-    return editPath(this, path, cx);
+  edit(path: string): void {
+    return editPath(this, path);
   }
 
   /** Opens a file: a preview file in this pane's preview pane unless its
@@ -510,8 +530,8 @@ export default class Files extends View {
    *  another machine the viewers' panes, as before (the editor's drawn tabs
    *  read this computer's files). `other` (alt-double-click, `e`): Markdown,
    *  tables and patches as text, a picture in the system's app. */
-  openFile(path: string, cx: Context, other = false): void {
-    return openFileAt(this, path, cx, other);
+  openFile(path: string, other = false): void {
+    return openFileAt(this, path, other);
   }
 
   // ---- the menu
@@ -531,16 +551,15 @@ export default class Files extends View {
   // ---- file operations: new, rename / move, cut / paste, delete
 
   /** A line in the hint line until the next key (an error in red). */
-  say(text: string, cx: Context | null, { error = true, draft = false }: SayHow = {}): void {
-    const at = Date.now();
+  say(text: string, { error = true, draft = false }: SayHow = {}): void {
+    const at = nowMs();
+    const msg = { text, error, draft, at };
 
-    this.msg = { text, error, draft, at };
-    cx?.timer.after(8000, (cx) => {
-      if (this.msg?.at === at) {
-        this.msg = null;
-        cx.notify();
-      }
-    });
+    this.msg = msg;
+    // Gone after 8 s unless another line took its place (the next key clears it sooner).
+    this.fx?.run(Effect.andThen(Effect.sleep(8000), Effect.sync(() => {
+      if (this.msg === msg) this.msg = null;
+    })), { key: "say" });
   }
 
   /** Closes the input; the keyboard back on the tree. */
@@ -557,8 +576,8 @@ export default class Files extends View {
 
   /** Moves the set (absolute paths) into `into`, each tried; what failed is
    *  said afterwards with its reason. Nothing is overwritten. */
-  moveSet(paths: readonly string[], into: string, cx: Context): void {
-    return moveSet(this, paths, into, cx);
+  moveSet(paths: readonly string[], into: string): void {
+    return moveSet(this, paths, into);
   }
 
   // ---- drag and drop
@@ -602,7 +621,7 @@ export default class Files extends View {
     // cmd-click: the row joins or leaves the marks (the keyboard's row too, the
     // first time, as a selection grows in Finder); shift-click: every row from
     // the last clicked one to this one.
-    if ((mods?.platform || mods?.shift) && row.head !== true) {
+    if (mods !== null && (mods.platform || mods.shift) && row.head !== true) {
       if (mods.shift) {
         const a = Option.getOrElse(Arr.findFirstIndex(rows, (r) => r.path === (this.anchor ?? this.sel)), () => -1);
         const b = rows.indexOf(row);
@@ -628,7 +647,7 @@ export default class Files extends View {
 
     this.anchor = path;
 
-    const now = Date.now();
+    const now = nowMs();
     const again = this.lastClick?.path === path && now - this.lastClick.at < DOUBLE;
 
     // A double click is used up: a third click selects again.
@@ -638,11 +657,11 @@ export default class Files extends View {
 
     if (row.head === true) reveal(this, path, cx);
     else if (!row.dir) {
-      if (again) this.openFile(path, cx, this.alt);
+      if (again) this.openFile(path, this.alt);
     } else if (again) {
       // Undo the first click's fold.
       this.toggle(path, cx);
-      this.edit(path, cx);
+      this.edit(path);
     } else this.toggle(path, cx);
 
     cx.notify();
@@ -699,7 +718,7 @@ export default class Files extends View {
     const searching = Boolean(Str.trim(this.query));
     const body = listBody(this, t, rows, list, focused);
     const foot = footer(this, t, searching);
-    const { side, px } = placeLook(this, cx);
+    const { side, px } = placeLook(this);
 
     const treeW = side === "right" && px !== null ? this.size.width - px - DIVIDER : this.size.width;
     // ?: the keys in the list's place, the toolbar and filter line stay (keyhelp.ts).

@@ -19,13 +19,14 @@ import { flyMark } from "./winged.ts";
 import { pinTile } from "./shelf.ts";
 import type Sky from "./sky.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str, Option } from "effect";
 
 /** The rail's name for a space: its first letter, and the next one small ("Mo"). */
 export function initials(name: string): string {
-  const chars = name.match(/[\p{L}\p{N}]/gu) ?? [];
+  const chars = Option.getOrElse(Str.match(/[\p{L}\p{N}]/gu)(name), () => []);
   const first = chars[0];
 
-  return first ? first.toUpperCase() + (chars[1] ?? "").toLowerCase() : "·";
+  return first != null && first !== "" ? Str.toUpperCase(first) + Str.toLowerCase((chars[1] ?? "")) : "·";
 }
 
 /** The rail's » : a bordered key, filled and bright under the pointer. */
@@ -69,7 +70,7 @@ export function railSpace(sky: Sky, t: Theme, s: SpaceInfo, at: number, count: n
       sky.spaces.menu(s);
     })
     .on_click(() => run("space.select", { id: s.id }))
-    .when(Boolean(thread), (el) => (thread ? el.child(thread) : el))
+    .when(Boolean(thread), (el) => (thread != null ? el.child(thread) : el))
     // On a plate of the night's ground (the list is on it too, so no star
     // lands beside a letter like a stray mark), so the thread stops at the letters.
     .child(div().relative().px(3).py(1).bg(hot ? edge(t) : t.background).text_color(s.active || hot ? t.foreground : t.muted)
@@ -90,7 +91,7 @@ export function railFly(sky: Sky, t: Theme, a: AgentInfo, size = 32, reach: Rail
 
   return div().id(`rail-fly-${a.address}`).relative().size(size).flex_none().flex().items_center().justify_center()
     .hover((s) => s.bg(`${edge(t)}55`))
-    .tooltip(`${givenName(a.address) ?? a.program.name ?? a.title ?? a.address}${a.space_name ? ` · ${a.space_name}` : ""} · ${WORD[a.status]}`)
+    .tooltip(`${givenName(a.address) ?? a.program.name ?? a.title ?? a.address}${a.space_name !== "" ? ` · ${a.space_name}` : ""} · ${WORD[a.status]}`)
     // Pressed anywhere on the cell and the padding around it (`reach`), not only the mark.
     .child(div().id(`rail-hit-${a.address}`).absolute().left(-reach.x).top(-reach.y).w(size + 2 * reach.x).h(size + 2 * reach.y)
       .on_mouse_down("left", stop)
@@ -113,7 +114,7 @@ export function railFly(sky: Sky, t: Theme, a: AgentInfo, size = 32, reach: Rail
  *  foot on the hills, as the open sky's are. Crowded: smaller cells, two
  *  abreast, then a count. Always above the usage, never behind it. */
 export function railGround(sky: Sky, t: Theme, resting: readonly AgentInfo[]): Element | null {
-  if (!resting.length) return null;
+  if (resting.length === 0) return null;
 
   const pairs = resting.length > RAIL_GROUND_ONE;
   const cell = pairs ? 28 : 30;
@@ -122,7 +123,7 @@ export function railGround(sky: Sky, t: Theme, resting: readonly AgentInfo[]): E
   const more = resting.length - shown.length;
 
   // The count takes the last cell, so the stack keeps its shape above the hills.
-  const marks = [...shown.map((a) => railFly(sky, t, a, cell, pairs ? PAIR_REACH : RAIL_REACH)),
+  const marks = [...Arr.map(shown, (a) => railFly(sky, t, a, cell, pairs ? PAIR_REACH : RAIL_REACH)),
     ...(more > 0 ? [div().id("rail-ground-more").relative().size(cell).flex_none().flex().items_center().justify_center()
       .map((el) => navRing(t, el, sky.nav("more", "flies", { go: () => run("agent.next") })))
       .text_size(10).text_color(t.muted).hover((s) => s.text_color(t.foreground).bg(`${edge(t)}55`))
@@ -140,14 +141,14 @@ export function railGround(sky: Sky, t: Theme, resting: readonly AgentInfo[]): E
 
 /** Folded: the moon and the hour, », a row per space (sidebar order), every firefly's mark, the usage. */
 export function railView(sky: Sky, t: Theme, list: readonly AgentInfo[], jarred: readonly AgentInfo[] = [], kept: readonly JarItem[] = []): Element {
-  const rows = sky.spaces.rows().flatMap((r) => ("s" in r ? [r] : []));
-  const inJar = new Set(jarred.map((a) => a.address));
-  const free = list.filter((a) => !inJar.has(a.address));
+  const rows = Arr.flatMap(sky.spaces.rows(), (r) => ("s" in r ? [r] : []));
+  const inJar = new Set(Arr.map(jarred, (a) => a.address));
+  const free = Arr.filter(list, (a) => !inJar.has(a.address));
 
   // Made top to bottom, as the keyboard walks them (sky.nav lists each as it's
   // made): the jar's fireflies, its tiles, then the awake ones under the jar.
   // The pinned ones' marks for their small jar, resting ones lit a little.
-  const jarCells = jarred.map((a) => div().relative().size(32).flex_none()
+  const jarCells = Arr.map(jarred, (a) => div().relative().size(32).flex_none()
     .when(a.status === "idle", (el) => el.child(svg(`${ART}/glow.svg`).absolute().top(0).left(0).size(32).text_color(t.muted).opacity(0.45))
       .child(div().absolute().top(8).left(8).size(16).bg(t.background)))
     .child(div().absolute().top(0).left(0).child(railFly(sky, t, a))));
@@ -155,21 +156,21 @@ export function railView(sky: Sky, t: Theme, list: readonly AgentInfo[], jarred:
   // The pinned panes that aren't agents: smaller tiles two abreast on a board under them.
   sky.tileOn = null;
 
-  const tiles = kept.map((it) => pinTile(sky, t, it, RAIL_TILE));
+  const tiles = Arr.map(kept, (it) => pinTile(sky, t, it, RAIL_TILE));
 
-  const shelf = kept.length ? v_flex().id("rail-shelf").flex_none().items_center().gap(RAIL_TILE_GAP).pt(jarred.length ? 2 : 0)
+  const shelf = kept.length !== 0 ? v_flex().id("rail-shelf").flex_none().items_center().gap(RAIL_TILE_GAP).pt(jarred.length !== 0 ? 2 : 0)
     .when(jarred.length > 0, (el) => el.child(div().relative().w(40).h(BOARD).opacity(0.7).child(dither(t.muted, 1))))
     .children(Array.from({ length: Math.ceil(tiles.length / 2) }, (_, i) => h_flex().gap(RAIL_TILE_GAP).children(tiles.slice(i * 2, i * 2 + 2)))) : null;
 
   // The pinned ones' marks in a small jar of their own.
-  const jar = jarred.length || kept.length ? v_flex().id("rail-jar").relative().w(48).flex_none().items_center().pt(BODY + 2).pb(4).gap(2).mb(6)
+  const jar = jarred.length !== 0 || kept.length !== 0 ? v_flex().id("rail-jar").relative().w(48).flex_none().items_center().pt(BODY + 2).pb(4).gap(2).mb(6)
     .child(railGlass(sky, t, jarred, RAIL_NECK))
     .children(jarCells)
-    .when(Boolean(shelf), (el) => (shelf ? el.child(shelf) : el)) : null;
+    .when(Boolean(shelf), (el) => (shelf != null ? el.child(shelf) : el)) : null;
 
   // Awake ones under the jar at the top; those at rest on the ground at the foot (railGround).
-  const flies = free.flatMap((a) => (atRest(a) ? [] : [railFly(sky, t, a)]));
-  const ground = railGround(sky, t, free.filter(atRest));
+  const flies = Arr.flatMap(free, (a) => (atRest(a) ? [] : [railFly(sky, t, a)]));
+  const ground = railGround(sky, t, Arr.filter(free, atRest));
   const rule = () => div().w(28).h(2).flex_none().relative().child(dither(t.muted, 1));
   const glowList = sky.glowList;
   const spacesList = v_flex().id("rail-spaces").relative().overflow_hidden().w_full().flex_none().bg(t.background);
@@ -179,9 +180,9 @@ export function railView(sky: Sky, t: Theme, list: readonly AgentInfo[], jarred:
       .child(svg(`${ART}/moon-${moonPhase(list)}.svg`).size(32).flex_none().text_color(t.ansi7))
       .child(div().pt(4).text_size(11).text_color(t.foreground).child(sky.clock.time)))
     .child(div().id("rail-key").pt(10).pb(14).flex_none().on_size_change(sky.railMeasure("key")).child(openKey(sky, t)))
-    .child((glowList ? spacesList.child(glowList) : spacesList).children(rows.map(({ s }, i) => railSpace(sky, t, s, i, rows.length))))
+    .child((glowList != null ? spacesList.child(glowList) : spacesList).children(Arr.map(rows, ({ s }, i) => railSpace(sky, t, s, i, rows.length))))
     .child(div().py(12).flex_none().child(rule()))
-    .child(v_flex().id("rail-flies").w_full().flex_1().min_h(0).gap(2).items_center().overflow_y_scroll().when(Boolean(jar), (el) => (jar ? el.child(jar) : el)).children(flies))
-    .when(Boolean(ground), (el) => (ground ? el.child(ground) : el))
+    .child(v_flex().id("rail-flies").w_full().flex_1().min_h(0).gap(2).items_center().overflow_y_scroll().when(Boolean(jar), (el) => (jar != null ? el.child(jar) : el)).children(flies))
+    .when(Boolean(ground), (el) => (ground != null ? el.child(ground) : el))
     .child(sky.usage.rail(t, sky.nav));
 }

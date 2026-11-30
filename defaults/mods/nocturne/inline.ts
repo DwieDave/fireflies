@@ -9,6 +9,7 @@ import type { InputState } from "gpui-base";
 import type { Theme } from "herdr";
 import { ART } from "./kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr } from "effect";
 
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 
@@ -36,7 +37,7 @@ export function field(t: Theme, id: string, input: InputState, cancel: Action, t
       if (e.key === "escape") {
         cx.stop_propagation();
         cancel(cx);
-      } else if (e.key === "tab" && tab) {
+      } else if (e.key === "tab" && tab != null) {
         cx.stop_propagation();
         tab(e.modifiers.shift, cx);
       }
@@ -89,8 +90,8 @@ export function confirm(t: Theme, id: string, { title, facts = [], options = [],
     .bg(`${edge(t)}66`).border_l(2).border_color(t.blocked)
     .on_mouse_down("left", stop)
     .child(div().truncate().text_color(t.foreground).child(title))
-    .children(facts.map(([color, text], i) => div().id(`${id}-fact-${i}`).text_color(color).child(text)))
-    .when(!busy, (el) => el
+    .children(Arr.map(facts, ([color, text], i) => div().id(`${id}-fact-${i}`).text_color(color).child(text)))
+    .when(busy == null || busy === "", (el) => el
       .children(options)
       .child(h_flex().pt(2).gap(6).items_center()
         .child(div().id(`${id}-go`).flex_none().h(20).px(8).flex().items_center().border(1).border_color(t.blocked).text_color(t.blocked)

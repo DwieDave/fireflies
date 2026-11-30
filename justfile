@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -119,6 +119,8 @@ test:
     bun test scripts/nocturne-tab-done.test.ts
     # The fireflies' machine filter: no row with one machine, chips filter sky, jar and rail, tags only in all, the kept choice, one listing a draw.
     bun test scripts/nocturne-machines.test.ts
+    # One sidebar draw's cost: one listing, each shared key decoded once, flat from 14 agents to 28 (draw.ts; scripts/nocturne-host.ts).
+    bun test scripts/nocturne-draw-cost.test.ts
     # A middle click on a pane's header bar or parked chip closes it as its close button does (asks kept); not from a button.
     bun test scripts/nocturne-middle-close.test.ts
     # The shipped palette: every app command and global or terminal key is an entry or stays out with a reason.
@@ -129,6 +131,8 @@ test:
     bun test scripts/finder-keys.test.ts
     # The picker's folder: one that was moved or deleted is passed over, and named when none is left.
     bun test scripts/finder-folder.test.ts
+    # The Markdown viewer on markdown-host.ts' stand-ins: reads, the folder's watch or a poll, a task's write, pictures, the opener, its commands and keys, close.
+    bun test scripts/markdown-view.test.ts
     # No mod's cleanup hook (an exported View's close()) closes its pane again.
     bun test scripts/mod-close-hook.test.ts
     # The keys bars end with their ? entry, with gpui stand-ins that record draw order.
@@ -173,6 +177,8 @@ test:
     bun test scripts/file-tree-preview.test.ts
     # Where the files pane opens a file: a picture in its own preview pane, else its editor's tab; a text file turning that preview pane into the editor (file-tree routing.ts, preview main.ts), with stand-ins.
     bun test scripts/file-tree-open.test.ts
+    # The files pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 23 states (hashes in scripts/file-tree-look.nocturne.json); main's plain.
+    bun test scripts/file-tree-look.test.ts
     # The viewer is a library (@fireflies/viewer): no mod carries a copy of its files.
     bun test scripts/preview-shared.test.ts
     # The viewer's reads under the engine's turn budget: the first bytes a kind needs, a long head a slice a turn, a cut-off read says so (mocks herdr: alone).
@@ -205,7 +211,7 @@ test:
     bun test scripts/nocturne-pane-pins.test.ts
     # Whole tabs: pinned to the jar's shelf as one tile (record, tidy, order, walk, keys, menus) and moved to another space (the tab menu's Move to space, the strip's s, the palette).
     bun test scripts/nocturne-tab-pins.test.ts
-    # The picture in picture player's bar in sections (a dithered seam between), wide and narrow, and its ⋯ menu's sections.
+    # The picture in picture player: its bar in sections, wide and narrow, its ⋯ menu and keys, the view's events and key commands, its timers and close; nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/pip.test.ts
     # The diff stub hands its old ways over to git's Review tab (an overlay, a pane, enter), nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/diff.test.ts

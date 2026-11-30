@@ -15,7 +15,7 @@ import type { Menu } from "./state.ts";
 import type { Anchor, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { viewerFor, tilde, MENU_ROW } from "./state.ts";
-import { stop, dither } from "./paint.ts";
+import { hoverTone, stop } from "./paint.ts";
 import { toggleLook } from "./look.ts";
 import { openWeb, reveal } from "./search.ts";
 import { closePane, copyPath, copySet, nvim, openPane, openViewer, revealRow, terminalEdit } from "./opening.ts";
@@ -23,7 +23,7 @@ import type { default as Files } from "./main.ts";
 import { askDelete, clipNow, cutRow, paste, startDraft, startRename } from "./file-ops.ts";
 import { scrolled, setOf, treeBox } from "./drag.ts";
 import { openInDatabases } from "@fireflies/viewer";
-import { edge as edgeTone } from "@fireflies/tones";
+import { dithered, lit, menuBox as popover, pick, textWidth } from "@fireflies/look";
 
 /** The empty space's row: the root. */
 export function rootRow(v: Files): TreeRow {
@@ -73,17 +73,17 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
       break;
     case "pane": openPane(v, p); break;
     case "root": v.go(p !== "" ? `${v.root}/${p}` : v.root, cx); break;
-    case "edit": v.edit(p, cx); break;
+    case "edit": v.edit(p); break;
     case "nvim": nvim(v, row); break;
-    case "open": v.openFile(p, cx); break;
-    case "viewer": openViewer(v, p, cx); break;
+    case "open": v.openFile(p); break;
+    case "viewer": openViewer(v, p); break;
     case "other":
-      if (viewerFor(p)?.other === "system") v.openFile(p, cx, true);
-      else v.edit(p, cx);
+      if (viewerFor(p)?.other === "system") v.openFile(p, true);
+      else v.edit(p);
 
       break;
-    case "terminal": terminalEdit(v, p, cx); break;
-    case "web": openWeb(v, p, cx); break;
+    case "terminal": terminalEdit(v, p); break;
+    case "web": openWeb(v, p); break;
     case "databases": openInDatabases(`${v.root}/${p}`, "the files pane"); break;
     case "copy": copyPath(v, p, cx); break;
     case "copy-rel": copyPath(v, p, cx, true); break;
@@ -92,12 +92,12 @@ export function runAct(v: Files, act: Act, row: Row, cx: Context): void {
     case "new-file": startDraft(v, "file", row, cx); break;
     case "new-folder": startDraft(v, "folder", row, cx); break;
     case "rename": startRename(v, row, cx); break;
-    case "cut": cutRow(v, row, cx); break;
-    case "paste": paste(v, row, cx); break;
-    case "delete": askDelete(v, row, cx); break;
+    case "cut": cutRow(v, row); break;
+    case "paste": paste(v, row); break;
+    case "delete": askDelete(v, row); break;
     case "look": toggleLook(v, cx); break;
-    case "delete-set": askDelete(v, row, cx); break;
-    case "cut-set": cutRow(v, row, cx); break;
+    case "delete-set": askDelete(v, row); break;
+    case "cut-set": cutRow(v, row); break;
     case "copy-set": copySet(v, cx); break;
     case "unmark": v.unmark(); break;
   }
@@ -136,18 +136,20 @@ export function menuKey(v: Files, e: KeyEvent, cx: Context): void {
 export function menuBox(v: Files, t: Theme, m: Menu): Element {
   const w = Math.min(240, v.size.width - 16);
   const h = m.items.length * MENU_ROW + 20;
-  // The key column fits its widest key on one line (7 px a character at size 11, as git's menus).
-  const keyW = keyColumn(m.items);
+  // The key column fits its widest key on one line (7 px a character at size 11, as git's menus;
+  // a plain layout's keys measured in its own font).
+  const keyW = pick(keyColumn(m.items), Math.ceil(Math.max(0, ...Arr.map(m.items, (it) => textWidth(it.key, 11.5)))) + 14);
+  const name = m.row.path !== "" ? Str.split(m.row.name, "/").pop() ?? "" : tilde(v.root);
   const { x, y } = placeMenu({ width: w, height: h }, v.size, m.at);
 
   const edge = (where: "top" | "bottom"): Element => h_flex().absolute().left(0).right(0).h(13).items_center().text_size(11)
     .when(where === "top", (el) => el.top(-6)).when(where === "bottom", (el) => el.bottom(-6))
     .child(div().h(1).w(8).flex_none().bg(t.accent))
-    .when(where === "top", (el) => el.child(div().flex_shrink(1).min_w(0).px(4).truncate().text_color(t.foreground).child(m.row.path !== "" ? Str.split(m.row.name, "/").pop() ?? "" : tilde(v.root))))
+    .when(where === "top", (el) => el.child(div().flex_shrink(1).min_w(0).px(4).truncate().text_color(t.foreground).child(name)))
     .child(div().h(1).flex_1().min_w(8).bg(t.accent));
 
-  const rows = Arr.map(m.items, (it, i) => h_flex().id(`nf-mi-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11)
-    .hover((s) => s.bg(`${edgeTone(t)}66`))
+  const rows = Arr.map(m.items, (it, i) => h_flex().id(`nf-mi-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(pick(11, 12))
+    .hover((s) => s.bg(hoverTone(t, "66")))
     .on_mouse_move((_e, cx) => {
       if (m.n !== i) {
         m.n = i;
@@ -160,7 +162,7 @@ export function menuBox(v: Files, t: Theme, m: Menu): Element {
       v.act(it.act, m.row, cx);
       cx.notify();
     })
-    .when(i === m.n, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+    .when(i === m.n, (el) => lit(t, el, true))
     .child(div().relative().w(keyW).min_w(keyW).flex_none().overflow_hidden().text_color(t.accent).child(it.key))
     .child(div().relative().flex_1().min_w(0).truncate().text_color(i === m.n ? t.foreground : t.muted).child(it.label)));
 
@@ -175,8 +177,14 @@ export function menuBox(v: Files, t: Theme, m: Menu): Element {
       v.menu = null;
       cx.notify();
     })
-    .child(v_flex().id("nf-menu").absolute().left(x).top(y).w(w).pt(10).pb(6).bg(t.background).border_l(1).border_r(1).border_color(t.accent)
-      .on_mouse_down("left", stop)
-      .children(rows)
-      .child(edge("top")).child(edge("bottom")));
+    // Nocturne: a frame of accent sides, the row's name cut into its top edge; plain: upstream's popover, the name its first line.
+    .child(dithered()
+      ? v_flex().id("nf-menu").absolute().left(x).top(y).w(w).pt(10).pb(6).bg(t.background).border_l(1).border_r(1).border_color(t.accent)
+        .on_mouse_down("left", stop)
+        .children(rows)
+        .child(edge("top")).child(edge("bottom"))
+      : popover(t, v_flex().id("nf-menu").absolute().left(x).top(y).w(w).p(4).overflow_hidden()
+        .on_mouse_down("left", stop)
+        .child(div().h(16).px(10).flex_none().truncate().text_size(11.5).text_color(t.dim).child(name))
+        .children(rows)));
 }

@@ -54,7 +54,12 @@ mock.module("gpui-base", () => ({
 
 const { default: Palette } = await import("../defaults/mods/nocturne/palette.ts");
 const { default: NewMenu } = await import("../defaults/mods/nocturne/newmenu.ts");
-const { openScratchpad, askScratchpad, copyScratchpadPath } = await import("../defaults/mods/nocturne/scratchpad.ts");
+const scratch = await import("../defaults/mods/nocturne/scratchpad.ts");
+const { askScratchpad } = scratch;
+// Finding and opening the note are effects: run on Nocturne's runtime over this file's herdr stand-in.
+const { runtime } = await import("../defaults/mods/nocturne/fx.ts");
+const openScratchpad = (inTab = false) => runtime.runtime.runPromise(scratch.openScratchpad(inTab));
+const copyScratchpadPath = (cx: { write_to_clipboard(text: string): void }) => runtime.runtime.runPromise(scratch.copyScratchpadPath(cx));
 const cx: any = { notify() {}, focus_handle: () => ({ focus() {} }), timer: { after() {}, every() {} }, spawn() {}, stop_propagation() {}, bind_keys() {} };
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
@@ -117,8 +122,8 @@ test("the + new menu's Scratchpad tile: a click, its letter s, enter on it; the 
 });
 
 test("the command (cmd-shift-;, and what the palette and menu run) reaches the sidebar's loop, which opens the note", () => {
-  const sky = readFileSync("defaults/mods/nocturne/sky.ts", "utf8");
-  expect(sky).toMatch(/c === "scratchpad" \|\| c === "scratchpad-tab"\) openScratchpad\(c === "scratchpad-tab"\)/);
+  const sky = readFileSync("defaults/mods/nocturne/sky-commands.ts", "utf8");
+  expect(sky).toMatch(/c === "scratchpad" \|\| c === "scratchpad-tab"\) sky\.fx\?\.run\(openScratchpad\(c === "scratchpad-tab"\)\)/);
   expect(JSON.parse(readFileSync("defaults/keys.macos.json", "utf8"))).toBeTruthy();
   expect(readFileSync("defaults/keys.macos.json", "utf8")).toContain('"cmd-shift-;": "nocturne.scratchpad"');
 });
@@ -202,5 +207,5 @@ test("copy its path: the note's path to the clipboard, a toast saying what was c
   expect(e.bind).toBe("nocturne.scratchpad-copy-path");
   p.go(e);
   expect(ran).toEqual([["nocturne.scratchpad-copy-path", undefined]]);
-  expect(readFileSync("defaults/mods/nocturne/sky.ts", "utf8")).toMatch(/c === "scratchpad-copy-path"\) copyScratchpadPath\(later\)/);
+  expect(readFileSync("defaults/mods/nocturne/sky-commands.ts", "utf8")).toMatch(/c === "scratchpad-copy-path"\) sky\.fx\?\.run\(copyScratchpadPath\(cx\)\)/);
 });

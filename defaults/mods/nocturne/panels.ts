@@ -30,6 +30,8 @@ import { procsOpen, toggleProcs } from "./procs.ts";
 import { databasesOpen, toggleDatabases } from "./databases.ts";
 import { openAs } from "./inpane.ts";
 import { launcherPanels } from "./launchers.ts";
+import { Array as Arr, Option } from "effect";
+import { randomId } from "./fx.ts";
 
 /** Where things would open now. */
 export interface Here {
@@ -43,10 +45,10 @@ export interface Here {
 
 /** Where things would open now: the shown space and tab, the focused pane and its folder. */
 export function here(): Here {
-  const space = spaces().find((s) => s.active) ?? null;
-  const tab = space?.tabs.find((c) => c.active)?.id ?? null;
+  const space = Option.getOrNull(Arr.findFirst(spaces(), (s) => s.active));
+  const tab = Option.getOrUndefined(Arr.findFirst(space?.tabs ?? [], (c) => c.active))?.id ?? null;
   const f = focused();
-  const pane = panes().find((p) => p.focused && p.tab === tab) ?? (f?.pane ? panes().find((p) => p.pane === f.pane) : null);
+  const pane = Option.getOrElse(Arr.findFirst(panes(), (p) => p.focused && p.tab === tab), () => (f?.pane != null && f?.pane !== "" ? Option.getOrUndefined(Arr.findFirst(panes(), (p) => p.pane === f.pane)) : null));
   // Its live folder, else the mod pane's, the space's terminals', the space's (folders.ts).
   const folder = folderCandidates(space, pane, f, panes(), { attached: false })[0] ?? null;
 
@@ -57,11 +59,11 @@ export function here(): Here {
 export const modPane = (mod: string): PaneInfo | null => {
   const { tab } = here();
 
-  return panes().find((p) => p.mod === mod && p.tab === tab) ?? null;
+  return Option.getOrNull(Arr.findFirst(panes(), (p) => p.mod === mod && p.tab === tab));
 };
 
 // Each copy of the web pane keeps its page and zoom by its slot.
-const slot = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const slot = (): string => randomId();
 
 /** terminal.open's arguments here. */
 type TerminalOpen = { place: "auto"; pane?: string; folder?: string; argv?: readonly string[] };
@@ -71,11 +73,11 @@ export function terminalPane(argv?: readonly string[] | null): void {
   const h = here();
   const args: TerminalOpen = { place: "auto" };
 
-  if (h.pane) args.pane = h.pane;
+  if (h.pane != null && h.pane !== "") args.pane = h.pane;
 
-  if (h.folder) args.folder = h.folder;
+  if (h.folder != null && h.folder !== "") args.folder = h.folder;
 
-  if (argv) args.argv = argv;
+  if (argv != null) args.argv = argv;
 
   run("terminal.open", args);
 }
@@ -88,13 +90,13 @@ export function terminalTab(argv?: readonly string[] | null, name?: string | nul
   const h = here();
   const args: TerminalTab = {};
 
-  if (h.space) args.space = h.space.id;
+  if (h.space != null) args.space = h.space.id;
 
-  if (h.folder) args.folder = h.folder;
+  if (h.folder != null && h.folder !== "") args.folder = h.folder;
 
-  if (argv) args.argv = argv;
+  if (argv != null) args.argv = argv;
 
-  if (name) args.name = name;
+  if (name != null && name !== "") args.name = name;
 
   run("tab.new", args);
 }
@@ -110,9 +112,9 @@ export function filesHere(inTab = false): void {
   const args: FilesOpen = { path: h.folder ?? h.space?.folder ?? home() };
 
   if (inTab) args.in = "tab";
-  else if (h.pane) args.pane = h.pane;
+  else if (h.pane != null && h.pane !== "") args.pane = h.pane;
 
-  if (h.on) args.on = h.on;
+  if (h.on != null && h.on !== "") args.on = h.on;
 
   run("files.open", args);
 }
@@ -128,7 +130,7 @@ export type WebEngine = "webkit" | "chromium";
 export function chromiumReady(): boolean {
   // Through the namespace: stock Herdr (and a test's stand-in) has no native views; the call throws.
   try {
-    return herdr.nativeViewCapabilities().kinds.some((k) => k.kind === "chromium");
+    return Arr.some(herdr.nativeViewCapabilities().kinds, (k) => k.kind === "chromium");
   } catch {
     return false;
   }
@@ -146,21 +148,21 @@ export function webBeside(engine: WebEngine): void {
 function modBeside(mod: string, props: ModProps): void {
   const h = here();
 
-  run("pane.split", h.pane ? { direction: "auto", pane: h.pane, mod, props } : { direction: "auto", mod, props });
+  run("pane.split", h.pane != null && h.pane !== "" ? { direction: "auto", pane: h.pane, mod, props } : { direction: "auto", mod, props });
 }
 
 /** A mod in a tab of its own. */
 function modTab(mod: string, props: ModProps, name: string): void {
   const h = here();
 
-  run("tab.new", h.space ? { space: h.space.id, name, mod, props } : { name, mod, props });
+  run("tab.new", h.space != null ? { space: h.space.id, name, mod, props } : { name, mod, props });
 }
 
 /** Opens `mod` beside the focused pane, or closes the one in the shown tab. */
 function toggleBeside(mod: string, props: ModProps): void {
   const open = modPane(mod);
 
-  if (open) run("pane.close", { pane: open.pane });
+  if (open != null) run("pane.close", { pane: open.pane });
   else modBeside(mod, props);
 }
 
@@ -192,7 +194,7 @@ export interface Panel {
  */
 export function panels(): Panel[] {
   const h = here();
-  const agentsProps = (): ModProps => (h.terminal ? { terminal: h.terminal } : {});
+  const agentsProps = (): ModProps => (h.terminal != null && h.terminal !== "" ? { terminal: h.terminal } : {});
 
   const own: Panel[] = [
     { id: "terminal", name: "Terminal", icon: "terminal", key: "t", words: "shell new",
@@ -208,7 +210,7 @@ export function panels(): Panel[] {
     { id: "scratchpad", name: "Scratchpad", icon: `${ART}/scratchpad.svg`, key: "s", words: "note notes scratch pad markdown repository repo jot todo memo", bind: "nocturne.scratchpad",
       pane: () => askScratchpad(), tab: () => askScratchpad(true) },
     { id: "worktrees", name: "Worktrees", icon: "git-branch", key: "g", words: "git branches checkouts", fixed: "float", open: () => Boolean(gitOpen()),
-      pane: () => (gitOpen() ? toggleGit() : openWorktrees()), tab: () => modTab("git", { folder: h.folder, on: h.on, worktrees: { action: "open" } }, "worktrees") },
+      pane: () => ((gitOpen() ?? "") !== "" ? toggleGit() : openWorktrees()), tab: () => modTab("git", { folder: h.folder, on: h.on, worktrees: { action: "open" } }, "worktrees") },
     { id: "git", name: "Git", icon: "git-compare", key: "l", words: "git lazygit stage commit branches log graph rebase stash", fixed: "float", open: () => Boolean(gitOpen()),
       pane: () => toggleGit(), tab: () => openAs("git", { as: "tab" }), beside: () => openAs("git", { as: "pane" }) },
     { id: "diff", name: "Diff", icon: "git-compare", key: "d", words: "git changes review reviewed", fixed: "float", open: () => Boolean(gitOpen()),
@@ -225,5 +227,5 @@ export function panels(): Panel[] {
 
   // Mods Nocturne doesn't ship that declare a launcher in their mod.json
   // (launchers.ts); a letter one asks for, if none of these has it.
-  return [...own, ...launcherPanels(own.map((p) => p.key))];
+  return [...own, ...launcherPanels(Arr.map(own, (p) => p.key))];
 }
