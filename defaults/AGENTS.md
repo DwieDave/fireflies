@@ -1683,6 +1683,19 @@ Properties any node can have:
   draws its own border and background. Run `command.name` with `command.args`
   (a prompt adds `name`) and close with `closeOverlay(props().overlay)`. An
   unknown mod logs a warning and keeps the shipped one.
+- On a phone (`phone()`, docs/touch-mods.md) the shipped dialogs draw the same
+  answers for a finger, each from its `phone.ts` (`"forms": ["desktop",
+  "phone"]`): `menu` a hold's menu at the foot across the overlay, its first
+  line naming what it is for (`pane · claude`, `tab · code`), no keys, the
+  veil closes it; `confirm` and `prompt` sheets at the foot over the veil
+  (cancel, and confirm in the blocked tone or save solid; the veil cancels;
+  the prompt's field focused, its return saves); `toast` a line 56 tall in the
+  look's menu frame (a tap runs its action, a login's whole command and copy);
+  `help` a sheet: ‹ closes, the groups' rows with their keys at the end, the
+  filter in the bar, not focused at open. Each draws over the whole box the
+  app gives it (the phone's screen; a toast's line where the app puts it); each
+  one's `PLACES` says where a finger finds every key, and
+  scripts/<mod>-touch.test.ts walks the desktop's key handler against it.
 - Root only: `"peek_mod"` (this fork) draws the 34 px bar over a peeked or
   floating terminal in place of the shipped `peek`, with its props
   (`terminal`, `float`, `views`, `overlay`) plus `dialog: "peek"`. Fireflies still frames
