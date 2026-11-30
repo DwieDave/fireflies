@@ -21,10 +21,16 @@ import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result, String as Str } from "effect";
 import { Files } from "@fireflies/kit";
 import type { FileError, StaleFile } from "@fireflies/kit";
 import { nowMs } from "./fx.ts";
+
+/** The Markdown command a letter runs (the list's own key), or an image entry's. */
+const commandForKey = (ch: string): string | undefined => Option.getOrUndefined(Option.orElse(
+  Arr.findFirst(Rec.keys(MD_COMMANDS), (n) => commandInfo(n)?.[1] === ch),
+  () => Option.map(Arr.findFirst([...MD_IMAGE], ([, entry]) => entry[1] === ch), ([n]) => n),
+));
 
 /** A Markdown command's entry in the list: [title, its letter after cmd-., what it writes]. */
 export type MdEntry = readonly [title: string, key: string, mark: string];
@@ -111,7 +117,7 @@ export function mdMenuKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   const ch = isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? Str.toUpperCase(k) : k;
 
   if (!m.platform && !m.control) {
-    const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : (Object.keys(MD_COMMANDS).find((n) => commandInfo(n)?.[1] === ch) ?? [...MD_IMAGE].find(([, entry]) => entry[1] === ch)?.[0]);
+    const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : commandForKey(ch);
 
     if (name !== undefined && name !== "") runMdCommand(ed, name, cx);
   }
@@ -147,11 +153,11 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
   const caret = sel.start.line === sel.end.line && sel.start.col === sel.end.col ? sel.start : null;
   const whole = rendered && caret && WHOLE_BLOCK.has(name);
 
-  if (rendered !== null && whole === true) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.split(text, "\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
+  if (rendered !== null && whole === true) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.replace(/\r$/, "")(Str.split(text, "\n")[rendered.range.to] ?? "").length } };
 
   let r = mdCommand(name, text, sel);
 
-  if (r && whole && caret) {
+  if (r !== null && whole === true && caret !== null) {
     // The caret back where it was, moved with its line.
     const line = caret.line + (r.sel.start.line - sel.start.line);
     const was = Str.split(text, "\n")[caret.line] ?? "";
@@ -214,12 +220,14 @@ export const autosaveWrite = (ed: EditorPane, d: Doc): Effect.Effect<void, FileE
 
   const wrote = yield* Effect.result(files.write(d.path, text, d.saved));
 
-  if (wrote._tag === "Failure") {
+  if (Result.isFailure(wrote)) {
     d.writing = null;
 
     // Changed on disk since it was read: the same text (another pane wrote what's typed here) is saved; else a conflict.
-    if (wrote.failure._tag === "StaleFile") {
-      const disk = Option.getOrNull(yield* Effect.orElseSucceed(files.read(d.path), () => Option.none<string>()));
+    if (Predicate.isTagged(wrote.failure, "StaleFile")) {
+      // Unreadable now: a conflict, as a changed one is.
+      const read = yield* Effect.orElseSucceed(files.read(d.path), () => Option.none<string>());
+      const disk = Option.getOrNull(read);
 
       if (disk === text) {
         d.saved = text;
@@ -267,7 +275,7 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
   const d = ed.shown();
   const sel = d.view === "rendered" && d.rendered !== null ? d.rendered.selection() : d.editor.selection();
   const on = mdActive(d.editor.value(), sel);
-  const names: string[] = Object.keys(MD_COMMANDS);
+  const names: readonly string[] = Rec.keys(MD_COMMANDS);
   const row = (n: string): Element => mdRow(ed, t, n, on);
   const group = (name: string): Element => div().text_size(10.5).text_color(t.dim).mt(4).child(name);
   const place = mdMenuPlace(ed, d);

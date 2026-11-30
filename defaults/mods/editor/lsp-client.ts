@@ -18,7 +18,7 @@ import type { Context } from "gpui-kit";
 import { appHome, panes, shared, theme } from "herdr";
 import type { Doc, LspExtra } from "./pane-kit.ts";
 import { MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
-import { Array as Arr, Clock, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, Result, String as Str } from "effect";
 import { Exec, redraw } from "@fireflies/kit";
 import { Lsp } from "./lsp.ts";
 import type { LspCancelled, LspFailed, LspParams } from "./lsp.ts";
@@ -169,7 +169,7 @@ const startServerFx = (ed: EditorPane, fresh: boolean, d: Doc): Effect.Effect<vo
   const lsp = yield* Lsp;
   const started = yield* Effect.result(lsp.start({ argv, root, settings: settingsOut, idle: SERVER_IDLE }));
 
-  if (started._tag === "Failure") {
+  if (Result.isFailure(started)) {
     d.server = { status: "exited", name, note: started.failure.message, ...envNote };
 
     return yield* settled;
@@ -196,7 +196,7 @@ const lookups = (candidates: readonly ServerCandidate[], lang: string, dir: stri
   const found = Effect.all(Arr.map(candidates, (c) => {
     const program = c.argv[0] ?? "";
 
-    return Str.startsWith("/")(program) ? Effect.succeed(Option.some(program)) : lookupIn(program, inEnv);
+    return Str.startsWith("/")(program) ? Effect.succeedSome(program) : lookupIn(program, inEnv);
   }), { concurrency: "unbounded" });
 
   const root = Effect.map(Effect.option(Exec.use((e) => e.run("sh", ["-c", rootScript(markers), "root", dir]))), Option.map((x) => x.stdout));
@@ -206,13 +206,16 @@ const lookups = (candidates: readonly ServerCandidate[], lang: string, dir: stri
 
 /** What the bar and the card say of the project's environment when there's no server (logic.ts serverNote). */
 function envNoteOf(env: ProjectEnv): EnvNote {
-  return env.kind === "none"
-    ? {}
-    : env.kind === "blocked"
-      ? { envrc: env.dir, envKind: env.kind, envNote: null, denied: env.denied }
-      : env.kind === "failed"
-        ? { envrc: env.dir, envKind: env.kind, envNote: env.note, denied: false }
-        : { envrc: env.dir, envKind: env.kind, envNote: null, denied: false };
+  switch (env.kind) {
+    case "none":
+      return {};
+    case "blocked":
+      return { envrc: env.dir, envKind: env.kind, envNote: null, denied: env.denied };
+    case "failed":
+      return { envrc: env.dir, envKind: env.kind, envNote: env.note, denied: false };
+    default:
+      return { envrc: env.dir, envKind: env.kind, envNote: null, denied: false };
+  }
 }
 
 /** A started server, ready for tab `d`: its work shared with the tabs on it, the document opened, listened to. */
@@ -295,7 +298,7 @@ export function listen(ed: EditorPane, id: number, _cx: Context | null = null): 
   });
 
   const loop: Effect.Effect<void, never, EditorServices> = Effect.flatMap(Effect.result(Lsp.use((l) => l.next(id))), (m) =>
-    m._tag === "Failure" ? Effect.void : Effect.flatMap(heard(m.success), (more) => (more ? loop : Effect.void)));
+    Result.isFailure(m) ? Effect.void : Effect.flatMap(heard(m.success), (more) => (more ? loop : Effect.void)));
 
   ed.fx?.run(Effect.ensuring(loop, stop), { key: `listen-${id}` });
 }
@@ -317,7 +320,7 @@ export function onProgress(ed: EditorPane, params: ProgressParams, _cx: Context 
   if (!/\b(cargo check|check|clippy|flycheck)\b/i.test(v.title ?? progress.get(token)?.title ?? "")) {
     const now = runtime.now(Clock.currentTimeMillis);
 
-    for (const d of docs.length ? docs : [d0]) d.lastWork = now;
+    for (const d of docs.length > 0 ? docs : [d0]) d.lastWork = now;
   }
 
   if (v.kind === "begin") {
@@ -337,7 +340,7 @@ export function onProgress(ed: EditorPane, params: ProgressParams, _cx: Context 
   }
 
   if (v.kind === "end" && !busy(progress)) {
-    for (const d of docs.length ? docs : [d0]) d.hovers.clear();
+    for (const d of docs.length > 0 ? docs : [d0]) d.hovers.clear();
 
     if (wasBusy && d0 === ed.cur && ed.acx !== null) ed.cardState(ed.acx);
   }

@@ -25,7 +25,7 @@ import { moreKey } from "./scratch-bar.ts";
 import { askKey } from "./pane-lines.ts";
 import { closeTab, ownPane, popIn, popOut, select, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { imagePasteKey } from "./preview-pane.ts";
-import { Array as Arr, Effect, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Result, String as Str } from "effect";
 
 /** cmd-. (ctrl-. off the Mac): the Markdown commands' list. */
 export function isMdMenuKey(e: KeyEvent): boolean {
@@ -223,9 +223,9 @@ export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx
 }
 
 export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
-  const colon = c.indexOf(":");
-  const name = colon >= 0 ? Str.slice(0, colon)(c) : c;
-  const arg = colon >= 0 ? Str.slice(colon + 1)(c) : null;
+  const colon = Str.indexOf(":")(c);
+  const name = Option.match(colon, { onNone: () => c, onSome: (at) => Str.slice(0, at)(c) });
+  const arg = Option.match(colon, { onNone: () => null, onSome: (at) => Str.slice(at + 1)(c) });
 
   const closeHere = (confirmed: boolean): void => {
     const me = ownPane(ed);
@@ -486,7 +486,7 @@ export function references(ed: EditorPane, _cx: Context | null = null): void {
 export const referencesNow = (ed: EditorPane): Effect.Effect<void, never, EditorServices> => Effect.gen(function* () {
   const got = yield* Effect.result(request(ed, "textDocument/references", isLocations, { context: { includeDeclaration: false } }));
 
-  if (got._tag === "Failure") return ed.say(got.failure.message, true);
+  if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
   const answer = got.success;
   const count = isList(answer) ? answer.length : 0;
@@ -525,7 +525,7 @@ export const formatting = (ed: EditorPane): Effect.Effect<void, never, EditorSer
   const params = { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } };
   const got = yield* Effect.result(Lsp.use((l) => l.request(id, "textDocument/formatting", params, null)));
 
-  if (got._tag === "Failure") return ed.say(got.failure.message, true);
+  if (Result.isFailure(got)) return ed.say(got.failure.message, true);
 
   const edits = got.success;
 

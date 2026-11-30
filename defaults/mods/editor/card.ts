@@ -15,7 +15,7 @@ import { MOD, paneProps, PREVIEWED, serverId, serverName } from "./pane-kit.ts";
 import { openLooked } from "./drawn-tabs.ts";
 import { logStep, request } from "./lsp-client.ts";
 import { ownPane } from "./pane-tabs.ts";
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Predicate, Result, Schema, String as Str } from "effect";
 import { redraw } from "@fireflies/kit";
 import { afterThis, nowMs } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
@@ -32,7 +32,7 @@ const FOCUS_CHECK = "200 millis";
 /** browser's `open` command's argument: the page, and the browser pane's slot (browser/main.ts). */
 const BrowserOpenSchema = Schema.Struct({ url: Schema.String, slot: Schema.String });
 
-const browserOpenArg = Schema.encodeSync(Schema.fromJsonString(BrowserOpenSchema));
+const browserOpenArg = Schema.encodeOption(Schema.fromJsonString(BrowserOpenSchema));
 
 // A server that reported work within this long (ms) is still loading the
 // workspace: rust-analyzer goes quiet for a moment between its phases, and
@@ -142,8 +142,8 @@ const askFx = (ed: EditorPane, card: Card): Effect.Effect<void, never, EditorSer
 
   card.inflight -= 1;
 
-  const hover = got._tag === "Success" ? got.success : null;
-  const failed = got._tag === "Failure" ? got.failure : null;
+  const hover = Result.isSuccess(got) ? got.success : null;
+  const failed = Result.isFailure(got) ? got.failure : null;
   const answer: HoverAnswer | null = failed === null ? { parts: hoverParts(hover?.contents), more: hover?.canIncreaseVerbosityLevel === true } : null;
 
   // Something to say: kept for the place, and into the card open there.
@@ -164,7 +164,7 @@ const askFx = (ed: EditorPane, card: Card): Effect.Effect<void, never, EditorSer
 
   let error = failed === null ? null : failed.message;
 
-  if (failed?._tag === "LspCancelled") {
+  if (failed !== null && Predicate.isTagged(failed, "LspCancelled")) {
     if (!card.reasked) {
       card.reasked = true;
 
@@ -420,7 +420,8 @@ export function openWeb(ed: EditorPane, url: string): void {
   const slot = browser !== undefined ? paneProps(browser).slot : undefined;
 
   if (slot !== undefined && slot !== "") {
-    run(`browser.open:${browserOpenArg({ url, slot })}`);
+    // Two strings always encode.
+    Option.map(browserOpenArg({ url, slot }), (arg) => run(`browser.open:${arg}`));
 
     return;
   }

@@ -20,7 +20,7 @@ import { focusedHere, keepTabs, noteUnsaved, publish, select } from "./pane-tabs
 import { refreshPreview } from "./preview-pane.ts";
 import type { Pos } from "./keep-place.ts";
 import { lineAfter, placeAfter, topAfter } from "./keep-place.ts";
-import { Array as Arr, Clock, Effect, Option, Random, Schema, Stream, String as Str } from "effect";
+import { Array as Arr, Clock, Effect, Option, Predicate, Random, Result, Schema, Stream, String as Str } from "effect";
 import { Exec, Files, redraw } from "@fireflies/kit";
 import { nowMs } from "./fx.ts";
 import type { EditorServices } from "./fx.ts";
@@ -34,7 +34,7 @@ const KEEP_TOP = "60 millis";
 /** Where the files pane moved the props' file (localStorage `moved`; tabs.ts isMovedNote reads it). */
 const MovedSchema = Schema.Struct({ from: Schema.String, to: Schema.String });
 
-const movedText = Schema.encodeSync(Schema.fromJsonString(MovedSchema));
+const movedText = Schema.encodeOption(Schema.fromJsonString(MovedSchema));
 
 /** The pane header's name (nocturne/header.ts): the shown tab's. */
 export function setTitle(ed: EditorPane): void {
@@ -107,7 +107,8 @@ export function moveTo(ed: EditorPane, to: string, cx: Context | null, d: Doc = 
 
   if (d.firstPath === ((isPaneProps(own) ? own.path : undefined) ?? d.firstPath)) {
     try {
-      localStorage.setItem("moved", movedText({ from: d.firstPath, to }));
+      // Two strings always encode.
+      Option.map(movedText({ from: d.firstPath, to }), (text) => localStorage.setItem("moved", text));
     } catch {
       /* a nicety */
     }
@@ -454,13 +455,13 @@ export const saveDoc = (ed: EditorPane, d: Doc = ed.shown()): Effect.Effect<bool
   const files = yield* Files;
   const wrote = yield* Effect.result(files.write(d.path, text, d.saved));
 
-  if (wrote._tag === "Failure") {
+  if (Result.isFailure(wrote)) {
     const e = wrote.failure;
 
     ed.say(e.message, true);
 
     // Changed on disk since it was read: the bar's conflict line offers theirs or ours.
-    if (e._tag === "StaleFile") d.conflict = true;
+    if (Predicate.isTagged(e, "StaleFile")) d.conflict = true;
 
     return false;
   }
