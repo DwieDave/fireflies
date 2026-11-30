@@ -36,16 +36,15 @@ import { h_flex, v_flex, InputState, Input, Scrollbar, v_virtual_list, VirtualLi
 import * as herdr from "herdr";
 import type { Theme } from "herdr";
 import { theme, settings, closeOverlay, shared, setShared, highlight, languageOf, keys } from "herdr";
-import { Array as Arr, Clock, Effect, Layer, Number as Num, Option, String as Str } from "effect";
-import { Commands, Exec, Files, modRuntime, readShared, redraw, writeShared } from "@fireflies/kit";
-import type { ViewFx, ViewServices, Workspace } from "@fireflies/kit";
-import { Live } from "@fireflies/kit/live";
+import { Array as Arr, Clock, Effect, Number as Num, Option, String as Str } from "effect";
+import { Commands, Exec, Files, here, readShared, redraw, writeShared } from "@fireflies/kit";
 import { openInEditor } from "@fireflies/editor-route";
 import { boxed, dithered, edge, fill, frameBox, glyph, hairline, kbd, lit, pick, rule } from "@fireflies/look";
 import type { HeadRow, HitRun, LineRow, Mark, Mode, Run, Span } from "./logic.ts";
 import { marks, split, nameRanges, dirRanges, grepRows, move, first, around, syntaxColors, colorRuns, lineRuns, PAUSE, previewWidth, previewLines, PREVIEW_LINE, otherMode, keyFor, firstFolder, goneNote, isPreviewFile } from "./logic.ts";
 import { Search } from "./search.ts";
-import { shownFolder } from "./here.ts";
+import { runtime } from "./fx.ts";
+import type { PickerApp, PickerFx, PickerServices } from "./fx.ts";
 import { OPEN, foldersOf, gitColor, grepNote, hovered, noted, pickerProps, tilde, zoom } from "./parts.ts";
 import type { FileRow, Preview, Row } from "./parts.ts";
 
@@ -63,16 +62,13 @@ const SCANNING = "800 millis";
 /** The command and its default key that open each mode (what its chip names). */
 const GLOBAL = { files: ["nocturne.picker", "cmd-p"], grep: ["nocturne.grep", "cmd-shift-f"] } as const satisfies { readonly [M in Mode]: readonly [string, string] };
 
-/** What the picker's runs use: the app's services and fff's search. */
-type PickerApp = Search | Exec | Files | Commands | Workspace;
-
-/** The mod's runtime: the app's services and fff's search. */
-const runtime = modRuntime(Layer.mergeAll(Live, Search.layer));
+/** How long after opening the box takes the keyboard again (the overlay's own focus lands first). */
+const FOCUS = "200 millis";
 
 export default class Picker extends View {
   static bound = false;
   /** This copy's runs (the commands loop, the folder, searches, previews): interrupted in close(). */
-  fx: ViewFx<PickerApp> | null = null;
+  fx: PickerFx | null = null;
   mode: Mode = "files";
   on: string | null = null;
   // The folders to try; the root is the first one that's there, once
@@ -119,7 +115,7 @@ export default class Picker extends View {
     // The opener's note names this picker (again, after a reload of the mod).
     if (pr.overlay !== undefined && pr.overlay !== "") writeShared(setShared, OPEN, { id: pr.overlay, mode: this.mode });
 
-    cx.timer.after(200, () => this.input?.focus());
+    fx.run(Effect.andThen(Effect.sleep(FOCUS), Effect.sync(() => this.input?.focus())), { redraw: false });
 
     if (!Picker.bound) {
       try {
@@ -143,16 +139,16 @@ export default class Picker extends View {
 
   /** The folder to search: the first of the props' that's there (a folder
    *  moved or deleted, a space's, a finished shell's, is passed over), else
-   *  the shown space's; the repository's top when it's in one. Another
-   *  machine's are searched nowhere yet. */
+   *  the shown space's (the kit's `here`, scripts' rule); the repository's
+   *  top when it's in one. Another machine's are searched nowhere yet. */
   findRoot(): Effect.Effect<void, never, PickerApp> {
     return Effect.gen({ self: this }, function* () {
 
       if (this.folders.length === 0 && this.on === null) {
-        const here = yield* shownFolder;
+        const shown = yield* here;
 
-        this.folders = here.folder === null ? [] : [here.folder];
-        this.on = here.on;
+        this.folders = Option.match(shown.folder, { onNone: () => [], onSome: (folder) => [folder] });
+        this.on = shown.on;
       }
 
       if (this.on !== null && this.on !== "") {
@@ -239,7 +235,7 @@ export default class Picker extends View {
   }
 
   /** One search for the box's text: the rows, the counts and the note. */
-  searchNow(): Effect.Effect<void, never, PickerApp | ViewServices> {
+  searchNow(): Effect.Effect<void, never, PickerServices> {
     const q = this.value();
 
     if (this.on !== null && this.on !== "") {
@@ -413,8 +409,8 @@ export default class Picker extends View {
     // A picture, a PDF, a clip, a font, a database picked: a preview pane, as from the
     // files pane (the app shows it in one already in the tab, else opens one beside).
     if (!("match" in r) && isPreviewFile(path)) {
-      // Sent now, before the picker closes (its runs end with it).
-      this.fx?.now(Commands.use((c) => c.run("preview.open", { path })));
+      // Sent now, on the mod's runtime: the picker closes next (its runs end with it), and a copy not attached yet sends too.
+      runtime.now(Commands.use((c) => c.run("preview.open", { path })));
       this.dismiss();
 
       return;

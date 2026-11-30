@@ -186,7 +186,7 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 | git, github, databases | already: their own `here()` when `folder` is missing | none (keep it through the conversion) |
 | procs | needs none: the machine's processes; its tab defaults to "procs" | none |
 | file-tree | lists the home folder (main.ts `reroot(…, pr.path \|\| pr.folder \|\| home())`) | fall back to the shown space's folder, as scripts |
-| finder | "No folder: open a terminal in the project first" (main.ts) | the same fallback |
+| finder | fixed: the kit's `here` (finder-folder.test.ts proves it) | none |
 | notifications | fixed: mod.json's overlay gives `role: overview`; the palette's Window row opens it | none |
 | editor, markdown, preview | need a file (`path`): "no file given" | nothing: they open from a file (the files pane, a link) |
 
@@ -489,7 +489,15 @@ checks each row off in its report.
 | `bars.ts:linkBar` | rule ×1, fill ×1 | `rule()`, `fill()` |
 | `bars.ts:toolbar` | rule ×1, fill ×1, glyph ×1 | `rule()`, `fill()`, `glyph(text, plain)` |
 
-#### finder (1065 lines of its own, 5 functions)
+#### finder (1065 lines of its own, 5 functions): done
+
+Done on 2026-11-30: every row below. Nocturne's element tree is unchanged
+(recorded whole in seven states, files and grep, wide with a preview and
+narrow, the notes and the empty lists, before the look and after: the same
+calls, but for `when(false, …)` that add nothing and the order of style
+setters within one element). Foot keys are `kbd()` chips in plain, a row's
+hover `t.hover`, the preview's borders `t.border`. The shots are owed while
+scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |

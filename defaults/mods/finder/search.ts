@@ -39,14 +39,14 @@ export class Search extends Context.Service<Search, {
   readonly files: (root: string, query: string, limit: number) => Effect.Effect<FilesAnswer, SearchFailed>;
   readonly grep: (root: string, query: string, limit: number, mode: GrepMode) => Effect.Effect<GrepAnswer, SearchFailed>;
 }>()("finder/Search") {
-  /** herdr's findFiles and grep (looked up when called: a test's partial herdr still loads this). */
+  /** herdr's findFiles and grep (looked up when called: a test's partial herdr still loads this; a throw is a refusal too). */
   static readonly layer = Layer.succeed(Search, Search.of({
     files: (root, query, limit) => Effect.tryPromise({
-      try: () => Promise.resolve().then(() => herdr.findFiles(root, query, { limit })),
+      try: () => herdr.findFiles(root, query, { limit }),
       catch: failed(root),
     }),
     grep: (root, query, limit, mode) => Effect.tryPromise({
-      try: () => Promise.resolve().then(() => herdr.grep(root, query, { limit, mode })),
+      try: () => herdr.grep(root, query, { limit, mode }),
       catch: failed(root),
     }),
   }));
