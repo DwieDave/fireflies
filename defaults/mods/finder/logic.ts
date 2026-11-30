@@ -4,6 +4,7 @@
 
 import type { Color } from "gpui-kit";
 import type { Theme } from "herdr";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
 
 /** The picker's two modes: paths, or the text of every file. */
 export type Mode = "files" | "grep";
@@ -57,7 +58,7 @@ export type GrepRow = HeadRow | LineRow;
 /** `text` cut into `[piece, marked]` by `[start, end]` ranges (any order,
  *  overlapping ones merged). */
 export function marks(text: string, ranges: readonly Range[]): Mark[] {
-  const r = ranges.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+  const r = Arr.filter(ranges, ([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
   const out: Mark[] = [];
   let at = 0;
 
@@ -67,17 +68,17 @@ export function marks(text: string, ranges: readonly Range[]): Mark[] {
 
     if (e <= s) continue;
 
-    if (s > at) out.push([text.slice(at, s), false]);
+    if (s > at) out.push([Str.slice(at, s)(text), false]);
 
     const last = out.at(-1);
 
-    if (last?.[1] && s === at) last[0] += text.slice(s, e);
-    else out.push([text.slice(s, e), true]);
+    if (last?.[1] !== undefined && s === at) last[0] += Str.slice(s, e)(text);
+    else out.push([Str.slice(s, e)(text), true]);
 
     at = e;
   }
 
-  if (at < text.length) out.push([text.slice(at), false]);
+  if (at < text.length) out.push([Str.slice(at)(text), false]);
 
   return out;
 }
@@ -92,23 +93,23 @@ export interface Split {
 /** A path's file name and folder ("src/a/b.rs" → ["b.rs", "src/a"]), and
  *  where the name starts in it. */
 export function split(path: string): Split {
-  const i = path.lastIndexOf("/");
+  const i = Option.getOrElse(Str.lastIndexOf("/")(path), () => -1);
 
-  return { name: path.slice(i + 1), dir: i > 0 ? path.slice(0, i) : "", at: i + 1 };
+  return { name: Str.slice(i + 1)(path), dir: i > 0 ? Str.slice(0, i)(path) : "", at: i + 1 };
 }
 
 /** Ranges in a path moved onto its file name (dropping those in the folder). */
 export function nameRanges(path: string, ranges: readonly Range[]): Range[] {
   const { at } = split(path);
 
-  return ranges.flatMap(([s, e]): Range[] => (e > at ? [[Math.max(0, s - at), e - at]] : []));
+  return Arr.flatMap(ranges, ([s, e]): Range[] => (e > at ? [[Math.max(0, s - at), e - at]] : []));
 }
 
 /** Ranges in a path that fall in its folder. */
 export function dirRanges(path: string, ranges: readonly Range[]): Range[] {
   const { at } = split(path);
 
-  return ranges.flatMap(([s, e]): Range[] => (s < at - 1 ? [[s, Math.min(e, at - 1)]] : []));
+  return Arr.flatMap(ranges, ([s, e]): Range[] => (s < at - 1 ? [[s, Math.min(e, at - 1)]] : []));
 }
 
 /** Grep's matches as rows: a head per file (its count) and its lines, files
@@ -119,7 +120,7 @@ export function grepRows(matches: readonly GrepMatch[]): GrepRow[] {
   for (const m of matches) {
     const list = files.get(m.path);
 
-    if (list) list.push(m);
+    if (list !== undefined) list.push(m);
     else files.set(m.path, [m]);
   }
 
@@ -160,7 +161,7 @@ export function move(rows: readonly Pickable[], at: number, d: number): number {
 
 /** The first pickable row, or -1. */
 export function first(rows: readonly Pickable[]): number {
-  return rows.findIndex((r) => !r.head);
+  return Option.getOrElse(Arr.findFirstIndex(rows, (r) => !r.head), () => -1);
 }
 
 /** Lines of a file, the first one's one-based number. */
@@ -172,7 +173,7 @@ export interface Around {
 /** The lines of `text` to show around one-based `line`: `{ from, lines }`
  *  (from one-based), about `around` lines on each side, more below near the top. */
 export function around(text: string, line: number, count = 24): Around {
-  const all = text.split("\n");
+  const all = Str.split(text, "\n");
   const want = Math.max(1, line || 1);
   let from = Math.max(1, want - Math.floor(count / 3));
   const to = Math.min(all.length, from + count - 1);
@@ -206,14 +207,14 @@ export function syntaxColors(t: Theme): ReadonlyMap<string, Color> {
 export function colorOf(colors: ReadonlyMap<string, Color>, name: string): Color | null {
   const own = colors.get(name);
 
-  if (own) return own;
+  if (own !== undefined) return own;
 
-  const parts = name.split(".");
+  const parts = Str.split(name, ".");
 
   for (let i = parts.length - 1; i > 0; i--) {
-    const c = colors.get(parts.slice(0, i).join("."));
+    const c = colors.get(Arr.join(parts.slice(0, i), "."));
 
-    if (c) return c;
+    if (c !== undefined) return c;
   }
 
   return null;
@@ -228,14 +229,14 @@ export function colorRuns(text: string, spans: readonly Span[], colors: Readonly
   let at = 0;
 
   for (const [s, e, name] of spans) {
-    if (s > at) out.push([text.slice(at, s), null]);
+    if (s > at) out.push([Str.slice(at, s)(text), null]);
 
-    if (e > s) out.push([text.slice(s, e), colorOf(colors, name)]);
+    if (e > s) out.push([Str.slice(s, e)(text), colorOf(colors, name)]);
 
     at = Math.max(at, e);
   }
 
-  if (at < text.length) out.push([text.slice(at), null]);
+  if (at < text.length) out.push([Str.slice(at)(text), null]);
 
   return out;
 }
@@ -255,7 +256,7 @@ export function lineRuns(runs: readonly Run[], ranges: readonly Range[]): HitRun
 
     for (let k = 1; k <= piece.length; k++) {
       if (k === piece.length || hits.has(at + k) !== hits.has(at + start)) {
-        out.push([piece.slice(start, k), color, hits.has(at + start)]);
+        out.push([Str.slice(start, k)(piece), color, hits.has(at + start)]);
         start = k;
       }
     }
@@ -316,25 +317,22 @@ export interface Binding {
 /** The key bound to `action` in the nocturne layout or globally (keys()),
  *  else `fallback`: what the chips and the hint bar name. */
 export function keyFor(bound: readonly Binding[], action: string, fallback: string): string {
-  const k = bound.find((b) => b.action === action && (b.section === "layout:nocturne" || b.section === "global"));
+  const k = Arr.findFirst(bound, (b) => b.action === action && (b.section === "layout:nocturne" || b.section === "global"));
 
-  return k?.keys ?? fallback;
+  return Option.match(k, { onNone: () => fallback, onSome: (b) => b.keys });
 }
 
 /** The first of `folders` that is there: `there(folder)` says true, false,
  *  or null when it can't tell (no `test` to ask, as on Windows), which
  *  counts as there. Null when none is. */
-export async function firstFolder(folders: readonly string[], there: (folder: string) => Promise<boolean | null>): Promise<string | null> {
-  for (const f of folders) if ((await there(f)) !== false) return f;
-
-  return null;
-}
+export const firstFolder = <E, R>(folders: readonly string[], there: (folder: string) => Effect.Effect<boolean | null, E, R>): Effect.Effect<string | null, E, R> =>
+  Effect.map(Effect.findFirst(folders, (f) => Effect.map(there(f), (is) => is !== false)), Option.getOrNull);
 
 /** The line shown when none of `folders` is there: it names the missing
  *  folder (the space's own when it was one of them) and how to point the
  *  space somewhere else. `show` writes a path the way the picker does (~). */
 export function goneNote(folders: readonly string[], space: string | null, show: (path: string) => string = (p) => p): string {
-  const gone = space && folders.includes(space) ? space : folders[0] ?? "";
+  const gone = (space !== null && space !== "") && folders.includes(space) ? space : folders[0] ?? "";
 
   return `${show(gone)} isn't there any more. Point the space at its folder: f on the space in the sidebar, or "Change this space's folder…" in the palette.`;
 }

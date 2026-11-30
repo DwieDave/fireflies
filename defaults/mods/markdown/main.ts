@@ -46,6 +46,7 @@ import { keysKey } from "@fireflies/keyhelp";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { fileChanges, newestId, follow as followFiles } from "@fireflies/markdown/follow";
 import * as Bars from "./bars.ts";
+import { Array as Arr, String as Str } from "effect";
 
 const MOD = "markdown";
 
@@ -110,9 +111,9 @@ const unzoom = (v: number): number => v / zoom();
 
 /** A key's name: the typed character for printable keys ("G", "?", "]"), else GPUI's key. */
 function keyOf(e: KeyEvent): string {
-  const typed = e.key_char;
+  const typed = e.key_char ?? "";
 
-  return typed && typed.length === 1 && typed.trim() ? typed : e.key;
+  return typed.length === 1 && Str.trim(typed) !== "" ? typed : e.key;
 }
 
 // What `?` lists.
@@ -159,7 +160,7 @@ export default class Markdown extends View {
     this.seenChange = newestId(fileChanges(shared));
     this.open(pr.path ?? "", cx, pr.anchor);
 
-    if (this.on) cx.timer.every(POLL, (cx) => this.load(cx));
+    if (this.on !== null && this.on !== "") cx.timer.every(POLL, (cx) => this.load(cx));
 
     cx.spawn(async (cx) => {
       for (;;) {
@@ -185,7 +186,7 @@ export default class Markdown extends View {
     this.links = [];
     this.sel = null;
 
-    if (!keep) {
+    if (keep === undefined) {
       this.doc.scrollY = 0;
       this.rawDoc.scrollY = 0;
     }
@@ -195,14 +196,14 @@ export default class Markdown extends View {
     this.title();
     this.load(cx);
 
-    if (!this.on && path) this.watch(cx, this.gen);
+    if ((this.on === null || this.on === "") && path !== "") this.watch(cx, this.gen);
   }
 
   /** Reads the file again; the scroll stays where it was. */
   load(cx: Context): void {
     const path = this.path, gen = this.gen;
 
-    if (!path) {
+    if (path === "") {
       this.error = "No file given";
 
       return;
@@ -215,7 +216,7 @@ export default class Markdown extends View {
         text = await readTextFile(path, { on: this.on });
 
         if (text === null) error = "It isn't there (moved or deleted?)";
-        else if (text.includes("\0")) {
+        else if (Str.includes("\0")(text)) {
           text = null;
           error = "Not a text file";
         }
@@ -236,7 +237,7 @@ export default class Markdown extends View {
 
       this.rawDoc.setText(text === null ? null : fenced(text));
 
-      if (this.doc.want) this.doc.scrollTo(this.doc.want);
+      if (this.doc.want !== null && this.doc.want !== "") this.doc.scrollTo(this.doc.want);
 
       this.loadImages(cx);
       cx.notify();
@@ -263,10 +264,10 @@ export default class Markdown extends View {
         // change here reads the file again, which redraws only when it differs.
         this.load(cx);
 
-        const names = new Set(changed.map((c) => basename(c)));
-        const stale = [...this.images.keys()].filter((p) => names.has(basename(p)));
+        const names = new Set(Arr.map(changed, (c) => basename(c)));
+        const stale = Arr.filter([...this.images.keys()], (p) => names.has(basename(p)));
 
-        if (stale.length) {
+        if (stale.length > 0) {
           for (const p of stale) this.images.delete(p);
 
           this.loadImages(cx);
@@ -277,11 +278,11 @@ export default class Markdown extends View {
 
   /** A local image's source as a path beside the shown file. */
   local(src: string): string {
-    return join(dirname(this.path), decodeURI(src.split(/[?#]/)[0] ?? ""));
+    return join(dirname(this.path), decodeURI(Str.split(src, /[?#]/)[0] ?? ""));
   }
 
   loadImages(cx: Context): void {
-    if (this.on) return;
+    if (this.on !== null && this.on !== "") return;
 
     for (const part of this.doc.parts) {
       if (part.kind !== "images") continue;
@@ -317,7 +318,7 @@ export default class Markdown extends View {
     const list = fileChanges(shared);
     const r = followFiles(list, this.seenChange, this.path, this.on);
 
-    this.history = this.history.map((h) => (h.path ? { ...h, path: followFiles(list, this.seenChange, h.path, this.on).path } : h));
+    this.history = Arr.map(this.history, (h) => (h.path !== "" ? { ...h, path: followFiles(list, this.seenChange, h.path, this.on).path } : h));
     this.seenChange = r.seen;
 
     if (r.path !== this.path) this.open(r.path, cx, null, true);
@@ -329,26 +330,26 @@ export default class Markdown extends View {
   title(): void {
     const slot = this.slot;
 
-    if (!slot) return;
+    if ((slot === null || slot === "")) return;
 
-    const live = new Set(panes().flatMap((p) => {
+    const live = new Set(Arr.flatMap(panes(), (p) => {
       const s = slotOf(p);
 
-      return s ? [s] : [];
+      return (s !== null && s !== "") ? [s] : [];
     }));
 
-    const kept = (map: ReadonlyMap<string, string>) => new Map([...map].filter(([k]) => live.has(k)));
+    const kept = (map: ReadonlyMap<string, string>) => new Map(Arr.filter([...map], ([k]) => live.has(k)));
     const was = readSharedMap(shared, TITLES);
-    const name = this.path ? basename(this.path) : "Markdown";
+    const name = this.path !== "" ? basename(this.path) : "Markdown";
 
     // Its path too, so clicking a link to the file it moved on to finds this viewer.
     const paths = readSharedMap(shared, PATHS);
 
-    if (paths.get(slot) !== this.path || [...paths.keys()].some((k) => !live.has(k) && k !== slot)) {
+    if (paths.get(slot) !== this.path || Arr.some([...paths.keys()], (k) => !live.has(k) && k !== slot)) {
       writeSharedMap(setShared, PATHS, kept(paths).set(slot, this.path));
     }
 
-    if (was.get(slot) === name && [...was.keys()].every((k) => live.has(k) || k === slot)) return;
+    if (was.get(slot) === name && Arr.every([...was.keys()], (k) => live.has(k) || k === slot)) return;
 
     writeSharedMap(setShared, TITLES, kept(was).set(slot, name));
   }
@@ -365,23 +366,23 @@ export default class Markdown extends View {
   link(href: string, cx: Context): void {
     const to = follow(href, this.path);
 
-    if (!to) return;
+    if (to === null) return;
 
     if (to.kind === "anchor") this.doc.scrollTo(to.anchor);
     else if (to.kind === "markdown") {
       if (to.path === this.path) {
-        if (to.anchor) this.doc.scrollTo(to.anchor);
+        if (to.anchor !== undefined && to.anchor !== "") this.doc.scrollTo(to.anchor);
       } else {
         this.history.push({ path: this.path, scrollY: this.doc.scrollY });
         this.open(to.path, cx, to.anchor);
       }
     } else if (to.kind === "web") run("app.open_url", { url: to.url });
     else if (to.kind === "file" && PREVIEW.test(to.path)) this.showImage(to.path);
-    else if (!this.on) {
+    else if ((this.on === null || this.on === "")) {
       const platform = appWindow().platform;
       const opener = platform === "windows" ? null : platform === "macos" ? "open" : "xdg-open";
 
-      if (opener) exec(opener, [to.kind === "file" ? to.path : to.url]).catch(() => null);
+      if (opener !== null) exec(opener, [to.kind === "file" ? to.path : to.url]).catch(() => null);
     }
 
     cx.notify();
@@ -392,9 +393,9 @@ export default class Markdown extends View {
     const me = this.pane();
     const args: PreviewOpen = { path };
 
-    if (me) args.pane = me.pane;
+    if (me !== null) args.pane = me.pane;
 
-    if (this.on) args.on = this.on;
+    if (this.on !== null && this.on !== "") args.on = this.on;
 
     run("preview.open", args);
   }
@@ -402,7 +403,7 @@ export default class Markdown extends View {
   back(cx: Context): void {
     const last = this.history.pop();
 
-    if (!last) return;
+    if (last === undefined) return;
 
     this.open(last.path, cx);
     this.doc.scrollY = last.scrollY;
@@ -410,20 +411,20 @@ export default class Markdown extends View {
 
   /** Ticks or unticks a task in the file itself (only over what was read). */
   tick(line: number, cx: Context): void {
-    if (this.on || this.text === null) return;
+    if ((this.on !== null && this.on !== "") || this.text === null) return;
 
     const edit = taskToggle(this.text, line);
 
-    if (!edit) return;
+    if (edit === null) return;
 
-    const lines = this.text.split("\n");
+    const lines = Str.split(this.text, "\n");
     const l = lines[line];
 
     if (l === undefined) return;
 
-    lines[line] = l.slice(0, edit.col) + edit.text + l.slice(edit.col + 1);
+    lines[line] = Str.slice(0, edit.col)(l) + edit.text + Str.slice(edit.col + 1)(l);
 
-    const next = lines.join("\n"), was = this.text;
+    const next = Arr.join(lines, "\n"), was = this.text;
 
     this.text = next;
     this.doc.setText(next);
@@ -442,10 +443,10 @@ export default class Markdown extends View {
   edit(): void {
     const me = this.pane();
 
-    if (!this.on) {
+    if ((this.on === null || this.on === "")) {
       openInEditor(herdr, { path: this.path, pane: me?.pane ?? null, view: "split" });
 
-      if (me) run("pane.close", { pane: me.pane });
+      if (me !== null) run("pane.close", { pane: me.pane });
 
       return;
     }
@@ -454,7 +455,7 @@ export default class Markdown extends View {
       argv: ["sh", "-c", 'exec "${VISUAL:-${EDITOR:-vi}}" "$1"', "edit", this.path], folder: dirname(this.path), place: "left", on: this.on,
     };
 
-    if (me) args.pane = me.pane;
+    if (me !== null) args.pane = me.pane;
 
     run("terminal.open", args);
   }
@@ -513,26 +514,26 @@ export default class Markdown extends View {
 
   /** tab / shift-tab: the next / previous link, from the ones in view. */
   pickLink(dir: number): void {
-    if (this.raw || !this.links.length) return;
+    if (this.raw || this.links.length === 0) return;
 
     this.sel = nextLink(this.links, this.sel, dir, dir > 0 ? this.firstShown() : this.lastShown());
 
     const l = this.chosenLink();
 
-    if (l) this.reveal(l.part);
+    if (l !== undefined) this.reveal(l.part);
   }
 
   /** enter: where the chosen link goes. */
   followLink(cx: Context): void {
     const l = this.chosenLink();
 
-    if (!l) return;
+    if (l === undefined) return;
 
     this.sel = null;
 
-    const local = l.image && isLocalSource(l.href) && !this.on;
+    const local = l.image && isLocalSource(l.href) && (this.on === null || this.on === "");
 
-    if (local) this.showImage(this.local(l.href));
+    if (local !== undefined) this.showImage(this.local(l.href));
     else this.link(l.href, cx);
   }
 
@@ -550,7 +551,7 @@ export default class Markdown extends View {
   }
 
   copyPath(cx: Context): void {
-    cx.write_to_clipboard(this.on ? `${this.on}:${this.path}` : this.path);
+    cx.write_to_clipboard((this.on !== null && this.on !== "") ? `${this.on}:${this.path}` : this.path);
   }
 
   key(e: KeyEvent, cx: Context): void {
@@ -561,8 +562,8 @@ export default class Markdown extends View {
     // ? opens the keys over the page, ? esc q close them; meanwhile they take every key (keyhelp.ts).
     const help = keysKey(e, this.keysShown);
 
-    if (help || this.keysShown) {
-      if (help) this.keysShown = help === "toggle" ? !this.keysShown : false;
+    if (help !== null || this.keysShown) {
+      if (help !== null) this.keysShown = help === "toggle" ? !this.keysShown : false;
 
       cx.stop_propagation();
       cx.notify();
@@ -625,7 +626,7 @@ export default class Markdown extends View {
   // ---- parts
 
   /** The bars (bars.ts): a toolbar chip, the toolbar, the empty page. */
-  chip(t: Theme, id: string, label: string, action: (cx: Context) => void, on = false): Element {
+  chip(t: Theme, id: string, label: Element | string, action: (cx: Context) => void, on = false): Element {
     return Bars.chip(t, id, label, action, on);
   }
 
@@ -644,7 +645,7 @@ export default class Markdown extends View {
     const abs = this.local(src);
     const name = this.images.get(abs);
 
-    return { abs: this.on ? null : abs, name: name ? `cache/${IMAGES}/${name}` : name };
+    return { abs: (this.on !== null && this.on !== "") ? null : abs, name: (name !== null && name !== undefined && name !== "") ? `cache/${IMAGES}/${name}` : name };
   }
 
   /** `?`: every key, in the page's place (bars.ts, keyhelp.ts). */
@@ -661,7 +662,7 @@ export default class Markdown extends View {
 
   /** The page: the file rendered (or raw), or why it can't be. */
   body(t: Theme): Element {
-    if (this.error) return this.empty(t, "Can't show this file", this.error);
+    if (this.error !== null && this.error !== "") return this.empty(t, "Can't show this file", this.error);
 
     if (this.text === null) return this.empty(t, "Reading…", tilde(this.path, home()));
 
@@ -695,7 +696,7 @@ export default class Markdown extends View {
 
     const view = v_flex().id("markdown").relative().size_full().bg(t.background).text_color(t.foreground);
 
-    return (handle ? view.track_focus(handle).on_mouse_down("left", () => handle.focus()) : view)
+    return (handle !== null ? view.track_focus(handle).on_mouse_down("left", () => handle.focus()) : view)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(this.toolbar(t))
       // ?: the keys in the page's place, the toolbar stays (keyhelp.ts).

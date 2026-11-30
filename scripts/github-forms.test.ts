@@ -1,9 +1,13 @@
 // The GitHub window's write forms driven by their keys, as the window drives
-// them: a new pull request (prs.js, prForm.js) and running a workflow by hand
-// (actions.js, dispatchForm.js). herdr and gpui are stand-ins; git and gh
-// answer from fakes here and every write (git push, gh pr create, gh
-// workflow run) is recorded, never sent.
-import { test, expect, mock, beforeEach } from "bun:test";
+// them: a new pull request (prs.ts, prForm.ts) and running a workflow by hand
+// (actions.ts, dispatchForm.ts). On the one stand-in (github-host.ts): herdr
+// and gpui are stand-ins; git and gh answer from fakes here and every write
+// (git push, gh pr create, gh workflow run) is recorded, never sent.
+import { test, expect, beforeEach } from "bun:test";
+import { Effect } from "effect";
+import { after, ok, standIn } from "./github-host.ts";
+
+const { h, theme, cx, call, drawing, forget, services, run, tabHost, settled } = standIn({ appHome: "/home/me/.config/herdr-app" });
 
 // ---- stand-ins
 
@@ -39,10 +43,9 @@ function fresh() {
     prs: [{ number: 7, title: "old", headRefName: "x", author: { login: "a" } }],
   };
 }
-const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 const http = (status: number, body: unknown) => ok(`HTTP/2.0 ${status} X\r\nEtag: "e"\r\n\r\n${JSON.stringify(body)}`);
 
-async function fakeGit(args: string[]) {
+function fakeGit(args: string[]) {
   const a = args.join(" ");
   if (a.startsWith("config --get-regexp")) return ok("remote.origin.url git@github.com:me/app.git\nremote.origin.fetch +refs/heads/*:refs/remotes/origin/*\nbranch.main.remote origin\n");
   if (a.startsWith("for-each-ref")) return ok("feat/pr-form\t\t\nmain\torigin/main\t\n");
@@ -56,7 +59,7 @@ async function fakeGit(args: string[]) {
   return { code: 1, stdout: "", stderr: `no fake for git ${a}` };
 }
 
-async function fakeGh(args: string[]) {
+function fakeGh(args: string[]) {
   const a = args.join(" ");
   if (args[0] === "pr" && args[1] === "create") {
     world.writes.push(["gh", ...args]);
@@ -94,74 +97,35 @@ async function fakeGh(args: string[]) {
   return { code: 1, stdout: "", stderr: `no fake for gh ${a}` };
 }
 
-mock.module("herdr", () => ({
-  settings: () => ({ zoom: 1 }), window: () => ({ platform: "linux" }), appHome: () => "/home/me/.config/herdr-app", shared: () => null, setShared() {},
-  exec: async (cmd: string, args: string[]) => (cmd === "git" ? fakeGit(args) : fakeGh(args)),
-}));
-const el: any = new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : () => el), apply: () => el });
-mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, image: () => el, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
-class Input {
-  handlers: Record<string, Function> = {}; v = ""; focused = false; released = false;
-  constructor(o: any) { if (rendering) throw new Error("InputState.new(...) cannot run during render"); this.v = o?.value ?? ""; }
-  on(e: string, f: Function) { this.handlers[e] = f; return true; }
-  value() { return this.v; } set_value(v: string) { this.v = v; }
-  focus() { focusedInput = this; this.focused = true; } release() { this.released = true; return true; }
-  set_auto_grow() {}
-}
-let focusedInput: Input | null = null;
-let rendering = false; // the runtime refuses new inputs while drawing
-const draw = (tab: any) => { rendering = true; try { return tab.render(theme, { width: 1200, height: 700 }); } finally { rendering = false; } };
-mock.module("gpui-base", () => ({
-  h_flex: () => el, v_flex: () => el,
-  v_virtual_list: (_id: string, n: number, _s: unknown, key: (i: number) => string, render: Function) => { for (let i = 0; i < n; i++) key(i); render({ start: 0, end: n }, cx); return el; },
-  VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) }, ScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
-  InputState: { new: (o: any) => new Input(o) }, Input: { new: () => el },
-  TextareaState: { new: (o: any) => new Input(o) }, Textarea: { new: () => el }, TextView: { markdown: () => el },
-}));
-globalThis.window = { paint_path: () => el } as any;
+const fakes = (cmd: string, args: readonly string[]) => (cmd === "git" ? fakeGit([...args]) : fakeGh([...args]));
 
-const work: Promise<unknown>[] = [];
-const cx: any = {
-  spawn: (f: Function) => { work.push(Promise.resolve(f(cx))); }, notify() {}, stop_propagation() {},
-  timer: { after: (_ms: number, f: Function) => { work.push(new Promise((r) => setTimeout(() => r(f(cx)), 1))); } },
-};
-const settle = async () => { for (let i = 0; i < 50 && work.length; i++) { while (work.length) await work.shift(); await new Promise((r) => setTimeout(r, 2)); } };
-
+const fx = await import("../defaults/mods/github/fx.ts");
+fx.useServices(services);
 const { default: Prs } = await import("../defaults/mods/github/prs.ts");
 const { default: Actions } = await import("../defaults/mods/github/actions.ts");
-const { runOn } = await import("./github-host.ts");
-const { Effect } = await import("effect");
-const theme: any = new Proxy({}, { get: (_t, k) => (String(k).startsWith("ansi") ? "#808080" : "#c0c0c0") });
 
-function makeApp() {
-  const app: any = {
-    repo: { owner: "me", name: "app", full: "me/app", host: "github.com", root: "/src/app", on: null, base: "main", branch: "feat/pr-form", url: "https://github.com/me/app" },
-    note: null, picker: null, closed: false, tab: "prs", refreshed: 0,
-    focusSelf() { focusedInput = null; }, kick() {}, openUrl() {}, openDiff() {},
-    spawn(c: any, fn: Function) { c.spawn(async (c2: any) => { try { await fn(c2); } catch (e) { app.thrown = e; } }); },
-    // A run on the window: on the mod's runtime, its end awaited by settle(); a failure kept as the window's note would show it.
-    run(effect: any) { work.push(runOn(Effect.catchCause(effect, (c: any) => Effect.sync(() => { app.thrown = c; })), cx)); },
-    now: () => Date.now(),
-    refresh(c: any) { app.refreshed++; c.spawn(() => app.tabObj && runOn(app.tabObj.read({ all: true, fresh: true }), c)); },
-  };
-  return app;
-}
+/** The window as the tabs see it, on the folder's branch feat/pr-form. */
+const makeApp = () => tabHost(fx.runtime, {
+  repo: { owner: "me", name: "app", full: "me/app", host: "github.com", root: "/src/app", on: null, base: "main", branch: "feat/pr-form", url: "https://github.com/me/app" },
+});
 
+/** Draws a tab as the window does (no input may be made while it draws). */
+const draw = (tab: any) => drawing(() => tab.render(theme, { width: 1200, height: 700 }));
 /** A key as the window hands it over: the form's answer. */
-const key = (form: any, k: string, mods: any = {}) => form.key(k, { modifiers: mods }, cx);
-/** Typing into the focused text field (the Input stand-in fires change like the real one). */
-const type = (text: string) => { const i = focusedInput!; i.v = text; i.handlers.change?.({}, cx); };
+const key = (form: any, k: string, mods: any = {}) => call((c) => form.key(k, { modifiers: mods }, c));
+/** Typing into the focused text field (the input stand-in fires change like the real one). */
+const type = (text: string) => h.focusedInput!.type(text);
 const at = (form: any) => form.stops()[form.at].id;
 
-beforeEach(() => { world = fresh(); work.length = 0; focusedInput = null; });
+beforeEach(() => { world = fresh(); forget(); h.focusedInput = null; h.reply = fakes; });
 
-test("n opens a new pull request filled from the branch, template and pickers", async () => {
+test("n opens a new pull request filled from the branch, template and pickers", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  expect(prs.key("n", { modifiers: {} }, cx)).toBe(true);
+  expect(call((c) => prs.key("n", { modifiers: {} }, c))).toBe(true);
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   expect(form.value("base")).toBe("main");
   expect(form.value("head")).toBe("feat/pr-form");
   expect(form.value("title")).toBe("feat/pr form"); // two commits: the branch, like gh --fill
@@ -173,15 +137,34 @@ test("n opens a new pull request filled from the branch, template and pickers", 
   expect(form.field("push").note).toBe("git push --set-upstream origin feat/pr-form");
   draw(prs);
   expect(form.hints().map((h: any) => h[0])).toContain("tab ⇧tab");
-});
+})));
 
-test("every field is reached by tab, typing goes in, pickers choose, enter reviews and sends", async () => {
+test("the push toggle comes whichever answers last, the clone's branches or GitHub, and keeps its value when asked again", () => run(Effect.gen(function* () {
+  for (const slow of ["git", "gh"]) {
+    world = fresh();
+    h.reply = (cmd, args) => (cmd === slow ? after(200, fakes(cmd, args)) : fakes(cmd, args));
+    const app = makeApp();
+    const prs = new Prs(app, {});
+    app.tabObj = prs;
+    call((c) => prs.newPr(c));
+    yield* settled(app);
+    expect(prs.form.value("push")).toBe(true);
+    // Turned off, then the plan read again (a late answer): it stays off.
+    prs.form.go(prs.form.fields.findIndex((f: any) => f.id === "push"));
+    key(prs.form, "space");
+    expect(prs.form.value("push")).toBe(false);
+    prs.flow.syncPush();
+    expect(prs.form.value("push")).toBe(false);
+  }
+})));
+
+test("every field is reached by tab, typing goes in, pickers choose, enter reviews and sends", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   const order: string[] = [];
   for (let i = 0; i < form.stops().length; i++) { order.push(at(form)); key(form, "tab"); }
   // In the order they're drawn (form-layout.js): push sits beside draft, in the options.
@@ -210,7 +193,7 @@ test("every field is reached by tab, typing goes in, pickers choose, enter revie
   expect(form.picker.field.id).toBe("reviewers");
   draw(prs);
   expect(form.rows(form.picker.field, "a").map((r: any) => r.value)).toEqual(["ana"]); // not me
-  focusedInput!.v = "a";
+  h.focusedInput!.v = "a";
   key(form, "enter");
   expect(form.value("reviewers")).toEqual(["ana"]);
   key(form, "escape"); // the list closes, the form stays
@@ -241,7 +224,7 @@ test("every field is reached by tab, typing goes in, pickers choose, enter revie
   expect(form.stage).toBe("edit");
   key(form, "enter");
   key(form, "y");
-  await settle();
+  yield* settled(app);
   expect(world.writes).toEqual([
     ["git", "push", "--set-upstream", "origin", "feat/pr-form"],
     ["gh", "pr", "create", "--base", "main", "--head", "feat/pr-form", "--title", "Add the PR form", "--body", "Body text", "--draft", "--reviewer", "ana", "--assignee", "@me", "--milestone", "v1", "-R", "me/app"],
@@ -250,15 +233,15 @@ test("every field is reached by tab, typing goes in, pickers choose, enter revie
   expect(app.note.text).toBe("Opened #42.");
   expect(prs.sel).toBe(42); // selected once the list has it
   expect(prs.want).toBeNull();
-});
+})));
 
-test("required fields stop the review; a failed create stays in the review with gh's words", async () => {
+test("required fields stop the review; a failed create stays in the review with gh's words", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   form.go(2); type("");
   form.go(form.fields.findIndex((f: any) => f.id === "push")); key(form, "space"); // no push
   key(form, "enter");
@@ -271,39 +254,39 @@ test("required fields stop the review; a failed create stays in the review with 
   expect(form.spec.commands().length).toBe(1); // push off: gh only
   world.prCreateFails = true;
   key(form, "enter");
-  await settle();
+  yield* settled(app);
   expect(form.stage).toBe("confirm");
   expect(form.sendError).toContain("No commits between");
   expect(world.writes.length).toBe(1);
   expect(prs.form).toBe(form);
   key(form, "escape"); key(form, "escape"); // back, then cancel
   expect(prs.form).toBeNull();
-});
+})));
 
-test("a branch from the git window starts on the title; one on GitHub needs no push", async () => {
+test("a branch from the git window starts on the title; one on GitHub needs no push", () => run(Effect.gen(function* () {
   world.headOnGitHub = true;
   const app = makeApp();
   const prs = new Prs(app, {});
-  prs.newPr(cx, { head: "feat/pr-form" });
-  await settle();
+  call((c) => prs.newPr(c, { head: "feat/pr-form" }));
+  yield* settled(app);
   expect(at(prs.form)).toBe("title");
   expect(prs.form.field("push")).toBeNull();
   prs.form.set("head", "main", { force: true });
-  prs.flow.reread(cx);
-  await settle();
+  call((c) => prs.flow.reread(c));
+  yield* settled(app);
   prs.form.go(2); type("x");
   key(prs.form, "enter");
   expect(prs.form.errors.get("head")).toBe("Head and base are the same branch.");
-});
+})));
 
-test("run workflow: only dispatchable workflows, inputs typed from the file, defaults, required, gh workflow run, then the run is selected", async () => {
+test("run workflow: only dispatchable workflows, inputs typed from the file, defaults, required, gh workflow run, then the run is selected", () => run(Effect.gen(function* () {
   const app = makeApp();
   app.tab = "actions";
   const actions = new Actions(app, {});
   app.tabObj = actions;
-  expect(actions.key("n", { modifiers: {} }, cx)).toBe(true);
+  expect(call((c) => actions.key("n", { modifiers: {} }, c))).toBe(true);
   const form = actions.form;
-  await settle();
+  yield* settled(app);
   const flow = actions.flow;
   expect(flow.workflows.map((w: any) => w.name)).toEqual(["Deploy"]); // ci has no workflow_dispatch
   expect(form.value("workflow")).toBe(".github/workflows/deploy.yml"); // the only one: chosen
@@ -322,7 +305,7 @@ test("run workflow: only dispatchable workflows, inputs typed from the file, def
   expect(form.errors.get("in:1:environment")).toBe("Required.");
   expect(at(form)).toBe("in:1:environment");
   key(form, "space");
-  focusedInput!.v = "prod";
+  h.focusedInput!.v = "prod";
   key(form, "enter");
   expect(form.value("in:1:environment")).toBe("prod");
   draw(actions);
@@ -338,38 +321,38 @@ test("run workflow: only dispatchable workflows, inputs typed from the file, def
   expect(form.spec.commands()[0].line).toBe("gh workflow run deploy.yml --ref main -f environment=prod -f level=debug -f dry=false -f count=5 -R me/app");
   expect(world.writes).toEqual([]);
   key(form, "enter");
-  await settle();
+  yield* settled(app);
   expect(world.writes).toEqual([["gh", "workflow", "run", "deploy.yml", "--ref", "main", "-f", "environment=prod", "-f", "level=debug", "-f", "dry=false", "-f", "count=5", "-R", "me/app"]]);
   expect(actions.form).toBeNull();
   expect(actions.sel).toBe(900); // the new run, selected
   expect(actions.waiting).toBeNull();
   expect(app.note.text).toBe("Deploy #12 is queued.");
-});
+})));
 
-test("a ref whose file can't be dispatched says so and blocks the review", async () => {
+test("a ref whose file can't be dispatched says so and blocks the review", () => run(Effect.gen(function* () {
   const app = makeApp();
   const actions = new Actions(app, {});
-  actions.runWorkflow(cx);
-  await settle();
+  call((c) => actions.runWorkflow(c));
+  yield* settled(app);
   const form = actions.form;
   form.set("ref", "nope", { force: true });
-  actions.flow.reread(cx);
-  await settle();
+  call((c) => actions.flow.reread(c));
+  yield* settled(app);
   expect(actions.flow.inputsError).toContain("nope");
   key(form, "enter");
   expect(form.stage).toBe("edit");
   expect(at(form)).toBe("ref");
   key(form, "escape");
   expect(actions.form).toBeNull();
-});
+})));
 
-test("new pull request, keyboard first: ← → change a choice, buttons are stops, the hint line names the keys", async () => {
+test("new pull request, keyboard first: ← → change a choice, buttons are stops, the hint line names the keys", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   expect(at(form)).toBe("base"); // opens on its first field
   // base is a choice: ← → step through the branches, wrapping.
   expect(form.field("base").options().map((o: any) => o.value)).toEqual(["main", "dev"]);
@@ -428,15 +411,15 @@ test("new pull request, keyboard first: ← → change a choice, buttons are sto
   key(form, "enter");
   expect(prs.form).toBeNull();
   expect(world.writes).toEqual([]);
-});
+})));
 
-test("cmd-enter reviews from anywhere, sends from the review; cmd chords stay the app's", async () => {
+test("cmd-enter reviews from anywhere, sends from the review; cmd chords stay the app's", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   form.go(2); type("Title");
   form.go(3);
   expect(key(form, "c", { platform: true })).toBe(false); // copy: the app's
@@ -444,18 +427,18 @@ test("cmd-enter reviews from anywhere, sends from the review; cmd chords stay th
   expect(form.stage).toBe("confirm");
   key(form, "tab"); // Back has the keyboard, the chord still sends
   key(form, "enter", { control: true });
-  await settle();
+  yield* settled(app);
   expect(world.writes.map((w) => w.slice(0, 3))).toEqual([["git", "push", "--set-upstream"], ["gh", "pr", "create"]]);
   expect(prs.form).toBeNull();
-});
+})));
 
-test("run workflow: ← → step the workflow's choices, tab wraps through Run and Cancel, esc cancels", async () => {
+test("run workflow: ← → step the workflow's choices, tab wraps through Run and Cancel, esc cancels", () => run(Effect.gen(function* () {
   const app = makeApp();
   app.tab = "actions";
   const actions = new Actions(app, {});
   app.tabObj = actions;
-  actions.runWorkflow(cx);
-  await settle();
+  call((c) => actions.runWorkflow(c));
+  yield* settled(app);
   const form = actions.form;
   const ids = form.stops().map((s: any) => s.id);
   expect(ids).toEqual(["workflow", "ref", "in:1:environment", "in:1:level", "in:1:dry", "in:1:count", "form-review", "form-cancel"]);
@@ -470,31 +453,31 @@ test("run workflow: ← → step the workflow's choices, tab wraps through Run a
   key(form, "escape");
   expect(actions.form).toBeNull();
   expect(world.writes).toEqual([]);
-});
+})));
 
-test("cmd-enter in the body (the textarea types a new line and says submit): the line is taken back, the form reviews", async () => {
+test("cmd-enter in the body (the textarea types a new line and says submit): the line is taken back, the form reviews", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   form.go(2); type("T");
   form.go(3); type("Body");
   type("Bo\ndy"); // what the textarea's cmd-enter did
-  focusedInput!.handlers.submit({ secondary: true }, cx);
+  h.focusedInput!.handlers.submit({ secondary: true }, cx);
   expect(form.value("body")).toBe("Body");
   expect(form.stage).toBe("confirm");
   expect(world.writes).toEqual([]);
-});
+})));
 
-test("a list opens at its field: under it when there's room, upward near the footer, and closes on esc", async () => {
+test("a list opens at its field: under it when there's room, upward near the footer, and closes on esc", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
+  yield* settled(app);
   draw(prs);
   form.width = 638; form.viewH = 560; // the column's scrolled part, as the panel measures it
   const ids = form.fields.map((f: any) => f.id);
@@ -524,16 +507,16 @@ test("a list opens at its field: under it when there's room, upward near the foo
   key(form, "escape");
   expect(form.picker).toBeNull();
   expect(form.stops()[form.at].id).toBe("labels");
-});
+})));
 
-test("the form is drawn wide and narrow, in the review and while sending, without making inputs", async () => {
+test("the form is drawn wide and narrow, in the review and while sending, without making inputs", () => run(Effect.gen(function* () {
   const app = makeApp();
   const prs = new Prs(app, {});
   app.tabObj = prs;
-  prs.newPr(cx);
+  call((c) => prs.newPr(c));
   const form = prs.form;
-  await settle();
-  const at = (w: number) => { rendering = true; try { return prs.render(theme, { width: w, height: 700 }); } finally { rendering = false; } };
+  yield* settled(app);
+  const at = (w: number) => drawing(() => prs.render(theme, { width: w, height: 700 }));
   at(1600); at(700);
   form.go(2); type("T");
   key(form, "enter");
@@ -543,4 +526,4 @@ test("the form is drawn wide and narrow, in the review and while sending, withou
   at(700);
   form.stage = "confirm";
   expect(prs.flow.summary()).toBe("2 commits · 2 files → main");
-});
+})));

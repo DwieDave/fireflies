@@ -307,7 +307,9 @@ test("the document view: source lines to heights and back, anchors, and measurin
 
 const walk = (el: any): any[] => (el && typeof el === "object" && Array.isArray(el.nodes) ? [el, ...el.nodes.flatMap(walk)] : []);
 
-const linkLogic = await load("markdown/links.ts");
+// The look (@fireflies/look) paints its dither with a path: a builder whose calls chain.
+const mdStandinsMod = { herdr, "gpui-kit": { ...kit, PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) } }, "gpui-base": base, "gpui-shell": {} };
+const linkLogic = await importMod("markdown/links.ts", mdStandinsMod);
 const { linksOf, documentLinks, nextLink, nextHeading } = linkLogic;
 
 test("links in reading order: inline, reference, autolinks, bare addresses; none in code", () => {
@@ -340,12 +342,10 @@ test("document links carry their block (tasks, callouts and footnotes too); tab 
 });
 
 test("the viewer: tab marks a link's block and shows where it goes, enter follows, ] [ headings, f y ?, esc backs out", async () => {
-  const filesLog = await importLibrary("@fireflies/markdown/follow", {});
-  const paint = { appWindow: herdr.window, window: { paint_path: () => new Element() }, PathBuilder: { fill: () => new Element() }, Background: { checkerboard: () => ({}) } };
-  // the viewer's bars (bars.ts), as main.ts's `import * as Bars` brings them
-  const Bars = await load("markdown/bars.ts", { dirname, basename, tilde, ...paint });
-  const { default: Markdown } = await load("markdown/main.ts", { ...md, follow, dirname, basename, join, tilde, ...linkLogic, Bars,
-    fileChanges: filesLog.fileChanges, newestId: filesLog.newestId, followFiles: filesLog.follow, writeTextFile: async () => {}, ...paint });
+  // The viewer's files imported for real (bars.ts, links.ts, the libraries), the app's modules stand-ins.
+  const { default: Markdown } = await importMod("markdown/main.ts", mdStandinsMod);
+  const painter = (globalThis as any).window;
+  (globalThis as any).window = { paint_path: () => new Element() };
   const view: any = Object.create(Markdown.prototype);
   const text = "# Top\nRead [next](next.md).\n\n![shot](shot.png)\n\n## Later\nSee [web](https://x.example).";
   const doc = new MarkdownDoc("md");
@@ -400,4 +400,5 @@ test("the viewer: tab marks a link's block and shows where it goes, enter follow
   expect(strings(view.render())).toEqual(expect.arrayContaining(["tab ⇧tab", "links", "] [", "headings"]));
   key("escape");
   expect(view.keysShown).toBe(false);
+  (globalThis as any).window = painter;
 });

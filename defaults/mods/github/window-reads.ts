@@ -131,5 +131,5 @@ export function persist(v: GitHub): void {
     })),
   );
 
-  v.saving = runtime.runtime.runFork(save);
+  v.saving = runtime.managed().runFork(save);
 }

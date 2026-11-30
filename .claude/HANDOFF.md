@@ -27,11 +27,11 @@ space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
 
 | firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
 | --- | --- | --- | --- | --- |
-| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | nothing yet |
+| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c) |
 | fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | nothing yet |
-| fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | nothing yet |
+| fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder (45040424) |
 | fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | nothing yet |
-| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | nothing yet |
+| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | diff, equalize-panes (b0189997); win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
 | fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | nothing yet (its own repository: merged into its main) |
 
 Choices the orchestrator made for Developer, which he may overrule: browser
@@ -72,7 +72,8 @@ As CLAUDE.md, with these additions:
 - A "kit: …" line from a converter goes to effect-kit, quoted. When its fix
   is merged and green, tell every converter that asked.
 - When effect-kit's `Files.watch` and remote Files are merged: tell fx-editor.
-- Never merge into `integrate` while a test run is going there.
+- Never merge into `integrate` while a test run is going there. Merge the commit a report names, never the branch head: a firefly's head may already hold wip.
+- The test bar: `/Volumes/data/coding/fireflies-wt/briefs/test.sh <tag>` (a copy: `.claude/handoff/test.sh`). It sets a short TMPDIR: without one, from an agent's shell, two cargo tests fail on the temp folder (terminal other_drops_are_left_alone: not writable; control a_second_launch: socket path too long).
 - Update the table's last column and commit this file with each merge.
 
 ## Left when the last firefly has reported

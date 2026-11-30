@@ -1,4 +1,5 @@
 import { test, expect } from "bun:test";
+import { readFileSync } from "node:fs";
 import { projectListQuery, parseProjectList, boardQuery, parseBoard, addPage, parseItem, scopeProblem, parseDetail, parseChoices, slimBoard, MAX_ITEMS, isItemNode, isBoardAnswer, isProjectListAnswer, isDetailAnswer, isChoicesAnswer, isStoredBoard, boardOf } from "../defaults/mods/github/board.ts";
 import { parseFilter, filterTokens, matches, iterationAt } from "../defaults/mods/github/board-filter.ts";
 import { layout, columnField, grid, find, step, pickUp, carry, carried, drop } from "../defaults/mods/github/board-layout.ts";
@@ -7,26 +8,26 @@ import { cardFields, editableFields, initials, valueText } from "../defaults/mod
 import { merge, parse, prune, fit, entryFor, LIMITS, VERSION } from "../defaults/mods/github/cache.ts";
 
 const dir = `${import.meta.dir}/fixtures/github-projects`;
-const load = async (f: string) => JSON.parse(await Bun.file(`${dir}/${f}`).text()).data;
-const board = async () => addPage(parseBoard(await load("board-1.json")), await load("board-2.json"));
+const load = (f: string) => JSON.parse(readFileSync(`${dir}/${f}`, "utf8")).data;
+const board = () => addPage(parseBoard(load("board-1.json")), load("board-2.json"));
 const view = (b: any, name: string) => b.views.find((v: any) => v.name === name);
 const NOW = Date.parse("2026-11-12T12:00:00Z");
 const ids = (items: any[]) => items.map((i) => i.content.number ?? i.content.title);
 
 // ---- reading
 
-test("GitHub's answers (the fixtures) pass the guards gh.ts reads them with", async () => {
-  expect(isProjectListAnswer(await load("list.json"))).toBe(true);
-  expect(isBoardAnswer(await load("board-1.json"))).toBe(true);
-  expect(isBoardAnswer(await load("board-2.json"))).toBe(true);
-  expect(isDetailAnswer(await load("detail.json"))).toBe(true);
-  expect(isChoicesAnswer(await load("choices.json"))).toBe(true);
+test("GitHub's answers (the fixtures) pass the guards gh.ts reads them with", () => {
+  expect(isProjectListAnswer(load("list.json"))).toBe(true);
+  expect(isBoardAnswer(load("board-1.json"))).toBe(true);
+  expect(isBoardAnswer(load("board-2.json"))).toBe(true);
+  expect(isDetailAnswer(load("detail.json"))).toBe(true);
+  expect(isChoicesAnswer(load("choices.json"))).toBe(true);
   // A node GitHub nulls out (one this login can't see) doesn't refuse the answer.
   expect(isBoardAnswer({ node: { id: "P", items: { nodes: [null, { id: "x" }] } } })).toBe(true);
 });
 
-test("the picker lists the repo's projects, its parent's, then the owner's, each once, open first", async () => {
-  const l = parseProjectList(await load("list.json"));
+test("the picker lists the repo's projects, its parent's, then the owner's, each once, open first", () => {
+  const l = parseProjectList(load("list.json"));
   expect(l.viewer).toBe("DwieDave");
   expect(l.repoId).toBe("R_fireflies");
   expect(l.projects.map((p) => [p.title, p.from])).toEqual([["Fireflies roadmap", "repo"], ["Herdr 2", "parent"], ["Reading list", "owner"], ["Old ideas", "owner"]]);
@@ -43,13 +44,13 @@ test("a fork's list query asks for its parent too", () => {
   expect(boardQuery(true)).toContain("verticalGroupByFields");
 });
 
-test("a board reads fields, views (filter, sort, group-by, columns), iterations and items across pages", async () => {
-  const b = await board();
+test("a board reads fields, views (filter, sort, group-by, columns), iterations and items across pages", () => {
+  const b = board();
   expect(b.project).toMatchObject({ id: "PVT_kwHOAAAAAc4A0001", number: 3, title: "Fireflies roadmap", owner: "DwieDave" });
   expect(b.items.length).toBe(15);
   expect(b.total).toBe(15);
   expect(b.more).toBeNull();
-  expect(parseBoard(await load("board-1.json")).more).toBe("CURSOR_1");
+  expect(parseBoard(load("board-1.json")).more).toBe("CURSOR_1");
   expect(b.fields.find((f: any) => f.name === "Status").options.map((o: any) => o.name)).toEqual(["Backlog", "Ready", "In progress", "In review", "Done"]);
   const sprint = b.fields.find((f: any) => f.type === "iteration");
   expect(sprint.iterations.map((i: any) => [i.title, i.done])).toEqual([["Sprint 2", true], ["Sprint 3", true], ["Sprint 4", false], ["Sprint 5", false]]);
@@ -59,8 +60,8 @@ test("a board reads fields, views (filter, sort, group-by, columns), iterations 
   expect(b.repos.map((r: any) => r.full)).toEqual(["DwieDave/fireflies", "herdrdev/herdr-core"]);
 });
 
-test("items: issues, pull requests and drafts with their values", async () => {
-  const b = await board();
+test("items: issues, pull requests and drafts with their values", () => {
+  const b = board();
   const issue = b.items.find((i: any) => i.content.number === 226);
   expect(issue.content).toMatchObject({ kind: "issue", repo: "DwieDave/fireflies", state: "OPEN" });
   expect(issue.content.assignees.map((a: any) => a.login)).toEqual(["DwieDave", "lanternmoth"]);
@@ -79,8 +80,8 @@ test("items: issues, pull requests and drafts with their values", async () => {
   expect([isItemNode(null), isItemNode({ content: {} })]).toEqual([false, false]);
 });
 
-test("a board stops reading pages at the cap", async () => {
-  const b = parseBoard(await load("board-1.json"));
+test("a board stops reading pages at the cap", () => {
+  const b = parseBoard(load("board-1.json"));
   const many = { node: { items: { totalCount: 5000, pageInfo: { hasNextPage: true, endCursor: "C" }, nodes: Array.from({ length: MAX_ITEMS }, (_, i) => ({ id: `n${i}`, content: { __typename: "DraftIssue", title: "x" } })) } } };
   expect(addPage(b, many).more).toBeNull();
 });
@@ -93,12 +94,12 @@ test("a missing scope says which command grants it", () => {
   expect(scopeProblem("Could not resolve to a node")).toBeNull();
 });
 
-test("detail and choices", async () => {
-  const d = parseDetail(await load("detail.json"));
+test("detail and choices", () => {
+  const d = parseDetail(load("detail.json"));
   expect(d.author).toBe("DwieDave");
   expect(d.comments.map((c: any) => c.who)).toEqual(["lanternmoth", "DwieDave"]);
   expect(d.more).toBe(0);
-  const c = parseChoices(await load("choices.json"));
+  const c = parseChoices(load("choices.json"));
   expect(c.labels.find((l: any) => l.name === "bug").id).toBe("L_bug");
   expect(c.users.map((u: any) => u.login)).toContain("cg-night");
 });
@@ -121,8 +122,8 @@ test("the filter reads qualifiers, quotes, commas, negation and words", () => {
   expect(filterTokens('-label:"a b" x').map((t) => t.text)).toEqual(["-label:", '"a b"', "x"]);
 });
 
-test("filters match like GitHub's", async () => {
-  const b = await board();
+test("filters match like GitHub's", () => {
+  const b = board();
   const hit = (q: string) => ids(b.items.filter((i: any) => matches(b, i, parseFilter(q), { me: "DwieDave", now: NOW })));
   expect(hit("assignee:@me is:issue is:open")).toEqual([231, 212, 226, 211, 244]);
   expect(hit("label:bug -status:Done")).toEqual([198, 212, 226]);
@@ -144,8 +145,8 @@ test("filters match like GitHub's", async () => {
   expect(hit("bogus:thing worktrees")).toEqual([198]); // an unknown qualifier hides nothing
 });
 
-test("@current is the iteration running today, @next the one after", async () => {
-  const f = (await board()).fields.find((x: any) => x.type === "iteration");
+test("@current is the iteration running today, @next the one after", () => {
+  const f = (board()).fields.find((x: any) => x.type === "iteration");
   expect(iterationAt(f, "@current", NOW)?.title).toBe("Sprint 4");
   expect(iterationAt(f, "@next", NOW)?.title).toBe("Sprint 5");
   expect(iterationAt(f, "@previous", NOW)?.title).toBe("Sprint 3");
@@ -154,8 +155,8 @@ test("@current is the iteration running today, @next the one after", async () =>
 
 // ---- layout
 
-test("a view's columns follow its column field, with No Status only when used", async () => {
-  const b = await board();
+test("a view's columns follow its column field, with No Status only when used", () => {
+  const b = board();
   const lay = layout(b, view(b, "Board"), "", {}, { now: NOW });
   expect(lay.field.name).toBe("Status");
   expect(lay.columns.map((c: any) => [c.name, c.count])).toEqual([["No Status", 1], ["Backlog", 3], ["Ready", 4], ["In progress", 2], ["In review", 3], ["Done", 2]]);
@@ -164,8 +165,8 @@ test("a view's columns follow its column field, with No Status only when used", 
   expect(lay.total).toBe(15);
 });
 
-test("a view's own filter, the bar's text and local limits and folds", async () => {
-  const b = await board();
+test("a view's own filter, the bar's text and local limits and folds", () => {
+  const b = board();
   const lay = layout(b, view(b, "Board"), "assignee:@me", { limits: new Map([["o_prog", 1]]), folded: ["o_done"] }, { now: NOW });
   expect(lay.shown).toBe(6);
   const prog = lay.columns.find((c: any) => c.key === "o_prog");
@@ -176,8 +177,8 @@ test("a view's own filter, the bar's text and local limits and folds", async () 
   expect(bugs.columns.map((c: any) => [c.name, ids(c.items)])).toEqual([["P0", []], ["P1", [198, 212, 226]], ["P2", []], ["P3", []]]);
 });
 
-test("group-by draws swimlanes; sort orders within them", async () => {
-  const b = await board();
+test("group-by draws swimlanes; sort orders within them", () => {
+  const b = board();
   const lay = layout(b, view(b, "By sprint"), "", { lanesFolded: ["it5"] }, { now: NOW });
   expect(lay.lane.name).toBe("Sprint");
   expect(lay.sorted).toBe(true);
@@ -190,15 +191,15 @@ test("group-by draws swimlanes; sort orders within them", async () => {
   expect(g[lay.columns.findIndex((c: any) => c.key === "o_ready")].map((i: any) => i.content.number)).toEqual([212, 240]);
 });
 
-test("a view without its own column field falls back to Status", async () => {
-  const b = await board();
+test("a view without its own column field falls back to Status", () => {
+  const b = board();
   expect(columnField(b, view(b, "Everything"))?.name).toBe("Status");
   expect(columnField(b, { ...view(b, "Board"), columnBy: "F_sprint" })?.name).toBe("Sprint");
   expect(columnField(b, { ...view(b, "Board"), columnBy: "F_notes" })?.name).toBe("Status");
 });
 
-test("cards show the view's visible fields, minus the column, lane and what's drawn elsewhere", async () => {
-  const b = await board();
+test("cards show the view's visible fields, minus the column, lane and what's drawn elsewhere", () => {
+  const b = board();
   const v = view(b, "Board");
   expect(cardFields(b, v, layout(b, v)).map((f: any) => f.name)).toEqual(["Priority", "Size", "Sprint", "Target date"]);
   const s = view(b, "By sprint");
@@ -272,8 +273,8 @@ test("carrying skips folded columns, and a sorted view only changes the column",
 
 // ---- optimistic edits
 
-test("edits apply to a copy; a failed one rolls back by leaving pending", async () => {
-  const b = await board();
+test("edits apply to a copy; a failed one rolls back by leaving pending", () => {
+  const b = board();
   const status = b.fields.find((f: any) => f.name === "Status");
   const item = b.items.find((i: any) => i.content.number === 212);
   const pending = [
@@ -291,8 +292,8 @@ test("edits apply to a copy; a failed one rolls back by leaving pending", async 
   expect(layout(back, view(back, "Board")).columns.find((c: any) => c.key === "o_ready").items.map((i: any) => i.content.number)).toContain(212);
 });
 
-test("each kind of edit", async () => {
-  const b = await board();
+test("each kind of edit", () => {
+  const b = board();
   const id = b.items[0].id;
   expect(apply(b, { kind: "archive", item: id }).items.length).toBe(b.items.length - 1);
   expect(apply(b, { kind: "field", item: id, field: "F_prio", value: null }).items[0].values.get("F_prio")).toBeUndefined();
@@ -307,8 +308,8 @@ test("each kind of edit", async () => {
   expect(apply(b, { kind: "field", item: "missing", field: "x", value: null })).toBe(b);
 });
 
-test("values from the menu", async () => {
-  const b = await board();
+test("values from the menu", () => {
+  const b = board();
   const by = (n: string) => b.fields.find((f: any) => f.name === n);
   expect(valueFor(by("Sprint"), "it5")).toMatchObject({ iterationId: "it5", title: "Sprint 5" });
   expect(valueFor(by("Estimate"), "2.5")).toEqual({ number: 2.5 });
@@ -320,8 +321,8 @@ test("values from the menu", async () => {
   expect(valueText(by("Target date"), { date: "2026-11-14" })).toBe("Nov 14");
 });
 
-test("mutations carry their arguments as literals", async () => {
-  const b = await board();
+test("mutations carry their arguments as literals", () => {
+  const b = board();
   const by = (n: string) => b.fields.find((f: any) => f.name === n);
   expect(setFieldMutation("P", "I", by("Status"), { optionId: "o_done" })).toContain('value: { singleSelectOptionId: "o_done" }');
   expect(setFieldMutation("P", "I", by("Sprint"), { iterationId: "it5" })).toContain('{ iterationId: "it5" }');
@@ -346,8 +347,8 @@ test("initials", () => {
 
 // ---- cache
 
-test("boards are cached slim, the last few per repo, and fit the budget", async () => {
-  const b = await board();
+test("boards are cached slim, the last few per repo, and fit the budget", () => {
+  const b = board();
   const slim = slimBoard(apply(b, { kind: "add", item: { id: "temp-9", values: new Map(), content: { kind: "draft", title: "x", assignees: [], labels: [] } } }));
   expect(slim.items.length).toBe(b.items.length); // edits on their way aren't kept
   expect(JSON.parse(JSON.stringify(slim))).toEqual(slim);
