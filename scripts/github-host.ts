@@ -346,14 +346,15 @@ export function standIn(options: StandInOptions = {}) {
 
   // ---- the services
 
+  // A program answers on a later turn at the soonest, as the app's exec does (never inside the key that ran it).
   const exec = Layer.succeed(Exec, Exec.of({
-    run: (command, args, opts) => Effect.suspend(() => {
+    run: (command, args, opts) => Effect.andThen(Effect.yieldNow, Effect.suspend(() => {
       h.execs.push([command, ...args]);
 
       const r = h.reply(command, args, opts);
 
       return Effect.isEffect(r) ? r : Effect.succeed(r);
-    }),
+    })),
   }));
   const commands = Layer.succeed(Commands, Commands.of({
     run: (name, args) => Effect.sync(() => { h.commands.push([name, args]); }),
