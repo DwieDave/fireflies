@@ -55,6 +55,8 @@ export const app = {
   webEngine: "webkit" as "webkit" | "chromium",
   chromiumVideo: undefined as undefined | "fallback" | "ask" | "error",
   notes: [] as any[],
+  /** The shown layout's tree (nocturne's: the dithered look; null: none). */
+  layout: null as unknown,
   /** The test's clock and every copy's timers on it. */
   now: 0,
   timers: [] as Timer[],
@@ -63,7 +65,7 @@ export const app = {
 /** A fresh app (every copy before it left behind: its timers never fire). */
 export const reset = () => {
   for (const t of app.timers) t.live = false;
-  Object.assign(app, { store: {}, panes: [], focusedPane: null, ran: [], overlays: [], closed: [], execs: [], answer: null, cached: null, chromium: false, webEngine: "webkit", chromiumVideo: undefined, notes: [], timers: [] });
+  Object.assign(app, { layout: null, store: {}, panes: [], focusedPane: null, ran: [], overlays: [], closed: [], execs: [], answer: null, cached: null, chromium: false, webEngine: "webkit", chromiumVideo: undefined, notes: [], timers: [] });
 };
 
 /** An element that remembers its source (svg / image). */
@@ -116,7 +118,7 @@ export function loadCopy(own: { props?: any; copy?: number } = {}) {
     nativeViewCapabilities: () => ({ kinds: app.chromium ? [{ kind: "web", actions: [] }, { kind: "chromium", actions: [] }] : [{ kind: "web", actions: [] }] }),
     shared: (k: string) => app.store[k] ?? null, setShared: (k: string, v: any) => { app.store[k] = v; return null; },
     run: (n: string, a: any) => { app.ran.push([n, a]); return null; },
-    panes: () => app.panes, spaces: () => [], focused: () => ({ pane: app.focusedPane }), layout: () => null, keys: () => [],
+    panes: () => app.panes, spaces: () => [], focused: () => ({ pane: app.focusedPane }), layout: () => app.layout, keys: () => [],
     openOverlay: (spec: any) => { app.overlays.push(spec); return null; }, closeOverlay: (id: any) => { app.closed.push(id); }, window: () => ({ platform: "macos" }),
     nativeView: { new: (id: string, p: any) => { const el: any = new Element(); el.view = [id, p]; return el; } },
     nativeViewCall: (id: string, action: string, args: any) => {
@@ -139,7 +141,7 @@ export function loadCopy(own: { props?: any; copy?: number } = {}) {
     } },
   };
 
-  (globalThis as any).window = { paint_path: () => new Element() };
+  (globalThis as any).window = { paint_path: () => { const el: any = new Element(); el.paint = true; return el; } };
 
   const copy = copier("mod-browser-", { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} });
   const files = modFiles(SRC);
