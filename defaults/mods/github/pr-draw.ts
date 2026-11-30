@@ -9,7 +9,7 @@ import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
 import type { CheckRow, PrRow, PrView, Tone } from "./model.ts";
 import { rowTone, ago, duration } from "./model.ts";
-import { dither, pip, lit, toneColor, TONE_WORD, stop } from "./kit.ts";
+import { dither, pip, lit, toneColor, TONE_WORD, stop, hoverTone } from "./kit.ts";
 import { edge } from "@fireflies/tones";
 
 /** A row of the list, and of the checks, is this tall. */
@@ -35,7 +35,7 @@ export function prRow(t: Theme, p: PrRow, sel: boolean, active: boolean, now: nu
   const [rev, revTone] = REVIEW.get(p.reviewDecision ?? "") ?? [null, null];
 
   return v_flex().id(`pr-${p.number}`).relative().h(ROW).w_full().pl(10).pr(8).justify_center().flex_none()
-    .hover((s) => s.bg(`${edge(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .when(sel, (el) => lit(t, el, active))
     .child(h_flex().relative().gap(7).items_center().text_size(12)
       .child(pip(t, tone ?? (p.isDraft ? "skipped" : null), 7))
@@ -104,7 +104,7 @@ export function saidCard(t: Theme, c: Said, i: number, md: (id: string, text: st
 /** A check of the selected PR: its tone, workflow / name, how long it ran (a sweep while it runs); `onClick` opens it. */
 export function checkRow(t: Theme, c: CheckRow, i: number, sel: boolean, onClick: (cx: Context) => void, now: number): Element {
   return h_flex().id(`check-${i}`).relative().h(CHECK_ROW).px(10).gap(7).items_center().flex_none().text_size(11)
-    .hover((s) => s.bg(`${edge(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => onClick(cx))
     .when(sel, (el) => lit(t, el, true))

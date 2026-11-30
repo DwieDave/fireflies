@@ -353,7 +353,22 @@ scripts/nocturne-look.test.ts.
 | `winged.ts:wings` | art ×1 | `icon(art, plain)` / `dot()` |
 | `worktrees.ts:render` | title ×1, box ×1, art ×1 | `titleBar()` / `heading()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` |
 
-#### github (12275 lines of its own, 45 functions)
+#### github (12275 lines of its own, 45 functions): done
+
+Done on 2026-11-30: every row below. Nocturne's element trees are unchanged:
+scripts/github-look.test.ts records 16 states (the pull requests' list,
+checks and detail; Actions' runs, graph and log; the Projects board, its
+fields menu, a card in hand and the detail; the new pull request and run
+workflow forms; the window, its picker and its yes / no; a pane) and pins
+each by the SHA-256 of its tree, recorded before the change; in main the same
+states draw no checker, no nocturne art, no text glyph and no square box. The
+window's header is the shared title bar in a plain window and a row of the
+tabs and controls in a plain pane (its header names the mod); the body stands
+on `canvas()`, the window's own frame is `frameBox()`. Boxes go through
+`ring()` (kit.ts: look's `boxed()` with a color for each look), menus
+through `menuBox()`, row hovers through `hoverTone()`. Not seen by the
+recorder (a callback): the hover fill itself. The shots are owed while
+scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |

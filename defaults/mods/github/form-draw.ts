@@ -7,7 +7,7 @@ import type { Context, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
-import { dither, stop, lit, sweep, empty, unzoom, within, ring, dithered, glyph } from "./kit.ts";
+import { dither, stop, lit, sweep, empty, unzoom, within, ring, dithered, glyph, hoverTone } from "./kit.ts";
 import { hairline, heading, menuBox } from "@fireflies/look";
 import { submitKey } from "@fireflies/form-keys";
 import type { Cell, Layout, Row as LayoutRow } from "./form-layout.ts";
@@ -251,7 +251,7 @@ function pickerBox<R>(form: Form<R>, t: Theme, lay: Layout<Field>): Element[] {
   const chosen = (r: Choice) => (f.kind === "multi" ? f.value.includes(r.value) : f.value === r.value);
 
   const row = (r: Choice, i: number) => h_flex().id(`fp-${i}`).relative().h(hOf(r)).flex_none().px(8).gap(8).items_center().cursor_pointer()
-    .hover((s) => s.bg(`${edgeTone(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .when(i === p.at, (el) => lit(t, el, true))
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => {

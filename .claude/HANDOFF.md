@@ -11,6 +11,14 @@ should be combined and any conflicts resolved." (`claude-opus-5-6` is not a
 model the CLI accepts, tried 2026-11-30: the fireflies run on
 `claude-opus-5-5` at high effort, with code mode.)
 
+## State at 13:55, 2026-11-30
+
+integrate df71d169 is green on the whole bar (131 lines; log integrate-test-1130-l.log) with
+everything merged but the editor and procs. After the session limit's reset fx-editor (t2d7)
+and fx-wave2 (t2d9) were told to continue and are working; effect-kit (t2d5) is idle with one
+item left: remove the old promise EnvCache, projectEnv and Autosave once the editor is off them.
+Nothing is shipped: main is at ddfacf69.
+
 ## The goal
 
 Every mod on Effect (docs/effect-mods.md, 'What "done" means'), with its plain
@@ -27,7 +35,7 @@ space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
 
 | firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
 | --- | --- | --- | --- | --- |
-| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). envrc's KeptEnvs and scratch's AutosaveFx (for fx-editor), m on the board (9ded164e). Left: the rest of github's look; then remove the old promise EnvCache/projectEnv/Autosave once the editor is off them |
+| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). envrc's KeptEnvs and scratch's AutosaveFx (for fx-editor), m on the board (9ded164e). Left: the rest of github's look; the rest of github's look (2ab21df3). Left: remove the old promise EnvCache/projectEnv/Autosave once the editor is off them |
 | fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | done: file-tree (eeff5ad3, fixes e34a604b, 0efffeb0), browser (f3c953e5); the firefly has stopped |
 | fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder, markdown (da8d5588) |
 | fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | done: the conversion (1bb96c03), the plain look (b9bc2baa); the firefly has stopped |

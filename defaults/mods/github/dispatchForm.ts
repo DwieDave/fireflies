@@ -23,8 +23,7 @@ import type { Command, Field, FormHost, Outcome, Values } from "./form-fields.ts
 import { textIn } from "./form-fields.ts";
 import { Form } from "./form.ts";
 import type { Note } from "./kit.ts";
-import { panel, empty, lit, noteOf } from "./kit.ts";
-import { edge } from "@fireflies/tones";
+import { panel, empty, lit, noteOf, hoverTone } from "./kit.ts";
 
 
 /** "3 inputs", "1 input", or nothing. */
@@ -317,7 +316,7 @@ export class DispatchForm {
     else if (list.length === 0) body = empty(t, "Nothing to run by hand", this.listError === "" ? "No active workflow here has a workflow_dispatch trigger." : this.listError, { small: true });    else {
       body = v_flex().id("wf-side").size_full().overflow_y_scroll().py(4).text_size(11)
         .children(Arr.map(list, (w, i) => h_flex().id(`wf-${i}`).relative().h(32).flex_none().px(10).gap(8).items_center().cursor_pointer()
-          .hover((s) => s.bg(`${edge(t)}55`))
+          .hover((s) => s.bg(hoverTone(t)))
           .when(w === cur, (el) => lit(t, el, false))
           .on_click((_e, cx) => {
             this.form.set("workflow", w.path, { force: true });
