@@ -10,15 +10,15 @@ import { h_flex, v_flex, Input, v_virtual_list, Scrollbar } from "gpui-base";
 import type { Range, Row } from "./logic.ts";
 import { lists, marks, base } from "./logic.ts";
 import type { LookDir } from "./state.ts";
-import { ROW, ART, tilde } from "./state.ts";
-import { stop, dither, typeMark, markColor } from "./paint.ts";
+import { ROW, tilde } from "./state.ts";
+import { hoverTone, stop, typeMark, markColor } from "./paint.ts";
 import { saveLook } from "./look.ts";
 import { addNew } from "./search.ts";
 import { absOf, isCut } from "./file-ops.ts";
 import type { default as Files } from "./main.ts";
 import type { Side } from "./split-size.ts";
 import { folderFacts, DIVIDER } from "./split-size.ts";
-import { edge } from "@fireflies/tones";
+import { boxed, dithered, edge, fill as dither, icon, lit, pick, rule } from "@fireflies/look";
 
 export function drawRow(v: Files, t: Theme, r: Row, focused: boolean): Element {
   // The name's input (a new item's row, or the row being renamed) in place of the name.
@@ -43,14 +43,12 @@ export function drawRow(v: Files, t: Theme, r: Row, focused: boolean): Element {
     : div().relative().flex_1().min_w(0).truncate().text_color(r.head === true || dragged ? t.dim : marked ? t.accent : color).child(r.name);
 
   return h_flex().id(`nf-${r.path}`).relative().h(ROW).w_full().pl(8 + r.depth * 14).pr(10).gap(6).items_center()
-    .hover((s) => s.bg(`${edge(t)}55`))
-    // A marked row: a light accent dither and a dotted accent edge on the left.
-    .when(marked && !sel, (el) => el.child(dither(`${t.accent}30`, 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).child(dither(t.accent, 1))))
-    .when(sel, (el) => el.child(dither(focused ? edge(t) : `${edge(t)}88`, 1))
-      .when(marked, (el) => el.child(dither(`${t.accent}30`, 1)))
-      .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(focused ? t.accent : t.muted)))
+    .hover((s) => s.bg(hoverTone(t)))
+    // A marked row: a light accent dither and a dotted accent edge on the left (plain: a light accent fill).
+    .when(marked && !sel, (el) => (dithered() ? el.child(dither(`${t.accent}30`, 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).child(dither(t.accent, 1))) : el.bg(`${t.accent}26`).rounded(6)))
+    .when(sel, (el) => chosen(t, el, focused, marked))
     // The folder a drop goes into: framed in the accent.
-    .when(target, (el) => el.child(div().absolute().inset_0().border(1).border_color(t.accent)).child(dither(`${t.accent}40`, 1)))
+    .when(target, (el) => el.child(boxed(t, div().absolute().inset_0(), t.accent)).child(dither(`${t.accent}40`, 1)))
     // Indent guides: one dotted rule per level.
     .children(Array.from({ length: r.depth }, (_, d) => div().absolute().top(0).bottom(0).left(14 + d * 14).w(1).opacity(0.5).child(dither(edge(t), 1))))
     .child(r.head === true ? div().w(10).flex_none() : r.dir ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).relative().size(10).flex_none().text_color(t.dim) : div().w(10).flex_none())
@@ -58,6 +56,16 @@ export function drawRow(v: Files, t: Theme, r: Row, focused: boolean): Element {
     .child(name)
     .children((mark !== null && mark !== "") && !editing ? [div().relative().flex_none().when(mark !== "cut", (el) => el.w(8))
       .text_color(mark === "•" || mark === "cut" ? t.ansi3 : markColor(t, mark) ?? t.ansi3).child(mark)] : []);
+}
+
+/** The keyboard's row: the band with its accent edge, a marked one tinted under the edge (nocturne);
+ *  the theme's selected fill, a marked one in the accent's tint (plain). */
+function chosen(t: Theme, el: Element, focused: boolean, marked: boolean): Element {
+  if (!dithered()) return marked ? el.bg(`${t.accent}40`).rounded(6) : lit(t, el, focused);
+
+  return el.child(dither(focused ? edge(t) : `${edge(t)}88`, 1))
+    .when(marked, (el) => el.child(dither(`${t.accent}30`, 1)))
+    .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(focused ? t.accent : t.muted));
 }
 
 /** Text with the matched characters in the accent. */
@@ -72,10 +80,10 @@ export function drawFolderView(v: Files, t: Theme, d: LookDir): Element {
   const facts = d.error !== null && d.error !== "" ? "" : d.entries !== null ? folderFacts(entries) : "listing…";
 
   const bar = h_flex().id("nf-look-bar").relative().h(26).flex_none().px(10).gap(8).items_center().text_size(11).overflow_hidden()
-    .child(div().flex_none().text_color(t.muted).child("DIR"))
+    .child(div().flex_none().text_color(t.muted).child(pick("DIR", "Folder")))
     .child(div().flex_shrink(1).min_w(0).truncate().text_color(t.foreground).child(d.abs === "/" ? "/" : base(d.abs)))
     .when(Boolean(facts), (el) => el.child(div().flex_shrink(1).min_w(0).truncate().text_color(t.dim).child(facts)))
-    .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edge(t), 1)));
+    .child(rule(t, "bottom", { height: 1 }));
 
   const list = v_flex().flex_1().min_h(0).overflow_hidden().py(4).text_size(12)
     .children(d.error !== null && d.error !== "" ? [div().px(12).py(6).text_size(11).text_color(t.dim).child(d.error)] : [])
@@ -129,13 +137,17 @@ export function drawSplit(v: Files, t: Theme, side: Side, px: number, list: Elem
 }
 
 export function emptyView(v: Files, t: Theme, title: string, hint: string | null, add = false): Element {
+  // The moon is nocturne's art: a plain layout draws no picture there.
+  const moon = icon("moon-8", null);
+
   return v_flex().flex_1().min_h(0).items_center().justify_center().gap(10).px(16).text_size(11)
-    .child(svg(`${ART}/moon-8.svg`).w(44).h(44).text_color(t.muted).opacity(0.6))
+    .when(moon !== null, (el) => el.child(svg(moon ?? "").w(44).h(44).text_color(t.muted).opacity(0.6)))
     .child(div().text_color(t.foreground).child(title))
     .children(hint !== null && hint !== "" ? [div().text_center().text_color(t.muted).child(hint)] : [])
     // An empty folder: its first file, as a / + file make it.
     .when(add, (el) => el.child(h_flex().id("nf-empty-add").relative().h(20).px(6).gap(7).items_center().text_color(t.muted)
-      .hover((s) => s.bg(`${edge(t)}55`).text_color(t.foreground))
+      .hover((s) => s.bg(hoverTone(t)).text_color(t.foreground))
+      .when(!dithered(), (el) => el.rounded(6))
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => {
         addNew(v, "file", cx);
@@ -255,7 +267,7 @@ export function listBody(v: Files, t: Theme, rows: readonly Row[], list: readonl
 
     body = div().id("nf-tree").relative().flex_1().min_h(0).py(4).text_size(12)
       // A drop below the rows goes into the root: the list framed in the accent.
-      .when(Boolean(v.drag?.ok) && v.drag?.into === "", (el) => el.child(div().absolute().inset_0().border(1).border_color(t.accent)))
+      .when(Boolean(v.drag?.ok) && v.drag?.into === "", (el) => el.child(boxed(t, div().absolute().inset_0(), t.accent)))
       .child(v.scroll !== null ? rowsList.track_scroll(v.scroll) : rowsList)
       .child(Scrollbar.vertical("nf-rows").absolute().inset_0());
   }

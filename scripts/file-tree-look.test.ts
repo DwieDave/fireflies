@@ -2,8 +2,9 @@
 // dithered, square chrome, drawn exactly as before the plain look (each
 // state's element tree recorded from the mod at ffbd5bc2, before the look;
 // its hash in scripts/file-tree-look.nocturne.json); in herdr-app's default
-// layout (main) no checker anywhere, a rounded lit row, the shared title
-// bar's place, a popover menu. Elements record what they're asked to draw;
+// layout (main) no checker anywhere, the theme's selected row (rounded), no
+// FILES of its own (main's pane header names it), the branch a tag, keys as
+// chips, a popover menu, no moon on an empty page. Elements record what they're asked to draw;
 // herdr and gpui are file-tree-host.ts' one stand-in.
 //
 // FT_MOD=<folder> FT_RECORD=<file> draws another copy of the mod (the one
@@ -103,4 +104,42 @@ test("nocturne: every state draws as before the plain look (the element trees re
   if (process.env.FT_RECORD !== undefined) { writeFileSync(process.env.FT_RECORD, JSON.stringify(now, null, 1)); writeFileSync(`${process.env.FT_RECORD}.hashes`, JSON.stringify(Object.fromEntries(Object.entries(now).map(([k, v]) => [k, hash(v)])), null, 1)); return; }
   const before: Record<string, string> = JSON.parse(readFileSync(RECORDED, "utf8"));
   for (const name of Object.keys(STATES)) expect([name, hash(now[name])]).toEqual([name, before[name]]);
+});
+
+/** Every element of a recorded tree, with its kind, calls and text. */
+const all = (tree: any): any[] => (tree !== null && typeof tree === "object" && "nodes" in tree ? [tree, ...tree.nodes.flatMap(all)] : []);
+const texts = (tree: any): string[] => (typeof tree === "string" ? [tree] : tree !== null && typeof tree === "object" && "nodes" in tree ? tree.nodes.flatMap(texts) : []);
+const has = (tree: any, call: string, ...args: unknown[]) => all(tree).some((e) => e.calls.some(([k, a]: [string, unknown[]]) => k === call && JSON.stringify(a) === JSON.stringify(args)));
+const byId = (tree: any, id: string) => all(tree).find((e) => e.calls.some(([k, a]: [string, unknown[]]) => k === "id" && a[0] === id));
+const theme = t.herdr.theme();
+
+test("main (herdr-app's default): no checker anywhere, the selected row rounded in the theme's tone, keys as chips, the branch a tag, a popover menu", () => {
+  use("main");
+  const drawn = drawAll();
+  for (const [name, tree] of Object.entries(drawn)) expect([name, all(tree).filter((e) => e.kind === "paint_path").length]).toEqual([name, 0]);
+  // The keyboard's row: the theme's selected fill, rounded; no accent edge.
+  const sel = byId(drawn.tree, "nf-src/main.rs");
+  expect(has(sel, "bg", theme.selected) && has(sel, "rounded", 6)).toBe(true);
+  // No FILES of its own: main's pane header names the mod.
+  expect(texts(drawn.tree)).not.toContain("FILES");
+  expect(texts(drawn.tree)).toContain("main");
+  expect(has(drawn.tree, "bg", theme.raised)).toBe(true);
+  // The menu: upstream's popover, the row's name its first line, the chosen entry rounded.
+  const menu = byId(drawn.menu, "nf-menu");
+  expect(has(menu, "bg", theme.popover) && has(menu, "rounded", 8)).toBe(true);
+  expect(texts(menu)[0]).toBe("main.rs");
+  expect(has(byId(drawn.menu, "nf-mi-0"), "rounded", 6)).toBe(true);
+  // The hint line's keys as chips; a folder's look says Folder.
+  expect(has(byId(drawn.ask, "nf-foot"), "rounded", 4)).toBe(true);
+  expect(texts(drawn.lookFolder)).toContain("Folder");
+  // An empty folder: no moon.
+  expect(all(drawn.empty).some((e) => e.kind === "svg" && String(e.arg).includes("moon"))).toBe(false);
+});
+
+test("nocturne keeps its own: the FILES eyebrow, the dithered band, the moon on an empty page", () => {
+  use("nocturne");
+  const drawn = drawAll();
+  expect(texts(drawn.tree)).toContain("FILES");
+  expect(all(byId(drawn.tree, "nf-src/main.rs")).some((e) => e.kind === "paint_path")).toBe(true);
+  expect(all(drawn.empty).some((e) => e.kind === "svg" && String(e.arg).includes("moon-8"))).toBe(true);
 });

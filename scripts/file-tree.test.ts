@@ -1893,3 +1893,29 @@ test("a trash probe that couldn't run asks permanently this time and probes agai
   view.ask = null;
   world.exec = noExec;
 }));
+
+test("opened without a folder (mod.open, pane.split {mod}): the shown space's folder and machine; with none, home", () => run(function* () {
+  yield* t.closeAll;
+  world.exec = listing;
+  world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
+  world.panes = [];
+  world.focused = null;
+  const v: any = new Files();
+  v.init.call(v, {}, cx);
+  expect([v.root, v.on]).toEqual(["/proj", null]);
+  world.spaces = [{ active: true, attached: true, folder: "/srv/app", machine: "box", tabs: [{ id: "t1", active: true }] }];
+  const remote: any = new Files();
+  remote.init.call(remote, { slot: "x" }, cx);
+  expect([remote.root, remote.on]).toEqual(["/srv/app", "box"]);
+  world.spaces = [];
+  const bare: any = new Files();
+  bare.init.call(bare, {}, cx);
+  expect(bare.root).toBe("/home/me");
+  // A folder given wins.
+  world.spaces = [{ active: true, attached: true, folder: "/proj", machine: null, tabs: [{ id: "t1", active: true }] }];
+  const given: any = new Files();
+  given.init.call(given, { folder: "/given", on: null }, cx);
+  expect(given.root).toBe("/given");
+  yield* t.closeAll;
+  world.exec = noExec;
+}));

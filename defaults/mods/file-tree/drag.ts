@@ -4,6 +4,7 @@
 
 import { Array as Arr, Effect, Option, String as Str } from "effect";
 import { redraw } from "@fireflies/kit";
+import { dithered, pick } from "@fireflies/look";
 import { div, svg } from "gpui-kit";
 import type { Context, Element, MouseButtonEvent } from "gpui-kit";
 import type { Theme } from "herdr";
@@ -312,7 +313,8 @@ export function ghost(v: Files, t: Theme, d: Drag): Element {
   const y = d.at.y + 10;
 
   return h_flex().id("nf-ghost").absolute().left(x).top(y).max_w(200).h(20).px(8).gap(6).items_center().text_size(11)
-    .bg(t.background).border_1().border_color(d.ok ? t.accent : t.muted)
+    .bg(pick(t.background, t.popover)).border_1().border_color(d.ok ? t.accent : t.muted)
+    .when(!dithered(), (el) => el.rounded(6))
     .child(svg(`mods/files/${n === 1 && (rowAt(v, first)?.dir) !== true ? "file" : "folder"}.svg`).relative().size(11).flex_none().text_color(d.ok ? t.accent : t.dim))
     .child(div().min_w(0).truncate().text_color(d.ok ? t.foreground : t.muted).child(n === 1 ? base(first) : `${n} items`));
 }

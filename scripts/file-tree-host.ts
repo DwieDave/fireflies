@@ -246,7 +246,7 @@ export function loadFileTree(h: Host = newHost(), options: LoadOptions = {}) {
   const herdr = herdrOf(h);
   const standins = { herdr, "gpui-kit": kit, "gpui-base": base, "gpui-shell": {} };
 
-  (globalThis as any).window = { paint_path: () => new Element() };
+  (globalThis as any).window = { paint_path: () => new Element("paint_path") };
 
   const require = copyMod("file-tree", standins, options.replace ?? {}, options.from);
   const fx = require("fx.ts");

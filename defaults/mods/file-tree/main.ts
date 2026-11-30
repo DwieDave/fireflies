@@ -125,7 +125,7 @@ import * as herdr from "herdr";
 import type { Theme } from "herdr";
 import { v_flex, VirtualListScrollHandle, InputState } from "gpui-base";
 import { props, theme, settings, run, panes, spaces, focused, home, shared, setShared } from "herdr";
-import { Commands, readShared, redraw, writeShared } from "@fireflies/kit";
+import { Commands, hereOf, readShared, redraw, writeShared } from "@fireflies/kit";
 import type { Filters, HeadRow, HitRow, Nav, Row, TreeRow, Act } from "./logic.ts";
 import { filterDefaults, newNav, navGo, navBack, navForward, rangePaths } from "./logic.ts";
 // The preview split: the preview pane's own viewer (a copy of preview/viewer.ts).
@@ -241,8 +241,11 @@ export default class Files extends View {
     const own = props();
     const pr: FilesProps = isFilesProps(own) ? own : isFilesProps(p) ? p : {};
     const slot = pr.slot ?? null;
+    const given = Option.firstSomeOf(Arr.map([pr.path, pr.folder], (p) => Option.filter(Option.fromNullishOr(p), Str.isNonEmpty)));
+    // Opened without a folder (mod.open, pane.split {mod}): the shown space's, by the kit's one rule; else home.
+    const shown = Option.isNone(given) ? hereOf({ spaces: spaces(), panes: panes(), focused: focused() }) : null;
 
-    this.on = pr.on ?? null;
+    this.on = shown !== null ? shown.on : pr.on ?? null;
     this.slot = slot;
     this.alone = pr.path !== undefined && pr.path !== null && pr.path !== "";
 
@@ -320,7 +323,7 @@ export default class Files extends View {
 
     if (this.lookState.on) mountLook(this, cx);
 
-    reroot(this, pr.path || pr.folder || home(), cx);
+    reroot(this, Option.getOrElse(Option.orElse(given, () => (shown !== null ? shown.folder : Option.none())), home), cx);
 
     // Opened as the focused pane (cmd-e, files.open): the keyboard comes here,
     // which the app leaves with the window for a mod pane. Again a little
