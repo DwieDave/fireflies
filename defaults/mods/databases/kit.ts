@@ -1,25 +1,44 @@
-// Nocturne's look for the Databases window, copied (a mod can't import
-// another mod's files): the dither fill (nocturne/kit.ts), lazygit's panels
-// with their titles cut into the 1-bit frame and the selected row's band
-// (git/draw.ts), chips and empty states (github/kit.ts); the kinds' badges and
-// the SQL editor's colours (editor/kinds.ts' syntaxColors).
+// The Databases window's look, as the shown layout asks (@fireflies/look,
+// docs/plain-look.md). In nocturne what it always drew: lazygit's panels with
+// their titles cut into the 1-bit frame and the selected row's band
+// (git/draw.ts), the dither fill, chips and empty states with the moon; in a
+// plain layout (main) cards on the canvas, the theme's selected fill, rounded
+// chips, no checker and no art. The kinds' badges and the SQL editor's colours
+// (editor/kinds.ts' syntaxColors).
 
-import { div, svg, PathBuilder, Background } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, MouseButtonEvent, Size } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { settings, window as appWindow } from "herdr";
+import { settings } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
 import type { Kind } from "./kinds.ts";
 import { KIND_MARK } from "./kinds.ts";
 import { edge as edgeTone } from "@fireflies/tones";
-import { flat } from "@fireflies/layout-look";
+import { CARD_HEAD, GUTTER, TITLE_BAR, boxed, dithered, dot, fill, icon, lit, panel as card, pick as byLook, segmented, titleShown, veil } from "@fireflies/look";
+import type { default as DbView } from "./main.ts";
 
-export const ART = "mods/nocturne/art";
+export { ART } from "@fireflies/look";
 
 export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 
-const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
+/** Whether this copy is a window (else a pane). */
+export const isWindow = (v: DbView): boolean => v.overlay !== null && Str.isNonEmpty(v.overlay);
+
+/** The top bar's height (layout px, chrome.ts header): nocturne's 34 everywhere; a plain layout's
+ *  title bar in a window, none in a pane (main's pane header names it). */
+export const topBar = (v: DbView): number => (dithered() ? 34 : titleShown(!isWindow(v)) ? TITLE_BAR : 0);
+
+/** Where a wide body's panels start under the top bar (chrome.ts body): nocturne's 12 (room for the
+ *  frames' titles), a plain layout's gutter. */
+export const bodyTop = (): number => byLook(12, GUTTER);
+
+/** From a panel's outer top to its body (kit.ts panel): nocturne's top padding under the cut-in title,
+ *  a plain card's border and header. */
+export const panelTop = (): number => byLook(7, 1 + CARD_HEAD);
+
+/** From a panel's outer left to its rows: its border, and a plain card's inner padding. */
+export const panelInset = (): number => byLook(1, 1 + 4);
 
 /** The app's zoom: lengths a script writes are drawn this much bigger. */
 export function zoom(): number {
@@ -33,23 +52,12 @@ export const unzoom = (v: number): number => v / zoom();
 
 export const unzoomSize = (size: Size): Size => ({ width: unzoom(size.width), height: unzoom(size.height) });
 
-/** A layer filling its parent with a 50% checker dither (Retina on macOS). */
-export function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
+/** A layer filling its parent: a 50% checker in nocturne (Retina on macOS), the color flat at half strength in a plain layout. */
+export const dither = (color: Color, cell = 1): Element => fill(color, cell);
 
-  if (plain !== null) return plain;
-
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom() * dpr)))).absolute().top(0).left(0).size_full();
-}
-
-/** The dim under a popup inside the window (git's and github's: every in-window popup matches). */
-export const POPUP_SCRIM: Color = "#0000008c";
-
-export function popupScrim(id: string): Element {
-  return div().id(id).absolute().inset_0().child(dither(POPUP_SCRIM, 1));
-}
+/** The dim under a popup inside the window (git's and github's: every in-window popup matches):
+ *  nocturne's dithered black, upstream's flat one in a plain layout. */
+export const popupScrim = (id: string): Element => veil(id);
 
 /** A frame's top or bottom edge with labels cut into it (git's edgeRow): the line stops at a label. */
 function edgeRow(id: string, edge: Color, where: "top" | "bottom", left: Element | null, right: Element | null): Element {
@@ -71,9 +79,18 @@ export interface PanelOptions {
   readonly onPress?: ((cx: Context) => void) | null;
 }
 
-/** A lazygit panel: a 1-bit frame with `title` cut into its top edge, accent when it has the keyboard. */
+/** A lazygit panel: a 1-bit frame with `title` cut into its top edge, accent when it has the keyboard;
+ *  in a plain layout a card (look's panel()), `title` in its header. */
 export function panel(t: Theme, id: string, title: readonly Element[], active: boolean, body: Element, options: PanelOptions = {}): Element {
   const { right = null, foot = null, onPress = null } = options;
+
+  if (!dithered()) {
+    return card(t, id, title, active, body, { right, foot: foot !== null && Str.isNonEmpty(foot) ? foot : null })
+      .on_mouse_down("left", (_e, cx) => {
+        onPress?.(cx);
+      });
+  }
+
   const edge = active ? t.accent : edgeTone(t);
   const titled = h_flex().min_w(0).gap(5).items_center().overflow_hidden().children(Arr.map(title, (el) => el.min_w(0).truncate()));
 
@@ -94,6 +111,8 @@ export interface TabMore {
   readonly menu?: (key: string, cx: Context, e?: MouseButtonEvent) => void;
   readonly dress?: (key: string, el: Element) => Element;
   readonly tip?: (key: string) => string | null;
+  /** The panel's name: a plain layout's card shows it before its tabs (a segmented control). */
+  readonly name?: string;
 }
 
 /** A panel title's parts: "[1] Name · Other · Other", the shown one bright, each a click target. */
@@ -101,6 +120,22 @@ export function titleTabs(t: Theme, id: string, num: string | null, tabs: readon
   const parts: Element[] = [];
 
   if (num !== null) parts.push(div().flex_none().text_color(active ? t.accent : t.dim).child(`[${num}]`));
+
+  // A plain layout's card: one tab is the panel's name; several are its name and a segmented
+  // control, unless the tabs do more than switch (the main panel's: dragged, renamed, closed).
+  const plainTabs = !dithered() && more.press === undefined && more.open === undefined && more.menu === undefined && more.dress === undefined;
+
+  if (plainTabs && tabs.length === 1) return [...parts, div().flex_none().text_color(active ? t.foreground : t.muted).child(tabs[0]?.[1] ?? "")];
+
+  if (plainTabs) {
+    const go = (key: string) => (cx: Context) => pick(key, cx);
+
+    return [
+      ...parts,
+      ...(more.name !== undefined ? [div().flex_none().text_color(active ? t.foreground : t.muted).child(more.name)] : []),
+      segmented(t, Arr.map(tabs, ([key, label]) => ({ id: `${id}-tab-${key}`, label, on: key === shown, go: go(key) }))),
+    ];
+  }
 
   Arr.forEach(tabs, ([key, label], i) => {
     if (i > 0) parts.push(div().flex_none().text_color(t.dim).child("·"));
@@ -135,48 +170,58 @@ export function titleTabs(t: Theme, id: string, num: string | null, tabs: readon
 }
 
 /** A selected row's band: dither with an accent edge (dimmer when its panel hasn't the keyboard). */
-export function band(t: Theme, active: boolean): Element[] {
+function band(t: Theme, active: boolean): Element[] {
   return [dither(active ? edgeTone(t) : `${edgeTone(t)}88`, 1), div().absolute().left(0).top(0).bottom(0).w(2).bg(active ? t.accent : t.muted)];
 }
 
-/** A small text button; `on` gives it the dithered pressed look. */
+/** `el` (a relative row) as the chosen one: nocturne's band, or the theme's selected fill (look's lit()). */
+export const litRow = (t: Theme, el: Element, active: boolean): Element => (dithered() ? el.children(band(t, active)) : lit(t, el, active));
+
+/** A small text button; `on` gives it the dithered pressed look (nocturne), the raised one (plain:
+ *  rounded, the theme's hover under the pointer). */
 export function chip(t: Theme, id: string, label: string | Element, on: boolean, action: (cx: Context) => void, color?: Color | null): Element {
-  return h_flex().id(id).relative().h(20).px(7).flex_none().items_center().text_size(11).cursor_pointer()
-    .text_color(on ? t.foreground : color ?? t.muted).hover((s) => s.text_color(t.foreground))
+  const art = dithered();
+  const base = h_flex().id(id).relative().h(byLook(20, 22)).px(7).flex_none().items_center().text_size(byLook(11, 12)).cursor_pointer()
+    .text_color(on ? t.foreground : color ?? t.muted);
+  const hovered = art ? base.hover((s) => s.text_color(t.foreground)) : base.rounded(6).hover((s) => s.text_color(t.foreground).bg(t.hover));
+
+  return hovered
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => {
       cx.stop_propagation();
       action(cx);
       cx.notify();
     })
-    .when(on, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)))
+    .when(on, (el) => (art ? el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).right(0).bottom(0).h(2).bg(t.accent)) : el.bg(t.selected)))
     .child(div().relative().child(label));
 }
 
-/** A kind's badge: its two letters in a 1 px box, in its colour. */
+/** A kind's badge: its two letters in a 1 px box, in its colour (rounded in a plain layout). */
 export function kindBadge(t: Theme, kind: Kind): Element {
   const color = { postgres: t.ansi4, mysql: t.ansi3, sqlite: t.ansi6, libsql: t.ansi10 }[kind];
 
-  return div().flex_none().w(20).h(13).border(1).border_color(color).text_color(color).text_size(9).flex().items_center().justify_center().child(KIND_MARK[kind]);
+  return boxed(t, div().flex_none().w(20).h(13), color).text_color(color).text_size(9).flex().items_center().justify_center().child(KIND_MARK[kind]);
 }
 
 /** A tone's colour. */
 export const toneColor = (t: Theme, tone: "working" | "done" | "failed"): Color => ({ failed: t.blocked, done: t.done, working: t.working })[tone];
 
-/** The nocturne pip (a dithered diamond) in a colour; `breathe` while something runs. */
+/** The nocturne pip (a dithered diamond) in a colour, a round dot in a plain layout; `breathe` while something runs. */
 export function pip(color: Color, size = 6, breathe = false): Element {
-  const el = svg(`${ART}/pip.svg`).size(size).flex_none().text_color(color);
+  const el = dot(color, size);
 
   return breathe ? el.loop("opacity", { from: 0.25, to: 1, period: 1200 }) : el;
 }
 
-/** The lock mark (read only). */
-export const lock = (color: Color, size = 9): Element => svg(`${ART}/lock.svg`).size(size).flex_none().text_color(color);
+/** The lock mark (read only): nocturne's art or the line icon. */
+export const lock = (color: Color, size = 9): Element => svg(icon("lock", "lock")).size(byLook(size, size + 3)).flex_none().text_color(color);
 
-/** A quiet middle-of-the-panel note, with the moon (its phase, 0..8) unless small. */
+/** A quiet middle-of-the-panel note, with the moon (its phase, 0..8) unless small; a plain layout has no moon. */
 export function empty(t: Theme, title: string, note: string | null | undefined, moon: number | null = 8): Element {
-  return v_flex().size_full().items_center().justify_center().gap(moon === null ? 4 : 10).px(16).text_size(11)
-    .when(moon !== null, (el) => el.child(svg(`${ART}/moon-${moon ?? 8}.svg`).w(40).h(40).text_color(t.muted).opacity(0.6)
+  const art = moon === null ? null : icon(`moon-${moon}`, null);
+
+  return v_flex().size_full().items_center().justify_center().gap(art === null ? 4 : 10).px(16).text_size(byLook(11, 12.5))
+    .when(art !== null, (el) => el.child(svg(art ?? "").w(40).h(40).text_color(t.muted).opacity(0.6)
       .loop("opacity", { from: 0.35, to: 0.7, period: 5200 })))
     .child(div().text_center().text_color(t.muted).child(title))
     .when(Boolean(note), (el) => el.child(div().text_center().max_w(460).text_color(t.dim).child(note ?? "")));
@@ -184,9 +229,10 @@ export function empty(t: Theme, title: string, note: string | null | undefined, 
 
 /** A thin rule with a label (a group in a list: "found in ~/code/x"). */
 export function groupRule(t: Theme, id: string, label: string): Element {
-  return h_flex().id(id).h(20).px(10).pt(4).gap(8).items_center().text_size(10).text_color(t.muted)
-    .child(div().flex_none().child(label))
-    .child(div().relative().flex_1().h(1).child(dither(edgeTone(t), 1)));
+  const row = h_flex().id(id).h(20).px(10).pt(4).gap(8).items_center().text_size(byLook(10, 11.5)).text_color(t.muted)
+    .child(div().flex_none().child(label));
+
+  return dithered() ? row.child(div().relative().flex_1().h(1).child(dither(edgeTone(t), 1))) : row.child(div().flex_1().h(1).bg(t.border));
 }
 
 /** The SQL editor's colours by tree-sitter capture name (editor/kinds.ts' syntaxColors). */

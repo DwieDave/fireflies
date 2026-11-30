@@ -17,7 +17,7 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import type { Theme } from "herdr";
 import { Array as Arr, Option, String as Str } from "effect";
 import type { Ask, Menu, Taken } from "./state.ts";
-import { band, chip, dither, popupScrim, stop } from "./kit.ts";
+import { chip, dither, litRow, popupScrim, stop } from "./kit.ts";
 import { keysKey, keysView } from "@fireflies/keyhelp";
 import { helpSections, keyName, shown } from "./keys.ts";
 import { keepRename } from "./menus.ts";
@@ -322,7 +322,7 @@ export function menuLayer(t: Theme, v: DbView): Element | null {
 
   const rows = Arr.map(m.rows, (r, i) => h_flex().id(`menu-${i}`).relative().h(r.sub !== undefined && Str.isNonEmpty(r.sub) ? 34 : 24).flex_none().px(10).gap(10).items_center().cursor_pointer()
     .hover((s) => s.bg(`${edge(t)}55`))
-    .when(i === m.at, (el) => el.children(band(t, true)))
+    .when(i === m.at, (el) => litRow(t, el, true))
     .on_click((_e, cx) => {
       v.menu = null;
       r.go();

@@ -18,7 +18,7 @@ import { KIND_NAME, onFile, where } from "./kinds.ts";
 import type { TableRef } from "./catalog.ts";
 import type { LogLine, PanelId, StructTab, TablesTab } from "./state.ts";
 import { PANEL_KEY, tablesTabsOf } from "./state.ts";
-import { ART, band, chip, empty, groupRule, kindBadge, lock, panel, pip, titleTabs } from "./kit.ts";
+import { ART, chip, empty, groupRule, kindBadge, litRow, lock, panel, pip, titleTabs } from "./kit.ts";
 import { connState, stateTip, stateWord, whereOf } from "./connstate.ts";
 import { statePip } from "./connmark.ts";
 import type { EmptyWords } from "./dbs.ts";
@@ -56,7 +56,7 @@ interface RowHandlers {
 /** A list row: its band when it's the cursor's, its parts. */
 function listRow(t: Theme, v: DbView, id: string, cursor: boolean, active: boolean, parts: readonly Element[], h: RowHandlers): Element {
   const row = h_flex().id(id).relative().h(19).flex_none().pl(10).pr(8).gap(8).items_center().overflow_hidden().cursor_pointer()
-    .when(cursor, (el) => el.children(band(t, active)))
+    .when(cursor, (el) => litRow(t, el, active))
     .when(Boolean(h.tip), (el) => el.tooltip(h.tip ?? ""))
     .on_mouse_down("left", (e, cx) => {
       cx.stop_propagation();
