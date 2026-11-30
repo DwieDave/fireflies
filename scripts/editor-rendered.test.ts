@@ -6,7 +6,9 @@
 // through the file's editor, ticking a box; a scratchpad that opens rendered,
 // never shows unsaved, writes a moment after the typing and at once on close,
 // and sends other files to an editor beside it.
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Effect } from "effect";
+import { editorHerdr, editorServices, filesView, hostContext, newHost, resetHost, settle } from "./editor-host.ts";
 
 class El {
   kids: any[] = [];
@@ -30,26 +32,9 @@ const byId = (root: any, id: string) => all(root).find((x) => x.calls?.id?.[0]?.
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr
-const files: Record<string, string> = {};
-const writes: [string, string][] = [];
-const ran: any[] = [];
-let unsaved: any[] = [];
-let propsNow: any = { path: "/p/notes.md", slot: "s1" };
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1, editor: { vim: false } }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => propsNow, theme: () => theme, run: (name: string, args?: any) => { ran.push([name, args]); return null; },
-  keys: () => [], panes: () => [], shared: () => null, setShared: () => {},
-  readTextFile: async (p: string) => files[p] ?? null,
-  writeTextFile: async (p: string, t: string, was: string | null) => {
-    if ((files[p] ?? null) !== was) throw new Error("the file changed outside");
-    files[p] = t; writes.push([p, t]); return null;
-  },
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  exec: () => new Promise(() => {}), languageOf: (p: string) => (/\.md$/.test(p) ? "markdown" : /\.rs$/.test(p) ? "rust" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: () => {}, lspRequest: () => Promise.resolve(null),
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: (v: any) => { unsaved.push(v); }, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: { vim: false } };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 
@@ -91,49 +76,50 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
-const { runtime: editorRt } = await import("../defaults/mods/editor/fx.ts");
-const { Effect: Fx } = await import("effect");
-/** The editor's runs turned over: each fiber that can move, moved (a save after its wait, a read). */
-const turns = () => editorRt.managed().runPromise(Fx.repeat(Fx.yieldNow, { times: 20 }));
-/** The runs turned over (a wait's timer set), the due timers fired, the runs turned over again. */
-const due = async () => { await turns(); tick(); await flush(); };
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const files = filesView(host);
+const writes = host.writes;
+const ran = host.ran;
+const unsaved = host.unsaved;
+const { cx: hostCx, drain, reset } = hostContext();
+const cx = (): any => hostCx;
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    stop_propagation() {}, notify() {},
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => false }),
-    read_from_clipboard: () => null, write_to_clipboard() {},
-  };
-}
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); }
-const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); await turns(); };
+/** Every pane a test opened: closed at its end. */
+const open: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* settle;
+})));
+
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 const NOTE = ["# Notes", "", "First **para**", "goes on.", "", "- one", "- two", "", "> said", "", "```", "x = 1", "```"].join("\n");
 
-beforeEach(() => { eds = []; later = []; writes.length = 0; ran.length = 0; unsaved = []; store = {}; for (const k of Object.keys(files)) delete files[k]; });
+beforeEach(() => { eds = []; reset(); resetHost(host); host.settings = { zoom: 1, editor: { vim: false } }; store = {}; });
 
 /** A pane on `path` (its text on disk), vim on or off, shown in the rendered view. */
-async function pane(path = "/p/notes.md", text = NOTE, vim = false): Promise<any> {
+const pane = (path = "/p/notes.md", text = NOTE, vim = false) => Effect.gen(function* () {
   files[path] = text;
-  propsNow = { path, slot: "s1" };
+  host.props = { path, slot: "s1" };
   store = { preview: "rendered" };
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
+  yield* settle;
   p.paneVim = vim;
   p.vimSettled(vim);
   p.size = { width: 900, height: 700 };
-  tick();
+  yield* drain;
   return p;
-}
+});
 const main = (p: any): Ed => p.cur.editor;
 const block = (p: any): Ed => p.cur.rendered.block;
 
-test("a Markdown file opens rendered (the pane remembers the view); the block holds the caret's unit", async () => {
-  const p = await pane();
+test("a Markdown file opens rendered (the pane remembers the view); the block holds the caret's unit", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   expect(p.view).toBe("rendered");
   expect(block(p).opts).toMatchObject({ language: "markdown", line_numbers: false, soft_wrap: true });
   expect(block(p).value()).toBe("# Notes");
@@ -145,10 +131,10 @@ test("a Markdown file opens rendered (the pane remembers the view); the block ho
   // The lit unit is drawn once: as its source, not rendered as well.
   expect(words.filter((w) => w.includes("# Notes")).length).toBe(0);
   expect(byId(v, "rendered-lit")).toBeTruthy();
-});
+})));
 
-test("typing into the block writes those lines into the file, every other byte kept", async () => {
-  const p = await pane();
+test("typing into the block writes those lines into the file, every other byte kept", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   block(p).type("# Notes, today", { line: 0, col: 14 });
   expect(main(p).value()).toBe(NOTE.replace("# Notes", "# Notes, today"));
   // A new line inside the block stays in it while typed into.
@@ -157,10 +143,10 @@ test("typing into the block writes those lines into the file, every other byte k
   expect(p.cur.rendered.range).toEqual({ from: 0, to: 2 });
   expect(p.dirty).toBe(true);
   expect(unsaved.at(-1)).toBeTruthy();
-});
+})));
 
-test("down past the block's last line lights the next unit; up comes back, the place in the text kept", async () => {
-  const p = await pane();
+test("down past the block's last line lights the next unit; up comes back, the place in the text kept", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   // "# Not|es": the heading's mark taken off, the same place in the paragraph's text ("Fir|st").
   block(p).set_cursor(0, 5);
   expect(block(p).handlers.key(key("down"), cx())).toBe(true);
@@ -179,10 +165,10 @@ test("down past the block's last line lights the next unit; up comes back, the p
   block(p).set_cursor(0, 0);
   block(p).handlers.key(key("up"), cx());
   expect(block(p).handlers.key(key("up"), cx())).toBe(false);
-});
+})));
 
-test("enter on a list item starts the next one; on an empty one it ends the list", async () => {
-  const p = await pane();
+test("enter on a list item starts the next one; on an empty one it ends the list", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   block(p).handlers.key(key("down"), cx());
   block(p).set_cursor(1, 0);
   block(p).handlers.key(key("down"), cx());
@@ -193,10 +179,10 @@ test("enter on a list item starts the next one; on an empty one it ends the list
   block(p).handlers.change({}, cx());
   expect(main(p).value()).toBe(NOTE.replace("- one", "- one\n- "));
   expect(block(p).cursor()).toEqual({ line: 1, col: 2 });
-});
+})));
 
-test("the Markdown commands' list: by a key under the lit block (rendered) or the caret (text), by the bar's chip under the chip", async () => {
-  const p = await pane();
+test("the Markdown commands' list: by a key under the lit block (rendered) or the caret (text), by the bar's chip under the chip", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const at = () => { const m = byId(p.mdMenuView(theme), "editor-md-menu"); return { x: m.calls.left[0][0], y: m.calls.top[0][0] }; };
   block(p).handlers.key(key("down"), cx());
   block(p).handlers.key(key(".", { platform: true }), cx());
@@ -214,10 +200,10 @@ test("the Markdown commands' list: by a key under the lit block (rendered) or th
   p.mdMenu = { at: 0, chip: false };
   expect(at()).toEqual({ x: 100 + 12, y: p.textTop() + 100 + 18 });
   p.mdMenu = null;
-});
+})));
 
-test("cmd-. then a letter runs a Markdown command at the caret (b: bold the word; again: off)", async () => {
-  const p = await pane();
+test("cmd-. then a letter runs a Markdown command at the caret (b: bold the word; again: off)", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   block(p).handlers.key(key("down"), cx());
   block(p).set_cursor(1, 2); // "goes on."
   expect(block(p).handlers.key(key(".", { platform: true }), cx())).toBe(true);
@@ -235,10 +221,10 @@ test("cmd-. then a letter runs a Markdown command at the caret (b: bold the word
   block(p).handlers.key(key(".", { platform: true }), cx());
   block(p).handlers.key(key("escape"), cx());
   expect([p.mdMenu, main(p).value()]).toEqual([null, NOTE]);
-});
+})));
 
-test("a command that makes the lines another kind lights them as that kind; the palette's commands run the same", async () => {
-  const p = await pane();
+test("a command that makes the lines another kind lights them as that kind; the palette's commands run the same", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   block(p).handlers.key(key("down"), cx());
   p.command("md-heading-up", cx());
   expect(main(p).value()).toBe(NOTE.replace("First **para**", "# First **para**"));
@@ -248,10 +234,10 @@ test("a command that makes the lines another kind lights them as that kind; the 
   p.command("md-quote", cx());
   expect(main(p).value()).toContain("> # First **para**\ngoes on.");
   expect(p.cur.rendered.unit.kind).toBe("quote");
-});
+})));
 
-test("cmd-z and cmd-shift-z in the block are the file's undo and redo", async () => {
-  const p = await pane();
+test("cmd-z and cmd-shift-z in the block are the file's undo and redo", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   block(p).type("# Changed", { line: 0, col: 9 });
   expect(main(p).value()).toContain("# Changed");
   block(p).handlers.key(key("z", { platform: true }), cx());
@@ -259,10 +245,10 @@ test("cmd-z and cmd-shift-z in the block are the file's undo and redo", async ()
   expect(block(p).value()).toBe("# Notes");
   block(p).handlers.key(key("z", { platform: true, shift: true }), cx());
   expect(block(p).value()).toBe("# Changed");
-});
+})));
 
-test("vim over the whole text: j walks out of the block and the block follows; dd deletes in the file", async () => {
-  const p = await pane("/p/notes.md", NOTE, true);
+test("vim over the whole text: j walks out of the block and the block follows; dd deletes in the file", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/notes.md", NOTE, true);
   expect(block(p).value()).toBe("# Notes");
   block(p).handlers.key(key("j"), cx());
   block(p).handlers.key(key("j"), cx());
@@ -277,30 +263,30 @@ test("vim over the whole text: j walks out of the block and the block follows; d
   block(p).handlers.key(key("."), cx());
   block(p).handlers.key(key("b"), cx());
   expect(main(p).value()).toContain("**goes** on.");
-});
+})));
 
-test("a task box clicked in the rendered view ticks it in the file", async () => {
-  const p = await pane("/p/t.md", "# T\n\n- [ ] a\n- [x] b");
+test("a task box clicked in the rendered view ticks it in the file", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/t.md", "# T\n\n- [ ] a\n- [x] b");
   p.tickRendered(2, cx());
   expect(main(p).value()).toBe("# T\n\n- [x] a\n- [x] b");
-});
+})));
 
-test("the view switch goes rendered -> split -> preview -> text; the hints name cmd-. and the arrows", async () => {
-  const p = await pane();
+test("the view switch goes rendered -> split -> preview -> text; the hints name cmd-. and the arrows", () => run(Effect.gen(function* () {
+  const p = yield* pane();
   const seen: string[] = [];
   for (let i = 0; i < 4; i++) { p.command("preview", cx()); seen.push(p.view); }
   expect(seen).toEqual(["split", "preview", "text", "rendered"]);
   const h = texts(p.hints(theme)).join(" ");
   expect(h).toContain("cmd-.");
   expect(h).toContain("blocks");
-});
+})));
 
 // ---- the scratchpad
 
 const NOTE_PATH = "/tmp/app/scratchpad/app-0a1b2c3d.md";
 
-test("a scratchpad opens rendered, titled for its repository, and never shows unsaved", async () => {
-  const p = await pane(NOTE_PATH, "");
+test("a scratchpad opens rendered, titled for its repository, and never shows unsaved", () => run(Effect.gen(function* () {
+  const p = yield* pane(NOTE_PATH, "");
   store = {};
   expect(p.scratch).toBe(true);
   expect(p.view).toBe("rendered");
@@ -313,45 +299,47 @@ test("a scratchpad opens rendered, titled for its repository, and never shows un
   expect(p.dirty).toBe(false);
   expect(unsaved.filter(Boolean)).toEqual([]);
   expect(texts(p.bar(theme))).toContain("saving…");
-});
+})));
 
-test("a scratchpad writes a moment after the typing, once for a burst, and at once on close", async () => {
-  const p = await pane(NOTE_PATH, "a");
+test("a scratchpad writes a moment after the typing, once for a burst, and at once on close", () => run(Effect.gen(function* () {
+  const p = yield* pane(NOTE_PATH, "a");
   block(p).type("ab", { line: 0, col: 2 });
   block(p).type("abc", { line: 0, col: 3 });
   expect(writes).toEqual([]);
   // The waits that were cut short do nothing; the last one writes.
-  await due();
+  yield* drain;
   expect(writes).toEqual([[NOTE_PATH, "abc"]]);
   expect(p.saveState).toBe("saved");
   block(p).type("abcd", { line: 0, col: 4 });
-  await p.close();
+  p.close();
+  yield* settle;
   expect(writes.at(-1)).toEqual([NOTE_PATH, "abcd"]);
-});
+})));
 
-test("a scratchpad that doesn't exist yet is created by its first write", async () => {
-  propsNow = { path: NOTE_PATH, slot: "s1" };
+test("a scratchpad that doesn't exist yet is created by its first write", () => run(Effect.gen(function* () {
+  host.props = { path: NOTE_PATH, slot: "s1" };
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
-  tick();
+  yield* settle;
+  yield* drain;
   expect(p.state).toBe("missing");
   block(p).type("first", { line: 0, col: 5 });
-  await due();
+  yield* drain;
   expect(files[NOTE_PATH]).toBe("first");
-});
+})));
 
-test("other files sent to a scratchpad's pane open in an editor beside it", async () => {
-  const p = await pane(NOTE_PATH, "x");
+test("other files sent to a scratchpad's pane open in an editor beside it", () => run(Effect.gen(function* () {
+  const p = yield* pane(NOTE_PATH, "x");
   p.openFile("/p/src/a.rs", cx(), { line: 3 });
   expect(ran.find(([n]) => n === "editor.open")).toEqual(["editor.open", { path: "/p/src/a.rs", line: 3, col: 1 }]);
   expect(p.docs.length).toBe(1);
-});
+})));
 
-test("typing past the view's bottom scrolls the caret's row back into view; in view, or not typing, the view stays", async () => {
+test("typing past the view's bottom scrolls the caret's row back into view; in view, or not typing, the view stays", () => run(Effect.gen(function* () {
   const paras = Array.from({ length: 40 }, (_, i) => `para ${i}`);
   const text = ["# Long", "", ...paras.flatMap((l) => [l, ""]), "last"].join("\n");
-  const p = await pane("/p/long.md", text);
+  const p = yield* pane("/p/long.md", text);
   const v = p.cur.rendered;
   const last = text.split("\n").length - 1;
   // The caret on the last line (as vim's G would): its block lit and shown at the bottom.
@@ -389,10 +377,10 @@ test("typing past the view's bottom scrolls the caret's row back into view; in v
   block(p).type(now, { line: 6, col: 8 });
   p.renderedView(theme);
   expect(caretIn()).toBe(true);
-});
+})));
 
-test("cmd+click on a link in the lit block opens it; a plain click there is the editor's", async () => {
-  const p = await pane("/p/notes.md", "See [docs](https://example.com/d) now\n\n# Two");
+test("cmd+click on a link in the lit block opens it; a plain click there is the editor's", () => run(Effect.gen(function* () {
+  const p = yield* pane("/p/notes.md", "See [docs](https://example.com/d) now\n\n# Two");
   const box = () => byId(p.renderedView(theme), "rendered-lit-box").calls.on_mouse_down[0];
   const press = (mods: any) => box()[1]({ button: "left", click_count: 1, position: { x: 0, y: 0 }, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } }, cx());
   block(p).set_cursor(0, 7);
@@ -401,4 +389,4 @@ test("cmd+click on a link in the lit block opens it; a plain click there is the 
   expect(ran).toEqual([]);
   press({ platform: true });
   expect(ran).toContainEqual(["app.open_url", { url: "https://example.com/d" }]);
-});
+})));
