@@ -40,6 +40,8 @@ import type { Note, ProviderId, ScopedWindow, Usage, UsageServices, UsageWindow,
 import { keysHint, keysView, keysKey } from "@fireflies/keyhelp";
 import { PLAIN, dithered, dot, glyph, pick as byLook, rule, segmented, tag } from "@fireflies/look";
 import { edge } from "@fireflies/tones";
+import { phone } from "@fireflies/look";
+import { phoneUsage } from "./phone.ts";
 
 const TICK = "30 seconds"; // countdowns, and asking again once the answer is old
 const FIRST = "1 second"; // the first read, this long after the pane first draws
@@ -136,13 +138,13 @@ const textH = (s: number) => big(s) + 6 * small(s) * 1.5 + 24 + 10 * s;
  * `extra`: rows below (the scoped moons), in px at 1x.
  */
 /** A card's layout: its scale, figure beside or above its words, and whether it scrolls. */
-interface CardFit {
+export interface CardFit {
   readonly s: number;
   readonly beside: boolean;
   readonly scroll?: true;
 }
 
-function fitCard(w: number, h: number, extra: number, art: boolean): CardFit {
+export function fitCard(w: number, h: number, extra: number, art: boolean): CardFit {
   for (const s of [4, 3, 2, 1]) {
     const inW = w - 2 * 12 * s, inH = h - 24 * s - (small(s) + 10 * s) - extra * Math.min(s, 2);
     // A plain layout draws no figure: the words have the card.
@@ -215,6 +217,13 @@ export default class UsagePane extends View {
   /** Stops its reads and timers (an answer on its way is dropped; the machine's lock is let go). */
   override close() {
     return this.fx?.close();
+  }
+
+  /** What the pane shows now (a phone's sheet reads it, phone.ts): the last answer, the note, asking or not, the provider; the clock set. */
+  shown() {
+    this.now = runtime.now(Clock.currentTimeMillis);
+
+    return { usage: runtime.now(lastUsage()), note: runtime.now(usageNote()), busy: runtime.now(asking()), on: runtime.now(provider) };
   }
 
   /** Asks again when it's due (limits.ts due: "tick", "open", "force"); shared() redraws every copy. */
@@ -530,7 +539,8 @@ export default class UsagePane extends View {
   }
 
   override render() {
-    return this.page();
+    // On a phone, the same pane as a sheet for a finger (phone.ts).
+    return phone() ? phoneUsage(this) : this.page();
   }
 
   /** The pane: the toolbar, then the candle and the moon (or a note). */

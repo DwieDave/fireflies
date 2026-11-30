@@ -211,6 +211,10 @@ finger-driven tablet, the one-column layout to a phone).
     finger can't see coming). No ⋯: the deck has no acts beyond its rows.
 19. scripts: a switch's password bar (its own small window) stays the
     desktop's drawing.
+20. usage: read again is ⋯'s one entry (the desktop's ↻ and `r`); the head
+    names the provider with its plan and the read's age; the two cards stack
+    at the phone's width, each at the largest scale its width allows (1x on
+    a 393 px phone), as tall as that needs, and the body scrolls.
 
 ## The checklist, per mod
 
@@ -270,6 +274,8 @@ the tests included. Each firefly ticks its rows in its report.
   deckKeys), scripts/scripts-touch.test.ts; `forms` in mod.json.
 - usage: the candle, moon and path; providers segmented: chips. Phone: the
   sky as the head, one provider at a time, nothing to act on but the chips.
+  ✓ done (touch-decks): usage/phone.ts (`PLACES` by KEYS),
+  scripts/usage-touch.test.ts; `forms` in mod.json.
 
 #### markdown (1038; K1), preview (119 + @fireflies/viewer), finder (1210; H3 K1)
 

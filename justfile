@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/usage/phone.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -335,6 +335,8 @@ test:
     bun test scripts/procs-touch.test.ts
     # the script runner on a phone: the sheet at 393x852 in both looks (the runs, then the scripts by manifest, a tap watches a run or picks a script, a hold its menu, stop asked in a sheet, an ended run's output in the sheet, the filter and run at the foot), every key of ? given a place, the desktop's trees as recorded before (scripts/scripts-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
     bun test scripts/scripts-touch.test.ts
+    # the usage pane on a phone: the sheet at 393x852 in both looks (the sky as the head, the providers as chips, the candle over the moon at the phone's width, ⋯ read again), every key given a place, the desktop's trees as recorded before (scripts/usage-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
+    bun test scripts/usage-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.

@@ -2086,6 +2086,12 @@ default) asks nothing and says "usage is off in a scratch app";
 the night sky (a candle for the short window, the moon for the week, a sheep);
 in a plain layout (`main`, a person's own) it draws two cards on the canvas:
 what is left, when it comes back, and a bar with a dot where the clock is.
+On a phone (`phone()`, usage/phone.ts; docs/touch-mods.md) the pane is a
+sheet: the sky as its head (nocturne's stars, haze and hills behind it; a
+plain look none), the provider's name over its plan and the last read, ⋯
+read again; the providers as chips, one at a time; the candle's card over
+the moon's at the phone's width, each as tall as its scale needs, scrolling;
+the sheep at the foot. Nothing else to act on.
 
 An agent's tab on Nocturne's strip and its pane's header wear one mark: the
 one its firefly wears in the sidebar, its program's logo with the little
