@@ -133,6 +133,17 @@ On Actions, a finished job's log is split into its steps (`gh run view --job
 with its output under it. In the log, enter / space opens or folds the first
 group from the top of the view, `z` every group of the step, and a click on
 a title that one; line numbers count the folded lines, as GitHub's do.
+On a phone the GitHub window is a sheet (`"forms": ["desktop", "phone"]`;
+docs/touch-mods.md): the tabs as chips; pull requests, runs and a board's
+cards as rows of 56; a tap goes one level in (a pull request's checks ·
+files · review, a run's jobs, a job's steps, a step's log, a card), ‹ back
+out, a hold opens the row's menu (the right-click menu's entries and the
+row's keys), ⋯ the screen's own. A failing check unfolds to its failing
+step's last lines (its run's jobs and log read on the window's tick);
+"full log" opens that log on Actions, "re-run failed" asks first. A board's
+columns are chips; a hold moves a card to another column (it lands on top).
+Asks, menus, a comment, a draft or a value are sheets at the foot; a form
+takes the whole sheet with review and send in the bar.
 The window also lives in a normal pane, beside terminals: props `{slot,
 folder, on?}` (`slot` unique: the pane finds itself and keeps its tab and
 each tab's selection across restarts). In a pane it has no frame or ✕, esc
@@ -420,6 +431,24 @@ window waits for the port (kubectl's own words when it fails), then connects;
 a pod that's gone is said, with the Kubernetes window offered to pick it
 again; a port another program holds is said, with another local port offered.
 The keychain is macOS's; elsewhere a typed password is asked each time.
+On a phone (the iOS app, `"forms": ["desktop", "phone"]`) the same window is a
+sheet for a finger (phone.ts): the head names the shown table (or query, or
+connection) over the connection, its state and its k8s forward; the chips
+are the panels (connections, tables, rows, query, structure, log), a
+panel's tabs chips under them (tables / views / schemas / databases,
+columns / indexes / keys / value). The rows are cards, a column per line,
+the filter (`where … ✕`), `+ filter` and `sort ▾` as chips over them, the
+pager after them; a tap opens the row as a form, a tap on a value changes it
+(a sheet: the value, NULL, keep), staged until save in the bar (the review
+first, as on the desktop). The WHERE line and run (rows), or the query's
+editor with run and run all (query), sit in the bar; + connection and the
+find in theirs. A hold on a row or a value opens the desktop's own menu for
+it at the foot (a pinned connection's adds move up and down); ⋯ the
+window's (read again, the connection's menu, the server's databases,
+history, new query tab, save, discard, the tab's menu). The ask, the
+password, a rename, the review, the port-forward's ask and the connection
+and export forms are sheets at the foot. Turned sideways, the rows are the
+desktop's grid. Every key's place is phone-acts.ts.
 
 **Window mods in panes.** Git, GitHub, the script runner, the processes deck and Databases open as
 their floating window or as a normal pane that stays beside terminals and

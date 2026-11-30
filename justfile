@@ -89,6 +89,8 @@ test:
     # The GitHub window's lists keep their cursor in view (runs, steps, log, PRs, checks, the picker) at zoom 0.9 and 1, and the job graph's default height, with herdr and gpui stand-ins.
     bun test scripts/github-scroll.test.ts
     bun test scripts/github-look.test.ts    # the look by layout: nocturne pinned to integrate's trees, plain cards (its own process: stands in for gpui)
+    # The GitHub window on a phone: the desktop's trees pinned, the sheet at 393x852, every key's place (its own process: stands in for herdr and gpui)
+    bun test scripts/github-touch.test.ts
     # The Actions log's groups fold as on GitHub (enter / space / z and a click on a title open and fold them, GitHub's line numbers), with herdr and gpui stand-ins.
     bun test scripts/github-log-fold.test.ts
     # The GitHub window as a normal pane: no frame or ✕, esc stays, narrow tabs, moved window -> pane -> window, two copies, a restart's props.
@@ -337,6 +339,8 @@ test:
     bun test scripts/scripts-touch.test.ts
     # the usage pane on a phone: the sheet at 393x852 in both looks (the sky as the head, the providers as chips, the candle over the moon at the phone's width, ⋯ read again), every key given a place, the desktop's trees as recorded before (scripts/usage-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
     bun test scripts/usage-touch.test.ts
+    # The Databases window on a phone (docs/touch-mods.md): the desktop's trees pinned in both looks, the sheet at 393x852 (head, chips, rows as cards, the query bar), taps, holds and sheets, every key's action given a place.
+    bun test scripts/databases-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
