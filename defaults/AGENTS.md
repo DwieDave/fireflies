@@ -143,7 +143,9 @@ step's last lines (its run's jobs and log read on the window's tick);
 "full log" opens that log on Actions, "re-run failed" asks first. A board's
 columns are chips; a hold moves a card to another column (it lands on top).
 Asks, menus, a comment, a draft or a value are sheets at the foot; a form
-takes the whole sheet with review and send in the bar.
+takes the whole sheet with review and send in the bar, its fields at a finger's
+sizes (phone-forms.ts: 48 tall, text 14; toggles rows of 44; a list field's
+list a sheet at the foot).
 The window also lives in a normal pane, beside terminals: props `{slot,
 folder, on?}` (`slot` unique: the pane finds itself and keeps its tab and
 each tab's selection across restarts). In a pane it has no frame or ✕, esc
@@ -2549,8 +2551,11 @@ The main ones:
   started and nothing played for 8 s: likely). The browser follows `chromium_video`.
   Chromium starts with the run's first Chromium view, on a later turn than the frame that asked
   for it (so the mod's children under the view show first): that view gets `chromium.starting`,
-  then `chromium.started { ok, error }` and is made when its mod draws again. With `web_engine`
-  `"chromium"` it starts by itself a few seconds after the app. A new Chromium page stays
+  then `chromium.started { ok, error }` and is made when its mod draws again. With
+  `web_engine` `"chromium"`, at launch a throwaway `fireflies-cef-helper --fireflies-preload`
+  loads the framework once (the first load of a new framework file takes macOS seconds, later
+  ones ms) and Chromium starts by itself a few seconds after the app; with WebKit, nothing of
+  Chromium's runs until a Chromium view is made. A new Chromium page stays
   see-through until it has painted (the mod's children show under it), then fades in.
   Its pages run in CEF's sandbox only when Chromium is inside the app; the downloaded one runs
   without it (docs/security.md). `nativeViewCapabilities().chromium.sandbox` says which once it
