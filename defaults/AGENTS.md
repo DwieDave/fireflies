@@ -2049,7 +2049,10 @@ a failed request (a 429 among them) it waits Retry-After when given, else 5,
 10, 20 … min up to 2 h, refresh included, and keeps showing the last numbers
 with their age. A scratch app (`HERDR_APP_HOME` set to another home than the
 default) asks nothing and says "usage is off in a scratch app";
-`HERDR_APP_USAGE=1` in its environment turns it on.
+`HERDR_APP_USAGE=1` in its environment turns it on. In nocturne the pane is
+the night sky (a candle for the short window, the moon for the week, a sheep);
+in a plain layout (`main`, a person's own) it draws two cards on the canvas:
+what is left, when it comes back, and a bar with a dot where the clock is.
 
 An agent's tab on Nocturne's strip and its pane's header wear one mark: the
 one its firefly wears in the sidebar, its program's logo with the little
