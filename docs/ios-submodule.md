@@ -91,7 +91,10 @@ export ZIG=<zig 0.16>/bin/zig                 # or GHOSTTY_VT_PREFIX=<prebuilt p
 cargo build --target aarch64-apple-ios-sim     # the simulator; aarch64-apple-ios for a phone
 ```
 
-Run from the embedder's crate (the one with the patches above). A target
+Run from the embedder's crate (the one with the patches above). Proven
+2026-11-30 by the iOS app's `prototypes/ios-mvp/build.sh` building the
+simulator app from this repository as its submodule, with its platform as a
+crate of its own and nothing of this repository copied. A target
 directory off an external volume avoids macOS asking for permission each time
 a binary written there runs.
 
@@ -120,6 +123,53 @@ side }` (src/mods.rs `desktop_device`). The iOS host answers `"phone"` or
 `"tablet"`, `"coarse"` and the safe-area insets in the mod's pixels. The kit's
 `Device` service reads it when the host has it, so mods ask the kit, not
 `herdr`.
+
+## Touch: what a finger is to a mod
+
+`@fireflies/menu-place`'s `pressable()` (ios-touch) builds tap, hold and swipe
+on what a mod can listen to: left-button `on_mouse_down`, `on_mouse_move`,
+`on_mouse_up` with positions in window pixels, and `cx.timer.after`. A host
+that wants those three gestures has to deliver a finger as exactly that: a
+left-button down where the finger lands, moves with the left button held
+while it moves, an up where it lifts.
+
+GPUI's gesture arena (vendor/gpui-pre `src/gestures.rs`, dispatched by
+`Window::dispatch_touch_event` in `src/window.rs`), which a host feeds by
+dispatching `PlatformInput::Touch`, does not do that:
+
+| the finger | what the arena dispatches | what `pressable()` sees |
+| --- | --- | --- |
+| lands | nothing yet (a pending touch; a long-press timer starts) | no down |
+| lifts within the slop | a left `MouseDownEvent` and a `MouseUpEvent` together, at the lift point, `click_count` counting multi-taps | a tap: down and up at once |
+| moves past the slop | `ScrollWheelEvent`s with a `TouchPhase` (Started, Moved, Ended), then momentum ticks | no move: a swipe never starts; scroll containers scroll |
+| rests past the long-press time | a `LongPressEvent` (only an element that claims it keeps it) | nothing: `gpui-shell` gives mods no long-press or touch-drag listener, so a hold never fires |
+
+So the two agree on a tap and nowhere else. The iOS host chooses, per
+surface (it already routes a pan at its start for terminal programs that take
+the mouse):
+
+- **A mod's surface gets mouse events.** The host dispatches
+  `MouseDown`/`MouseMove` (left pressed)/`MouseUp` itself instead of
+  `Touch`: tap, hold and swipe work as `pressable()` builds them; GPUI's
+  overflow-scroll containers inside that mod no longer pan under the finger
+  (they see no wheel events), so a scrolling mod list scrolls through the
+  kit's own swipe or the host's scroll view.
+- **A mod's surface gets the arena.** Scrolling and flinging work in every
+  overflow container and a tap is a click; hold and swipe need a
+  long-press and a touch-drag listener exposed to mods by `gpui-shell`
+  (`LongPressEvent` and `TouchDragEvent` exist in vendor/gpui-pre), which is
+  an API change to the runtime and Developer's call.
+
+Nothing in this repository changes for either: the desktop has a real mouse,
+and `herdr.device().pointer` tells a mod which world it is in.
+
+## Which mods a form ships
+
+A mod's `mod.json` may say which forms it is made for:
+`"forms": ["desktop", "phone", "tablet"]` (any subset). Absent means
+`["desktop"]`. The kit's `formsOf(text)` decodes it (ios-touch's
+`@fireflies/kit`). An embedding app bundles only the mods of `defaults/mods`
+whose forms include its own.
 
 ## The host surface
 
