@@ -148,3 +148,12 @@ test("text widths: the pixel font's 7 px a character at 11 px; Geist proportiona
   expect(look.textWidth("abcdefghij", 11, "Departure Mono")).toBe(70);
   expect(look.textWidth("iiii", 12, "Geist")).toBeLessThan(look.textWidth("mmmm", 12, "Geist"));
 });
+
+test("in main a card header's tabs (segmented) name each tab: the label in its pill, the shown one raised", () => {
+  main();
+  const seg = tree(look.segmented(t, [{ id: "tab-a", label: "Local branches", on: true }, { id: "tab-b", label: "Tags", on: false }])) as any;
+  const pills = seg.calls.filter(([k]: [string]) => k === "children")[0][1][0];
+  expect(pills.map((p: any) => p.calls.filter(([k]: [string]) => k === "child").map(([, a]: [string, unknown[]]) => a[0]))).toEqual([["Local branches"], ["Tags"]]);
+  expect(pills[0].calls).toContainEqual(["text_color", [t.foreground]]);
+  expect(pills[1].calls).toContainEqual(["text_color", [t.muted]]);
+});
