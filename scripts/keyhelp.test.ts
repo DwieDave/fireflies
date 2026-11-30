@@ -116,6 +116,12 @@ function opensAndCloses(name: string, press: (e: any) => void, open: () => boole
   expect([name, open()]).toEqual([name, false]);
 }
 
+// The editor's modules and runtime (its cases below run their effects on it).
+const editorMain = await import("../defaults/mods/editor/main.ts");
+const { GUTTER_INSET } = await import("../defaults/mods/editor/pane-kit.ts");
+const { Effect } = await import("effect");
+const { runtime: editorRuntime } = await import("../defaults/mods/editor/fx.ts");
+
 test("agents: ? opens the overview, ? or esc closes it", async () => {
   const m = await import("../defaults/mods/agent-graph/main.ts");
   const v: any = surface(m.default, ["key", "helpPanel"], { help: false });
@@ -172,8 +178,8 @@ test("files: ? opens the overview, ? or esc closes it", async () => {
   opensAndCloses("files", (e) => v.key(e, cx()), () => v.keysShown, () => v.keysStrip(theme));
 });
 
-test("editor: its chord (the keys command) opens the overview, which holds the keyboard; ? or esc closes it", async () => {
-  const m = await import("../defaults/mods/editor/main.ts");
+test("editor: its chord (the keys command) opens the overview, which holds the keyboard; ? or esc closes it", () => {
+  const m = editorMain;
   const focus = { keys: 0, editor: 0 };
   const v: any = surface(m.default, ["command", "toggleKeys", "keysStrip", "shown"], { cur: {}, keysShown: false, view: "text", vimOn: () => true,
     keysHandle: { focus() { focus.keys++; } }, editor: { focus() { focus.editor++; } }, previewHandle: { focus() {} } });
@@ -259,17 +265,16 @@ test("welcome and what's new: ? opens the overview over the page, ? or esc close
 
 // ---- not key help, the same stand-ins: the editor's line numbers keep their room
 
-test("editor: the gutter's numbers sit in from the pane's edge as the top bar's text (a 4-digit file touched the border)", async () => {
-  const m = await import("../defaults/mods/editor/main.ts");
+test("editor: the gutter's numbers sit in from the pane's edge as the top bar's text (a 4-digit file touched the border)", () => {
+  const m = editorMain;
   const v: any = surface(m.default, ["body", "shown"], { cur: {}, state: "ready", markdown: false, view: "text", editor: {} });
   const body = v.body(theme, "mono");
-  const { GUTTER_INSET } = await import("../defaults/mods/editor/pane-kit.ts");
   expect(body.calls.pl).toEqual([GUTTER_INSET]);
   expect(GUTTER_INSET).toBe(12);
 });
 
-test("editor: the asked-for hover (cmd-i) says why there's no answer; the pointer's hover stays quiet", async () => {
-  const m = await import("../defaults/mods/editor/main.ts");
+test("editor: the asked-for hover (cmd-i) says why there's no answer; the pointer's hover stays quiet", () => editorRuntime.managed().runPromise(Effect.gen(function* () {
+  const m = editorMain;
   // card.ts's own steps (watchFocus, later) run as they are: an editor without the keyboard.
   const v: any = surface(m.default, ["showCard", "serverNote", "cardState", "answered", "ask", "settling", "shown"], { cur: {}, problems: [], lang: "rust", path: "/p/a.rs", hovers: new Map(), progress: new Map(), editor: { focused: () => false, value: () => "" }, sent: "",
     server: { status: "none", why: "missing", names: ["rust-analyzer"], envrc: "/p", envKind: "blocked" } });
@@ -280,10 +285,8 @@ test("editor: the asked-for hover (cmd-i) says why there's no answer; the pointe
   v.showCard(1, 2, false, cx());
   expect(v.card).toBe(null);
   // A running server with nothing there (herdr's lspRequest answers null): asked on the editor's runtime, the card says so.
-  const { Effect } = await import("effect");
-  const { runtime } = await import("../defaults/mods/editor/fx.ts");
-  Object.assign(v, { server: { status: "ready", id: 1, name: "rust-analyzer" }, acx: cx(), fx: runtime.attach(cx(), () => {}) });
+  Object.assign(v, { server: { status: "ready", id: 1, name: "rust-analyzer" }, acx: cx(), fx: editorRuntime.attach(cx(), () => {}) });
   v.showCard(1, 2, true, cx());
-  await runtime.managed().runPromise(Effect.repeat(Effect.yieldNow, { times: 10 }));
+  yield* Effect.repeat(Effect.yieldNow, { times: 10 });
   expect(v.card.note.text).toBe("rust-analyzer has nothing for this place.");
-});
+})));
