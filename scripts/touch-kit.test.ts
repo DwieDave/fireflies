@@ -228,6 +228,27 @@ test("the same press from GPUI's gesture arena: scroll phases slide a row and sw
   expect(ran).toEqual(["swipe right"]);
 });
 
+test("the arena's hold (on_long_press): once, with or without a press begun by a down; the mouse path's timer then opens no second", () => {
+  const ran: string[] = [];
+  const p = new mp.Presses<string>();
+  const on = { tap: () => ran.push("tap"), hold: (at: { x: number }) => ran.push(`hold ${at.x}`) };
+  // the arena: no down while the finger rests, then the hold
+  expect(p.longPress("a", "started", { x: 7, y: 1 }, on, "cx")).toBe(true);
+  expect(p.longPress("a", "moved", { x: 9, y: 1 }, on, "cx")).toBe(false);
+  expect(p.longPress("a", "ended", { x: 9, y: 1 }, on, "cx")).toBe(false);
+  expect(p.end("cx")).toBe("none"); // let go already: the lift is no click
+  // a down began the press, the arena's hold first, the timer after it: one menu
+  p.start("b", { x: 3, y: 1 }, on);
+  expect(p.longPress("b", "started", { x: 3, y: 1 }, on, "cx")).toBe(true);
+  expect(p.held("b", "cx")).toBe(false);
+  // the timer first, the arena's after it: one menu
+  p.start("c", { x: 5, y: 1 }, on);
+  expect(p.held("c", "cx")).toBe(true);
+  expect(p.longPress("c", "started", { x: 5, y: 1 }, on, "cx")).toBe(false);
+  expect(p.end("cx")).toBe("hold");
+  expect(ran).toEqual(["hold 7", "hold 3", "hold 5"]);
+});
+
 test("pressable wires a row: the press starts, the hold's timer runs it; pressRoot ends it", async () => {
   await on("nocturne", PHONE);
   const presses = new mp.Presses<any>();
@@ -246,4 +267,9 @@ test("pressable wires a row: the press starts, the hold's timer runs it; pressRo
   (down[1] as any)({ position: { x: 5, y: 5 } }, cx);
   (callOf(root, "on_mouse_up")[0]![1] as any)({}, cx);
   expect(ran.slice(3)).toEqual(["tap", "notify"]);
+  // the arena's hold on the same row: one menu, then its lift lets it go
+  const long = callOf(row, "on_long_press")[0]![0] as any;
+  long({ touch_phase: "started", position: { x: 5, y: 5 } }, cx);
+  long({ touch_phase: "ended", position: { x: 5, y: 5 } }, cx);
+  expect(ran.slice(5)).toEqual(["hold", "notify"]);
 });

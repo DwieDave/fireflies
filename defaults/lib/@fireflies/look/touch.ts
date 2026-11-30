@@ -314,7 +314,15 @@ export function pressable(el: Element, presses: Presses<Context>, id: string, on
     cx.notify();
   });
 
-  return arena.on_mouse_down("left", (e, cx) => {
+  // The arena's hold (on_long_press): once, whichever of it and the timer below comes first.
+  const held = (on.hold ?? null) === null ? arena : arena.on_long_press((e, cx) => {
+    if (!presses.longPress(id, e.touch_phase, e.position, on, cx)) return;
+
+    cx.stop_propagation();
+    cx.notify();
+  });
+
+  return held.on_mouse_down("left", (e, cx) => {
     cx.stop_propagation();
     presses.start(id, e.position, on);
 
