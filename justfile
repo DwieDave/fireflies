@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -121,6 +121,8 @@ test:
     bun test scripts/nocturne-machines.test.ts
     # One sidebar draw's cost: one listing, each shared key decoded once, flat from 14 agents to 28 (draw.ts; scripts/nocturne-host.ts).
     bun test scripts/nocturne-draw-cost.test.ts
+    # Nocturne's chrome a plain layout loads (dialogs, menus, a toast, the palette, the keys dialog): no checker, upstream's popover; nocturne's keeps its own.
+    bun test scripts/nocturne-look.test.ts
     # A middle click on a pane's header bar or parked chip closes it as its close button does (asks kept); not from a button.
     bun test scripts/nocturne-middle-close.test.ts
     # The shipped palette: every app command and global or terminal key is an entry or stays out with a reason.
@@ -179,6 +181,8 @@ test:
     bun test scripts/file-tree-open.test.ts
     # The files pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 23 states (hashes in scripts/file-tree-look.nocturne.json); main's plain.
     bun test scripts/file-tree-look.test.ts
+    # The web pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 17 states (hashes in scripts/browser-look.nocturne.json); main's plain.
+    bun test scripts/browser-look.test.ts
     # The viewer is a library (@fireflies/viewer): no mod carries a copy of its files.
     bun test scripts/preview-shared.test.ts
     # The viewer's reads under the engine's turn budget: the first bytes a kind needs, a long head a slice a turn, a cut-off read says so (mocks herdr: alone).
@@ -265,6 +269,10 @@ test:
     bun test scripts/scripts-pane.test.ts
     # A switch's password window the whole way (deck -> job -> watch -> window -> enter / cancel), with the app's real terminal record; a wrong password, two at once, again.
     bun test scripts/scripts-sudo.test.ts
+    # The script runner's deck by layout: nocturne drawn as integrate drew it (eight states), main's plain look.
+    bun test scripts/scripts-look.test.ts
+    # The script runner on its runtime: the probe and its failure, a flake kept / failed / missing, an output that can't be read, the ask's clock, focus, key commands, the opener's toast, close.
+    bun test scripts/scripts-fx.test.ts
     # The sky's usage section: a window without a length (Codex) is taken as the usual one, so its path still shows the clock.
     bun test scripts/nocturne-usage.test.ts
     # An agent's one mark in its tab and pane header, the sidebar's winged one (winged.ts): colour, motion only while working, size, no second mark.

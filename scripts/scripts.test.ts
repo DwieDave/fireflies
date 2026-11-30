@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { PROBE, parseProbe, detect, justRecipes, makeTargets, taskfileTasks, miseTasks, looseJson, rank } from "../defaults/mods/scripts/detect.ts";
-import { NO_SYS } from "../defaults/mods/scripts/nix.ts";
-import { isRecord } from "../defaults/mods/scripts/guards.ts";
+import { JsonObjectSchema, NO_SYS } from "../defaults/mods/scripts/nix.ts";
+import { Option } from "effect";
 
 const probe = (files: Record<string, string>, extra: Partial<{ ls: string[]; exec: string[]; examples: string[]; cmd: string[] }> = {}) => ({
   ls: new Set([...Object.keys(files), ...(extra.ls ?? [])]), exec: extra.exec ?? [], examples: extra.examples ?? [], cmd: extra.cmd ?? [], files: new Map(Object.entries(files)), sys: NO_SYS,
@@ -45,7 +45,7 @@ test("cargo: the usual four, each [[bin]] and examples", () => {
 
 test("deno tasks, jsonc comments and all", () => {
   const d = '{\n  // tasks\n  "tasks": { "dev": "deno run -A main.ts", "fmt": "deno fmt", },\n}';
-  expect((looseJson(d, isRecord) as any)?.tasks.dev).toBe("deno run -A main.ts");
+  expect(Option.getOrThrow(looseJson(JsonObjectSchema)(d)).tasks).toMatchObject({ dev: "deno run -A main.ts" });
   expect(cmds(probe({ "deno.jsonc": d }))).toEqual(["deno task dev", "deno task fmt"]);
 });
 
@@ -90,7 +90,7 @@ test("the probe's sections parse back", () => {
   expect(cmds(p)).toEqual(["bun run a", "./scripts/x"]);
 });
 
-test("the probe runs in sh and finds this repo's scripts", async () => {
+test("the probe runs in sh and finds this repo's scripts", () => {
   const r = Bun.spawnSync(["sh", "-c", PROBE], { cwd: `${import.meta.dir}/..` });
   expect(r.exitCode).toBe(0);
   const found = detect(parseProbe(r.stdout.toString()));

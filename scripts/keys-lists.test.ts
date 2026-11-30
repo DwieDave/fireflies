@@ -245,7 +245,7 @@ test("script runner: ? lists every key; every bar ends with the keys entry, cmd-
   const run = { kind: "run", r: { live: true, name: "x", word: "running", runner: "just" } };
   const row = { kind: "script", row: { s: { admin: false } } };
   const make = (state: Record<string, any>) => () => {
-    const d = surface(deck.default, ["onKey"], { help: false, output: null, typing: false, query: "", cursor: 0, page: 5, groups: () => [0, 1], items: [run, row], runsScroll: { offset: () => ({ x: 0, y: 0 }) }, ...state });
+    const d = surface(deck.default, ["onKey", "chordKey"], { help: false, output: null, typing: false, query: "", cursor: 0, page: 5, groups: () => [0, 1], items: [run, row], runsScroll: { offset: () => ({ x: 0, y: 0 }) }, ...state });
     return (e: any, cx: any) => d.onKey(e, cx, [run, row]);
   };
   // ctrl-x is cmd-x off macOS (the list names the platform's own).
@@ -258,13 +258,13 @@ test("script runner: ? lists every key; every bar ends with the keys entry, cmd-
   const d: any = surface(deck.default, ["foot", "hint", "badge"], { help: false, output: null, typing: false, query: "", folder: "/f", asking: null });
   expect(texts(d.foot(theme, run)).slice(-2)).toEqual(["?", "keys"]);
   expect(texts(d.foot(theme, row)).slice(-2)).toEqual(["?", "keys"]);
-  expect(texts(d.foot(theme, null)).slice(-2)).toEqual(["?", "keys"]);
+  expect(texts(d.foot(theme, undefined)).slice(-2)).toEqual(["?", "keys"]);
   d.output = { r: run.r };
   expect(texts(d.foot(theme, run)).slice(-2)).toEqual(["?", "keys"]);
   d.output = null; d.typing = true;
   expect(texts(d.foot(theme, run)).slice(-2)).toEqual(["cmd-k ?", "keys"]);
   // The chord works while typing: ? alone goes into the filter.
-  const typing: any = surface(deck.default, ["onKey"], { help: false, output: null, typing: true, query: "", cursor: 0, page: 5, groups: () => [0], filter(q: string) { this.query = q; } });
+  const typing: any = surface(deck.default, ["onKey", "chordKey"], { help: false, output: null, typing: true, query: "", cursor: 0, page: 5, groups: () => [0], filter(q: string) { this.query = q; } });
   const cx: any = { stop_propagation() {}, notify() {} };
   typing.onKey(probe("?"), cx, [run]);
   expect([typing.help, typing.query]).toEqual([false, "?"]);

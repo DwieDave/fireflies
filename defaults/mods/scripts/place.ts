@@ -8,12 +8,13 @@
 // esc never closes it, q does. A move hands the filter and the cursor over in
 // a one-shot note, shared(HANDOVER), the new copy takes within 5 s.
 
-import { panes, focused, run, openOverlay, closeOverlay, shared, setShared, settings } from "herdr";
+import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Commands, Workspace, readShared, sharedKey, writeShared } from "@fireflies/kit";
+import { closeOverlay, openOverlay, run, shared, setShared, settings } from "herdr";
 import type { OverlaySpec, PaneInfo } from "herdr";
-import type { Context } from "gpui-kit";
-import { isNumber, isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
-import { DECK, H, HEAD } from "./state.ts";
 import { pick, TITLE_BAR, titleShown } from "@fireflies/look";
+import { nowMs, randomId, runtime } from "./fx.ts";
+import { DECK, H, HEAD } from "./state.ts";
 import type { default as ScriptsDeck } from "./main.ts";
 
 /** The deck as nocturne's scripts.ts opens it centered (a copy: a mod can't import another's). */
@@ -24,21 +25,26 @@ export const HANDOVER_FRESH = 5000;
 export const STEP_ASIDE = 300;
 
 /** The note a moving deck leaves for the one it opens. */
-export const HANDOVER = sharedKey("scripts.handover", nullable(object({ at: isNumber, folder: nullable(isString), query: isString, cursor: isNumber })));
+export const HANDOVER = sharedKey("scripts.handover", Schema.NullOr(Schema.Struct({ at: Schema.Finite, folder: Schema.NullOr(Schema.String), query: Schema.String, cursor: Schema.Finite })));
 
 /** A pane's props as far as its slot. */
-const isSlotted = object({}, { slot: isString });
+const isSlotted = Schema.is(Schema.Struct({ slot: Schema.String }));
 
 /** What a moved copy opens with: its folder, machine, and (a pane) slot. */
-type PlaceProps = { readonly folder: string | null; readonly on?: string; readonly slot?: string; readonly focus?: "pick" };
+interface PlaceProps {
+  readonly folder: string | null;
+  readonly on?: string;
+  readonly slot?: string;
+  readonly focus?: "pick";
+}
 
 /** The centered deck (nocturne's toggleDeck with centered). */
 export function deckSpec(props: PlaceProps): OverlaySpec {
-  return { mod: "scripts", kind: "dialog", frame: "none", width: DECK_W, height: H, props };
+  return { mod: "scripts", kind: "dialog", frame: "none", width: DECK_W, height: H, props: { ...props } };
 }
 
 /** A new pane's slot. */
-export const newSlot = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+export const newSlot = () => randomId(4);
 
 /** This copy is a pane: no overlay (the password bar is always an overlay). */
 export const inPane = (v: ScriptsDeck) => v.overlay === null;
@@ -50,13 +56,19 @@ export const headHeight = (v: ScriptsDeck): number => (titleShown(inPane(v)) ? p
 export function ownPane(v: ScriptsDeck): PaneInfo | null {
   const slot = v.slot;
 
-  if (!inPane(v) || !slot) return null;
+  if (!inPane(v) || slot === null || slot === "") return null;
 
-  return panes().find((p) => p.mod === "scripts" && isSlotted(p.props) && p.props.slot === slot) ?? null;
+  const panes = runtime.now(Workspace.use((w) => w.panes));
+
+  return Option.getOrNull(Arr.findFirst(panes, (p) => p.mod === "scripts" && isSlotted(p.props) && p.props.slot === slot));
 }
 
-/** A drawn size in the deck's px (the app's zoom taken out). */
-export const unzoom = (px: number) => px / (settings().zoom || 1);
+/** A drawn size in the deck's px (the app's zoom taken out; a zoom that isn't positive is 1). */
+export const unzoom = (px: number) => {
+  const zoom = settings().zoom;
+
+  return px / (zoom > 0 ? zoom : 1);
+};
 
 /** The deck's height: a pane's, else the overlay's fixed H. */
 export const deckHeight = (v: ScriptsDeck) => (inPane(v) && v.height > 0 ? v.height : H);
@@ -65,7 +77,7 @@ export const deckHeight = (v: ScriptsDeck) => (inPane(v) && v.height > 0 ? v.hei
 export function takeHandover(v: ScriptsDeck): void {
   const note = readShared(shared, HANDOVER, null);
 
-  if (!note || Date.now() - note.at >= HANDOVER_FRESH || note.folder !== v.folder) return;
+  if (note === null || nowMs() - note.at >= HANDOVER_FRESH || note.folder !== v.folder) return;
 
   writeShared(setShared, HANDOVER, null);
   v.query = note.query;
@@ -73,53 +85,56 @@ export function takeHandover(v: ScriptsDeck): void {
 }
 
 function handOver(v: ScriptsDeck): void {
-  writeShared(setShared, HANDOVER, { at: Date.now(), folder: v.folder, query: v.query, cursor: v.cursor });
+  writeShared(setShared, HANDOVER, { at: nowMs(), folder: v.folder, query: v.query, cursor: v.cursor });
 }
 
 function placeProps(v: ScriptsDeck, slot: string | null): PlaceProps {
-  const base: PlaceProps = v.on ? { folder: v.folder, on: v.on } : { folder: v.folder };
+  const base: PlaceProps = v.on !== null && v.on !== "" ? { folder: v.folder, on: v.on } : { folder: v.folder };
 
-  return slot ? { ...base, slot } : { ...base, focus: "pick" };
+  return slot === null ? { ...base, focus: "pick" } : { ...base, slot };
 }
 
+/** After STEP_ASIDE (the new copy has opened): `then`, on the copy's clock. */
+const aside = (v: ScriptsDeck, then: Effect.Effect<void, never, Commands>) => v.fx?.run(Effect.andThen(Effect.sleep(STEP_ASIDE), then), { redraw: false });
+
 /** ◧ / ctrl-t over the tab: the deck in a pane beside the focused pane; the overlay steps aside. */
-export function toPane(v: ScriptsDeck, cx: Context): void {
+export function toPane(v: ScriptsDeck): void {
   const id = v.overlay;
 
-  if (!id) return;
+  if (id === null || id === "") return;
 
   handOver(v);
 
-  const f = focused();
-  const props = placeProps(v, newSlot());
+  const f = Option.getOrNull(runtime.now(Workspace.use((w) => w.focused)));
+  const props = { ...placeProps(v, newSlot()) };
 
-  run("pane.split", f?.pane ? { direction: "auto", pane: f.pane, mod: "scripts", props } : { direction: "auto", mod: "scripts", props });
-  cx.timer.after(STEP_ASIDE, () => closeOverlay(id));
+  run("pane.split", f !== null && f.pane !== null && f.pane !== "" ? { direction: "auto", pane: f.pane, mod: "scripts", props } : { direction: "auto", mod: "scripts", props });
+  aside(v, Effect.sync(() => { closeOverlay(id); }));
 }
 
 /** ⧉ / ctrl-t in a pane: the deck centered over the tab (an open one gives way); the pane closes. */
-export function toWindow(v: ScriptsDeck, cx: Context): void {
+export function toWindow(v: ScriptsDeck): void {
   if (!inPane(v)) return;
 
   handOver(v);
 
   const open = readShared(shared, DECK, null);
 
-  if (open) closeOverlay(open.id);
+  if (open !== null) closeOverlay(open.id);
 
   const id = openOverlay(deckSpec(placeProps(v, null)));
 
-  writeShared(setShared, DECK, { id, beat: Date.now() });
+  writeShared(setShared, DECK, { id, beat: nowMs() });
 
   const me = ownPane(v);
 
-  cx.timer.after(STEP_ASIDE, () => run("pane.close", me ? { pane: me.pane } : {}));
+  aside(v, Commands.use((c) => c.run("pane.close", me === null ? {} : { pane: me.pane })));
 }
 
 /** ctrl-t: wherever the deck is, to the other place. */
-export function move(v: ScriptsDeck, cx: Context): void {
-  if (inPane(v)) toWindow(v, cx);
-  else toPane(v, cx);
+export function move(v: ScriptsDeck): void {
+  if (inPane(v)) toWindow(v);
+  else toPane(v);
 }
 
 /** q: the overlay closes; a pane closes too (esc and running a script leave a pane open). */
@@ -132,5 +147,5 @@ export function quit(v: ScriptsDeck): void {
 
   const me = ownPane(v);
 
-  run("pane.close", me ? { pane: me.pane } : {});
+  run("pane.close", me === null ? {} : { pane: me.pane });
 }
