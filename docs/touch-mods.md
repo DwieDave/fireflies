@@ -264,8 +264,12 @@ finger-driven tablet, the one-column layout to a phone).
     a column, a swimlane and a column's limit stay in ⋯ and change the
     desktop's board (the phone shows every column).
 35. github: a form (a new pull request, a workflow run) takes the whole sheet
-    (its fields at the phone's width, the desktop's form drawing), cancel /
-    review and back / send in the bar: a dozen fields don't fit a foot sheet.
+    (a dozen fields don't fit a foot sheet), drawn for a finger
+    (phone-forms.ts, as databases' connection form): each field under its
+    name in the look's field() (48 tall, text 14), a toggle a row of 44, a
+    list field opens its list as a sheet at the foot (the filter on top, rows
+    of 44; a multi stays open until done); the review's commands at text 13;
+    cancel / review and back / send in the bar.
 36. github: an ask whose act destroys (cancel a run, archive a card) has its
     yes in red ("yes, do it"); the rest a solid "yes".
 37. github: a pull request row's trail is its size (+a −d); its square is the
