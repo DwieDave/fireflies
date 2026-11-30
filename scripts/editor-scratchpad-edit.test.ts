@@ -13,6 +13,8 @@
 // editor-mdlive.test.ts's, its stand-in editor wrapping at 60 characters.
 // mock.module is process-wide: this file runs alone.
 import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { Deferred, Effect } from "effect";
+import { editorHerdr, editorServices, filesView, hostContext, newHost, resetHost, settle as turnsOver } from "./editor-host.ts";
 
 class El {
   kids: any[] = [];
@@ -37,32 +39,9 @@ const click = (el: any) => el.calls.on_click[0][0]({}, cx());
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr
-const files: Record<string, string> = {};
-const toasts: any[] = [];
-/** The app's panes, its focused pane and shared state, as herdr reports them. */
-let panesNow: any[] = [];
-let focusedNow: any = null;
-let sharedNow: Record<string, unknown> = {};
-const clipboard: string[] = [];
-const writes: [string, string][] = [];
-let propsNow: any = { path: "/p/notes.md", slot: "s1" };
-let writeGate: Promise<void> | null = null; // a write held open (a slow disk)
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1, editor: { vim: false } }), window: () => ({ platform: "macos" }), appHome: () => "/tmp/app", home: () => "/home/a",
-  props: () => propsNow, theme: () => theme, run: () => null,
-  keys: () => [], panes: () => panesNow, focused: () => focusedNow, shared: (k: string) => sharedNow[k] ?? null, setShared: (k: string, v: unknown) => { sharedNow[k] = v; },
-  readTextFile: async (p: string) => files[p] ?? null,
-  writeTextFile: async (p: string, t: string, was: string | null) => {
-    if ((files[p] ?? null) !== was) throw new Error("the file changed outside");
-    if (writeGate) await writeGate;
-    files[p] = t; writes.push([p, t]); return null;
-  },
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  exec: () => new Promise(() => {}), languageOf: (p: string) => (/\.md$/.test(p) ? "markdown" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: () => {}, lspRequest: () => Promise.resolve(null),
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: () => {}, notify: (n: any) => { toasts.push(n); },
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: { vim: false } };
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: () => new El(), PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 
@@ -207,46 +186,49 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
-const { runtime: editorRt } = await import("../defaults/mods/editor/fx.ts");
-const { Effect: Fx } = await import("effect");
-/** The editor's runs turned over: each fiber that can move, moved (a save after its wait, a read). */
-const turns = () => editorRt.managed().runPromise(Fx.repeat(Fx.yieldNow, { times: 20 }));
-/** The runs turned over (a wait's timer set), the due timers fired, the runs turned over again. */
-const due = async () => { await turns(); tick(); await flush(); };
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const files = filesView(host);
+const toasts = host.toasts;
+const writes = host.writes;
+const clipboard: string[] = [];
+const { cx: hostCx, drain, tick: fireTimers, reset } = hostContext({
+  focus_handle: () => ({ focus() {}, is_focused: () => false }),
+  read_from_clipboard: () => null, write_to_clipboard: (t: string) => { clipboard.push(t); },
+});
+const cx = (): any => hostCx;
 const { KINDS } = await import("../defaults/mods/editor/rendered-units.ts");
 const { litHeight, wrappedRows } = await import("../defaults/mods/editor/rendered-column.ts");
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    stop_propagation() {}, notify() {},
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => false }),
-    read_from_clipboard: () => null, write_to_clipboard: (t: string) => { clipboard.push(t); },
-  };
-}
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); settle(); }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await turns(); settle(); };
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 const DOC = ["# Plan", "", "A paragraph that runs on.", "", "- one", "- two", "", "```", "code", "```", "", "Last words."].join("\n");
 
-beforeEach(() => { panesNow = []; focusedNow = null; sharedNow = {}; eds = []; later = []; effects = []; writes.length = 0; store = {}; writeGate = null; for (const k of Object.keys(files)) delete files[k]; });
+/** The pane's timers fired once (those they set wait), the change events they queued run. */
+function tick() { fireTimers(); settle(); }
+/** The pane's runs turned over, the change events they queued run. */
+const flush = Effect.gen(function* () { yield* turnsOver; settle(); });
+/** The runs turned over, the timers due fired (a wait's, the measures'), and those they set. */
+const due = Effect.gen(function* () { yield* drain; settle(); });
 
-async function pane(path = "/p/notes.md", text = DOC, vim = false): Promise<any> {
+beforeEach(() => { eds = []; reset(); resetHost(host); host.settings = { zoom: 1, editor: { vim: false } }; effects = []; store = {}; clipboard.length = 0; });
+
+const pane = (path = "/p/notes.md", text = DOC, vim = false) => Effect.gen(function* () {
   files[path] = text;
-  propsNow = { path, slot: "s1" };
+  host.props = { path, slot: "s1" };
   store = { preview: "rendered" };
   const p: any = new EditorPane();
   openPanes.push(p);
   p.init({}, cx());
-  await flush();
+  yield* flush;
   p.paneVim = vim;
   p.vimSettled(vim);
   p.size = { width: 900, height: 700 };
   tick();
   return p;
-}
+});
 const main = (p: any): Ed => p.cur.editor;
 const R = (p: any) => p.cur.rendered;
 const block = (p: any): Ed => R(p).block;
@@ -271,12 +253,12 @@ const NOTE = [
 const PATH = "/tmp/app/scratchpad/fireflies-c6ebf457.md";
 
 /** The scratchpad on NOTE (or `text`), the lit block 60 characters wide, measured. */
-async function note(text = NOTE, vim = false): Promise<any> {
-  const p = await pane(PATH, text, vim);
+const note = (text = NOTE, vim = false) => Effect.gen(function* () {
+  const p = yield* pane(PATH, text, vim);
   R(p).litW = 484;
   tick();
   return p;
-}
+});
 /** The caret onto file line `line` (its block lit, the caret at its start), as a click would. */
 const onLine = (p: any, line: number) => { clickLine(p, line, false); tick(); };
 const press = (p: any, k: string, n = 1) => { let taken = false; for (let i = 0; i < n; i++) taken = block(p).press(k); tick(); return taken; };
@@ -286,15 +268,18 @@ const caret = (p: any) => main(p).cursor();
 const lines = (p: any) => main(p).value().split("\n");
 /** Every pane a test opened: closed at its end (a waiting save written, its runs ended) before the next test's disk. */
 const openPanes: any[] = [];
-afterEach(async () => { for (const p of openPanes.splice(0)) await p.close(); });
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of openPanes.splice(0)) p.close();
+  yield* turnsOver;
+})));
 
 /** The note written to disk after the autosave's wait. */
-const saved = async () => { await due(); await due(); return files[PATH]; };
+const saved = Effect.gen(function* () { yield* due; yield* due; return files[PATH]; });
 
 // ---- the caret crosses blocks as it crosses lines
 
-test("down from the heading lands in the first task's text, not in its box; up comes back to the same letter", async () => {
-  const p = await note();
+test("down from the heading lands in the first task's text, not in its box; up comes back to the same letter", () => run(Effect.gen(function* () {
+  const p = yield* note();
   expect(block(p).value()).toBe("# Ideas");
   block(p).set_cursor(0, 4); // "# Id|eas"
   press(p, "down");
@@ -303,10 +288,10 @@ test("down from the heading lands in the first task's text, not in its box; up c
   press(p, "up");
   expect(block(p).value()).toBe("# Ideas");
   expect(caret(p)).toEqual({ line: 0, col: 4 });
-});
+})));
 
-test("down through a long task's wrapped rows, then into the next task's text at the same column (the text drawn right of the boxes)", async () => {
-  const p = await note();
+test("down through a long task's wrapped rows, then into the next task's text at the same column (the text drawn right of the boxes)", () => run(Effect.gen(function* () {
+  const p = yield* note();
   press(p, "down");
   // Down inside the long task is the editor's own: its second drawn row.
   block(p).set_cursor(0, 10);
@@ -317,10 +302,10 @@ test("down through a long task's wrapped rows, then into the next task's text at
   press(p, "down");
   expect(block(p).value()).toBe("- [x] Find out why port forwards drop");
   expect(caret(p)).toEqual({ line: 2, col: 6 + row2 });
-});
+})));
 
-test("up into a long task lands on its last drawn row, not its first", async () => {
-  const p = await note();
+test("up into a long task lands on its last drawn row, not its first", () => run(Effect.gen(function* () {
+  const p = yield* note();
   onLine(p, 2);
   expect(block(p).value()).toBe("- [x] Find out why port forwards drop");
   block(p).set_cursor(0, 10); // "- [x] Find| out": 4 into its text
@@ -330,10 +315,10 @@ test("up into a long task lands on its last drawn row, not its first", async () 
   const rows = drawnRows(block(p).value());
   expect(c.col).toBeGreaterThanOrEqual(rows.at(-1)!.start);
   expect(block(p).bounds(c).x / 8).toBe(4);
-});
+})));
 
-test("the blank line inside the list is passed over both ways; the lone \"- [ ] S\" is reached and left", async () => {
-  const p = await note();
+test("the blank line inside the list is passed over both ways; the lone \"- [ ] S\" is reached and left", () => run(Effect.gen(function* () {
+  const p = yield* note();
   for (let i = 0; i < 4; i++) press(p, "down");
   expect(block(p).value()).toBe("- [ ] Scratchpad: blocks should feel like one document");
   press(p, "down");
@@ -346,10 +331,10 @@ test("the blank line inside the list is passed over both ways; the lone \"- [ ] 
   press(p, "up");
   press(p, "up");
   expect(block(p).value()).toBe("- [ ] Scratchpad: blocks should feel like one document");
-});
+})));
 
-test("left at a block's start goes to the end of the block before; right at its end to the next block's text", async () => {
-  const p = await note();
+test("left at a block's start goes to the end of the block before; right at its end to the next block's text", () => run(Effect.gen(function* () {
+  const p = yield* note();
   onLine(p, 2);
   block(p).set_cursor(0, 0);
   expect(press(p, "left")).toBe(true);
@@ -361,10 +346,10 @@ test("left at a block's start goes to the end of the block before; right at its 
   // Inside a block they're the editor's own.
   expect(press(p, "right")).toBe(false);
   expect(block(p).cursor()).toEqual({ line: 0, col: 7 });
-});
+})));
 
-test("a click lights a block with the caret about where it was pressed, not at its start", async () => {
-  const p = await note();
+test("a click lights a block with the caret about where it was pressed, not at its start", () => run(Effect.gen(function* () {
+  const p = yield* note();
   const v = p.renderedView(theme);
   const row = byId(v, "rd-item-" + R(p).hashOf(R(p).src(R(p).units.find((u: any) => u.from === 2))));
   expect(row).toBeTruthy();
@@ -374,12 +359,12 @@ test("a click lights a block with the caret about where it was pressed, not at i
   settle();
   expect(block(p).value()).toBe("- [x] Find out why port forwards drop");
   expect(caret(p)).toEqual({ line: 2, col: 6 + 14 });
-});
+})));
 
 // ---- enter
 
-test("enter in a task list makes the next task; on that empty task it ends the list, and what's typed then is a paragraph of its own", async () => {
-  const p = await note();
+test("enter in a task list makes the next task; on that empty task it ends the list, and what's typed then is a paragraph of its own", () => run(Effect.gen(function* () {
+  const p = yield* note();
   for (let i = 0; i < 6; i++) press(p, "down");
   expect(block(p).value()).toBe("- [ ] S");
   block(p).set_cursor(0, 7);
@@ -396,10 +381,10 @@ test("enter in a task list makes the next task; on that empty task it ends the l
   // Its own paragraph, not more of the task above.
   R(p).recut(cx());
   expect(R(p).all.find((u: any) => u.from === 8)?.kind).toBe("para");
-});
+})));
 
-test("enter in a plain list makes the next item; in the middle of an item it splits there", async () => {
-  const p = await note(["- one", "- two", ""].join("\n"));
+test("enter in a plain list makes the next item; in the middle of an item it splits there", () => run(Effect.gen(function* () {
+  const p = yield* note(["- one", "- two", ""].join("\n"));
   block(p).set_cursor(0, 5);
   press(p, "enter");
   expect(main(p).value()).toBe(["- one", "- ", "- two", ""].join("\n"));
@@ -407,10 +392,10 @@ test("enter in a plain list makes the next item; in the middle of an item it spl
   block(p).set_cursor(1, 4); // "- ha|lf"
   press(p, "enter");
   expect(main(p).value()).toBe(["- one", "- ha", "- lf", "- two", ""].join("\n"));
-});
+})));
 
-test("enter at the very start of the note opens a block above the heading: no blank lines left at the top", async () => {
-  const p = await note();
+test("enter at the very start of the note opens a block above the heading: no blank lines left at the top", () => run(Effect.gen(function* () {
+  const p = yield* note();
   expect(caret(p)).toEqual({ line: 0, col: 0 });
   press(p, "enter");
   // A new block above, the caret in it; the heading where it was below it.
@@ -426,10 +411,10 @@ test("enter at the very start of the note opens a block above the heading: no bl
   type(p, "Today");
   press(p, "down");
   expect(main(p).value()).toBe("Today\n\n" + NOTE);
-});
+})));
 
-test("enter, enter at a block's end and walking away leaves no blank lines; nor does a + left empty", async () => {
-  const p = await note();
+test("enter, enter at a block's end and walking away leaves no blank lines; nor does a + left empty", () => run(Effect.gen(function* () {
+  const p = yield* note();
   block(p).set_cursor(0, 7);
   press(p, "enter");
   expect(R(p).offersKinds()).toBe(true);
@@ -443,13 +428,13 @@ test("enter, enter at a block's end and walking away leaves no blank lines; nor 
   R(p).clickUnit(R(p).units[0], cx());
   settle();
   expect(main(p).value()).toBe(NOTE);
-  expect(await saved()).toBe(NOTE);
-});
+  expect(yield* saved).toBe(NOTE);
+})));
 
 // ---- backspace and delete
 
-test("backspace at a task's text start takes its box off; again, the line joins the task above", async () => {
-  const p = await note();
+test("backspace at a task's text start takes its box off; again, the line joins the task above", () => run(Effect.gen(function* () {
+  const p = yield* note();
   onLine(p, 2);
   block(p).set_cursor(0, 6);
   expect(press(p, "backspace")).toBe(true);
@@ -459,10 +444,10 @@ test("backspace at a task's text start takes its box off; again, the line joins 
   expect(lines(p)[1]).toBe(`- [ ] ${LONG}Find out why port forwards drop`);
   expect(caret(p)).toEqual({ line: 1, col: LONG.length + 6 });
   expect(lines(p).length).toBe(NOTE.split("\n").length - 1);
-});
+})));
 
-test("backspace at a paragraph's start joins it to the one before, the blank lines between gone", async () => {
-  const p = await note(["First words.", "", "", "Second words.", ""].join("\n"));
+test("backspace at a paragraph's start joins it to the one before, the blank lines between gone", () => run(Effect.gen(function* () {
+  const p = yield* note(["First words.", "", "", "Second words.", ""].join("\n"));
   press(p, "down");
   expect(block(p).value()).toBe("Second words.");
   block(p).set_cursor(0, 0);
@@ -470,14 +455,14 @@ test("backspace at a paragraph's start joins it to the one before, the blank lin
   expect(main(p).value()).toBe("First words.Second words.\n");
   expect(caret(p)).toEqual({ line: 0, col: 12 });
   // A heading's mark goes the same way.
-  const q = await note(["# Title", "Text", ""].join("\n"));
+  const q = yield* note(["# Title", "Text", ""].join("\n"));
   block(q).set_cursor(0, 2);
   press(q, "backspace");
   expect(main(q).value()).toBe(["Title", "Text", ""].join("\n"));
-});
+})));
 
-test("backspace in an empty block removes it and goes to the end of the block before; a code block isn't joined", async () => {
-  const p = await note(["Text", "", "```", "code", "```", "", "After", ""].join("\n"));
+test("backspace in an empty block removes it and goes to the end of the block before; a code block isn't joined", () => run(Effect.gen(function* () {
+  const p = yield* note(["Text", "", "```", "code", "```", "", "After", ""].join("\n"));
   press(p, "down");
   press(p, "down");
   press(p, "down");
@@ -496,19 +481,19 @@ test("backspace in an empty block removes it and goes to the end of the block be
   press(p, "backspace");
   expect(main(p).value()).toBe(["Text", "", "```", "code", "```", "", "After", ""].join("\n"));
   expect(caret(p)).toEqual({ line: 6, col: 5 });
-});
+})));
 
-test("delete at a block's end joins the next block's text on (its mark off)", async () => {
-  const p = await note(["Words", "", "- more", ""].join("\n"));
+test("delete at a block's end joins the next block's text on (its mark off)", () => run(Effect.gen(function* () {
+  const p = yield* note(["Words", "", "- more", ""].join("\n"));
   block(p).set_cursor(0, 5);
   press(p, "delete");
   expect(main(p).value()).toBe("Wordsmore\n");
-});
+})));
 
 // ---- the box grows with its text
 
-test("a long paragraph typed into: its box always holds every row, measured or not yet", async () => {
-  const p = await note(["Start", ""].join("\n"));
+test("a long paragraph typed into: its box always holds every row, measured or not yet", () => run(Effect.gen(function* () {
+  const p = yield* note(["Start", ""].join("\n"));
   block(p).set_cursor(0, 5);
   for (let i = 0; i < 30; i++) {
     type(p, " word");
@@ -518,18 +503,18 @@ test("a long paragraph typed into: its box always holds every row, measured or n
     tick();
     expect(litHeight(R(p))).toBeGreaterThanOrEqual(rows * 18 + 10);
   }
-});
+})));
 
-test("measured while the editor had scrolled inside a box too short, the whole text still counts", async () => {
-  const p = await note(["x ".repeat(100), ""].join("\n"));
+test("measured while the editor had scrolled inside a box too short, the whole text still counts", () => run(Effect.gen(function* () {
+  const p = yield* note(["x ".repeat(100), ""].join("\n"));
   block(p).scrolled = 18; // one row out of sight at the top
   R(p).measure(cx());
   expect(R(p).blockH).toBeGreaterThanOrEqual(drawnRows(block(p).value()).length * 18);
-});
+})));
 
 // ---- the note's bytes
 
-test("every edit leaves the note's first byte, and every line it didn't touch, as they were", async () => {
+test("every edit leaves the note's first byte, and every line it didn't touch, as they were", () => run(Effect.gen(function* () {
   const edits: [string, (p: any) => void][] = [
     ["enter at the start, left untouched", (p) => { press(p, "enter"); press(p, "down"); }],
     ["enter at the heading's end, left", (p) => { block(p).set_cursor(0, 7); press(p, "enter"); press(p, "up"); }],
@@ -540,7 +525,7 @@ test("every edit leaves the note's first byte, and every line it didn't touch, a
     ["backspace at the note's start", (p) => { press(p, "backspace"); }],
   ];
   for (const [what, act] of edits) {
-    const p = await note();
+    const p = yield* note();
     act(p);
     const now = main(p).value();
     expect([what, now[0]]).toEqual([what, "#"]);
@@ -549,17 +534,17 @@ test("every edit leaves the note's first byte, and every line it didn't touch, a
     // The heading and the lines after the long task are kept byte for byte (an edit there excepted).
     expect([what, kept[0]]).toEqual([what, was[0]]);
     expect([what, kept.slice(-4)]).toEqual([what, was.slice(-4)]);
-    const disk = await saved();
+    const disk = yield* saved;
     if (disk !== now) console.log(what, JSON.stringify(writes.map((w) => w[1].slice(0, 20))), JSON.stringify(disk?.slice(0,20)), JSON.stringify(now.slice(0,20)), p.cur.saveState, p.cur.conflict);
     expect([what, disk === undefined || disk === now]).toEqual([what, true]);
   }
-});
+})));
 
 // ---- the bar (Developer, 2026-11-16: "Scratchpad toolbar way to overcrowded: multiple
 // \"markdown\" labels"; he picked concept A, "quiet line, one menu")
 
-test("a scratchpad's bar: vim's mode, the caret's block, the save, format and more; \"markdown\" nowhere, no language, indent or line:col", async () => {
-  const p = await note(NOTE, true);
+test("a scratchpad's bar: vim's mode, the caret's block, the save, format and more; \"markdown\" nowhere, no language, indent or line:col", () => run(Effect.gen(function* () {
+  const p = yield* note(NOTE, true);
   const frame = p.render(cx());
   const bar = byId(frame, "editor-bar");
   const words = texts(bar);
@@ -576,12 +561,12 @@ test("a scratchpad's bar: vim's mode, the caret's block, the save, format and mo
   press(p, "down");
   expect(texts(byId(p.render(cx()), "editor-bar"))).toContain("task");
   // Another file keeps its bar.
-  const q = await pane("/p/notes.md", NOTE);
+  const q = yield* pane("/p/notes.md", NOTE);
   expect(texts(byId(q.render(cx()), "editor-bar")).join(" ")).toMatch(/markdown/);
-});
+})));
 
-test("format opens the Markdown commands (titled format); more opens its menu, a letter or a click runs an entry, anything else closes it", async () => {
-  const p = await note();
+test("format opens the Markdown commands (titled format); more opens its menu, a letter or a click runs an entry, anything else closes it", () => run(Effect.gen(function* () {
+  const p = yield* note();
   click(byId(p.render(cx()), "bar-md"));
   expect(p.mdMenu).toBeTruthy();
   expect(texts(byId(p.render(cx()), "editor-md-menu"))).toContain("cmd-.  format");
@@ -609,90 +594,93 @@ test("format opens the Markdown commands (titled format); more opens its menu, a
   block(p).press("q");
   expect(p.moreMenu).toBeNull();
   expect(main(p).value()).toBe(NOTE);
-});
+})));
 
 // ---- the keyboard stays where he types (Developer, 2026-11-16: "Scratchpad randomly looses text focus")
 
 /** An editor pane `slot` on the note, as the app lists it. */
 const editorPane = (pane: string, slot: string, more: any = {}) => ({ pane, tab: "c1", mod: "editor", props: { path: PATH, slot }, focused: false, parked: false, title: "editor", zoomed: false, ...more });
 
-test("a copy of the scratchpad loaded out of sight (pinned to the shelf, parked) doesn't take the keyboard from the pane being typed in", async () => {
+test("a copy of the scratchpad loaded out of sight (pinned to the shelf, parked) doesn't take the keyboard from the pane being typed in", () => run(Effect.gen(function* () {
   // He types in pane p1; the pinned copy (p9, slot s1) loads parked.
-  panesNow = [editorPane("p1", "s0", { focused: true }), editorPane("p9", "s1", { parked: true })];
-  focusedNow = { pane: "p1" };
-  const p = await note();
+  host.panes = [editorPane("p1", "s0", { focused: true }), editorPane("p9", "s1", { parked: true })];
+  host.focused = { pane: "p1" };
+  const p = yield* note();
   for (let i = 0; i < 4; i++) tick();
   expect(block(p).focusedNow).toBe(false);
   expect(main(p).focusedNow).toBe(false);
   // The same copy when it is the focused pane (opened where he is): it takes it.
-  panesNow = [editorPane("p9", "s1", { focused: true })];
-  focusedNow = { pane: "p9" };
-  const q = await note();
+  host.panes = [editorPane("p9", "s1", { focused: true })];
+  host.focused = { pane: "p9" };
+  const q = yield* note();
   for (let i = 0; i < 4; i++) tick();
   expect(block(q).focusedNow).toBe(true);
-});
+})));
 
-test("the app's editor.open on the note moves only the pane it focused; one from before a pane started isn't for it", async () => {
+test("the app's editor.open on the note moves only the pane it focused; one from before a pane started isn't for it", () => run(Effect.gen(function* () {
   // A record from earlier (shared keeps the last one): a pane starting now leaves it.
-  sharedNow["editor.goto"] = { path: PATH, n: 5 };
-  panesNow = [editorPane("p1", "s0", { focused: true }), editorPane("p9", "s1")];
-  focusedNow = { pane: "p1" };
-  const p = await note();
+  host.shared["editor.goto"] = { path: PATH, n: 5 };
+  host.panes = [editorPane("p1", "s0", { focused: true }), editorPane("p9", "s1")];
+  host.focused = { pane: "p1" };
+  const p = yield* note();
   const opened: string[] = [];
   p.openFile = (path: string) => { opened.push(path); };
   p.render(cx());
   tick();
   expect(opened).toEqual([]);
   // A new one while another pane is focused: not this pane's to answer.
-  sharedNow["editor.goto"] = { path: PATH, n: 6, line: 3 };
+  host.shared["editor.goto"] = { path: PATH, n: 6, line: 3 };
   p.render(cx());
   tick();
   expect(opened).toEqual([]);
   // A new one with this pane focused (the app focuses the pane it picked): it goes there.
-  focusedNow = { pane: "p9" };
-  sharedNow["editor.goto"] = { path: PATH, n: 7, line: 3 };
+  host.focused = { pane: "p9" };
+  host.shared["editor.goto"] = { path: PATH, n: 7, line: 3 };
   p.render(cx());
   tick();
   expect(opened).toEqual([PATH]);
-});
+})));
 
-test("its own autosave read back from disk changes nothing: no reload, the block not refilled, the keyboard kept", async () => {
-  const p = await note();
+test("its own autosave read back from disk changes nothing: no reload, the block not refilled, the keyboard kept", () => run(Effect.gen(function* () {
+  const p = yield* note();
   block(p).focus();
   block(p).set_cursor(0, 7);
   type(p, " now");
   const sets = block(p).setValues;
   // The write, and the folder's change event reading the note back mid-write and after.
-  writeGate = new Promise((ok) => setTimeout(ok, 5));
-  await due();
+  const gate = yield* Deferred.make<void>();
+  host.writeHold = Deferred.await(gate);
+  yield* due;
   p.load(cx(), null, true);
-  await new Promise((ok) => setTimeout(ok, 10));
-  await flush();
+  yield* flush;
+  yield* Deferred.succeed(gate, undefined);
+  host.writeHold = Effect.void;
+  yield* flush;
   p.load(cx(), null, true);
-  await flush();
+  yield* flush;
   tick();
   expect(files[PATH]).toBe(NOTE.replace("# Ideas", "# Ideas now"));
   expect(block(p).setValues).toBe(sets);
   expect(block(p).focusedNow).toBe(true);
   expect(p.cur.conflict).toBe(false);
   expect(caret(p)).toEqual({ line: 0, col: 11 });
-});
+})));
 
 // ---- the save keeps his place (Developer, 2026-11-19: "Scratchpad sometimes looses cursor (insert mode) on saving/on saved")
 
-test("typing in insert mode, the save and its echo leave the keyboard, insert mode and the caret where they were, also with a second copy of the note open (it reloads what was saved)", async () => {
+test("typing in insert mode, the save and its echo leave the keyboard, insert mode and the caret where they were, also with a second copy of the note open (it reloads what was saved)", () => run(Effect.gen(function* () {
   // He types in this copy (p9) ...
-  panesNow = [editorPane("p9", "s1", { focused: true })];
-  focusedNow = { pane: "p9" };
-  const p = await note(NOTE, true);
+  host.panes = [editorPane("p9", "s1", { focused: true })];
+  host.focused = { pane: "p9" };
+  const p = yield* note(NOTE, true);
   // ... and the note is open in another pane too (p1, out of his way).
-  panesNow = [editorPane("p9", "s1", { focused: true }), editorPane("p1", "s0")];
-  focusedNow = { pane: "p1" };
-  const q = await note(NOTE, true);
+  host.panes = [editorPane("p9", "s1", { focused: true }), editorPane("p1", "s0")];
+  host.focused = { pane: "p1" };
+  const q = yield* note(NOTE, true);
   // Its caret where it was last used: in the heading he is about to type into.
   block(q).set_cursor(0, 2);
   R(q).syncCaret(true);
-  focusedNow = { pane: "p9" };
+  host.focused = { pane: "p9" };
   block(p).focus();
   block(p).set_cursor(0, 7);
   press(p, "i");
@@ -701,10 +689,10 @@ test("typing in insert mode, the save and its echo leave the keyboard, insert mo
   // Typing kept the keyboard in his block (not the file's editor, which isn't drawn).
   expect(block(p).focusedNow).toBe(true);
   // The save, the write's echo in this copy, and the other copy reading the note again.
-  expect(await saved()).toBe(NOTE.replace("# Ideas", "# Ideas now"));
+  expect(yield* saved).toBe(NOTE.replace("# Ideas", "# Ideas now"));
   p.load(cx(), null, true);
   q.load(cx(), null, true);
-  await flush();
+  yield* flush;
   tick();
   expect(main(q).value()).toBe(NOTE.replace("# Ideas", "# Ideas now"));
   expect(block(p).focusedNow).toBe(true);
@@ -716,14 +704,14 @@ test("typing in insert mode, the save and its echo leave the keyboard, insert mo
   // What he types next lands where he was.
   type(p, "!");
   expect(main(p).value().split("\n")[0]).toBe("# Ideas now!");
-});
+})));
 
 // ---- its path (Developer, 2026-11-19, a second time: "Scratchpad: Add copy path option")
 
 const { tabMenuKeyDown } = await import("../defaults/mods/editor/tab-menu.ts");
 
-test("the note's path to the clipboard from each place: more's first entry, a right-click's menu at the pointer, the tab menu, editor.copy-path", async () => {
-  const p = await note();
+test("the note's path to the clipboard from each place: more's first entry, a right-click's menu at the pointer, the tab menu, editor.copy-path", () => run(Effect.gen(function* () {
+  const p = yield* note();
   const copied = () => { const got = [...clipboard]; clipboard.length = 0; toasts.length = 0; return got; };
   copied();
   // The bar's more menu: its first entry.
@@ -765,7 +753,7 @@ test("the note's path to the clipboard from each place: more's first entry, a ri
   p.command("copy-path", cx());
   expect(copied()).toEqual([PATH]);
   // Another file: its own path, the toast saying so.
-  const q = await pane("/p/notes.md", NOTE);
+  const q = yield* pane("/p/notes.md", NOTE);
   copied();
   q.command("copy-path", cx());
   expect(clipboard).toEqual(["/p/notes.md"]);
@@ -773,4 +761,4 @@ test("the note's path to the clipboard from each place: more's first entry, a ri
   // No right-click menu there: the more menu is a scratchpad's.
   right(q.render(cx()))({ local_position: { x: 200, y: 300 }, position: { x: 200, y: 300 } }, cx());
   expect(q.moreMenu).toBeNull();
-});
+})));

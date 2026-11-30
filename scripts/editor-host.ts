@@ -254,6 +254,14 @@ export function hostContext(extra: Record<string, unknown> = {}) {
     }
   });
 
+  /** Every live timer fired once, whenever it's due, without the runs turning over (a key handler's helper): those they set wait. */
+  const tick = () => {
+    for (const t of timers.filter((x) => x.live)) {
+      t.live = false;
+      t.fire(cx);
+    }
+  };
+
   /** Live timers waiting (a poll, a debounce). */
   const waiting = () => timers.filter((t) => t.live).length;
 
@@ -265,7 +273,7 @@ export function hostContext(extra: Record<string, unknown> = {}) {
   /** Forgets every timer (a test's start). */
   const reset = () => { timers.length = 0; };
 
-  return { cx, advance, drain, reset, waiting, clock: () => now };
+  return { cx, advance, drain, tick, reset, waiting, clock: () => now };
 }
 
 /** The host's disk as a record (`files[path]`, `files[path] = text`, `delete files[path]`), for tests written against one. */
