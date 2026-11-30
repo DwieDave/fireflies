@@ -74,9 +74,11 @@ export function fuzzy(query: string, text: string): [number, number][] | null {
     let i = from;
 
     for (const c of q) {
-      const at = s.indexOf(c, i);
+      const found = Str.indexOf(c)(Str.slice(i)(s));
 
-      if (at < 0) return null;
+      if (Option.isNone(found)) return null;
+
+      const at = i + found.value;
 
       const last = out.at(-1);
 
@@ -337,12 +339,18 @@ export interface WebFrom {
  *  pane; with none, the focused one). `browsers`: browser panes in
  *  the shown tab; `slot`: a new pane's. A run() call as [name, args]. */
 export function webOpen(url: string, { browsers = [], from = null, slot }: WebFrom): WebRun {
+  const split: WebRun = ["pane.split", from !== null && from !== "" ? { direction: "auto", pane: from, mod: "browser", props: { url, slot } } : { direction: "auto", mod: "browser", props: { url, slot } }];
+
   for (const b of browsers) {
-    if (isSlotted(b.props) && b.props.slot !== "") return [`browser.open:${JSON.stringify({ url, slot: b.props.slot })}`];
+    // Two strings always encode; were it refused, the page would open in a new pane instead.
+    if (isSlotted(b.props) && b.props.slot !== "") return Option.match(browserOpenJson({ url, slot: b.props.slot }), { onNone: () => split, onSome: (json): WebRun => [`browser.open:${json}`] });
   }
 
-  return ["pane.split", from !== null && from !== "" ? { direction: "auto", pane: from, mod: "browser", props: { url, slot } } : { direction: "auto", mod: "browser", props: { url, slot } }];
+  return split;
 }
+
+/** browser.open's argument: the page and the web pane's slot. */
+const browserOpenJson = Schema.encodeOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String, slot: Schema.String })));
 
 /** A piece of text and whether it matched. */
 export type Mark = readonly [piece: string, matched: boolean];

@@ -185,7 +185,7 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 | scripts | fixed: `here.ts` (scripts-pane.test.ts proves both ways) | none |
 | git, github, databases | already: their own `here()` when `folder` is missing | none (keep it through the conversion) |
 | procs | needs none: the machine's processes; its tab defaults to "procs" | none |
-| file-tree | lists the home folder (main.ts `reroot(…, pr.path \|\| pr.folder \|\| home())`) | fall back to the shown space's folder, as scripts |
+| file-tree | fixed (2026-11-30): the kit's `hereOf`, else home (file-tree.test.ts "opened without a folder") | none |
 | finder | fixed: the kit's `here` (finder-folder.test.ts proves it) | none |
 | notifications | fixed: mod.json's overlay gives `role: overview`; the palette's Window row opens it | none |
 | editor, markdown, preview | need a file (`path`): "no file given" | nothing: they open from a file (the files pane, a link) |
@@ -521,7 +521,28 @@ Nothing of its own to draw: the pane is @fireflies/viewer's (defaults/lib), whos
 | file: function | draws | becomes |
 | --- | --- | --- |
 
-#### file-tree (4795 lines of its own, 18 functions)
+#### file-tree (4795 lines of its own, 18 functions): done
+
+Done on 2026-11-30: the checkers through `fill()` (paint.ts lost its own
+`dither()`), the bars' edges through `rule()`, the keyboard's row through
+`lit()` (in plain a marked one in the accent's tint), the drop target's and
+the filter's frames and the tab ring through `boxed()`, the hint line's keys
+as `kbd()` chips, the branch a `tag()`, the menu `menuBox()` (nocturne's
+frame of accent sides with the name cut in stays its own), the empty page's
+moon `icon("moon-8", null)`, hovers in the theme's hover tone. In a plain
+layout the pane draws no FILES of its own (main's pane header names it, as
+`titleShown(inPane)`), sizes through `pick()` (11 → 12), the menu's key
+column measured with `textWidth()`. Nocturne's element tree is unchanged in
+23 states (recorded at ffbd5bc2, before the look: scripts/file-tree-look.test.ts
+and its .nocturne.json); the same test proves main's. The detector's `frame`
+rows in main.ts (`isFocusedPane`, `leave`, `panel`), opening.ts
+`closePane` and search.ts `openWeb` are the docked panel (the word), and
+state.ts `isEdit`'s art is nocturne-edit (the program): nothing drawn there.
+fit.ts `lensStep` and logic.ts `keyColumn` / `marks` stay on nocturne's 7 px
+a character: they choose labels and a column the plain font fits in as well
+(Geist at 12 px is about as wide), and their tests pin the nocturne numbers.
+The back and forward controls stay `‹` `›` in both looks (the plain icons
+have no left-and-right pair). The shots are owed while scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |

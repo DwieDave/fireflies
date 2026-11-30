@@ -2,15 +2,16 @@
 // off, kept per slot, following the selection after it rests, a folder's look,
 // its scroll and size.
 
+import { Array as Arr, Effect } from "effect";
 import type { Context } from "gpui-kit";
 import { shared, setShared } from "herdr";
 import { readShared, writeShared } from "@fireflies/kit";
 import Viewer from "@fireflies/viewer";
-import type { LookTarget, Geo } from "./state.ts";
-import { LOOK, directory, byName, messageOf, REST } from "./state.ts";
+import type { LookDir, LookTarget, Geo } from "./state.ts";
+import { LOOK, directory, byName, REST } from "./state.ts";
 import { keptFor, rowAt } from "./tree.ts";
 import type { default as Files } from "./main.ts";
-import type { Entry, LookState } from "./split-size.ts";
+import type { LookState } from "./split-size.ts";
 import { lookSide, clampShare, LOOK_STEP, lookSize } from "./split-size.ts";
 import { join, cleanError } from "./ops.ts";
 import type { ViewerProps } from "@fireflies/viewer";
@@ -64,23 +65,21 @@ export function lookTarget(v: Files): LookTarget {
 
 /** From render: once the selection rests REST ms on a row, the preview
  *  shows it. Stepping on cancels the wait, so only the row rested on loads. */
-export function followSelection(v: Files, cx: Context): void {
+export function followSelection(v: Files): void {
   const target = lookTarget(v);
   const key = `${target.dir ? "d" : "f"}:${target.abs}`;
 
   if (key === v.lookAt) return;
 
   v.lookAt = key;
-  cx.timer.after(REST, (cx) => {
-    if (v.lookAt === key && v.lookState.on) {
-      showLook(v, target, cx);
-      cx.notify();
-    }
-  });
+  // Stepping on to another row replaces this wait (the same key), so only the row rested on loads.
+  v.fx?.run(Effect.andThen(Effect.sleep(REST), Effect.sync(() => {
+    if (v.lookAt === key && v.lookState.on) showLook(v, target);
+  })), { key: "rest" });
 }
 
 /** A file to the viewer; a folder: its summary, drawn here (the viewer lets go of what it showed). */
-export function showLook(v: Files, target: LookTarget, cx: Context): void {
+export function showLook(v: Files, target: LookTarget): void {
   if (!target.dir) {
     v.lookDir = null;
     setLook(v, { ...v.lookProps, path: target.abs, on: v.on });
@@ -97,21 +96,14 @@ export function showLook(v: Files, target: LookTarget, cx: Context): void {
 
   if (listed !== undefined) return;
 
-  cx.spawn(async (cx) => {
-    let entries: Entry[] | null = null;
-    let error: string | null = null;
-
-    try {
-      entries = (await directory(target.abs, v.on)).sort(byName);
-    } catch (cause: unknown) {
-      error = cleanError(messageOf(cause));
-    }
-
-    if (v.lookDir?.abs !== target.abs) return;
-
-    v.lookDir = { abs: target.abs, rel: target.rel, entries, error };
-    cx.notify();
-  });
+  // A folder that can't be listed says why in the preview.
+  v.fx?.run(directory(target.abs, v.on).pipe(
+    Effect.map((entries): LookDir => ({ abs: target.abs, rel: target.rel, entries: Arr.sort(entries, byName), error: null })),
+    Effect.catch((e) => Effect.succeed<LookDir>({ abs: target.abs, rel: target.rel, entries: null, error: cleanError(e.message) })),
+    Effect.map((d) => {
+      if (v.lookDir?.abs === target.abs) v.lookDir = d;
+    }),
+  ), { key: "look-dir" });
 }
 
 /** The folder changed on disk: the preview reads its file again (unchanged ones stay as they are). */
@@ -136,7 +128,7 @@ export function resizeLook(v: Files, dir: number): void {
 
 /** Where the preview split goes now (logic.ts lookSide, lookSize), the viewer following
 *  the selection; a native view set aside while the menu is open. */
-export function placeLook(v: Files, cx: Context): Geo {
+export function placeLook(v: Files): Geo {
   // The preview split: its side follows the pane's shape; no room for both parts, no split.
   const side = v.lookState.on && v.look !== null ? lookSide(v.size, v.side) : null;
 
@@ -144,7 +136,7 @@ export function placeLook(v: Files, cx: Context): Geo {
 
   const px = side !== null ? lookSize(v.size, side, v.dragged ?? v.lookState[side]) : null;
 
-  if (px !== null) followSelection(v, cx);
+  if (px !== null) followSelection(v);
 
   v.geo = { side, px };
 
@@ -153,7 +145,8 @@ export function placeLook(v: Files, cx: Context): Geo {
 
   if (aside !== v.aside) {
     v.aside = aside;
-    cx.timer.after(0, () => v.natives("setVisible", { visible: !aside }));
+    // After this frame (a render calls no native view), and without redrawing for it.
+    v.fx?.run(Effect.andThen(Effect.sleep(1), Effect.sync(() => v.natives("setVisible", { visible: !aside }))), { key: "aside", redraw: false });
   }
 
 
