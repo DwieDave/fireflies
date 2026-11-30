@@ -1,21 +1,23 @@
 // Safari's Web Inspector for a tab's page: the inspector pane itself
 // (initInspector), finding and opening it beside the page, its keys.
 
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
 import type { AsyncContext, Context, KeyEvent } from "gpui-kit";
 import * as herdr from "herdr";
-import { nextCommand, shared, setShared, run, panes } from "herdr";
-import { isString, object, readSharedMap, sharedMapKey, writeSharedMap } from "./guard.ts";
+import { shared, setShared, run, panes } from "herdr";
+import { Commands, mapOf, readShared, redraw, sharedKey, writeShared } from "@fireflies/kit";
+import { WebViews } from "./fx.ts";
+import { parseEvent } from "./page-events.ts";
 import { keyOf, available } from "./props.ts";
 import type Browser from "./main.ts";
 
 // The open inspector panes: { [web view key]: pane id }, one per page.
-export const INSPECTORS = sharedMapKey("browser.inspectors", isString);
+export const INSPECTORS = sharedKey("browser.inspectors", mapOf(Schema.String));
 
 export const INSPECTOR = "inspector";
 
 /** web.inspect's answer: the key an inspector names the view by. */
-export const isInspected = object({ of: isString });
+export const isInspected = Schema.is(Schema.Struct({ of: Schema.String }));
 
 /** An inspector pane: pane.go gives it the keyboard; enter puts it into the inspector, cmd+esc takes it out. */
 export function initInspector(view: Browser, cx: AsyncContext) {
@@ -23,43 +25,37 @@ export function initInspector(view: Browser, cx: AsyncContext) {
 
   view.handle = handle;
 
+  // Its view's events: a page it can't inspect says so; cmd-esc out of the inspector gives the pane the keyboard.
   if (available()) {
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const e = await view.nextEvent();
+    view.fx?.run(Effect.forever(WebViews.use((w) => w.next).pipe(
+      Effect.tap((text) => Effect.sync(() => {
+        const e = parseEvent(text);
 
-        if (e === null) return;
-
-        if (e?.event === "load.error") {
-          view.lost = e.data.message ?? "Nothing to inspect.";
-          cx.notify();
-        }
+        if (e?.event === "load.error") view.lost = e.data.message ?? "Nothing to inspect.";
 
         if (e?.event === "view.escapeKey") handle.focus();
-      }
-    });
+      })),
+      Effect.andThen(redraw),
+    )).pipe(Effect.catchTag("EventsEnded", () => Effect.void)));
   }
 
-  cx.spawn(async (cx) => {
-    for (;;) {
-      const c = Str.replace(/^browser\./, "")(String(await nextCommand()));
-
-      if (c === "focus") handle.focus();
-
-      cx.notify();
-    }
-  });
+  view.fx?.run(Effect.forever(Commands.use((x) => x.next).pipe(
+    Effect.tap((next) => Effect.sync(() => {
+      if (Str.replace(/^browser\./, "")(next) === "focus") handle.focus();
+    })),
+    Effect.andThen(redraw),
+  )));
 }
 
 /** The page's inspector pane, if one is open. */
 export function inspectorPane(view: Browser, of: string): string | null {
-  const pane = readSharedMap(shared, INSPECTORS).get(of);
+  const pane = readShared(shared, INSPECTORS, new Map()).get(of);
 
   return (pane !== undefined && pane !== "") && Arr.some(panes(), (x) => x.pane === pane) ? pane : null;
 }
 
 /** The page's inspector in a split beside this pane, or closes it (the </> button). */
-export function toggleInspector(view: Browser, cx?: Context) {
+export function toggleInspector(view: Browser) {
   const of = inspected(view);
 
   if (of === null) return;
@@ -67,20 +63,20 @@ export function toggleInspector(view: Browser, cx?: Context) {
   const pane = inspectorPane(view, of);
 
   if (pane === null || pane === "") {
-    openInspector(view, of, cx);
+    openInspector(view, of);
 
     return;
   }
 
-  const open = new Map(readSharedMap(shared, INSPECTORS));
+  const open = new Map(readShared(shared, INSPECTORS, new Map()));
 
   open.delete(of);
-  writeSharedMap(setShared, INSPECTORS, open);
+  writeShared(setShared, INSPECTORS, open);
   run("pane.close", { pane });
 }
 
 /** Opens an inspector pane for the web view `of`, beside this pane. */
-export function openInspector(view: Browser, of: string, cx?: Context) {
+export function openInspector(view: Browser, of: string) {
   if (inspectorPane(view, of)) return;
 
   const mine = view.ownPane();
@@ -93,8 +89,8 @@ export function openInspector(view: Browser, of: string, cx?: Context) {
   const note = (tries: number) => {
     const made = Option.getOrUndefined(Arr.findFirst(panes(), (x) => !before.has(x.pane) && x.mod === "browser"));
 
-    if (made !== undefined) writeSharedMap(setShared, INSPECTORS, new Map([...readSharedMap(shared, INSPECTORS), [of, made.pane]]));
-    else if (tries > 0) cx?.timer.after(100, () => note(tries - 1));
+    if (made !== undefined) writeShared(setShared, INSPECTORS, new Map([...readShared(shared, INSPECTORS, new Map()), [of, made.pane]]));
+    else if (tries > 0) view.later(100, () => note(tries - 1));
   };
 
   note(10);

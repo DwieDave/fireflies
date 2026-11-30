@@ -2,14 +2,14 @@
 // the shelf's wish to show one, the menu as a popup copy of this mod, its
 // keys and its picks.
 
-import { Array as Arr } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { div } from "gpui-kit";
 import type { AsyncContext, Context, Element, KeyEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run, openOverlay } from "herdr";
 import { overlayOf } from "@fireflies/menu-place";
 import type { Theme } from "herdr";
-import { isNull, isNumber, isString, nullable, object, oneOf, parseJson, readShared, readSharedList, sharedKey, writeShared } from "./guard.ts";
+import { decodeJsonOption, readShared, sharedKey, writeShared } from "@fireflies/kit";
 import * as Tabs from "./tabs.ts";
 import type { MenuRow } from "./tabs.ts";
 import { showTab, closeTab, stepTab } from "./tab-ops.ts";
@@ -17,10 +17,20 @@ import { dither } from "./dither.ts";
 import { keyOf, closeOwn } from "./props.ts";
 import type { TabMenu } from "./props.ts";
 import type Browser from "./main.ts";
+import { nowMs } from "./fx.ts";
 import { edge } from "@fireflies/tones";
 
 // A tab to show once this pane is on screen (nocturne's goToPin): { slot, tab, at }.
-export const SHOW = sharedKey("browser.show", nullable(object({ tab: isString }, { slot: oneOf(isString, isNumber, isNull), at: isNumber })));
+/** A slot as JSON names it: a string (a number reads as one), or none. */
+const SlotValue = Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite, Schema.Null]));
+
+export const SHOW = sharedKey("browser.show", Schema.NullOr(Schema.Struct({ tab: Schema.String, slot: SlotValue, at: Schema.optionalKey(Schema.Finite) })));
+
+/** `tab_act:`'s value: { slot, tab, act }. */
+const readTabAct = decodeJsonOption(Schema.Struct({ tab: Schema.String, slot: SlotValue, act: Schema.optionalKey(Schema.String) }));
+
+/** `tab_act:`'s value, written. */
+const tabActJson = Schema.encodeOption(Schema.fromJsonString(Schema.Struct({ slot: Schema.NullOr(Schema.String), tab: Schema.String, act: Schema.String })));
 
 // How long such a wish holds (ms): long enough for a tab or space switch.
 export const SHOW_FOR = 5000;
@@ -30,7 +40,7 @@ export const MENU_ROW = 26, MENU_RULE = 9, MENU_W = 250;
 
 /** Tab `id` is pinned to the shelf. */
 export function tabPinned(view: Browser, id: string): boolean {
-  return view.ownSlot && Tabs.tabPinned(readSharedList(shared, Tabs.PINS_LIST), view.slot, id);
+  return view.ownSlot && Tabs.tabPinned(readShared(shared, Tabs.PINS_LIST, []), view.slot, id);
 }
 
 /** This pane can pin a tab: it has a slot (the shelf finds it again by it) and is found. */
@@ -45,7 +55,7 @@ export function togglePin(view: Browser, id: string) {
 
   if (me === null || (props === null || props === "" || props === 0) || !Arr.some(view.tabs.list, (t) => t.id === id)) return;
 
-  writeShared(setShared, Tabs.PINS_KEY, Tabs.pinTab(readSharedList(shared, Tabs.PINS_LIST), { pane: me.pane, props }, id, !tabPinned(view, id), Date.now()));
+  writeShared(setShared, Tabs.PINS_KEY, Tabs.pinTab(readShared(shared, Tabs.PINS_LIST, []), { pane: me.pane, props }, id, !tabPinned(view, id), nowMs()));
 }
 
 /** `show:{ slot, tab }` (a tab's tile on the shelf): the pane with that slot shows it. */
@@ -70,7 +80,7 @@ export function takeShow(view: Browser, cx: Context) {
 
   writeShared(setShared, SHOW, null);
 
-  if (Date.now() - (w.at ?? Number.NaN) <= SHOW_FOR) showTab(view, w.tab, cx);
+  if (nowMs() - (w.at ?? Number.NaN) <= SHOW_FOR) showTab(view, w.tab, cx);
 }
 
 // ---- the tab's menu: this mod as a popup (props { tabMenu })
@@ -97,7 +107,7 @@ export function openTabMenu(view: Browser, id: string, keyboard: boolean) {
 
 /** `tab_act:{ slot, tab, act }`: a pick in a tab's menu, for the pane it names. */
 export function tabAct(view: Browser, value: string, cx: Context) {
-  const a = parseJson(value, object({ tab: isString }, { slot: oneOf(isString, isNumber, isNull), act: isString }));
+  const a = Option.getOrUndefined(readTabAct(value));
 
   if (a === undefined || !(a.slot !== null && a.slot !== undefined ? view.ownSlot && String(a.slot) === view.slot : view.mine())) return;
 
@@ -119,7 +129,7 @@ export function initMenu(view: Browser, menu: TabMenu, cx: AsyncContext) {
   view.cursor = Tabs.menuStep(view.rows, -1, 1);
   view.handle = handle;
   handle.focus();
-  cx.timer.after(120, () => handle.focus());
+  view.later(120, () => handle.focus());
 }
 
 /** A row picked: to the pane (its copy acts), and the menu goes. */
@@ -129,7 +139,7 @@ export function pickRow(view: Browser, row: MenuRow | undefined) {
   if (row?.enabled === undefined || menu === null) return;
 
   closeOwn();
-  run(`browser.tab_act:${JSON.stringify({ slot: menu.slot, tab: menu.tab, act: row.act })}`);
+  Option.map(tabActJson({ slot: menu.slot ?? null, tab: menu.tab, act: row.act }), (json) => run(`browser.tab_act:${json}`));
 }
 
 /** The menu's keys: ↑ ↓ j k move (over the rows that can be picked), enter picks, esc q close. */

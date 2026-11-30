@@ -12,32 +12,27 @@
 //           live    its view exists: a restored tab gets one when first shown
 //           opener  the tab whose link opened it (it goes after its siblings)
 
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, Schema, String as Str } from "effect";
 import type { Engine } from "./engine.ts";
 import type { PaneInfo } from "herdr";
-import type { Guarded } from "./guard.ts";
-import { arrayOf, isBoolean, isNull, isNumber, isString, nullable, object, oneOf, parseJson, sharedKey, sharedListKey } from "./guard.ts";
+import { decodeJsonOption, listOf, sharedKey } from "@fireflies/kit";
 
 // ---- JSON: what a mod pane's props are, and the shelf's records carry
 
 /** A JSON value (a mod pane's props: its mod wrote them, keys and all). Carried as it is
  *  (a pin keeps its pane's props to find the pane again), never read by key here. */
-export type Json = string | number | boolean | null | readonly Json[] | JsonObject;
+export type Json = Schema.Json;
 
 /** A JSON object: its keys are data (see Json). */
-export interface JsonObject {
-  readonly [key: string]: Json;
-}
-
-const isList = (value: unknown): value is readonly unknown[] => Arr.isArray(value);
-
-/** A plain object (not an array, not null) whose every value is JSON. */
-const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !isList(value) && Arr.every(Object.keys(value), (key) => isJson(Object.getOwnPropertyDescriptor(value, key)?.value));
+export type JsonObject = Schema.JsonObject;
 
 /** A JSON value, at every depth. */
-export const isJson = (value: unknown): value is Json =>
-  value === null || isString(value) || isNumber(value) || isBoolean(value) || (isList(value) && Arr.every(value, (item) => isJson(item))) || isJsonObject(value);
+export const isJson = Schema.is(Schema.Json);
+
+const isJsonObject = Schema.is(Schema.JsonObject);
+
+/** Left out, or null. */
+const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(s));
 
 // ---- the tabs
 
@@ -244,21 +239,18 @@ export function stakeBefore(m: Tabs, dragged: string, index: number | null): str
   return rest[index] ?? null;
 }
 
-/** What survives a restart: each tab's address, title and zoom. */
-export function save(m: Tabs): string {
-  return JSON.stringify({ active: m.active, next: m.next,
-    tabs: Arr.map(m.list, savedTab) });
-}
+/** One tab in the saved "tabs" (localStorage): only a Chromium tab says its engine (WebKit's is the default).
+ *  An older save's tab may lack any but its id. */
+const SavedTabSchema = Schema.Struct({ id: Schema.String, href: maybe(Schema.String), title: maybe(Schema.String), zoom: maybe(Schema.Finite), engine: maybe(Schema.String) });
 
-/** One tab in the saved "tabs" (localStorage). */
-interface SavedTab {
-  readonly id: string;
-  readonly href: string | null;
-  readonly title: string | null;
-  readonly zoom: number;
-  /** Only a Chromium tab says so (WebKit's is the default). */
-  readonly engine?: Engine;
-}
+type SavedTab = typeof SavedTabSchema.Type;
+
+/** The saved tabs as save() writes them; read entry by entry (a tab in another shape is left out). */
+const SavedSchema = Schema.Struct({ active: Schema.optionalKey(Schema.String), next: Schema.optionalKey(Schema.Finite), tabs: Schema.optionalKey(listOf(SavedTabSchema)) });
+
+const savedJson = Schema.encodeOption(Schema.fromJsonString(SavedSchema));
+
+const readSaved = decodeJsonOption(SavedSchema);
 
 function savedTab(t: Tab): SavedTab {
   const base = { id: t.id, href: t.page.href ?? t.start ?? null, title: t.page.title ?? null, zoom: t.zoom };
@@ -266,16 +258,17 @@ function savedTab(t: Tab): SavedTab {
   return t.engine === "chromium" ? { ...base, engine: t.engine } : base;
 }
 
-/** The saved tabs as save() wrote them (a tab in another shape is left out). */
-const isSaved = object({}, { active: isString, next: isNumber, tabs: isList });
-
-const isSavedTab = object({ id: isString }, { href: nullable(isString), title: nullable(isString), zoom: nullable(isNumber), engine: nullable(isString) });
+/** What survives a restart: each tab's address, title and zoom ("" only for a tab set
+ *  JSON can't hold, a zoom that isn't finite: nothing is kept then). */
+export function save(m: Tabs): string {
+  return Option.getOrElse(savedJson({ active: m.active, next: m.next, tabs: Arr.map(m.list, savedTab) }), () => "");
+}
 
 /** The saved tabs, or null. Only the shown tab gets its view at once; the
  *  others load when first shown. */
 export function restore(text: string, zoom: number): Tabs | null {
-  const s = parseJson(text, isSaved);
-  const saved = s?.tabs?.filter((t) => isSavedTab(t)) ?? [];
+  const s = Option.getOrUndefined(readSaved(text));
+  const saved = s?.tabs ?? [];
   const first = saved[0];
 
   if (s === undefined || first === undefined) return null;
@@ -331,7 +324,7 @@ export function label(tab: Tab): string {
 }
 
 /** A slot as a command's JSON names it: a string (a number reads as one), or none. */
-const isSlotValue = oneOf(isString, isNumber, isNull);
+const SlotValue = Schema.Union([Schema.String, Schema.Finite, Schema.Null]);
 
 const slotText = (slot: string | number | null | undefined): string | null => (slot === null || slot === undefined ? null : String(slot));
 
@@ -343,7 +336,7 @@ export interface OpenArgs {
   readonly engine?: Engine;
 }
 
-const isOpenValue = object({ url: isString }, { slot: isSlotValue, engine: isString });
+const readOpen = decodeJsonOption(Schema.Struct({ url: Schema.String, slot: Schema.optionalKey(SlotValue), engine: Schema.optionalKey(Schema.String) }));
 
 /** A `browser.open:<value>` value: JSON `{ url, slot?, engine? }`, or a bare URL. */
 export function openArgs(value: string): OpenArgs | null {
@@ -352,9 +345,9 @@ export function openArgs(value: string): OpenArgs | null {
   if (v === "") return null;
 
   if (Str.startsWith("{")(v)) {
-    const o = parseJson(v, isOpenValue);
+    const o = Option.getOrUndefined(readOpen(v));
 
-    if (!o?.url.trim()) return null;
+    if (o === undefined || Str.trim(o.url) === "") return null;
 
     const url = Str.trim(o.url), slot = slotText(o.slot);
 
@@ -377,18 +370,21 @@ export const PINS = "nocturne.pinned-panes";
 
 /** A record of PINS, as nocturne writes it (pins.ts: its fields as nocturne
  *  reads them, so a record nocturne keeps is kept here too). */
-const isPinRecord = object({ pane: isString }, { mod: nullable(isString), props: isJson, at: oneOf(isNumber, isString, isNull), tab: isString });
+const PinRecordSchema = Schema.Struct({
+  pane: Schema.String, mod: maybe(Schema.String), props: Schema.optionalKey(Schema.Json),
+  at: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.String, Schema.Null])), tab: Schema.optionalKey(Schema.String),
+});
 
-export type PinRecord = Guarded<typeof isPinRecord>;
+export type PinRecord = typeof PinRecordSchema.Type;
 
-/** PINS, read entry by entry (a record in another shape is left out, as nocturne leaves it out). */
-export const PINS_LIST = sharedListKey(PINS, isPinRecord);
+/** PINS, read entry by entry (a record in another shape is left out, as nocturne leaves it out), written whole. */
+export const PINS_LIST = sharedKey(PINS, listOf(PinRecordSchema));
 
-/** PINS, written whole. */
-export const PINS_KEY = sharedKey(PINS, arrayOf(isPinRecord));
+/** PINS, written (the same key). */
+export const PINS_KEY = PINS_LIST;
 
 /** Props with a slot (a pane's own, kept apart from other panes'). */
-const isSlotted = object({ slot: oneOf(isString, isNumber) });
+const isSlotted = Schema.is(Schema.Struct({ slot: Schema.Union([Schema.String, Schema.Finite]) }));
 
 /** A pin's props' slot, as text (a number reads as one), or null. */
 const propSlot = (props: Json | undefined): string | null => (isSlotted(props) ? String(props.slot) : null);
@@ -421,7 +417,7 @@ export function dropTabPins(records: readonly PinRecord[], slot: string, tab: st
 }
 
 /** A web pane's props, the fields read here: its slot, or the page it inspects. */
-const isWebProps = object({}, { slot: isSlotValue, inspect: isSlotValue });
+const isWebProps = Schema.is(Schema.Struct({ slot: Schema.optionalKey(SlotValue), inspect: Schema.optionalKey(SlotValue) }));
 
 /** A browser pane's slot (from its props, as text), or null. */
 export const paneSlot = (p: PaneInfo): string | null => (isWebProps(p.props) ? slotText(p.props.slot) : null);
@@ -438,11 +434,11 @@ export interface ShowArgs {
   readonly tab: string;
 }
 
-const isShowValue = object({ tab: isString }, { slot: isSlotValue });
+const readShow = decodeJsonOption(Schema.Struct({ tab: Schema.String, slot: Schema.optionalKey(SlotValue) }));
 
 /** A `show:` value (JSON `{ slot, tab }`), or null. */
 export function showArgs(value: string): ShowArgs | null {
-  const o = parseJson(value, isShowValue);
+  const o = Option.getOrUndefined(readShow(value));
 
   return o?.tab !== undefined && o?.tab !== "" ? { slot: slotText(o.slot), tab: o.tab } : null;
 }

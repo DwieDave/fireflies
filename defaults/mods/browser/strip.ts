@@ -7,7 +7,7 @@ import type { Context, Element, Point } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared } from "herdr";
 import type { Theme } from "herdr";
-import { readSharedList } from "./guard.ts";
+import { readShared } from "@fireflies/kit";
 import * as Tabs from "./tabs.ts";
 import type { Tab } from "./tabs.ts";
 import { openTab, showTab, closeTab, dragOver, dropTab, cancelDrag } from "./tab-ops.ts";
@@ -54,7 +54,7 @@ const tabBox = (view: Browser, id: string) => (b: { readonly x: number; readonly
 
 export function stripView(view: Browser, t: Theme): Element {
   const drag = view.drag;
-  const pins = view.ownSlot ? readSharedList(shared, Tabs.PINS_LIST) : null;
+  const pins = view.ownSlot ? readShared(shared, Tabs.PINS_LIST, []) : null;
   const pinned = (id: string) => pins !== null && Tabs.tabPinned(pins, view.slot, id);
   const stakeAt = drag !== null ? Tabs.stakeBefore(view.tabs, drag.id, Tabs.dropIndex(view.tabs, drag.id, drag.gap)) : undefined;
 

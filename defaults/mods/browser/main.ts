@@ -90,7 +90,7 @@
 // is per props).
 // { inspect }: an inspector pane for the web view with that key.
 
-import { Option, Array as Arr, String as Str } from "effect";
+import { Deferred, Effect, Option, Array as Arr, String as Str } from "effect";
 import { defaultEngine, otherEngine, viewKind, chromiumReady } from "./engine.ts";
 import type { Engine } from "./engine.ts";
 import { View, div } from "gpui-kit";
@@ -102,13 +102,12 @@ import type { InputState } from "gpui-base";
 import * as herdr from "herdr";
 import { theme, shared, setShared, panes, focused } from "herdr";
 import type { PaneInfo, Theme } from "herdr";
-import { readShared, writeShared } from "./guard.ts";
+import { readShared, writeShared } from "@fireflies/kit";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { keysView, keysKey } from "@fireflies/keyhelp";
 import * as Tabs from "./tabs.ts";
 import type { Gap, MenuRow, Page, Tab } from "./tabs.ts";
-import { parseEvent, onEvent } from "./page-events.ts";
-import type { WebEvent } from "./page-events.ts";
+import { onEvent } from "./page-events.ts";
 import { openTab, showTab, shownTab, closeTab, stepTab, keyTab } from "./tab-ops.ts";
 import { barView, errorLine, blankPage, webView } from "./bar.ts";
 import { TITLES, TAB_TITLES, PAGE_ICONS, TAB_ICONS, SHOWN_TABS, saveTabs, publishTitle, listIcons, dropSlot } from "./publish.ts";
@@ -119,6 +118,8 @@ import { INSPECTOR, isInspected, initInspector, toggleInspector, inspectorKey } 
 import { unhide } from "./away.ts";
 import type { Hidden } from "./away.ts";
 import { restoreTabs, addressInput, listen } from "./startup.ts";
+import type { BrowserFx } from "./fx.ts";
+import { attach, newSlot } from "./fx.ts";
 import { scrollOf } from "./scroll.ts";
 import { keyOf, ACTIVE, CONTEXT, TAB, TAB_BACK, tabEvent, browserProps, available } from "./props.ts";
 import type { TabMenu, CallArgs, Control } from "./props.ts";
@@ -177,12 +178,17 @@ export default class Browser extends View {
   // asked for this run (fetched once at most), and the listing of the folder at start.
   icons = new Set<string>();
   iconAsked = new Set<string>();
-  iconsListed: Promise<void> = Promise.resolve();
+  /** Done once the cache's names are read (listIcons): a fetch waits for it, to fetch nothing cached. */
+  iconsListed: Deferred.Deferred<void> = Deferred.makeUnsafe<void>();
+  /** This copy's handle on the mod's runtime (init attaches it). */
+  fx: BrowserFx | null = null;
   // Closed: what finishes later (an icon fetched) publishes nothing.
   gone = false;
 
   override init(p: Props | undefined, cx: AsyncContext) {
     const pr = browserProps(p);
+
+    this.fx = attach(cx);
 
     // A web tab's menu: this mod as a popup (openTabMenu), props { tabMenu }.
     if (pr.tabMenu !== undefined) {
@@ -204,7 +210,7 @@ export default class Browser extends View {
 
     // A slot from the props names this copy's pane too (panes() carries its props).
     this.ownSlot = Boolean(pr.slot);
-    this.slot = pr.slot !== undefined && pr.slot !== null && pr.slot !== "" && pr.slot !== 0 ? String(pr.slot) : Str.slice(2)(Math.random().toString(36));
+    this.slot = pr.slot !== undefined && pr.slot !== null && pr.slot !== "" && pr.slot !== 0 ? String(pr.slot) : newSlot();
 
     if (!Browser.bound) {
       try {
@@ -217,23 +223,14 @@ export default class Browser extends View {
 
     restoreTabs(this, pr.url);
     this.publishTitle();
-    listIcons(this, cx);
+    listIcons(this);
     addressInput(this, cx);
     listen(this, cx);
   }
 
-  /** The next event of this copy's views: null when there are none (the stream ended),
-   *  undefined for one that isn't an event (skipped). */
-  async nextEvent(): Promise<WebEvent | null | undefined> {
-    let text: string;
-
-    try {
-      text = await herdr.nextNativeViewEvent();
-    } catch {
-      return null;
-    }
-
-    return parseEvent(text);
+  /** Runs `f` after `ms` on this copy's clock (a key's: the next wait replaces the one before). */
+  later(ms: number, f: () => void, key?: string): void {
+    this.fx?.run(Effect.andThen(Effect.sleep(ms), Effect.sync(f)), key === undefined ? {} : { key });
   }
 
   // The shown tab, and its page, address, zoom, … as the bar acts on them.
@@ -354,8 +351,11 @@ export default class Browser extends View {
     return Boolean(mine && focused()?.pane === mine.pane);
   }
 
-  override async close() {
-    if ((this.inspect !== null && this.inspect !== "") || this.menu !== null) return;
+  override close(): Promise<void> | undefined {
+    // Its loops, timers and fetches end with it.
+    const ended = this.fx?.close();
+
+    if ((this.inspect !== null && this.inspect !== "") || this.menu !== null) return ended;
 
     this.gone = true;
 
@@ -367,6 +367,8 @@ export default class Browser extends View {
     dropSlot(this, PAGE_ICONS);
     dropSlot(this, TAB_ICONS);
     dropSlot(this, SHOWN_TABS);
+
+    return ended;
   }
 
   /** This copy's pane, as well as a mod can tell (it isn't told its pane id):

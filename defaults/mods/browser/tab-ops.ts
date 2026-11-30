@@ -4,7 +4,7 @@
 import { Array as Arr, Option, String as Str } from "effect";
 import type { Context, Point } from "gpui-kit";
 import { shared, setShared, run } from "herdr";
-import { readSharedList, writeShared } from "./guard.ts";
+import { readShared, writeShared } from "@fireflies/kit";
 import * as Tabs from "./tabs.ts";
 import type { Gap, Tab } from "./tabs.ts";
 import { saveTabs } from "./publish.ts";
@@ -71,7 +71,7 @@ export function closeTab(view: Browser, id: string | null, cx?: Context) {
   if (tab.live) view.quiet(tab.id, "dispose");
 
   // Its pin on the shelf goes with it.
-  const pins = view.ownSlot ? Tabs.dropTabPins(readSharedList(shared, Tabs.PINS_LIST), view.slot, tab.id) : null;
+  const pins = view.ownSlot ? Tabs.dropTabPins(readShared(shared, Tabs.PINS_LIST, []), view.slot, tab.id) : null;
 
   if (pins !== null) writeShared(setShared, Tabs.PINS_KEY, pins);
 

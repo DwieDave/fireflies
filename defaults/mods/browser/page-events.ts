@@ -2,14 +2,13 @@
 // (parseEvent), what a failed load says (loadFailure), and what each event
 // does to its tab (onEvent).
 
-import { Option, Array as Arr, String as Str } from "effect";
+import { Option, Array as Arr, Schema, String as Str } from "effect";
 import { chromiumWords } from "./engine.ts";
-import { isMediaData, mediaUnsupported } from "./media.ts";
+import { MediaDataSchema, mediaUnsupported } from "./media.ts";
 import type { Context } from "gpui-kit";
 import { shared, setShared, panes, openOverlay } from "herdr";
-import type { Guarded } from "./guard.ts";
 import type { Tab } from "./tabs.ts";
-import { isBoolean, isNumber, isString, literal, nullable, object, oneOf, parseJson, readShared, writeShared } from "./guard.ts";
+import { decodeJsonOption, readShared, writeShared } from "@fireflies/kit";
 import { openTab } from "./tab-ops.ts";
 import { saveTabs, fetchIcon } from "./publish.ts";
 import { focusPage } from "./address.ts";
@@ -17,68 +16,70 @@ import { toggleInspector, openInspector } from "./inspector.ts";
 import { PLAYER, PIP_PANE, PIP_SNAP, snapOn, hidePane, unhide } from "./away.ts";
 import type Browser from "./main.ts";
 
+/** Left out, or null. */
+const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(s));
+
 /** web.newTab: what would open a window. */
-export const isNewTab = object({ url: isString }, { background: isBoolean });
+export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean) });
 
-/** web.inspector, pip.enter, pip.popIn: the web view meant. */
-export const isOfData = object({ of: isString });
+/** web.inspector, pip.enter, pip.popIn: the web view meant (pip.popIn's `then` read by thenOf). */
+export const OfDataSchema = Schema.Struct({ of: Schema.String, then: Schema.optionalKey(Schema.Json) });
 
-export type OfData = Guarded<typeof isOfData>;
+export type OfData = typeof OfDataSchema.Type;
 
-export const isAfter = literal("pane", "park");
+export const isAfter = Schema.is(Schema.Literals(["pane", "park"]));
 
-/** pip.popIn's `then`: the player goes on into a pane or a chip (null: it stays a window).
- *  Read from its descriptor, as guard.ts reads fields: a `then` field written in a guard
- *  of our own would make that object a thenable. */
-export const thenOf = (d: OfData): "pane" | "park" | null => {
-  const then = Object.getOwnPropertyDescriptor(d, "then")?.value;
-
-  return isAfter(then) ? then : null;
-};
+/** pip.popIn's `then`: the player goes on into a pane or a chip (null: it stays a window,
+ *  as for any other value). */
+export const thenOf = (d: OfData): "pane" | "park" | null => (isAfter(d.then) ? d.then : null);
 
 /** load.* and web.location: the page's state (fields left out keep theirs). */
-export const isPageState = object({}, {
-  href: nullable(isString),
-  url: nullable(isString),
-  title: nullable(isString),
-  loading: isBoolean,
-  progress: isNumber,
-  canGoBack: isBoolean,
-  canGoForward: isBoolean,
+export const PageStateSchema = Schema.Struct({
+  href: maybe(Schema.String),
+  url: maybe(Schema.String),
+  title: maybe(Schema.String),
+  loading: Schema.optionalKey(Schema.Boolean),
+  progress: Schema.optionalKey(Schema.Finite),
+  canGoBack: Schema.optionalKey(Schema.Boolean),
+  canGoForward: Schema.optionalKey(Schema.Boolean),
 });
 
-type PageState = Guarded<typeof isPageState>;
+type PageState = typeof PageStateSchema.Type;
 
 /** load.error: what failed, and where. */
-export const isLoadError = object({}, { code: isNumber, domain: nullable(isString), failingUrl: nullable(isString), href: nullable(isString), message: nullable(isString) });
+export const LoadErrorSchema = Schema.Struct({ code: Schema.optionalKey(Schema.Finite), domain: maybe(Schema.String), failingUrl: maybe(Schema.String), href: maybe(Schema.String), message: maybe(Schema.String) });
 
-export type LoadError = Guarded<typeof isLoadError>;
+export type LoadError = typeof LoadErrorSchema.Type;
 
-/** No data read. */
-export const isNoData = object({});
+/** An event named one of `names`, with `data`, from the view `id` (a tab's; none: the shown tab's). */
+const event = <const L extends readonly [string, ...string[]], A, I>(names: L, data: Schema.Codec<A, I>) =>
+  Schema.Struct({ event: Schema.Literals(names), data, id: maybe(Schema.String) });
 
-/** The view an event came from: a tab's id (none: the shown tab's). */
-export const FROM = { id: nullable(isString) };
+/** The same, its data left out or read loosely. */
+const eventOpt = <const L extends readonly [string, ...string[]], A, I>(names: L, data: Schema.Codec<A, I>) =>
+  Schema.Struct({ event: Schema.Literals(names), data: Schema.optionalKey(data), id: maybe(Schema.String) });
 
 /** One event of the web views (nextNativeViewEvent), a union on its name: the events read
  *  here with their data proven; any other is skipped where it comes in (parseEvent). */
-export const isWebEvent = oneOf(
-  object({ event: literal("web.newTab"), data: isNewTab }, FROM),
-  object({ event: literal("web.inspector", "pip.enter", "pip.popIn"), data: isOfData }, FROM),
-  object({ event: literal("load.start", "load.commit", "load.finish", "web.location"), data: isPageState }, FROM),
-  object({ event: literal("load.error"), data: isLoadError }, FROM),
-  object({ event: literal("web.video") }, { ...FROM, data: object({}, { present: isBoolean }) }),
-  object({ event: literal("web.icon") }, { ...FROM, data: object({}, { href: nullable(isString) }) }),
-  object({ event: literal("web.mediaUnsupported"), data: isMediaData }, FROM),
-  object({ event: literal("pip.start") }, { ...FROM, data: object({}, { result: isString, error: isString }) }),
-  object({ event: literal("pip.snapped"), data: object({ on: isBoolean }) }, FROM),
-  object({ event: literal("view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved") }, { ...FROM, data: isNoData }),
-);
+export const WebEventSchema = Schema.Union([
+  event(["web.newTab"], NewTabSchema),
+  event(["web.inspector", "pip.enter", "pip.popIn"], OfDataSchema),
+  event(["load.start", "load.commit", "load.finish", "web.location"], PageStateSchema),
+  event(["load.error"], LoadErrorSchema),
+  eventOpt(["web.video"], Schema.Struct({ present: Schema.optionalKey(Schema.Boolean) })),
+  eventOpt(["web.icon"], Schema.Struct({ href: maybe(Schema.String) })),
+  event(["web.mediaUnsupported"], MediaDataSchema),
+  eventOpt(["pip.start"], Schema.Struct({ result: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.String) })),
+  event(["pip.snapped"], Schema.Struct({ on: Schema.Boolean })),
+  eventOpt(["view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
+]);
 
-export type WebEvent = Guarded<typeof isWebEvent>;
+export type WebEvent = typeof WebEventSchema.Type;
+
+const readEvent = decodeJsonOption(WebEventSchema);
 
 /** A web view's event (nextNativeViewEvent's text), or undefined: not one read here. */
-export const parseEvent = (text: string): WebEvent | undefined => parseJson(text, isWebEvent);
+export const parseEvent = (text: string): WebEvent | undefined => Option.getOrUndefined(readEvent(text));
 
 /** A failed load in words, and the address to retry. */
 export interface Failure {
@@ -192,7 +193,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
 
       openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id }, cx);
 
-      if (e.data.background === undefined) cx.timer.after(300, () => focusPage(view));
+      if (e.data.background === undefined) view.later(300, () => focusPage(view));
 
       return;
     case "view.click":
@@ -207,12 +208,12 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       return;
     // Right-click "Inspect Element": WebKit opened the inspector; give it its pane.
     case "web.inspector":
-      openInspector(view, e.data.of, cx);
+      openInspector(view, e.data.of);
 
       return;
     // ⌥⌘I while the page has the keyboard (it never reaches Fireflies' keys).
     case "web.inspectKey":
-      toggleInspector(view, cx);
+      toggleInspector(view);
 
       return;
     // ⌘R while the page has the keyboard: reload (or stop, while it loads).
@@ -240,7 +241,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
 
     // The page's icon link (none: null): fetched for its origin unless cached.
     case "web.icon":
-      fetchIcon(view, tab, e.data?.href ?? null, cx);
+      fetchIcon(view, tab, e.data?.href ?? null);
 
       return;
     // ⧉ shows while the page has a <video> (it comes and goes with the page).
@@ -279,7 +280,7 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       return;
     // The video went into a pane (not a parked chip): the page shows again.
     case "pip.moved":
-      cx.timer.after(400, () => {
+      view.later(400, () => {
         const n = readShared(shared, PIP_PANE, null);
 
         if (n?.of === view.pipOf && !n.park && Arr.some(panes(), (x) => x.pane === n.pane)) unhide(view, false);

@@ -129,5 +129,5 @@ export function openCommand(view: Browser, value: string, cx: Context) {
 
   view.handle?.focus();
   // Its view comes with the next frame.
-  cx.timer.after(300, () => focusPage(view));
+  view.later(300, () => focusPage(view));
 }

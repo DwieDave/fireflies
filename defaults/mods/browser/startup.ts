@@ -2,17 +2,19 @@
 // address field and who has the keyboard, and the loops it lives on: the tabs
 // shown lately, its web views' events, its commands.
 
-import { String as Str } from "effect";
+import { Effect, String as Str } from "effect";
+import { Commands, redraw } from "@fireflies/kit";
 import { reopenCommand } from "./media.ts";
 import type { AsyncContext } from "gpui-kit";
 import { InputState } from "gpui-base";
-import { nextCommand } from "herdr";
 import * as Tabs from "./tabs.ts";
 import { available } from "./props.ts";
 import { target, openCommand } from "./address.ts";
 import { noteShown } from "./away.ts";
 import { showCommand } from "./tab-menu.ts";
 import type Browser from "./main.ts";
+import { WebViews } from "./fx.ts";
+import { parseEvent } from "./page-events.ts";
 
 /** The tabs (tabs.ts), each its own web view: the ones saved, else one on
  *  the props' page (`url`), else the page this pane had before it kept tabs. A
@@ -52,11 +54,11 @@ export function addressInput(view: Browser, cx: AsyncContext): void {
   });
   view.editing = (view.start === null || view.start === "");
 
-  if (view.editing) cx.timer.after(150, () => input.focus());
+  if (view.editing) view.later(150, () => input.focus());
   // Opened as the focused pane (a link beside a terminal): the bar takes the keyboard.
   else {
-    for (const ms of [0, 120, 400]) {
-      cx.timer.after(ms, () => {
+    for (const ms of [1, 120, 400]) {
+      view.later(ms, () => {
         if (view.ownSlot && view.isFocusedPane() && !handle.is_focused() && !view.editing) {
           view.claim();
           handle.focus();
@@ -71,28 +73,26 @@ export function listen(view: Browser, cx: AsyncContext): void {
   // The tabs shown lately (newest last, `{ space, tab }`): picture in picture
   // puts this tab away and shows the one before. Polled gently: a mod isn't
   // told when another tab shows.
-  cx.timer.every(500, (cx) => {
+  view.fx?.run(Effect.forever(Effect.andThen(Effect.sleep(500), Effect.sync(() => {
     noteShown(view);
     view.takeShow(cx);
-  });
+  }))), { redraw: false });
 
+  // Its web views' events: one that isn't read here is skipped; the loop ends with the stream.
   if (available()) {
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const e = await view.nextEvent();
-
-        if (e === null) return;
+    view.fx?.run(Effect.forever(WebViews.use((w) => w.next).pipe(
+      Effect.tap((text) => Effect.sync(() => {
+        const e = parseEvent(text);
 
         if (e !== undefined) view.onEvent(e, cx);
-
-        cx.notify();
-      }
-    });
+      })),
+      Effect.andThen(redraw),
+    )).pipe(Effect.catchTag("EventsEnded", () => Effect.void)));
   }
 
-  cx.spawn(async (cx) => {
-    for (;;) {
-      const c = Str.replace(/^browser\./, "")(String(await nextCommand()));
+  view.fx?.run(Effect.forever(Commands.use((x) => x.next).pipe(
+    Effect.tap((next) => Effect.sync(() => {
+      const c = Str.replace(/^browser\./, "")(next);
 
       // "focus" comes to this copy alone (pane.go); the rest to every shown copy.
       // Sent too on a press into the page (it keeps AppKit's keyboard) and when
@@ -113,8 +113,7 @@ export function listen(view: Browser, cx: AsyncContext): void {
       // open names its pane by slot (else the one that takes the rest).
       else if (c === "open" || Str.startsWith("open:")(c)) openCommand(view, Str.slice(5)(c), cx);
       else if (view.mine()) view.command(c, cx);
-
-      cx.notify();
-    }
-  });
+    })),
+    Effect.andThen(redraw),
+  )));
 }

@@ -2,10 +2,10 @@
 // lately, the one to show instead, parking the pane or settling its tab, and
 // bringing it back.
 
-import { Array as Arr, Option } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { run, panes, spaces, focused, shared } from "herdr";
 import type { OverlaySpec, TabInfo } from "herdr";
-import { isBoolean, isString, nullable, object, readShared, sharedKey } from "./guard.ts";
+import { readShared, sharedKey } from "@fireflies/kit";
 import type Browser from "./main.ts";
 
 // The picture in picture player: one window, whichever page's video it shows.
@@ -17,13 +17,13 @@ export const PLAYER = { mod: "pip", kind: "window", key: "pip", frame: "none", w
 // The window then snaps to the shown tab's pane grid (OverlaySpec snap); out of
 // Fireflies, to its screen. The window out of Fireflies' toggle reaches the page
 // as event `pip.snapped { on }`, written here (that window's player is gone).
-export const PIP_SNAP = sharedKey("pip.snap", nullable(isBoolean));
+export const PIP_SNAP = sharedKey("pip.snap", Schema.NullOr(Schema.Boolean));
 
 /** Whether the player snaps (pip.snap; unset: yes). */
 export const snapOn = (): boolean => readShared(shared, PIP_SNAP, null) !== false;
 
 // The pane the player put the video in (pip): { of, pane, park }.
-export const PIP_PANE = sharedKey("pip.pane", nullable(object({ of: isString, pane: isString, park: isBoolean })));
+export const PIP_PANE = sharedKey("pip.pane", Schema.NullOr(Schema.Struct({ of: Schema.String, pane: Schema.String, park: Schema.Boolean })));
 
 /** A space's tab, with its space. */
 export interface SpaceTab extends TabInfo {
@@ -47,7 +47,7 @@ export function noteShown(view: Browser) {
  *  before (its tab), else another space. Null: nowhere else to go. */
 export function elsewhere(view: Browser, away: string, space: string): string | null {
   const all = spaces();
-  const tabOf = (id: string): SpaceTab | undefined => Option.getOrUndefined(Arr.findFirst(Arr.flatMap(all, (s) => s.tabs.map((c) => ({ ...c, space: s.id }))), (c) => c.id === id));
+  const tabOf = (id: string): SpaceTab | undefined => Option.getOrUndefined(Arr.findFirst(Arr.flatMap(all, (s) => Arr.map(s.tabs, (c) => ({ ...c, space: s.id }))), (c) => c.id === id));
   const open = <T extends TabInfo>(c: T | undefined): c is T => c !== undefined && c.id !== away && !c.settled;
   const here = Option.getOrUndefined(Arr.findFirst(all, (s) => s.id === space))?.tabs ?? [];
   const before = Arr.filter(Arr.map([...view.seen].reverse(), (x) => tabOf(x.tab)), open);
