@@ -7,7 +7,7 @@
 //
 // This file imports `herdr` for types only: it loads in any test.
 
-import { Array as Arr, Context, Effect, Option } from "effect";
+import { Array as Arr, Context, Effect, Option, Stream } from "effect";
 import type { PaneInfo, Settings, agents, focused, panes, spaces, terminals, window as appWindow, ExecResult, exec as herdrExec, hc as herdrHc, readTextFile as herdrRead, writeTextFile as herdrWrite } from "herdr";
 import { ExecError, ExitError, FileError, StaleFile, causeMessage, lastLine } from "./errors.ts";
 import type { DecodeError } from "./errors.ts";
@@ -86,21 +86,35 @@ const hcCommand = (args: readonly string[]): string => (args.length === 0 ? "hc"
 
 // ---- files
 
-/** UTF-8 text files (`herdr` `readTextFile` / `writeTextFile`). */
+/** Where a file is: `on` a machine (a space's `machine`; null or left out: this one). */
+export interface FileOptions {
+  readonly on?: string | null;
+}
+
+/** UTF-8 text files (`herdr` `readTextFile` / `writeTextFile`), folders and their changes. */
 export class Files extends Context.Service<Files, {
-  /** The file's text, `Option.none()` when there is none. */
-  readonly read: (path: string) => Effect.Effect<Option.Option<string>, FileError>;
+  /** The file's text, `Option.none()` when there is none; `on` reads another machine's. */
+  readonly read: (path: string, options?: FileOptions) => Effect.Effect<Option.Option<string>, FileError>;
   /**
    * Writes `text` only if the file still holds `expected` (`null`: only if
-   * there is none yet); `StaleFile` when someone changed it since.
+   * there is none yet); `StaleFile` when someone changed it since. This
+   * machine's files only: the app writes no other machine's.
    */
   readonly write: (path: string, text: string, expected: string | null) => Effect.Effect<void, FileError | StaleFile>;
   /**
    * The names in folder `dir` (files and folders, no `.` or `..`), sorted;
    * `Option.none()` when there is no `dir`. A file at `dir`, or a path the
-   * mod may not read, is a `FileError`.
+   * mod may not read, is a `FileError`. This machine's folders only.
    */
   readonly list: (dir: string) => Effect.Effect<Option.Option<readonly string[]>, FileError>;
+  /**
+   * Changes under folder `dir` (`herdr` `watchFolder`), a batch of absolute
+   * paths at a time; a batch holding `dir` itself means "read everything
+   * again". It runs until its fiber ends (`fx.run(Stream.runForEach(…))`
+   * stops it with the copy). A `FileError` when the folder can't be watched
+   * (on Linux, a tree too big): fall back to a timer. This machine's only.
+   */
+  readonly watch: (dir: string) => Stream.Stream<readonly string[], FileError>;
 }>()("@fireflies/kit/services/Files") {}
 
 // ---- shared state
@@ -227,27 +241,36 @@ export const hcService = (run: typeof herdrHc): Hc["Service"] => Hc.of({
   run: (args) => Effect.tryPromise({ try: () => run([...args]), catch: execError(hcCommand(args)) }),
 });
 
-/** A folder's listing as `Files.list` needs it: whether `dir` is there, and its names (fs/promises `exists`, `readdir`). */
+/**
+ * What `Files.list` and `Files.watch` need: whether `dir` is there and its
+ * names (fs/promises `exists`, `readdir`), and the next batch of changes
+ * under it (herdr's `watchFolder`).
+ */
 export interface Listing {
   readonly exists: (dir: string) => Promise<boolean>;
   readonly names: (dir: string) => Promise<readonly string[]>;
+  readonly watch?: (dir: string) => Promise<readonly string[]>;
 }
 
-/** No listing: `Files.list` fails with a `FileError` saying so (for a library whose callers hand it only read and write). */
-const NO_LISTING: Listing = {
-  exists: () => Promise.reject(new Error("filesService: no listing given")),
-  names: () => Promise.reject(new Error("filesService: no listing given")),
-};
+const missing = (what: string) => () => Promise.reject(new Error(`filesService: no ${what} given`));
 
-/** `Files` over functions shaped like herdr's `readTextFile` and `writeTextFile`, and a folder listing (see execService). */
-export const filesService = (read: typeof herdrRead, write: typeof herdrWrite, listing: Listing = NO_LISTING): Files["Service"] => Files.of({
-  read: (path) => Effect.map(Effect.tryPromise({ try: () => read(path), catch: fileError(path) }), Option.fromNullOr),
-  write: (path, text, expected) => Effect.asVoid(Effect.tryPromise({ try: () => write(path, text, expected), catch: writeError(path) })),
-  list: (dir) => Effect.tryPromise({
-    try: () => listing.exists(dir).then((there) => (there ? listing.names(dir).then((names) => Option.some([...names].sort())) : Option.none<readonly string[]>())),
-    catch: fileError(dir),
-  }),
-});
+/** No listing: `Files.list` and `Files.watch` fail with a `FileError` saying so (for a library whose callers hand it only read and write). */
+const NO_LISTING: Listing = { exists: missing("listing"), names: missing("listing") };
+
+/** `Files` over functions shaped like herdr's `readTextFile`, `writeTextFile` and `watchFolder`, and a folder listing (see execService). */
+export const filesService = (read: typeof herdrRead, write: typeof herdrWrite, listing: Listing = NO_LISTING): Files["Service"] => {
+  const watch = listing.watch ?? missing("watch");
+
+  return Files.of({
+    read: (path, options) => Effect.map(Effect.tryPromise({ try: () => read(path, options), catch: fileError(path) }), Option.fromNullOr),
+    write: (path, text, expected) => Effect.asVoid(Effect.tryPromise({ try: () => write(path, text, expected), catch: writeError(path) })),
+    list: (dir) => Effect.tryPromise({
+      try: () => listing.exists(dir).then((there) => (there ? listing.names(dir).then((names) => Option.some([...names].sort())) : Option.none<readonly string[]>())),
+      catch: fileError(dir),
+    }),
+    watch: (dir) => Stream.fromEffectRepeat(Effect.tryPromise({ try: () => watch(dir), catch: fileError(dir) })),
+  });
+};
 
 /** A write's rejection: the app refuses a stale snapshot with a message that says so. */
 export const writeError = (path: string) => (cause: unknown) => {

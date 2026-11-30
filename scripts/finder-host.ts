@@ -14,7 +14,7 @@
 // No promise is made here: answers are values or effects (a Deferred holds a
 // slow search).
 
-import { Effect, Layer, Option, Queue } from "effect";
+import { Effect, Layer, Option, Queue, Stream } from "effect";
 import { Commands, Exec, Files } from "@fireflies/kit";
 import type { FileError } from "@fireflies/kit";
 import { filesTest, workspaceTest } from "@fireflies/kit/testing";
@@ -149,6 +149,7 @@ export const refusingFiles = (refuse: (path: string) => Effect.Effect<never, Fil
   read: refuse,
   write: () => Effect.void,
   list: () => Effect.succeed(Option.none()),
+  watch: () => Stream.empty,
 }));
 
 interface Timer {
