@@ -15,6 +15,8 @@ import { fetchClient } from "./http.ts";
 import type { Fetch } from "./http.ts";
 import { Commands, Exec, Files, Hc, Notify, Shared, Workspace, execError, fileError, writeError } from "./services.ts";
 import type { CommandArgs, ExecOptions, Note } from "./services.ts";
+import { DESKTOP, Device } from "./device.ts";
+import type { DeviceInfo } from "./device.ts";
 
 /** One program the code ran. */
 export interface ExecCall {
@@ -230,3 +232,30 @@ export function httpTest(answer: (request: FakeRequest) => FakeAnswer | Promise<
 
   return { layer: Layer.succeed(HttpClient.HttpClient, fetchClient(fetch)), requests };
 }
+
+// ---- the device
+
+/** An iPhone 15 Pro's screen in portrait: 393x852 layout px, the notch's 59 px on top, the home indicator's 34 below. */
+export const PHONE: DeviceInfo = { form: "phone", pointer: "coarse", insets: { top: 59, right: 0, bottom: 34, left: 0 } };
+
+/** The phone's screen size the draw tests draw at. */
+export const PHONE_SIZE = { width: 393, height: 852 } as const;
+
+/** An iPad in portrait, by finger. */
+export const TABLET: DeviceInfo = { form: "tablet", pointer: "coarse", insets: { top: 24, right: 0, bottom: 20, left: 0 } };
+
+/**
+ * The device a test says (the phone by default): `layer` for effects,
+ * `device` for a herdr stand-in (`{ ...herdr, device }`: what a render's
+ * `deviceNow()` reads). `set` changes it for both (a turn, a desktop again).
+ */
+export function deviceTest(start: DeviceInfo = PHONE) {
+  let now = start;
+
+  const layer = Layer.succeed(Device, Device.of({ current: Effect.sync(() => now) }));
+
+  return { layer, device: () => now, set: (d: DeviceInfo) => { now = d; } };
+}
+
+/** The desktop, for a test that says so. */
+export const deviceDesktop = () => deviceTest(DESKTOP);

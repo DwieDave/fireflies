@@ -21,7 +21,7 @@ import { tilde } from "./logic.ts";
 import { focusText, openMdMenu } from "./md-pane.ts";
 import type { Doc } from "./pane-kit.ts";
 import { BAR, zoom } from "./pane-kit.ts";
-import { boxed, fill } from "@fireflies/look";
+import { PLAIN, boxed, dithered, fill } from "@fireflies/look";
 import { setWrap, toggleVim } from "./pane-vim.ts";
 import { h_flex, v_flex } from "gpui-base";
 import type { Color, Context, Element, KeyEvent } from "gpui-kit";
@@ -36,6 +36,7 @@ import { nowMs } from "./fx.ts";
 import type { AutosaveState } from "@fireflies/scratch";
 
 /** The more button's mark: three dots on the pixel grid. */
+/** "more"'s mark: nocturne's three pixel dots (a plain layout draws the ellipsis line icon). */
 const MORE = "mods/editor/art/more.svg";
 
 /** What the bar takes from pane-bar.ts (its own parts, shared). */
@@ -191,21 +192,22 @@ function formatChip(ed: EditorPane, t: Theme): Element {
 function moreChip(ed: EditorPane, t: Theme): Element {
   const open = Boolean(ed.moreMenu);
 
-  return div()
+  const chip = div()
     .id("bar-more")
     .flex_none()
     .h(18)
     .w(26)
     .flex()
     .items_center()
-    .justify_center()
-    .border(1)
-    .border_color(open ? t.accent : edge(t))
+    .justify_center();
+
+  // A square edge-toned box (nocturne), a rounded border-toned one (plain); the accent while open.
+  return boxed(t, chip, open ? t.accent : null)
     .hover((s) => s.border_color(t.muted))
     .tooltip("copy its path, the view, word wrap, vim")
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => toggleMore(ed, cx))
-    .child(svg(MORE).size(12).text_color(open ? t.accent : t.muted));
+    .child(svg(dithered() ? MORE : `${PLAIN}/ellipsis.svg`).size(12).text_color(open ? t.accent : t.muted));
 }
 
 /** A scratchpad's bar: vim's mode, the caret's block, the save, format and more. */

@@ -219,7 +219,10 @@ WHERE line, `<` `>` pages) and a tab per query (an SQL
 editor with tree-sitter colours over its result; ctrl-enter runs the
 statement under the caret or the selection, ctrl-shift-enter all of them in
 one session, esc cancels a run; the error is underlined where the client
-places it), [4] Log. A table's cells are edited in the Rows grid and saved
+places it), [4] Log. In nocturne its panels are lazygit's 1-bit frames; in a
+plain layout (`main`, a person's own) they are cards on the canvas, with the
+shared title bar in a window and none in a pane (the pane's header names it),
+and its menus and dialogs are upstream's popovers. A table's cells are edited in the Rows grid and saved
 only when the person says so: `c` (or a double click) turns the cursor's
 cell into an input (enter keeps, esc drops, tab / shift-tab keep and edit the
 next / previous cell, ctrl-n makes it NULL), `N` sets NULL, `u` undoes the
@@ -447,6 +450,15 @@ bar, where it used to read as an empty list; an action git refuses opens the
 error popup as before. It reads and acts on the mod's Effect runtime
 (docs/effect-mods.md): closing the window stops every read, action, watch and
 timer it started.
+On a phone (the iOS app, `"forms": ["desktop", "phone"]`) the same window is a
+sheet for a finger: the branch with ahead and behind, the tabs as chips
+(changes, log, branches, stash, tags, remotes, worktrees, review, reflog,
+status), Staged and Changes in rows of 56 px (swipe right: stage; left:
+discard, which asks; on Staged, left unstages; tap: the file's diff with
+stage / discard in the bar), the commit message and commit / amend (or push
+what's ahead) at the foot. A hold on a row opens its menu (every key of that
+row's list), ⋯ in the head the window's own (push, pull, undo, the diff's
+options); menus, confirms and prompts are sheets at the foot.
 It opens with the keyboard in Files (a move between window and pane, and a
 pane's restart, bring back what that copy showed). In the Files tree a range
 (`v`) over every file of a folder highlights the folder's row too.
@@ -2049,7 +2061,10 @@ a failed request (a 429 among them) it waits Retry-After when given, else 5,
 10, 20 … min up to 2 h, refresh included, and keeps showing the last numbers
 with their age. A scratch app (`HERDR_APP_HOME` set to another home than the
 default) asks nothing and says "usage is off in a scratch app";
-`HERDR_APP_USAGE=1` in its environment turns it on.
+`HERDR_APP_USAGE=1` in its environment turns it on. In nocturne the pane is
+the night sky (a candle for the short window, the moon for the week, a sheep);
+in a plain layout (`main`, a person's own) it draws two cards on the canvas:
+what is left, when it comes back, and a bar with a dot where the clock is.
 
 An agent's tab on Nocturne's strip and its pane's header wear one mark: the
 one its firefly wears in the sidebar, its program's logo with the little
@@ -2919,6 +2934,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   header, its parked chip, its tab and its tile on the shelf (as Databases' and
   every shipped mod's). Nocturne reads every `mods/*/mod.json`
   at its start and whenever "+ new" or the palette opens.
+- `"forms": ["desktop", "phone", "tablet"]` in `mod.json`: which forms the mod is drawn for
+  (the iOS app bundles only those; left out, the desktop only). See "On a phone or tablet" below.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
@@ -3187,6 +3204,48 @@ the source); a mod of yours may use it or not.
   `localTime(ms)` from the kit), `AbortController` (don't take the `signal`
   argument of `Effect.tryPromise`).
 
+### On a phone or tablet: the device, the density, `forms`
+
+The Fireflies iOS app runs the same mods (the same `main.ts`, the same
+engine) over ssh: a mod asks what it runs on and draws a phone layout from
+the same state, reads and actions; no second copy of a mod.
+
+- The device: `device()` of `herdr` answers `{ form: "desktop" | "phone" |
+  "tablet", pointer: "fine" | "coarse", insets: { top, right, bottom, left } }`
+  (the desktop: `"desktop"`, `"fine"`, all 0). Read it through the kit, never
+  by name (an older app has no `device`, and is a desktop): `Device` /
+  `device` in an effect (`DeviceLive` is in `Live`; `deviceTest()` from
+  `@fireflies/kit/testing` says the phone, `PHONE` at `PHONE_SIZE` 393x852),
+  `deviceNow()` in a render (`@fireflies/look`, read once a turn).
+- The density (`@fireflies/look`): `density()` gives the sizes for the device
+  (`row`, `text`, `small`, `title`, `hit`, `gutter`, `chip`, `button`,
+  `head`, `insets`): the desktop's (rows 28, text 12) or a finger's (rows 56,
+  text 14, every target 44 or more, the bar's buttons 48). `touch()`,
+  `phone()`, `keysShown()` (false by finger: draw no key hints), `dense(a, b)`.
+  The touch parts draw in both looks at either density: `sheetHead`,
+  `chipRow`, `groupHead`, `touchRow`, `slideUnder`, `actionBar`,
+  `barButton`, `field`, `hintLine`, `heldMenu`, `footSheet`, and `pressable` /
+  `pressRoot` for a row's tap, hold and sideways swipe. Keep your desktop draw
+  as it is and branch on `phone()` to the phone's.
+- What a finger sends: `pressable` reads left-button `on_mouse_down` /
+  `on_mouse_move` / `on_mouse_up` and `cx.timer` (tap, hold, swipe), and
+  also GPUI's gesture arena (docs/ios-submodule.md, Touch): a tap as a down
+  and an up, a swipe from the `on_scroll_wheel` touch phases (a vertical one
+  is left to the list). A hold needs the mouse events until the arena's long
+  press reaches mods, so a phone mod's surface (its rows hold) is handed mouse
+  events by the host for now.
+- Nothing may need a hover, a right-click or a key on a phone: every action a
+  key reaches gets a drawn control there, in one of three places: the action
+  bar at the foot (the screen's main acts), the row's hold menu (what the
+  desktop's right-click menu lists, and the rest of that row's keys), or the
+  head's ⋯ menu (what belongs to no row). The action bar keeps clear of
+  `insets.bottom` and the sides of `insets.left`/`right`; the top inset is the
+  app's sheet's.
+- `"forms": ["desktop", "phone"]` in `mod.json` says which forms the mod is
+  drawn for: the iOS app bundles only those. Left out: the desktop only (pip,
+  win98 and the native web views stay on the desktop). `formsOf(text)` in the
+  kit reads it.
+
 ### UI
 
 Chained builders with GPUI's snake_case names: `div()`, `h_flex()`,
@@ -3275,7 +3334,9 @@ All of it is in `herdr.d.ts`. In short:
   inside the app window, so it opens over what it belongs to however that got there.
   Menus follow one rule (`@fireflies/menu-place`, which every mod imports): a right click or a click opens
   one at the pointer; a key on a selected row or element (`m`) opens it beside that element;
-  a key with nothing selected opens it in the middle.
+  a key with nothing selected opens it in the middle. By finger (`touch()`) there is no right
+  click and no hover: a hold on the row opens its menu (`pressable`, `heldMenu`), at the foot of
+  the view across its width (`placeHeld`), its first line naming the row.
   `notify({ title, body, level, icon, timeout })` posts a notification, drawn
   by the layout-chosen mod (default: `toast`).
 - Windows (`kind: "window"`): stay open until closed, over the layout and
@@ -3339,6 +3400,8 @@ All of it is in `herdr.d.ts`. In short:
   locally and remotely. It rejects on timeout, if the program cannot start or the machine cannot be reached.
   `hc(args)` (`hc read <t>` gives a terminal's text),
   `home()`, `appHome()`, `playSound("done" | "blocked" | file)`.
+  `device()`: `{ form, pointer, insets }`, the desktop's `{ form: "desktop", pointer: "fine" }`
+  with 0 insets; a phone host answers `"phone"`, `"coarse"` and its safe-area insets.
   `knownAgents({ on })`: the agents people can start (programs.json's
   `run`), most picked first, each `installed` or not there (asked of the
   shell agents start in; a remote Unix machine's login/interactive shell when supported);

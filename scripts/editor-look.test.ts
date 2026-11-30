@@ -250,6 +250,13 @@ test("main: no dithered checker anywhere and no Nocturne art; rows lit in the th
   expect(elements(menu).some((e) => has(e, "bg", theme.selected) && has(e, "rounded", 6))).toBe(true);
   // The unsaved mark and the problems' squares: rounded boxes.
   expect(has(elements(trees.dirty).find((e) => has(e, "id", "bar-mark")), "rounded", 5)).toBe(true);
+  // The scratchpad's "more": the ellipsis line icon in a rounded box, no pixel dots.
+  for (const name of ["scratch", "scratchMore"]) {
+    const more = elements(trees[name]).find((e) => has(e, "id", "bar-more"));
+
+    expect([name, has(more, "rounded", 5), elements(more).some((e) => e.kind === "svg" && String(e.arg) === "mods/nocturne/plain/ellipsis.svg")]).toEqual([name, true, true]);
+    expect([name, elements(trees[name]).filter((e) => e.kind === "svg" && String(e.arg).startsWith("mods/editor/art/")).length]).toEqual([name, 0]);
+  }
   // An empty page: no moon.
   expect(elements(trees.error).some((e) => e.kind === "svg" && has(e, "w", 44))).toBe(false);
   // Find's previous / next: line icons.

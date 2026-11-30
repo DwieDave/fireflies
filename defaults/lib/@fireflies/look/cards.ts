@@ -120,7 +120,8 @@ export function segmented(t: Theme, list: readonly Tab[]): Element {
     .children(Arr.map(list, (x) => {
       const pill = div().id(x.id).h(18).px(8).flex().items_center().rounded(5).text_size(11.5)
         .text_color(x.on ? t.foreground : t.muted).when(x.on, (el) => el.bg(t.raised))
-        .when(!x.on, (el) => el.hover((s) => s.text_color(t.foreground)));
+        .when(!x.on, (el) => el.hover((s) => s.text_color(t.foreground)))
+        .child(x.label);
 
       const go = x.go ?? null;
 

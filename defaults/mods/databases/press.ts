@@ -17,6 +17,7 @@ import type { Context, Element, MouseButtonEvent, MouseMoveEvent, Point } from "
 import type { Theme } from "herdr";
 import { Array as Arr, String as Str } from "effect";
 import { dither, unzoom } from "./kit.ts";
+import { dithered } from "@fireflies/look";
 import { edge } from "@fireflies/tones";
 
 /** Past this many layout px a press is a drag. */
@@ -145,8 +146,10 @@ export function ghost(t: Theme, o: PressOwner): Element | null {
 
   if (p?.moved !== true || (p.label === undefined || Str.isEmpty(p.label))) return null;
 
-  return div().id("db-ghost").absolute().left(p.at.x + 12).top(p.at.y + 10).h(20).px(8).flex().items_center()
-    .bg(t.background).border_1().border_color(p.target !== null && Str.isNonEmpty(p.target) ? t.accent : t.muted).text_size(11).text_color(t.foreground)
-    .child(div().absolute().inset_0().child(dither(`${edge(t)}88`, 1)))
+  const tag = div().id("db-ghost").absolute().left(p.at.x + 12).top(p.at.y + 10).h(20).px(8).flex().items_center()
+    .bg(t.background).border_1().border_color(p.target !== null && Str.isNonEmpty(p.target) ? t.accent : t.muted);
+
+  // Nocturne's square tag on the dithered edge tone; a plain layout's rounded one on the raised tone.
+  return (dithered() ? tag.text_size(11).text_color(t.foreground).child(div().absolute().inset_0().child(dither(`${edge(t)}88`, 1))) : tag.rounded(6).bg(t.raised).text_size(12).text_color(t.foreground))
     .child(div().relative().max_w(320).truncate().child(p.label));
 }

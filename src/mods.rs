@@ -1117,6 +1117,13 @@ pub fn from_host(v: &HostValue) -> Value {
 
 pub const DECLARATIONS: &str = include_str!("../defaults/herdr.d.ts");
 
+/// `herdr.device()` on the desktop: a mouse or trackpad and no edge to keep clear.
+/// A host embedding the mods elsewhere (the iOS app, docs/ios-submodule.md) answers
+/// the same shape for its phone or tablet.
+pub fn desktop_device() -> Value {
+    json!({ "form": "desktop", "pointer": "fine", "insets": { "top": 0, "right": 0, "bottom": 0, "left": 0 } })
+}
+
 fn strings(v: Option<&HostValue>) -> Vec<String> {
     v.and_then(HostValue::as_array).map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect()).unwrap_or_default()
 }
@@ -1356,6 +1363,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("checking", |_| Ok(HostValue::Bool(checking())))
         .function("home", |_| Ok(home().to_string_lossy().into_owned().into()))
         .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
+        .function("device", |_| Ok(to_host(&desktop_device())))
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
         .function("updates", |_| Ok(to_host(&crate::update::status())))
         .function("presentUpdateNotes", |a| {
@@ -1774,6 +1782,22 @@ pub fn check_link_mod(dir: &Path) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_device_is_a_fine_pointer_with_no_insets_as_herdr_d_ts_declares() {
+        let device = desktop_device();
+        assert_eq!(device["form"], "desktop");
+        assert_eq!(device["pointer"], "fine");
+        assert_eq!(device["insets"], json!({ "top": 0, "right": 0, "bottom": 0, "left": 0 }));
+        // Every key the desktop answers is one the declaration names, and no more.
+        let declared = DECLARATIONS.split_once("export function device()").expect("herdr.d.ts declares device()").1;
+        let declared = declared.split_once("\n};").expect("device()'s type ends").0;
+        for key in ["form", "pointer", "insets", "top", "right", "bottom", "left"] {
+            assert!(declared.contains(&format!("{key}:")), "herdr.d.ts's device() lacks {key}");
+        }
+        assert_eq!(device.as_object().unwrap().len(), 3);
+        assert_eq!(device["insets"].as_object().unwrap().len(), 4);
+    }
 
     #[test]
     fn a_copys_store_is_one_file_whatever_order_its_props_keys_come_in() {

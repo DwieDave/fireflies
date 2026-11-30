@@ -231,6 +231,8 @@ test:
     bun test scripts/notifications-hook.test.ts
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
+    # The usage pane by layout: nocturne pinned to integrate's trees in every state, plain cards with no checker, sky, candle, moon or sheep (its own process: stands in for gpui).
+    bun test scripts/usage-look.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
     bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
@@ -321,14 +323,26 @@ test:
     bun test scripts/themes.test.ts
     # @fireflies/look (docs/plain-look.md): in nocturne each primitive draws what the mods draw (recorded trees equal git's panel, dither, band); in main the cards, flat fills, line icons. Its own process: it stands in for gpui and herdr.
     bun test scripts/look.test.ts
+    # The libraries' own fills by layout: keyhelp, toolground and the viewer pinned to integrate's calls in nocturne, look's flat fill, rule and no moon in plain.
+    bun test scripts/libs-look.test.ts
+    # the mods on a phone (docs/touch-mods.md): the kit's Device and its test layer, mod.json's forms, the density, the touch parts in both looks at both densities, the hold menu and the press. Its own process: it stands in for gpui and herdr.
+    bun test scripts/touch-kit.test.ts
+    # git on a phone: the sheet at 393x852 in both looks (the chips, Staged and Changes, swipes, holds, the commit bar, popups as sheets), every key's action given a place, the desktop's trees as recorded before (scripts/git-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
+    bun test scripts/git-touch.test.ts
+    # the files pane on a phone: the sheet at 393x852 in both looks (rows by depth, tap folds or opens, hold its menu, the filter and + file / + folder at the foot, the delete question a sheet), the desktop's trees as recorded before (scripts/file-tree-touch.desktop.json)
+    bun test scripts/file-tree-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.
     bun test scripts/databases-ssl.test.ts
     # The Databases window back where it was left in its space (lastview.ts): written on change under the space's id, a sent connection kept as its request; another space opens as before; a reconnect that fails shows the list with why.
     bun test scripts/databases-lastview.test.ts
+    # The Databases window by layout: nocturne pinned to integrate's trees in 22 states (a real SQLite file), plain cards, popovers and title bar, no checker or art, key menus at the row in both looks.
+    bun test scripts/databases-look.test.ts
     # The GitHub window back where it was left in its space (github/lastview.ts): its tab, selection and filters per space id, written by the tick when changed; another space and another folder open as before; a pane's own place still wins.
     bun test scripts/github-lastview.test.ts
     # The fireflies command in the manual and installers: every call written fireflies (never herdr-app or hc), each fireflies <word> a window command, app, core or a core command, ls the core's (fireflies app ls the window's); ff linked.
     bun test scripts/fireflies-cli.test.ts
+    # The host surface in docs/ios-submodule.md (scripts/host-surface.ts): per mod and library the herdr functions it calls, the kit services and libraries it uses; every declared function placed as window, machine or desktop; the table current.
+    bun test scripts/host-surface.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view

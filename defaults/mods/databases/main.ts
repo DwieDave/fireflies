@@ -93,6 +93,7 @@ import type { ColumnLayout } from "./columns.ts";
 import { dropFiles } from "./drops.ts";
 import type { Room } from "./layout.ts";
 import { keepSizes, keptSizes } from "./layout.ts";
+import { dithered, frameBox, pick as byLook } from "@fireflies/look";
 
 const NO_PROPS: DbProps = {};
 const BEAT = 4000;
@@ -534,8 +535,9 @@ export default class Databases extends View {
     this.hadFocus = focused;
     const formOpen = Boolean(this.form || this.exporting);
 
-    const view = v_flex().id("databases").relative().size_full().bg(t.background).text_size(11).text_color(t.foreground)
-      .when(Boolean(this.overlay), (el) => el.border(1).border_color(t.muted));
+    const view = v_flex().id("databases").relative().size_full().bg(t.background).text_size(byLook(11, 12)).text_color(t.foreground)
+      // A window's own frame: nocturne's 1 px line, upstream's rounded popover in a plain layout.
+      .when(Boolean(this.overlay), (el) => (dithered() ? el.border(1).border_color(t.muted) : frameBox(t, el)));
 
     return (handle !== null ? view.track_focus(handle) : view)
       .on_key_down((e, cx) => this.key(e, cx))

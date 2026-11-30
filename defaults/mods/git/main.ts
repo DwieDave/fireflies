@@ -68,7 +68,7 @@ import { rowAnchor } from "./menu-anchor.ts";
 import * as WT from "./worktrees.ts";
 import { Review } from "./review.ts";
 import { drawing, empty, isDithered, unzoomSize } from "./draw.ts";
-import { frameBox } from "@fireflies/look";
+import { frameBox, phone } from "@fireflies/look";
 import type { Back, Data, Panel, TabOf, Subs, Mode, Copied, MainContent, More, Staging, Note, Resizing, Show, Intent, MainHeights, OtherTops, SpawnOptions, Sub, ExecOptions, ViewContext, Tab } from "./state.ts";
 import { Lane } from "./queue.ts";
 import { openedWith, here, STATE, WINDOW_KEY, GITHUB_WINDOW, PANELS } from "./state.ts";
@@ -85,6 +85,7 @@ import { focusMain, giveWay, moveTo, scrollMain, setPanel, setTab } from "./navi
 import { loadAll, reload, reloadReview, start } from "./reads.ts";
 import { inPane, nowMs, saveCopy, takeCopy } from "./place.ts";
 import { listen } from "./commands.ts";
+import { Touch, phoneWindow } from "./phone.ts";
 
 /** How long a note stays on the options bar. */
 const NOTE_FOR = "6 seconds";
@@ -154,6 +155,8 @@ export default class GitView extends View {
   resizing: Resizing | null = null;
   mouse = { x: 200, y: 200 };
   popups: Popups = new Popups(this);
+  /** What the phone's sheet keeps (phone.ts): its press, its held menu, the commit message. */
+  touch = new Touch();
   // A pane opened from the window (ctrl-p): one diff, or a review.
   show: Show | null = null;
   paneId: string | null = null;
@@ -674,7 +677,8 @@ export default class GitView extends View {
   // ---- drawing: panels
 
   override render() {
-    return drawing(() => this.drawWindow());
+    // On a phone the window is a sheet for a finger (phone.ts); everywhere else as it was.
+    return drawing(() => (phone() ? phoneWindow(this) : this.drawWindow()));
   }
 
   /** The window's tree, inside drawing() (draw.ts): what its rows share is read once. */

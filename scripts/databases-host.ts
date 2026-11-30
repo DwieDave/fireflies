@@ -130,6 +130,8 @@ export interface DbHost {
   clipboard: string;
   /** What the last render drew: each builder call (`div`, `child`, `when` …) and its arguments. */
   drawn: [string, any[]][];
+  /** The shown layout's tree (herdr's layout()): null reads as nocturne's look; its name is `shared.layout`. */
+  layout: unknown;
 }
 
 export interface StandInOptions {
@@ -146,6 +148,10 @@ export interface StandInOptions {
   readonly appHome?: string;
   /** The settings' zoom. */
   readonly zoom?: () => number;
+  /** Elements as a tree (each one its own record: `treeOf` reads a render as plain data) instead of `h.drawn`'s flat list. */
+  readonly tree?: boolean;
+  /** Where the test's clock starts (ms; the wall clock's now by default): a fixed start draws the same times every run. */
+  readonly start?: number;
 }
 
 /** A text input: its text, its handlers, whether it's masked. */
@@ -185,7 +191,7 @@ export function standIn(options: StandInOptions = {}) {
     shared: {}, props: null, panes: [], spaces: [], terminals: [], focused: null, platform: "linux", appHome: options.appHome ?? "/tmp/herdr-test",
     reply: found, libsql: () => ({ status: 500, text: "no server" }), hcReply: () => ({ code: 1, stdout: "", stderr: "" }), picked: { file: null, folder: null }, queue: [],
     files: new Map(), written: [], execs: [], hcCalls: [], commands: [], opened: [], closed: [], stores: new Map(),
-    overlayN: 0, clipboard: "", drawn: [],
+    overlayN: 0, clipboard: "", drawn: [], layout: null,
   };
   const theme: any = new Proxy({}, { get: (_t, k) => (String(k).startsWith("ansi") ? "#808080" : "#c0c0c0") });
 
@@ -193,7 +199,7 @@ export function standIn(options: StandInOptions = {}) {
     agents: () => [], appHome: () => h.appHome, home: () => "/home/me",
     closeOverlay: (id: string) => { h.closed.push(id); return null; },
     openOverlay: (spec: any) => { h.opened.push(spec); return `o${++h.overlayN}`; },
-    focused: () => h.focused, keys: () => [], layout: () => null, notify: () => null, panes: () => h.panes, props: () => h.props,
+    focused: () => h.focused, keys: () => [], layout: () => h.layout, notify: () => null, panes: () => h.panes, props: () => h.props,
     run: (name: string, args: any) => { h.commands.push([name, args]); return null; },
     settings: () => ({ zoom: options.zoom?.() ?? 1, font_family: "Mono", ui_font_family: "Departure Mono" }),
     shared: (k: string) => h.shared[k] ?? null, setShared: (k: string, v: unknown) => { h.shared[k] = v; },
@@ -211,16 +217,21 @@ export function standIn(options: StandInOptions = {}) {
   });
 
   class View {}
-  mock.module("gpui-kit", () => ({ View, div: () => el, svg: () => el, image: () => el, PathBuilder: { fill: () => el }, Background: { checkerboard: () => el } }));
+  // Flat: every element is `el` (h.drawn lists the calls). Tree: each its own record (treeOf).
+  const mk = (kind: string) => (options.tree === true ? record(kind) : () => el);
+
+  mock.module("gpui-kit", () => ({ View, div: mk("div"), svg: mk("svg"), image: mk("image"), PathBuilder: { fill: mk("path") }, Background: { checkerboard: (...a: unknown[]) => (options.tree === true ? { checker: a } : el) } }));
 
   const scroll = () => ({ scroll_to_item() {}, offset: () => ({ x: 0, y: 0 }), release: () => true });
+  const input = mk("Input");
+  const editor = mk("Editor");
 
   mock.module("gpui-base", () => ({
-    h_flex: () => el, v_flex: () => el, ScrollHandle: { new: scroll },
-    InputState: { new: (o: any) => new (options.Input ?? StandInput)(o) }, Input: { new: (state: unknown) => { options.drawnInput?.(state); return el; } },
-    EditorState: { new: (o: any) => new (options.Editor ?? StandEditor)(o) }, Editor: { new: (state: unknown) => { options.drawnInput?.(state); return el; } },
+    h_flex: mk("h_flex"), v_flex: mk("v_flex"), ScrollHandle: { new: scroll },
+    InputState: { new: (o: any) => new (options.Input ?? StandInput)(o) }, Input: { new: (state: unknown) => { options.drawnInput?.(state); return input(); } },
+    EditorState: { new: (o: any) => new (options.Editor ?? StandEditor)(o) }, Editor: { new: (state: unknown) => { options.drawnInput?.(state); return editor(); } },
   }));
-  (globalThis as any).window = { paint_path: () => el };
+  (globalThis as any).window = { paint_path: options.tree === true ? (...a: unknown[]) => record("paint_path")(...a.map((x) => (isRec(x) ? x.kind : x))) : () => el };
   (globalThis as any).localStorage = {
     getItem: (k: string) => h.stores.get(JSON.stringify(h.props))?.get(k) ?? null,
     setItem: (k: string, v: string) => {
@@ -233,7 +244,7 @@ export function standIn(options: StandInOptions = {}) {
   };
 
   // The copy's context: its timers wait for the test's clock, which starts at the wall clock's now.
-  const start = Date.now();
+  const start = options.start ?? Date.now();
   let now = 0;
   const timers: Timer[] = [];
   const cx: any = {
@@ -386,3 +397,39 @@ const filesOn = (h: DbHost) => Layer.succeed(Files, Files.of({
   list: (dir) => Effect.sync(() => Option.none<readonly string[]>()),
   watch: () => Stream.never,
 }));
+
+// ---- elements as a tree (standIn({ tree: true })): each records every call, children as their own records
+
+/** One element: its kind (div, svg("…")) and every call made on it. */
+export interface Rec {
+  readonly kind: string;
+  readonly calls: [string, unknown[]][];
+}
+
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && "calls" in v && "kind" in v;
+
+/** An argument as recorded: functions as "fn". */
+const arg = (x: unknown): unknown => (typeof x === "function" ? "fn" : x);
+
+/** An element maker that records: `when` runs its branch on a true condition and `map` its function, as gpui's. */
+const record = (kind: string) => (...a: unknown[]): any => {
+  const rec: Rec = { kind: a.length > 0 ? `${kind}(${JSON.stringify(a.map((x) => (isRec(x) ? x.kind : arg(x))))})` : kind, calls: [] };
+  const self: any = new Proxy(rec, {
+    get: (o, k) => (k === "calls" || k === "kind" ? (o as any)[k] : k === "then" ? undefined : (...args: unknown[]) => {
+      o.calls.push([String(k), args]);
+
+      if (String(k) === "map" && typeof args[0] === "function") return args[0](self);
+
+      if (String(k) === "when" && Boolean(args[0]) && typeof args[1] === "function") return args[1](self);
+
+      return self;
+    }),
+  });
+
+  return self;
+};
+
+/** A recorded render as plain data (for toEqual and a fixture): functions as "fn". */
+export const treeOf = (v: unknown): unknown => JSON.parse(JSON.stringify(walk(v)));
+
+const walk = (v: unknown): unknown => (isRec(v) ? { kind: v.kind, calls: v.calls.map(([k, a]) => [k, a.map(walk)]) } : Array.isArray(v) ? v.map(walk) : arg(v));

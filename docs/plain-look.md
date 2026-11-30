@@ -162,9 +162,15 @@ In plain only what the cards need: header heights, gutters.
 
 | library | plain look | who |
 | --- | --- | --- |
-| `@fireflies/keyhelp` (0a) | `hint()` / `hintBar()`: keys as `kbd()` chips, the bar's top edge `rule()`; `keysView()`'s rule and chosen row `rule()` / `lit()` | themes firefly, right after wave 0 merges (one library, one firefly) |
-| `@fireflies/toolground` (0a) | the tab strip's plate and ledge: `fill()` flat, the horizon `rule()` | themes firefly, after wave 0 |
-| `@fireflies/viewer` (0b) | `viewer-bars.ts` buttons and chips; `viewer-views.ts` checker stays (a picture's transparency) | themes firefly, after wave 0 |
+| `@fireflies/keyhelp` (0a) | `hint()` / `hintBar()`: keys as `kbd()` chips, the bar's top edge `rule()`; `keysView()`'s rule and chosen row `rule()` / `lit()`. ✓ (look-rest) its own dither is look's `fill()` | themes firefly, right after wave 0 merges (one library, one firefly) |
+| `@fireflies/toolground` (0a) | the tab strip's plate and ledge: `fill()` flat, the horizon `rule()`. ✓ (look-rest) `dither` is look's `fill()`, the plate's foot and the ledge `rule()` (1 px in plain) | themes firefly, after wave 0 |
+| `@fireflies/viewer` (0b) | `viewer-bars.ts` buttons and chips; `viewer-views.ts` checker stays (a picture's transparency). ✓ (look-rest) `checker()` is look's `fill()` (a cell over 2 px stays a checker in plain); `emptyView`'s moon is `icon("moon-8", null)`: none in plain | themes firefly, after wave 0 |
+
+The three were proven in look-rest (2026-11-30): scripts/libs-look.test.ts
+pins keyhelp's bar, overview and chip, toolground's plate and ledge, the
+viewer's checker and empty page to integrate's calls in nocturne
+(scripts/fixtures/libs) and checks plain has no checker but the coarse one,
+a 1 px horizon and no moon.
 | `@fireflies/form-keys`, `@fireflies/menu-place`, `@fireflies/dividers` | no chrome of their own | none |
 | `@fireflies/tones`, `@fireflies/layout-look` (0a) | look imports them by name and re-exports them (`import { edge, dithered } from "@fireflies/look"` works) | done |
 
@@ -197,11 +203,13 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 
 Not chrome, drawn as it is in every layout: nocturne's sky, moon, stars,
 hills, meadow and jar glass (`sky.ts`, `rail.ts`, `meadow.ts`, `glow.ts`, the
-fireflies' glow), the usage window's candle and sheep, procs' dotted
+fireflies' glow), procs' dotted
 sparklines (`vitals-view.ts`) and list guides, the git graph's lanes, the
 agent graph's nodes, the PDF page's paper, the video's letterbox. Their
 colors are the theme's (items 1+2). Where such art sits in chrome (an empty
-page's moon) `icon(art, null)` drops it in plain.
+page's moon) `icon(art, null)` drops it in plain. The usage pane is all
+art (its sky, candle, moon and sheep), so a plain layout draws none of it:
+the cards carry its numbers (see usage below).
 
 Nocturne's own chrome (its dialogs, menus, toasts, palette, pane header,
 tab strip) shows only where a layout loads the nocturne mod: the nocturne
@@ -418,56 +426,72 @@ scratch apps are off.
 | `window-chrome.ts:header` | title ×2, rule ×1, fill ×2, glyph ×4, art ×2 | `titleBar()` / `heading()`, `rule()`, `fill()`, `glyph(text, plain)`, `icon(art, plain)` / `dot()` |
 | `window-chrome.ts:pickerPanel` | menu ×1, veil ×1, box ×1 | `menuBox()`, `veil()`, `boxed()` / `frameBox()` / `button()` |
 
-#### databases (11939 lines of its own, 46 functions)
+#### databases (11939 lines of its own, 46 functions): done
+
+In look-rest (2026-11-30). Nocturne is unchanged: the window's whole element
+tree in 22 states over a real SQLite file (no connection, a table's rows,
+narrow, each panel focused, a row's menu, the keys, a cell edited and staged,
+the review, the connection form, the export form, the password, the forward's
+ask, the ask before a write, a query tab, its menu, its rename, as a pane, a
+narrow pane) equals integrate's (scripts/databases-look.test.ts,
+scripts/fixtures/databases; databases-host.ts records a tree with
+`standIn({ tree: true })`). In plain: panels are cards on `t.canvas`, the
+shared title bar in a window and none in a pane, upstream's popovers and flat
+veil, no checker or art. Menus a key opens stand at the row in both looks
+(menu-anchor.ts reads the top bar, the body's top and the panel's head by
+look: kit.ts `topBar`, `bodyTop`, `panelTop`, `panelInset`). Its own line
+icons (Lucide, ISC: chevron-left, square, square-check) are in
+`mods/databases/plain`. Open, by design: the main panel's tabs stay text
+tabs (they drag, rename and close); the log's ✓ ✕ and the ask's ! stay words.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `chrome.ts:header` | title ×2, rule ×1, fill ×2, glyph ×4, art ×1 | `titleBar()` / `heading()`, `rule()`, `fill()`, `glyph(text, plain)`, `icon(art, plain)` / `dot()` |
-| `chrome.ts:keyBar` | rule ×1, fill ×1 | `rule()`, `fill()` |
-| `conn-form.ts:draw` | menu ×1, veil ×1, box ×1 | `menuBox()`, `veil()`, `boxed()` / `frameBox()` / `button()` |
-| `conn-form.ts:fieldGrid` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `connmark.ts:statePip` | art ×1 | `icon(art, plain)` / `dot()` |
-| `export-form.ts:draw` | menu ×1, veil ×1, box ×2 | `menuBox()`, `veil()`, `boxed()` / `frameBox()` / `button()` |
-| `forward-view.ts:forwardAskPanel` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `grid.ts:editCell` | title ×1 | `titleBar()` / `heading()` |
-| `grid.ts:header` | fill ×1 | `fill()` |
-| `grid.ts:row` | lit ×1, fill ×3 | `lit()`, `fill()` |
-| `kit.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `kit.ts:band` | lit ×1, fill ×1 | `lit()`, `fill()` |
-| `kit.ts:chip` | fill ×1 | `fill()` |
-| `kit.ts:dither` | veil ×1 | `veil()` |
-| `kit.ts:edgeRow` | frame ×1 | `panel()` (+ `canvas()` on the column) |
-| `kit.ts:empty` | art ×1 | `icon(art, plain)` / `dot()` |
-| `kit.ts:groupRule` | fill ×1 | `fill()` |
-| `kit.ts:kindBadge` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `kit.ts:lock` | art ×1 | `icon(art, plain)` / `dot()` |
-| `kit.ts:panel` | frame ×3 | `panel()` (+ `canvas()` on the column) |
-| `kit.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
-| `kit.ts:popupScrim` | veil ×2, fill ×1 | `veil()`, `fill()` |
-| `main-view.ts:filterLine` | rule ×1, fill ×1, box ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `main-view.ts:mainPanel` | frame ×1 | `panel()` (+ `canvas()` on the column) |
-| `main-view.ts:orderPart` | glyph ×1 | `glyph(text, plain)` |
-| `main-view.ts:pager` | glyph ×2 | `glyph(text, plain)` |
-| `main-view.ts:resultHead` | rule ×1, fill ×1, glyph ×1 | `rule()`, `fill()`, `glyph(text, plain)` |
-| `main.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `panels.ts:connsPanel` | frame ×1 | `panel()` (+ `canvas()` on the column) |
-| `panels.ts:emptyDbView` | title ×1, art ×1 | `titleBar()` / `heading()`, `icon(art, plain)` / `dot()` |
-| `panels.ts:logPanel` | frame ×1, glyph ×1 | `panel()` (+ `canvas()` on the column), `glyph(text, plain)` |
-| `panels.ts:pinMark` | art ×1 | `icon(art, plain)` / `dot()` |
-| `panels.ts:secretMark` | art ×1 | `icon(art, plain)` / `dot()` |
-| `panels.ts:structPanel` | frame ×1 | `panel()` (+ `canvas()` on the column) |
-| `panels.ts:tablesPanel` | frame ×1 | `panel()` (+ `canvas()` on the column) |
-| `popups.ts:askBar` | fill ×1, box ×1, glyph ×1 | `fill()`, `boxed()` / `frameBox()` / `button()`, `glyph(text, plain)` |
-| `popups.ts:dimLayer` | veil ×1 | `veil()` |
-| `popups.ts:menuLayer` | menu ×1, box ×1 | `menuBox()`, `boxed()` / `frameBox()` / `button()` |
-| `popups.ts:passwordPanel` | menu ×1, box ×2 | `menuBox()`, `boxed()` / `frameBox()` / `button()` |
-| `popups.ts:renamePanel` | menu ×1, box ×2 | `menuBox()`, `boxed()` / `frameBox()` / `button()` |
-| `press.ts:ghost` | fill ×1 | `fill()` |
-| `read-view.ts:missingView` | title ×1, box ×1, art ×1 | `titleBar()` / `heading()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` |
-| `read-view.ts:readingView` | title ×1, art ×1 | `titleBar()` / `heading()`, `icon(art, plain)` / `dot()` |
-| `review.ts:changesBar` | fill ×1 | `fill()` |
-| `review.ts:reviewPanel` | veil ×1, fill ×1, box ×1 | `veil()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `review.ts:reviewRow` | glyph ×1 | `glyph(text, plain)` |
+| `chrome.ts:header` ✓ | title ×2, rule ×1, fill ×2, glyph ×4, art ×1 | `titleBar()` in a plain window, none in a plain pane (`titleShown`); `glyph()` for ◧ ⧉ ↻ ✕; `icon("moon-6", "database")` |
+| `chrome.ts:keyBar` ✓ | rule ×1, fill ×1 | `rule()`; the place's name as written in plain |
+| `conn-form.ts:draw` ✓ | menu ×1, veil ×1, box ×1 | `menuBox()`, `veil()` (kit's popupScrim) |
+| `conn-form.ts:fieldGrid` ✓ | box ×1 | plain: upstream's field (`t.input`, rounded 6, the accent while focused); the toggles' ▣ □ are checkbox line icons; buttons `button()` 32 px |
+| `connmark.ts:statePip` ✓ | art ×1 | `dot()` (kit's pip); off: a ring in plain |
+| `export-form.ts:draw` ✓ | menu ×1, veil ×1, box ×2 | `menuBox()`, `veil()`, kit's `fieldBox()`, rings rounded by `radius(6)` |
+| `forward-view.ts:forwardAskPanel` ✓ | box ×1 | kit's `dialogBox()` (the popover, its accent or yellow frame) |
+| `grid.ts:editCell` ✓ | title ×1 | rounded 4 in plain (its "title" is NULL's word) |
+| `grid.ts:header` ✓ | fill ×1 | plain: `t.raised`, `t.border` between the columns |
+| `grid.ts:row` ✓ | lit ×1, fill ×3 | the cursor's row `t.selected`; a range and a staged change `fill()` (flat) |
+| `kit.ts:(top)` ✓ | art ×1 | look's `ART`, `icon()` |
+| `kit.ts:band` ✓ | lit ×1, fill ×1 | `litRow()` = `lit()` in plain |
+| `kit.ts:chip` ✓ | fill ×1 | plain: rounded 6, `t.selected` when on, `t.hover` |
+| `kit.ts:dither` ✓ | veil ×1 | look's `fill()` |
+| `kit.ts:edgeRow` ✓ | frame ×1 | nocturne only (a plain panel is look's card) |
+| `kit.ts:empty` ✓ | art ×1 | `icon(moon, null)`: no moon in plain |
+| `kit.ts:groupRule` ✓ | fill ×1 | a 1 px `t.border` line in plain |
+| `kit.ts:kindBadge` ✓ | box ×1 | `boxed()` |
+| `kit.ts:lock` ✓ | art ×1 | `icon("lock", "lock")` |
+| `kit.ts:panel` ✓ | frame ×3 | look's `panel()` card in plain; the body on `t.canvas` |
+| `kit.ts:pip` ✓ | art ×1 | `dot()` |
+| `kit.ts:popupScrim` ✓ | veil ×2, fill ×1 | `veil()` |
+| `main-view.ts:filterLine` ✓ | rule ×1, fill ×1, box ×1 | `rule()`, the field rounded in plain; "✕ clear" is "Clear" |
+| `main-view.ts:mainPanel` ✓ | frame ×1 | kit's panel; its tabs stay text tabs in plain (they drag, rename and close: no segmented control) |
+| `main-view.ts:orderPart` ✓ | glyph ×1 | `glyph("✕", "x")` |
+| `main-view.ts:pager` ✓ | glyph ×2 | chevrons (this mod's own chevron-left, Lucide) |
+| `main-view.ts:resultHead` ✓ | rule ×1, fill ×1, glyph ×1 | `rule()`, `glyph("✕", "x")` |
+| `main.ts:render` ✓ | box ×1 | `frameBox()` in a plain window |
+| `panels.ts:connsPanel` ✓ | frame ×1 | kit's panel |
+| `panels.ts:emptyDbView` ✓ | title ×1, art ×1 | no moon in plain |
+| `panels.ts:logPanel` ✓ | frame ×1, glyph ×1 | kit's panel; ✓ ✕ stay words (a status, not a control) |
+| `panels.ts:pinMark` ✓ | art ×1 | `icon("pin", "pin")` |
+| `panels.ts:secretMark` ✓ | art ×1 | `icon("shield", "shield")` |
+| `panels.ts:structPanel` ✓ | frame ×1 | kit's panel, its tabs `segmented()` in plain; the Value box raised and rounded |
+| `panels.ts:tablesPanel` ✓ | frame ×1 | kit's panel, its tabs `segmented()` in plain |
+| `popups.ts:askBar` ✓ | fill ×1, box ×1, glyph ×1 | `fill()` (flat tint), kit's `fieldBox()`, `glyph("✕", "x")` |
+| `popups.ts:dimLayer` ✓ | veil ×1 | `veil()` |
+| `popups.ts:menuLayer` ✓ | menu ×1, box ×1 | `menuBox()`; rows inset and rounded in plain |
+| `popups.ts:passwordPanel` ✓ | menu ×1, box ×2 | `menuBox()`, `fieldBox()` |
+| `popups.ts:renamePanel` ✓ | menu ×1, box ×2 | `menuBox()`, `fieldBox()` |
+| `press.ts:ghost` ✓ | fill ×1 | plain: a rounded raised tag |
+| `read-view.ts:missingView` ✓ | title ×1, box ×1, art ×1 | no moon in plain, `boxed()` |
+| `read-view.ts:readingView` ✓ | title ×1, art ×1 | no moon in plain; "■ stop" is "Stop" |
+| `review.ts:changesBar` ✓ | fill ×1 | `fill()` (a flat yellow tint) |
+| `review.ts:reviewPanel` ✓ | veil ×1, fill ×1, box ×1 | `veil()`, kit's `dialogBox()`, a 1 px `t.border` line |
+| `review.ts:reviewRow` ✓ | glyph ×1 | `glyph("✕", "x", 11)` |
 
 #### editor (16109 lines of its own, 35 functions): done
 
@@ -535,6 +559,7 @@ popover. The shots are owed while scratch apps are off.
 | `rendered-units.ts:itemBody` | fill ×1, metric ×1 | `fill()`, `textWidth()` / `pick()` |
 | `rendered-units.ts:unitBody` | fill ×1 | `fill()` |
 | `scratch-bar.ts:saveWord` | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| `scratch-bar.ts:moreChip` ✓ (look-rest) | box ×1, art ×1 | `boxed()`; nocturne's pixel dots (mods/editor/art/more.svg), the ellipsis line icon in plain (editor-look.test.ts) |
 | `tab-menu.ts:dropZone` | fill ×1 | `fill()` |
 | `tab-menu.ts:tabMenuView` | menu ×1, lit ×1, fill ×2, box ×1 | `menuBox()`, `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `vim-ops.ts:applyOperator` | title ×1 | `titleBar()` / `heading()` |
@@ -677,7 +702,7 @@ Window row. The shots are owed while scratch apps are off.
 | `kit.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `kit.ts:horizon` | rule ×1 | `rule()` |
 | `kit.ts:kbd` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `kit.ts:logo` | art ×1 | `icon(art, plain)` / `dot()` |
+| `kit.ts:logo` ✓ (look-rest) | art ×1 | `icon(logo, "sparkles")`: an agent's 1-bit logo in nocturne, the sparkles line icon in plain, as github's graph marks an agent (`icon("wings", "sparkles")`); the row names the agent. Nocturne pinned call for call (scripts/fixtures/notifications) |
 | `kit.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
 | `overview.ts:butBox` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `overview.ts:empty` | art ×1 | `icon(art, plain)` / `dot()` |
@@ -844,16 +869,29 @@ Windows 98's (bevels, title bars, its own fonts), drawn only in that layout,
 never in main or nocturne, so there is no plain look to draw (fx-wave2,
 2026-11-30). It doesn't use @fireflies/look and shouldn't.
 
-#### usage (568 lines of its own, 9 functions)
+#### usage (568 lines of its own, 9 functions): done
+
+In look-rest (2026-11-30). Nocturne is unchanged: its whole element tree in
+fifteen states (side by side, stacked, 2x, a burnt-out candle, a drowsy sheep,
+no reset time, short and tiny panes, asking, no login, rate limited, failed,
+an expired login over the last read, Codex, the keys) is pinned to
+integrate's (scripts/usage-look.test.ts, scripts/fixtures/usage). In plain
+the pane is a pane only (main's header names it): no sky, no candle, moon or
+sheep (the meadow's foot goes, the cards take the room); the two cards on
+`t.canvas` with the name as written, the big number, the words, when it comes
+back, the path as a rounded bar with a round dot where the clock is; a scoped
+limit's small moon is a dot in its tone. The toolbar has no name, the
+providers are `segmented()`, the plan a `tag()`, read again `refresh-cw` (`loader-circle`
+while asking), a 1 px `rule()` under it.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `kit.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:candle` | fill ×2, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
-| `main.ts:card` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:moon` | art ×2 | `icon(art, plain)` / `dot()` |
-| `main.ts:page` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:path` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
-| `main.ts:providers` | art ×1 | `icon(art, plain)` / `dot()` |
-| `main.ts:sheep` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:toolbar` | title ×1, rule ×1, fill ×2, glyph ×1 | `titleBar()` / `heading()`, `rule()`, `fill()`, `glyph(text, plain)` |
+| `kit.ts:(top)` ✓ | art ×1 | look's `ART`; its own `dither()` is look's `fill` |
+| `main.ts:candle` ✓ | fill ×2, art ×1 | nocturne only (art); plain draws no figure |
+| `main.ts:card` ✓ | box ×1 | nocturne's frame; plain a card (`t.border`, rounded 8), the name capitalized |
+| `main.ts:moon` ✓ | art ×2 | nocturne only (art); a scoped limit's moon is `dot()` in plain |
+| `main.ts:page` ✓ | art ×1 | the sky in nocturne only; plain stands on `t.canvas` |
+| `main.ts:path` ✓ | fill ×1, art ×1 | plain: a rounded track and bar, `dot()` for the clock |
+| `main.ts:providers` ✓ | art ×1 | nocturne's logos; plain `segmented()` (no logo: no line icon for them) |
+| `main.ts:sheep` ✓ | box ×1 | nocturne only (art) |
+| `main.ts:toolbar` ✓ | title ×1, rule ×1, fill ×2, glyph ×1 | `rule()`, `glyph("↻", "refresh-cw")`; plain: `plainBar` (no name, `segmented()`, `tag()`) |

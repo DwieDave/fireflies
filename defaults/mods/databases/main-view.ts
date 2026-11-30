@@ -5,7 +5,7 @@
 // the grid, a sort of what came back said as such, the error with its place,
 // a run going on with its cancel). The grids' pointer work is handlers().
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import type { Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex, Input, Editor } from "gpui-base";
 import type { Theme } from "herdr";
@@ -13,7 +13,7 @@ import { Array as Arr, Match, Option, String as Str } from "effect";
 import type { QueryTab } from "./state.ts";
 import { PANEL_KEY } from "./state.ts";
 import type { TabMore } from "./kit.ts";
-import { chip, dither, empty, panel, pip, titleTabs, unzoom, unzoomSize } from "./kit.ts";
+import { OWN_PLAIN, chip, empty, panel, pip, titleTabs, unzoom, unzoomSize } from "./kit.ts";
 import { divider } from "@fireflies/dividers";
 import { editorDivider } from "./layout.ts";
 import { colWidth, grid } from "./grid.ts";
@@ -35,6 +35,7 @@ import { dropTarget, pressAt } from "./press.ts";
 import { insertName } from "./actions.ts";
 import type { default as DbView } from "./main.ts";
 import { edge as edgeTone } from "@fireflies/tones";
+import { PLAIN, dithered, glyph, pick as byLook, rule } from "@fireflies/look";
 
 /** The grid's handlers for the shown grid (the Rows tab's or a query's). */
 function handlers(t: Theme, v: DbView, q: QueryTab | null): GridHandlers {
@@ -244,7 +245,7 @@ function orderPart(t: Theme, v: DbView): Element | null {
   return h_flex().id("rows-order").relative().flex_none().gap(6).items_center().tooltip("the database sorts the rows: this is in the statement the window runs · s on a column, or click its header")
     .child(div().text_color(t.ansi5).child("order by"))
     .child(div().text_color(t.foreground).child(Str.replace(/^order by /, "")(orderSql(v.active?.kind ?? "sqlite", sort))))
-    .child(chip(t, "rows-order-clear", "✕", false, () => setSort(v, null)));
+    .child(chip(t, "rows-order-clear", glyph("✕", "x"), false, () => setSort(v, null)));
 }
 
 /** The WHERE line over the Rows grid: the input while typing, else the filter as it is; the
@@ -255,12 +256,15 @@ function filterLine(t: Theme, v: DbView): Element {
   const order = orderPart(t, v);
 
   const row = h_flex().id("rows-filter").relative().h(24).flex_none().px(10).gap(8).items_center()
-    .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edgeTone(t), 1)))
+    .child(rule(t, "bottom", { height: 1 }))
     .child(div().relative().text_color(t.accent).child("/"))
     .child(div().relative().text_color(t.ansi5).child("where"));
 
   if (v.rows.filtering && input !== null) {
-    return row.child(div().relative().flex_1().border(1).border_color(t.accent).px(6).child(Input.new(input).text_size(11).text_color(t.foreground)))
+    const field = div().relative().flex_1().border(1).border_color(t.accent);
+
+    // The field: square in nocturne, rounded in a plain layout.
+    return row.child((dithered() ? field : field.rounded(6)).px(6).child(Input.new(input).text_size(byLook(11, 12)).text_color(t.foreground)))
       .child(div().relative().text_color(t.dim).child("enter apply · esc"))
       .when(order !== null, (el) => (order !== null ? el.child(order) : el));
   }
@@ -273,12 +277,16 @@ function filterLine(t: Theme, v: DbView): Element {
       cx.notify();
     })
     .child(now || "every row · / to filter"))
-    .when(Boolean(now), (el) => el.child(h_flex().id("rows-filter-clear-tip").relative().flex_none().tooltip("every row again · T: the tab's menu").child(chip(t, "rows-filter-clear", "✕ clear", false, () => filterTo(v, "")))))
+    .when(Boolean(now), (el) => el.child(h_flex().id("rows-filter-clear-tip").relative().flex_none().tooltip("every row again · T: the tab's menu").child(chip(t, "rows-filter-clear", byLook("✕ clear", "Clear"), false, () => filterTo(v, "")))))
     .when(order !== null, (el) => (order !== null ? el.child(order) : el));
 }
 
+/** A pager's step: nocturne's ‹ ›, a plain layout's chevron (this mod's own left one: look's set has none). */
+const pager = (text: string, plain: "chevron-left" | "chevron-right"): Element | string =>
+  (dithered() ? text : svg(plain === "chevron-left" ? `${OWN_PLAIN}/chevron-left.svg` : `${PLAIN}/chevron-right.svg`).size(13).flex_none());
+
 /** The pager under the Rows grid: which rows, of how many, ‹ ›. */
-function pager(t: Theme, v: DbView): Element {
+function pagerLine(t: Theme, v: DbView): Element {
   const b = v.rows.browse;
   const n = v.rows.set?.rows.length ?? 0;
 
@@ -303,8 +311,8 @@ function pager(t: Theme, v: DbView): Element {
 
       return g !== null && hidden !== 0 ? el.child(h_flex().id("rows-hidden-tip").flex_none().tooltip("O on a column: its menu hides or shows").child(chip(t, "rows-hidden", `${hidden} hidden · show`, false, () => showColumns(g)))) : el;
     })
-    .child(h_flex().id("rows-prev-tip").flex_none().tooltip("previous page · <").child(chip(t, "rows-prev", "‹", false, () => page(-1), b.offset > 0 ? t.foreground : edgeTone(t))))
-    .child(h_flex().id("rows-next-tip").flex_none().tooltip("next page · >").child(chip(t, "rows-next", "›", false, () => page(1), more ? t.foreground : edgeTone(t))));
+    .child(h_flex().id("rows-prev-tip").flex_none().tooltip("previous page · <").child(chip(t, "rows-prev", pager("‹", "chevron-left"), false, () => page(-1), b.offset > 0 ? t.foreground : edgeTone(t))))
+    .child(h_flex().id("rows-next-tip").flex_none().tooltip("next page · >").child(chip(t, "rows-next", pager("›", "chevron-right"), false, () => page(1), more ? t.foreground : edgeTone(t))));
 }
 
 function rowsBody(t: Theme, v: DbView, active: boolean): Element {
@@ -328,13 +336,13 @@ function rowsBody(t: Theme, v: DbView, active: boolean): Element {
 
   const changes = changesBar(t, v);
 
-  return v_flex().size_full().child(filterLine(t, v)).child(dropTarget(t, gridBox(t, v, "rows-box", body), v, "tab:0")).when(changes !== null, (el) => (changes !== null ? el.child(changes) : el)).child(pager(t, v));
+  return v_flex().size_full().child(filterLine(t, v)).child(dropTarget(t, gridBox(t, v, "rows-box", body), v, "tab:0")).when(changes !== null, (el) => (changes !== null ? el.child(changes) : el)).child(pagerLine(t, v));
 }
 
 /** The line between a query's editor and its result: how it went. */
 function resultHead(t: Theme, v: DbView, q: QueryTab): Element {
   const head = h_flex().id("result-head").relative().h(22).flex_none().px(10).gap(10).items_center()
-    .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edgeTone(t), 1)));
+    .child(rule(t, "top"));
 
   const o = q.outcome;
 
@@ -357,7 +365,7 @@ function resultHead(t: Theme, v: DbView, q: QueryTab): Element {
     .when(sort !== null, (el) => el.child(h_flex().id("result-sort").flex_none().gap(4).items_center()
       .tooltip("sorted in the window, not by the database: only the rows that came back · s again, or ✕, for the order they came in")
       .child(div().text_color(t.ansi5).child(`sorted here by ${sort?.column ?? ""} ${sort?.desc === true ? "↓" : "↑"}`))
-      .child(chip(t, "result-sort-clear", "✕", false, () => setLocalSort(v, q, null)))))
+      .child(chip(t, "result-sort-clear", glyph("✕", "x"), false, () => setLocalSort(v, q, null)))))
     .when(o.cut, (el) => el.child(div().text_color(t.ansi3).child("cut: the first rows only")))
     .when(o.error !== null, (el) => el.child(div().flex_shrink(1).min_w(0).truncate().text_color(t.blocked)
       .child(`✕ ${o.error?.message ?? ""}${o.error?.line !== null && o.error?.line !== undefined && o.error?.line !== 0 ? ` · line ${o.error.line}${o.error.col !== null && o.error.col !== 0 ? `, col ${o.error.col}` : ""}` : ""}${o.error?.hint !== null && o.error?.hint !== undefined && Str.isNonEmpty(o.error?.hint) ? ` · ${o.error.hint}` : ""}`)))

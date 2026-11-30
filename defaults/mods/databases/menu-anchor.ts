@@ -12,15 +12,17 @@
 //
 // The cell's place is the layout's own numbers, measured from the view's inner
 // corner (inside a window's 1 px border: where its pointer events and the menu
-// layer start, as the real engine reports them): the top bar (chrome.ts db-head, 34), the body's padding (chrome.ts body: 6, 12
-// on top), the left column and its gap (layout.ts), the panel's border and
-// top padding (kit.ts panel: 1, 7), what stands over the grid (the Rows
+// layer start, as the real engine reports them): the top bar (chrome.ts db-head, 34; a plain layout's
+// title bar 40 in a window, none in a pane: kit.ts topBar), the body's padding (chrome.ts body: 6, 12
+// on top; plain 6), the left column and its gap (layout.ts), the panel's border and
+// top padding (kit.ts panel: 1, 7; a plain card's border, header and inner padding), what stands over the grid (the Rows
 // tab's filter line, 24; a query's editor, its divider and the result line),
 // then the grid's own (grid.ts: the row numbers, the header, its rows from the
 // first one shown, its columns from the first one shown).
 
 import type { default as DbView } from "./main.ts";
 import type { Rect } from "@fireflies/menu-place";
+import { CARD_HEAD, dithered } from "@fireflies/look";
 import { shownGrid } from "./act-grid.ts";
 import { HEAD, ROW, colWidth, gutterWidth } from "./grid.ts";
 import { GAP_X, GAP_Y, NARROW, RESULT_HEAD, editorDivider, wideDividers } from "./layout.ts";
@@ -28,10 +30,7 @@ import { GRAB } from "@fireflies/dividers";
 import type { Place } from "./keys.ts";
 import { connList } from "./conns.ts";
 import { rowsBefore } from "./panels.ts";
-import { zoom } from "./kit.ts";
-
-/** The top bar's height (chrome.ts db-head). */
-export const TOP_BAR = 34;
+import { bodyTop, panelInset, panelTop, topBar, zoom } from "./kit.ts";
 
 /** The Rows tab's filter line over its grid (main-view.ts filterLine). */
 const FILTER_LINE = 24;
@@ -42,8 +41,8 @@ export function gridOrigin(v: DbView): { readonly x: number; readonly y: number 
 
   const ds = v.dividers;
   const left = ds.size(wideDividers(v.room(), (d) => ds.size(d)).left);
-  const x = 6 + left + GAP_X + 1;
-  const top = TOP_BAR + 12 + 7;
+  const x = 6 + left + GAP_X + panelInset();
+  const top = topBar(v) + bodyTop() + panelTop();
   const q = v.shownQuery();
   const over = q !== null ? ds.size(editorDivider(v.queryBox)) + GRAB + RESULT_HEAD : FILTER_LINE;
 
@@ -77,11 +76,8 @@ const LIST_ROW = 19;
 const RULE = 20;
 const FIND_LINE = 22;
 
-/** The body's padding (chrome.ts body: 6, 12 on top), a panel's border and top padding (kit.ts panel). */
+/** The body's padding (chrome.ts body: 6 around, kit.ts bodyTop on top). */
 const PAD = 6;
-const BODY_TOP = 12;
-const BORDER = 1;
-const PANEL_TOP = 7;
 
 /** A wide view's panels (layout px, outer edges): the left column's three, the right one's two. */
 function panels(v: DbView): { readonly conns: Rect; readonly tables: Rect; readonly structure: Rect; readonly main: Rect; readonly log: Rect | null } | null {
@@ -90,8 +86,8 @@ function panels(v: DbView): { readonly conns: Rect; readonly tables: Rect; reado
   const ds = v.dividers;
   const w = wideDividers(v.room(), (d) => ds.size(d));
   const left = ds.size(w.left);
-  const top = TOP_BAR + BODY_TOP;
-  const foot = TOP_BAR + v.bodyH - PAD;
+  const top = topBar(v) + bodyTop();
+  const foot = topBar(v) + v.bodyH - PAD;
   const connsH = ds.size(w.conns);
   const structH = ds.size(w.struct);
   const rx = PAD + left + GAP_X;
@@ -121,12 +117,12 @@ export function rowAnchor(v: DbView, place: Place): Rect | null {
   const row = (box: Rect | null, over: number, down: number, scroll: { offset(): { readonly x: number; readonly y: number } }): Rect | null => {
     if (box === null || down < 0) return null;
 
-    const listTop = box.y + PANEL_TOP + over;
+    const listTop = box.y + panelTop() + over;
     const y = listTop + down - scrolledOf(scroll);
 
     if (y < listTop - 1 || y + LIST_ROW > box.y + box.h) return null;
 
-    return { x: box.x + BORDER, y, w: box.w - 2 * BORDER, h: LIST_ROW };
+    return { x: box.x + panelInset(), y, w: box.w - 2 * panelInset(), h: LIST_ROW };
   };
 
   if (place === "conns") return row(all.conns, 0, v.connAt * LIST_ROW + rowsBefore(connList(v), v.connAt) * RULE, v.scrolls.conns);
@@ -146,5 +142,8 @@ export function rowAnchor(v: DbView, place: Place): Rect | null {
 export function tabAnchor(v: DbView): Rect | null {
   const main = panels(v)?.main;
 
-  return main !== undefined ? { x: main.x + BORDER, y: main.y - PANEL_TOP, w: main.w - 2 * BORDER, h: PANEL_TOP * 2 } : null;
+  if (main === undefined) return null;
+
+  // Nocturne's title is cut into the frame's top edge; a plain card's is its header row.
+  return dithered() ? { x: main.x + 1, y: main.y - 7, w: main.w - 2, h: 14 } : { x: main.x + 1, y: main.y + 1, w: main.w - 2, h: CARD_HEAD };
 }

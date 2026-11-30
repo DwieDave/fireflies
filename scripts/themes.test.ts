@@ -19,7 +19,6 @@ const CONVERTED = ["nocturne", ...NOCTURNE_MODS];
 /** Literals a converted mod may keep, file by file: art and what is the same in every theme. */
 const ALLOWED: Record<string, readonly string[]> = {
   // the veil under an in-window popup: black dims under any theme, as the layout's scrim does
-  "databases/kit.ts": ["#0000008c"],
   "git/draw.ts": ["#0000008c"],
   // @fireflies/look's veil(): nocturne's dithered #0000008c, upstream's flat black at 35% (#00000059)
   "../lib/@fireflies/look/paint.ts": ["#0000008c", "#00000059"],
@@ -216,8 +215,9 @@ test("every dither in a converted mod asks @fireflies/layout-look first", () => 
   const painters = [...sources, ...libs].filter((f) => f !== "procs/vitals-view.ts" && !f.startsWith("../lib/@fireflies/look/") && /Background\.checkerboard\(color\b/.test(readFileSync(join(MODS, f), "utf8")));
   // (a floor: the mods' own painters, and one per library; keyhelp was 14 copies once. Each mod
   // converted to the look's fill() takes its own painter away (markdown's in fx-editor, pip's
-  // and equalize-panes' in fx-wave2): the floor only proves the scan still finds the ones left.)
-  expect(painters.length).toBeGreaterThan(5);
+  // and equalize-panes' in fx-wave2; usage's, databases', keyhelp's, toolground's and the viewer's in
+  // look-rest): the floor only proves the scan still finds the ones left (git's draw.ts).)
+  expect(painters.length).toBeGreaterThan(0);
   for (const f of painters) {
     const text = readFileSync(join(MODS, f), "utf8");
     expect([f, /import \{ flat \} from "@fireflies\/layout-look";/.test(text) && text.includes("const plain = flat(color, cell);")]).toEqual([f, true]);

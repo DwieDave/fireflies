@@ -6,7 +6,7 @@
 // notifications-host.ts' one stand-in. Its own process: it stands in for
 // herdr, gpui-kit and gpui-base.
 import { test, expect, mock } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { newHost, notificationsHerdr } from "./notifications-host.ts";
 
 type Rec = { kind: string; calls: [string, unknown[]][] };
@@ -96,6 +96,23 @@ test("in nocturne: the checker, square corners, the fireflies art when nothing w
   expect(has(d, 'border_color(["#80a0ff"])')).toBe(true);
 });
 
+// Every call of every view in nocturne, as integrate drew it (scripts/fixtures/notifications/nocturne.json).
+// With no fixture it records one from the code as it is and fails: record on integrate's code only.
+const PINNED = `${import.meta.dir}/fixtures/notifications/nocturne.json`;
+
+test("in nocturne every view draws what integrate drew, call for call", () => {
+  use("nocturne");
+  const d = drawAll();
+
+  if (!existsSync(PINNED)) {
+    mkdirSync(`${import.meta.dir}/fixtures/notifications`, { recursive: true });
+    writeFileSync(PINNED, JSON.stringify(d));
+    throw new Error(`recorded ${PINNED}: run again`);
+  }
+
+  expect(d).toEqual(JSON.parse(readFileSync(PINNED, "utf8")));
+});
+
 test("in main (herdr-app's default): the popover frame, rounded rows and buttons, no checker, no art", () => {
   use("main");
   const d = drawAll();
@@ -105,4 +122,7 @@ test("in main (herdr-app's default): the popover frame, rounded rows and buttons
   expect(has(d, "rounded([6])")).toBe(true); // the chosen row
   expect(has(d, "art/fireflies.svg")).toBe(false);
   expect(has(d, 'id(["ov-menu"])')).toBe(true);
+  // The agents' marks: no 1-bit logo, the sparkles line icon (as GitHub marks an agent's work).
+  expect(has(d, "art/logo-")).toBe(false);
+  expect(has(d, "plain/sparkles.svg")).toBe(true);
 });

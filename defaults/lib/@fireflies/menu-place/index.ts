@@ -17,6 +17,12 @@
 // from its rectangle, `over` the pane or block it's measured in; nothing: a
 // dialog in the middle).
 //
+// On a finger (a coarse pointer: a phone, a tablet) there is no right-click
+// and no hover: a menu opens from a hold on its row (press.ts tells a hold
+// from a tap, a swipe and a scroll), drawn where the thumb is, at the foot of
+// the view across its width (placeHeld), above the screen's bottom inset; its
+// first line names the row it is for, as the row may be under it.
+//
 // A library (docs/effect-mods.md): the app serves this one copy to every mod
 // by name (`import { placeMenu } from "@fireflies/menu-place"`), the
 // Kubernetes mod (fireflies-k8s) too. scripts/databases-menu-place.test.ts is
@@ -124,3 +130,35 @@ export function overlayOf(opened: Opened): { readonly kind: "popup"; readonly at
 
   return { kind: "popup", at: over === undefined || over === null || over === "" ? box : { over, ...box } };
 }
+
+/** What the screen's edges take of the view (layout px): the device's insets. */
+export interface Edges {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+/** Where a held menu stands and how wide it is (layout px). */
+export interface Held {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A menu a hold opened: at the foot of the view, in the thumb's reach, the
+ * view's width less MARGIN each side (and the insets'), its foot MARGIN above
+ * the bottom inset; as tall as it asks, cut to what fits under the top inset
+ * (its rows scroll then).
+ */
+export function placeHeld(height: number, room: Box, edges: Edges): Held {
+  const width = Math.max(0, room.width - edges.left - edges.right - 2 * MARGIN);
+  const most = Math.max(0, room.height - edges.top - edges.bottom - 2 * MARGIN);
+  const h = Math.min(height, most);
+
+  return { x: edges.left + MARGIN, y: Math.round(room.height - edges.bottom - MARGIN - h), width: Math.round(width), height: Math.round(h) };
+}
+
+export * from "./press.ts";
