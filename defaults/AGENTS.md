@@ -447,6 +447,15 @@ bar, where it used to read as an empty list; an action git refuses opens the
 error popup as before. It reads and acts on the mod's Effect runtime
 (docs/effect-mods.md): closing the window stops every read, action, watch and
 timer it started.
+On a phone (the iOS app, `"forms": ["desktop", "phone"]`) the same window is a
+sheet for a finger: the branch with ahead and behind, the tabs as chips
+(changes, log, branches, stash, tags, remotes, worktrees, review, reflog,
+status), Staged and Changes in rows of 56 px (swipe right: stage; left:
+discard, which asks; on Staged, left unstages; tap: the file's diff with
+stage / discard in the bar), the commit message and commit / amend (or push
+what's ahead) at the foot. A hold on a row opens its menu (every key of that
+row's list), ⋯ in the head the window's own (push, pull, undo, the diff's
+options); menus, confirms and prompts are sheets at the foot.
 It opens with the keyboard in Files (a move between window and pane, and a
 pane's restart, bring back what that copy showed). In the Files tree a range
 (`v`) over every file of a folder highlights the folder's row too.
