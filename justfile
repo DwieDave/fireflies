@@ -341,6 +341,8 @@ test:
     bun test scripts/usage-touch.test.ts
     # The Markdown viewer on a phone: the desktop's trees pinned, the sheet in both looks, a task's finger square, links and ‹, ⋯, every key's place (its own process: stands in for herdr and gpui).
     bun test scripts/markdown-touch.test.ts
+    # The finder on a phone: the desktop's trees pinned (every row drawn), the sheet in both looks, a tap opens, the chips, ⋯ grep's switches, every key's place (its own process: stands in for herdr and gpui).
+    bun test scripts/finder-touch.test.ts
     # The Databases window on a phone (docs/touch-mods.md): the desktop's trees pinned in both looks, the sheet at 393x852 (head, chips, rows as cards, the query bar), taps, holds and sheets, every key's action given a place.
     bun test scripts/databases-touch.test.ts
     # A connection's sslmode: kept in connections.json, a picked database and a pin; psql's -d conninfo, MySQL's --ssl-mode and MariaDB's --skip-ssl / --ssl-verify-server-cert (its --version tells them apart); the form's ssl toggle by key (a pasted require kept, shown beside it); a pasted URL, a found DATABASE_URL and PGSSLMODE; databases.connect carrying it, refusing an unknown one.

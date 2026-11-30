@@ -44,6 +44,8 @@ import type { HeadRow, HitRun, LineRow, Mark, Mode, Run, Span } from "./logic.ts
 import { marks, split, nameRanges, dirRanges, grepRows, move, first, around, syntaxColors, colorRuns, lineRuns, PAUSE, previewWidth, previewLines, PREVIEW_LINE, otherMode, keyFor, firstFolder, goneNote, isPreviewFile } from "./logic.ts";
 import { Search } from "./search.ts";
 import { runtime } from "./fx.ts";
+import { phone } from "@fireflies/look";
+import { phoneFinder } from "./phone.ts";
 import type { PickerApp, PickerFx, PickerServices } from "./fx.ts";
 import { OPEN, foldersOf, gitColor, grepNote, hovered, noted, pickerProps, tilde, zoom } from "./parts.ts";
 import type { FileRow, Preview, Row } from "./parts.ts";
@@ -53,8 +55,11 @@ const LINE = 24;
 const HEAD = 26;
 const FILES_LIMIT = 80;
 const GREP_LIMIT = 400;
-const CONTEXT = "NocturnePicker";
-const SWITCH = "nocturne_picker::switch";
+
+/** The picker's key context, and the action tab is bound to in it. */
+export const CONTEXT = "NocturnePicker";
+
+export const SWITCH = "nocturne_picker::switch";
 
 /** How long to wait before asking again while fff's first index of the folder grows. */
 const SCANNING = "800 millis";
@@ -446,11 +451,8 @@ export default class Picker extends View {
       for (let i = 0; i < 10; i++) this.pick(-1);
     } else if (k === "tab" || k === "shift-tab") this.switchMode();
     else if (k === "ctrl-r" && this.mode === "grep") this.toggleRegex();
-    else if (k === "ctrl-t" && this.mode === "grep") {
-      this.fuzzy = !this.fuzzy;
-      this.regex = false;
-      this.query();
-    } else return;
+    else if (k === "ctrl-t" && this.mode === "grep") this.fuzzyLines();
+    else return;
 
     cx.stop_propagation();
     cx.notify();
@@ -459,6 +461,13 @@ export default class Picker extends View {
   toggleRegex(): void {
     this.regex = !this.regex;
     this.fuzzy = false;
+    this.query();
+  }
+
+  /** ctrl-t: grep's fuzzy lines on or off (regex off). */
+  fuzzyLines(): void {
+    this.fuzzy = !this.fuzzy;
+    this.regex = false;
     this.query();
   }
 
@@ -493,6 +502,9 @@ export default class Picker extends View {
   }
 
   override render(_cx: Context): Element {
+    // A phone draws its own sheet from the same state (phone.ts).
+    if (phone()) return phoneFinder(this, CONTEXT, SWITCH);
+
     const t = theme();
     const wide = previewWidth(this.size.width) > 0;
     const bound = keys();

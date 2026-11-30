@@ -119,3 +119,139 @@ test("the desktop draws as before the phone layout, in both looks (element trees
   expect(Object.keys(hashes).sort()).toEqual(Object.keys(before).sort());
   for (const k of Object.keys(before)) expect([k, hashes[k]]).toEqual([k, before[k]]);
 });
+
+// ---- the phone
+
+const P: typeof import("../defaults/mods/finder/phone.ts") = require("../defaults/mods/finder/phone.ts");
+
+/** A picker on the phone in `look`, 393x852. */
+const onPhone = async (look: "nocturne" | "main", mode: "files" | "grep" = "files", typed = "main", extra: Record<string, unknown> = {}) => {
+  await use(look, PHONE);
+
+  return picker(mode, typed, { size: { width: 393, height: 852 }, ...extra });
+};
+const words = (v: unknown) => texts(v).filter((w) => w !== "" && w !== "‹" && w !== "⋯");
+const press = (p: any, id: string) => handler(byId(p.render(cx), id), "on_click")({}, cx);
+/** Every recorded element under `v`, in drawing order. */
+const all = (v: unknown, out: any[] = []): any[] => {
+  if (Array.isArray(v)) {
+    for (const x of v) all(x, out);
+
+    return out;
+  }
+
+  if (v === null || typeof v !== "object" || !("calls" in v)) return out;
+
+  out.push(v);
+  for (const [, a] of (v as any).calls) all(a, out);
+
+  return out;
+};
+/** The list (a virtual list: its id is its first argument) and its drawn rows (all of them here). */
+const listOf = (drawn: unknown) => all(drawn).find((e) => e.kind.startsWith('v_virtual_list(["fd-rows"'));
+const rowsOf = (drawn: unknown) => callOf(listOf(drawn), "rows")[0]?.[0] as any[];
+
+for (const look of ["nocturne", "main"] as const) {
+  test(`${look} on the phone: the mode over the folder and the count, the chips, rows of 56, the query at the foot clear of the home indicator, no keys`, async () => {
+    const p = await onPhone(look);
+    const drawn = p.render(cx);
+
+    expect(byId(drawn, "finder-phone")).toBeDefined();
+    expect(byId(drawn, "finder")).toBeUndefined();
+    expect(words(byId(drawn, "fd-head"))).toEqual(["find a file", "~/repo · 4 of 214"]);
+    expect(byId(drawn, "fd-head-more")).toBeUndefined();
+    expect(JSON.stringify(callOf(byId(drawn, "fd-head-back"), "size"))).toBe("[[44]]");
+    expect(words(byId(drawn, "fd-modes"))).toEqual(["files", "grep"]);
+    expect(typeof callOf(listOf(drawn), "on_item_click")[0]?.[0]).toBe("function");
+    expect(callOf(byId(drawn, "fd-file-0"), "min_h")).toEqual([[56]]);
+    expect(words(byId(drawn, "fd-file-0"))).toEqual(["M", "main", ".rs", "src"]);
+    expect(byId(drawn, "picker-preview")).toBeUndefined();
+    expect(byId(byId(drawn, "fd-bar"), "fd-query")).toBeDefined();
+    expect(callOf(byId(drawn, "fd-bar"), "pb")).toEqual([[12 + 34]]);
+    expect(words(drawn).some((w) => /^(esc|enter|tab|ctrl-[a-z]|cmd-p|pgup pgdn)$/.test(w))).toBe(false);
+    expect(JSON.stringify(tree(drawn)).includes('"rounded"')).toBe(look === "main");
+    expect(rowsOf(drawn).length).toBe(4);
+  });
+}
+
+test("grep: each file's name over its lines, each line with its number; ⋯ holds regex and fuzzy lines", async () => {
+  const p = await onPhone("nocturne", "grep");
+  const drawn = p.render(cx);
+
+  expect(words(byId(drawn, "fd-head"))).toEqual(["grep", "~/repo · 3 lines in 2 files"]);
+  expect(words(byId(drawn, "fd-head-0"))).toEqual(["main.rs", "src", "2"]);
+  expect(callOf(byId(drawn, "fd-head-0"), "h")).toEqual([[44]]);
+  expect(words(byId(drawn, "fd-line-1"))).toContain("3");
+  expect(byId(drawn, "fd-head-more")).toBeDefined();
+
+  let queried = 0;
+
+  p.query = () => { queried += 1; };
+  press(p, "fd-head-more");
+  expect(words(byId(p.render(cx), "fd-held-box"))).toEqual(["grep", "regex", "off", "fuzzy lines", "off"]);
+  press(p, "fd-x-regex");
+  expect([p.regex, p.fuzzy, queried]).toEqual([true, false, 1]);
+  expect(byId(p.render(cx), "fd-held-box")).toBeUndefined();
+  expect(words(byId(p.render(cx), "fd-head"))[0]).toBe("grep (regex)");
+  press(p, "fd-head-more");
+  press(p, "fd-x-fuzzy");
+  expect([p.regex, p.fuzzy, queried]).toEqual([false, true, 2]);
+});
+
+test("a tap on a row opens it, as enter does; a chip switches the mode; ‹ closes the picker", async () => {
+  host.props = { mode: "files", folder: "/home/me/repo", overlay: "o7" };
+
+  const p = await onPhone("main");
+  let opened = -1;
+
+  p.open = () => { opened = p.at; };
+  handler(listOf(p.render(cx)), "on_item_click")(`${p.gen}:2`);
+  expect(opened).toBe(2);
+
+  const modes: string[] = [];
+
+  p.setMode = (m: string) => { modes.push(m); };
+  press(p, "fd-mode-grep");
+  expect(modes).toEqual(["grep"]);
+  press(p, "fd-head-back");
+  expect(host.closed).toContain("o7");
+});
+
+test("what the search says shows under the chips; an empty list says why", async () => {
+  const p = await onPhone("nocturne", "files", "zzz", { rows: [], total: 0, at: -1 });
+
+  expect(words(byId(p.render(cx), "fd-list"))).toEqual(["No file matches."]);
+
+  const q = await onPhone("nocturne", "files", "main", { note: "indexing the folder… (results grow)" });
+
+  expect(words(q.render(cx))).toContain("indexing the folder… (results grow)");
+});
+
+test("every key the picker takes has a place on the phone: the head, a chip, ⋯ or a finger's own", async () => {
+  host.props = { overlay: "o1" };
+
+  const tried = ["down", "up", "ctrl-n", "ctrl-p", "pagedown", "pageup", "tab", "shift-tab", "ctrl-r", "ctrl-t", "escape", "enter", "a", "ctrl-x", "left", "space"];
+  const taken: string[] = [];
+
+  for (const k of tried) {
+    const p = picker("grep", "main");
+    let stopped = false;
+    const closed = host.closed.length;
+
+    p.query = () => {};
+    p.onKey({ keystroke: k }, { notify() {}, stop_propagation() { stopped = true; } });
+    if (stopped || host.closed.length > closed) taken.push(k);
+  }
+
+  // enter is the box's: its submit opens the picked row.
+  expect([...taken, "enter"].sort()).toEqual([...P.PLACES.keys()].sort());
+
+  const p = await onPhone("nocturne", "grep");
+  const drawn = p.render(cx);
+  const more = new Set(P.moreItems(p).map((x) => x.id));
+
+  for (const [k, at] of P.PLACES) {
+    if (at.where === "more") expect([k, more.has(at.id)]).toEqual([k, true]);
+    else if (at.where !== "finger") expect([k, byId(drawn, at.id) !== undefined]).toEqual([k, true]);
+  }
+});
