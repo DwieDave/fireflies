@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { readFile } from "node:fs/promises";
-import { asJs, guard, tones, tonesFor, importMod, importLibrary, keyhelpFor } from "./mod-source.ts";
+import { asJs, tones, tonesFor, importMod, importLibrary, keyhelpFor } from "./mod-source.ts";
 
 // The preview's tables: CSV / TSV and SQLite (preview/table.ts and its view).
 // The mods import the app's modules; stand-ins record what they're asked (as preview.test.ts).
@@ -54,7 +54,7 @@ async function load(path: string, extra: Record<string, unknown> = {}): Promise<
     .replace(/^export (async function|function|const|class) (\w+)/gm, (_m, kind, n) => { names.push(n); return `${kind} ${n}`; })
     .replace(/^export const (\w+) = /gm, (_m, n) => { names.push(n); return `const ${n} = `; });
   const win = { paint_path: () => new Element() };
-  const scope: Record<string, unknown> = { ...guard, ...tonesFor(source), ...kit, ...base, ...herdr, appWindow: herdr.window, ...extra, window: win };
+  const scope: Record<string, unknown> = { ...tonesFor(source), ...kit, ...base, ...herdr, appWindow: herdr.window, ...extra, window: win };
   Object.assign(scope, await keyhelpFor(source, scope));
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }

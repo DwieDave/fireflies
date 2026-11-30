@@ -81,8 +81,13 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex } from "gpui-base";
-import { closeOverlay, exec, nextCommand, shared, setShared, theme } from "herdr";
-import { readShared, writeShared } from "./guard.ts";
+import { Array as Arr, Effect, Schedule, String as Str } from "effect";
+import { Commands, Exec, readShared, redraw, writeShared } from "@fireflies/kit";
+import type { ViewServices } from "@fireflies/kit";
+import { toast } from "@fireflies/kit/live";
+import { closeOverlay, shared, setShared, theme } from "herdr";
+import { nowMs, runtime } from "./fx.ts";
+import type { ProcsApp, ProcsFx } from "./fx.ts";
 import type { Sorts } from "./sort.ts";
 import { NO_SORT, SORT } from "./sort.ts";
 import { keysView } from "@fireflies/keyhelp";
@@ -101,16 +106,23 @@ import { dbSeen, withDbCheck } from "./menu.ts";
 import { menuBox, rightPress } from "./menu-view.ts";
 import { deckKey } from "./keys.ts";
 import { actsOnCommands, inPane, saveCopy, takeShown, toPane, toWindow } from "./place.ts";
+import { frameBox } from "@fireflies/look";
 import { unzoom } from "./paint.ts";
 import { dragTo } from "./pointer.ts";
 import { procsView } from "./procs-view.ts";
 import { vitalsStrip } from "./vitals-view.ts";
 import { portsView } from "./ports-view.ts";
 import { footBar, headBar } from "./bars.ts";
-import { edge } from "@fireflies/tones";
+
+export { useServices } from "./fx.ts";
+
+/** A run of the copy's: the app's services and its own (redraw). */
+type Run = Effect.Effect<void, never, ProcsApp | ViewServices>;
 
 export default class ProcsDeck extends View {
   static bound = false;
+  /** This copy's handle on the mod's runtime (init). */
+  fx: ProcsFx | null = null;
   tab: Tab = "procs";
   // The readings' histories (vitals.ts), the last reading's values, and each process's own.
   sys: History = emptyHistory();
@@ -157,8 +169,9 @@ export default class ProcsDeck extends View {
   reading = false;
   sampling = false;
   sampled: number | null = null;
-  treeCache: { snap: Probe; sig: string; tree: TreeNode[]; n: number } | null = null;
-  rowsCache: { tree: readonly TreeNode[]; sig: string; rows: Row[] } | null = null;
+  // The caches' signatures: what they were made from, compared as values (listing.ts).
+  treeCache: { snap: Probe; sig: readonly unknown[]; tree: TreeNode[]; n: number } | null = null;
+  rowsCache: { tree: readonly TreeNode[]; sig: readonly unknown[]; rows: Row[] } | null = null;
 
   override init(_p: Props | undefined, cx: AsyncContext): void {
     const tab = deckProps().tab;
@@ -168,27 +181,16 @@ export default class ProcsDeck extends View {
     takeShown(this);
 
     const handle = cx.focus_handle();
+    const fx = runtime.attach(cx, toast("Processes"));
 
     this.handle = handle;
+    this.fx = fx;
     handle.focus();
 
     // A pane takes the keyboard as panes do (a click, pane.go): no grabbing it back.
-    if (!inPane()) for (const ms of [60, 250, 600]) cx.timer.after(ms, () => handle.focus());
+    if (!inPane()) fx.run(Effect.forEach([60, 190, 350], (ms) => Effect.andThen(Effect.sleep(ms), Effect.sync(() => handle.focus())), { concurrency: 1, discard: true }), { redraw: false });
 
-    // procs.focus, procs.keys, procs.to-pane, procs.to-window: the window acts while open, else the focused pane.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const c = (await nextCommand()).replace(/^procs\./, "");
-
-        if (c === "focus") handle.focus();
-        else if (!actsOnCommands()) continue;
-        else if (c === "keys") {
-          this.help = !this.help;
-          cx.notify();
-        } else if (c === "to-pane") toPane(this, cx);
-        else if (c === "to-window") toWindow(this, cx);
-      }
-    });
+    fx.run(this.commands(handle));
 
     if (!ProcsDeck.bound) {
       try {
@@ -200,15 +202,31 @@ export default class ProcsDeck extends View {
     }
 
     this.beat();
-    this.refresh(cx);
-    this.sample(cx);
-    cx.timer.every(REFRESH, (cx) => {
+    this.refresh();
+    this.sample();
+    fx.run(Effect.repeat(Effect.sync(() => {
       this.beat();
-      this.refresh(cx);
-    });
+      this.refresh();
+    }), Schedule.spaced(REFRESH)).pipe(Effect.delay(REFRESH)), { redraw: false });
     // Checked every quarter second, and as each reading ends: the next starts once its pace has
     // passed since the last began (the probe itself takes a second, so a plain timer would skip beats).
-    cx.timer.every(250, (cx) => this.tick(cx));
+    fx.run(Effect.repeat(Effect.sync(() => this.tick()), Schedule.spaced(250)).pipe(Effect.delay(250)), { redraw: false });
+  }
+
+  /** procs.focus, procs.keys, procs.to-pane, procs.to-window: the window acts while open, else the focused pane. */
+  commands(handle: FocusHandle): Run {
+    return Effect.forever(Effect.gen({ self: this }, function* () {
+      const next = yield* Commands.use((x) => x.next);
+      const c = Str.replace(/^procs\./, "")(next);
+
+      if (c === "focus") handle.focus();
+      else if (!actsOnCommands()) return;
+      else if (c === "keys") this.help = !this.help;
+      else if (c === "to-pane") toPane(this);
+      else if (c === "to-window") toWindow(this);
+
+      yield* redraw;
+    }));
   }
 
   focus(): void {
@@ -221,42 +239,44 @@ export default class ProcsDeck extends View {
 
     const id = deckProps().overlay;
 
-    if (!id) return;
+    if (id === undefined || id === "") return;
 
     const d = readShared(shared, DECK, null);
+    const want = d?.want;
 
-    if (d?.id === id && d.want && d.want !== this.tab && isTab(d.want)) {
-      this.tab = d.want;
+    if (d?.id === id && want !== undefined && want !== this.tab && isTab(want)) {
+      this.tab = want;
       this.ask = null;
     }
 
-    writeShared(setShared, DECK, { id, tab: this.tab, beat: Date.now() });
+    writeShared(setShared, DECK, { id, tab: this.tab, beat: nowMs() });
   }
 
-  /** One probe; the cursor stays on its row's key. */
-  refresh(cx: Context): void {
+  /** One probe; the cursor stays on its row's key. A probe that can't run is said in the list. */
+  refresh(): void {
     if (this.reading) return;
 
     this.reading = true;
-    cx.spawn(async (cx) => {
-      try {
-        const r = await exec("sh", ["-c", withDbCheck(PROBE)], { timeout: 10000 });
-        const snap = parseProbe(r.stdout);
+    this.fx?.run(Exec.use((x) => x.run("sh", ["-c", withDbCheck(PROBE)], { timeout: 10000 })).pipe(
+      Effect.match({
+        onFailure: (e) => { this.failed = e.message; },
+        onSuccess: (r) => this.probed(r.stdout, r.stderr),
+      }),
+      Effect.ensuring(Effect.sync(() => { this.reading = false; })),
+    ));
+  }
 
-        this.dbMod = dbSeen(r.stdout);
+  /** What a probe printed: the processes and ports, the Databases mod's mark, the strip's ports count. */
+  probed(stdout: string, stderr: string): void {
+    const snap = parseProbe(stdout);
+    const said = Str.trim(stderr);
 
-        this.snap = snap;
-        this.ix = index(snap.procs);
-        this.track(snap.procs);
-        this.failed = snap.procs.length ? null : (r.stderr || "ps printed nothing").trim();
-        writeShared(setShared, COUNT, { at: Date.now(), n: portList(this).filter((x) => x.term).length });
-      } catch (cause: unknown) {
-        this.failed = cause instanceof Error ? cause.message : String(cause);
-      }
-
-      this.reading = false;
-      cx.notify();
-    });
+    this.dbMod = dbSeen(stdout);
+    this.snap = snap;
+    this.ix = index(snap.procs);
+    this.track(snap.procs);
+    this.failed = snap.procs.length > 0 ? null : said === "" ? "ps printed nothing" : said;
+    writeShared(setShared, COUNT, { at: nowMs(), n: Arr.filter(portList(this), (x) => x.term !== null).length });
   }
 
   /** Each process's cpu and memory, a reading a refresh (the gone ones forgotten). */
@@ -274,8 +294,8 @@ export default class ProcsDeck extends View {
 
   /** A reading for the graphs, when a second has passed since the last began and none is running:
    *  a slow source holds the next one back instead of piling them up. */
-  tick(cx: Context, now = Date.now()): void {
-    if (!this.sampling && now - (this.sampled ?? 0) >= STEP) this.sample(cx);
+  tick(now = nowMs()): void {
+    if (!this.sampling && now - (this.sampled ?? 0) >= STEP) this.sample();
   }
 
   /** A graph's line over `values` (vitals.ts linePoints), kept while they and the scale stay. */
@@ -302,35 +322,36 @@ export default class ProcsDeck extends View {
   }
 
   /** One reading for the graphs (sys.ts SYS_PROBE, about a second: iostat measures one). */
-  sample(cx: Context): void {
+  sample(): void {
     if (this.sampling) return;
 
     this.sampling = true;
-    this.sampled = Date.now();
-    cx.spawn(async (cx) => {
-      try {
-        const r = await exec("sh", ["-c", SYS_PROBE], { timeout: 10000 });
-        const reading = parseSys(r.stdout);
-        const m = measure(reading, this.sysReading);
+    this.sampled = nowMs();
+    this.fx?.run(Exec.use((x) => x.run("sh", ["-c", SYS_PROBE], { timeout: 10000 })).pipe(
+      // A reading that can't run: the graphs keep what they had, the next tick reads again.
+      Effect.match({ onFailure: () => undefined, onSuccess: (r) => this.read(r.stdout) }),
+      Effect.ensuring(Effect.sync(() => {
+        this.sampling = false;
+        this.tick();
+      })),
+    ));
+  }
 
-        this.sysReading = reading;
-        this.now = m;
-        this.sys = record(this.sys, m);
-      } catch {
-        // The graphs keep what they had.
-      }
+  /** One system reading into the graphs. */
+  read(stdout: string): void {
+    const reading = parseSys(stdout, nowMs());
+    const m = measure(reading, this.sysReading);
 
-      this.sampling = false;
-      cx.notify();
-      this.tick(cx);
-    });
+    this.sysReading = reading;
+    this.now = m;
+    this.sys = record(this.sys, m);
   }
 
   /** The overlay closes (after going to a terminal, opening a port …); a pane stays. */
   dismissDeck(): void {
     const id = deckProps().overlay;
 
-    if (id) closeOverlay(id);
+    if (id !== undefined && id !== "") closeOverlay(id);
   }
 
   /** The deck's height: a pane's as drawn, else the overlay's. */
@@ -339,10 +360,12 @@ export default class ProcsDeck extends View {
   }
 
   /** The overlay or the pane is going, however it goes (a pane keeps what it shows). */
-  override close(): void {
+  override close() {
     saveCopy(this);
 
     if (readShared(shared, DECK, null)?.id === deckProps().overlay) writeShared(setShared, DECK, null);
+
+    return this.fx?.close();
   }
 
   // ---- what's listed
@@ -381,7 +404,7 @@ export default class ProcsDeck extends View {
     // Over the tab it draws its frame; a pane has the pane's.
     const root = v_flex().id("procs-deck").size_full().bg(t.background);
 
-    const el = (inPane() ? root : root.border(1).border_color(edge(t)))
+    const el = (inPane() ? root : frameBox(t, root))
       .key_context(CONTEXT)
       .on_size_change((drawn, cx) => {
         const h = Math.round(unzoom(drawn.height));
@@ -396,7 +419,7 @@ export default class ProcsDeck extends View {
       .on_mouse_down("right", (e, cx) => rightPress(this, e, cx))
       .on_mouse_move((e, cx) => dragTo(this, e, cx))
       .on_mouse_up("left", (_e, cx) => {
-        if (this.drag) {
+        if (this.drag !== null) {
           this.drag = null;
           cx.notify();
         }
@@ -411,8 +434,8 @@ export default class ProcsDeck extends View {
       .when(!this.help && this.tab === "procs", (el) => el.child(procsView(this, t, rows, ci)))
       .when(!this.help && this.tab === "ports", (el) => el.child(portsView(this, t, ports, ci)))
       .child(footBar(this, t, items, ci))
-      .children(this.menu ? [menuBox(this, t, this.menu)] : []);
+      .children(this.menu === null ? [] : [menuBox(this, t, this.menu)]);
 
-    return this.handle ? el.track_focus(this.handle) : el;
+    return this.handle === null ? el : el.track_focus(this.handle);
   }
 }

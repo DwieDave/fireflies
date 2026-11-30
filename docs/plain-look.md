@@ -729,33 +729,35 @@ are off.
 | `side.ts:modeChip` | glyph ×1 | `glyph(text, plain)` |
 | `side.ts:sidePanel` | frame ×1, box ×1 | `panel()` (+ `canvas()` on the column), `boxed()` / `frameBox()` / `button()` |
 
-#### procs (4167 lines of its own, 23 functions)
+#### procs (4167 lines of its own, 23 functions): done
+
+In fx-wave2. Its own `dither()` is the look's `fill` (paint.ts re-exports it), so every fill site below draws flat in plain; the rules are `rule()`, the chosen rows `lit()` (the menu's too), the badges and the question's buttons `boxed()`, the window `frameBox()`, the menu upstream's popover in plain (`menuBox()`, its row's name as its first line), the art `icon()` (tree → list-tree, plug, shield, fold arrows → chevrons), the pips `dot()`, the move glyph `glyph()`, sizes `pick()` / `textWidth()`. The column heads keep their caps in both looks. The sparklines and graphs are art and stay.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `bars.ts:emptyView` | art ×1 | `icon(art, plain)` / `dot()` |
-| `bars.ts:footBar` | rule ×1, fill ×1 | `rule()`, `fill()` |
-| `bars.ts:headBar` | rule ×1, fill ×1, art ×1 | `rule()`, `fill()`, `icon(art, plain)` / `dot()` |
-| `bars.ts:moveChip` | glyph ×2 | `glyph(text, plain)` |
-| `heads.ts:portHeads` | title ×3 | `titleBar()` / `heading()` |
-| `heads.ts:procHeads` | title ×2, box ×1 | `titleBar()` / `heading()`, `boxed()` / `frameBox()` / `button()` |
-| `main.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `menu-view.ts:menuBox` | lit ×1, fill ×1, metric ×1 | `lit()`, `fill()`, `textWidth()` / `pick()` |
-| `paint.ts:dither` | fill ×1 | `fill()` |
-| `pointer.ts:scrollbar` | fill ×1 | `fill()` |
-| `ports-view.ts:portRow` | art ×1 | `icon(art, plain)` / `dot()` |
-| `procs-view.ts:badge` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `procs-view.ts:band` | lit ×1, fill ×1 | `lit()`, `fill()` |
-| `procs-view.ts:command` | fill ×1 | `fill()` |
-| `procs-view.ts:confirmBand` | lit ×1, fill ×1, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `procs-view.ts:detail` | rule ×1, fill ×3, art ×1 | `rule()`, `fill()`, `icon(art, plain)` / `dot()` |
-| `procs-view.ts:foldArrow` | art ×1 | `icon(art, plain)` / `dot()` |
-| `procs-view.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
-| `procs-view.ts:treeRow` | art ×1 | `icon(art, plain)` / `dot()` |
-| `state.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `vitals-view.ts:cell` | title ×2, rule ×1, fill ×1 | `titleBar()` / `heading()`, `rule()`, `fill()` |
-| `vitals-view.ts:spark` | rule ×1, fill ×1 | `rule()`, `fill()` |
-| `vitals-view.ts:vitalsStrip` | rule ×1, fill ×1 | `rule()`, `fill()` |
+| `bars.ts:emptyView` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `bars.ts:footBar` ✓ | rule ×1, fill ×1 | `rule()`, `fill()` |
+| `bars.ts:headBar` ✓ | rule ×1, fill ×1, art ×1 | `rule()`, `fill()`, `icon(art, plain)` / `dot()` |
+| `bars.ts:moveChip` ✓ | glyph ×2 | `glyph(text, plain)` ✓ |
+| `heads.ts:portHeads` ✓ | title ×3 | `titleBar()` / `heading()` |
+| `heads.ts:procHeads` ✓ | title ×2, box ×1 | `titleBar()` / `heading()`, `boxed()` / `frameBox()` / `button()` |
+| `main.ts:render` ✓ | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| `menu-view.ts:menuBox` ✓ | lit ×1, fill ×1, metric ×1 | `lit()`, `fill()`, `textWidth()` / `pick()` |
+| `paint.ts:dither` ✓ | fill ×1 | `fill()` ✓ |
+| `pointer.ts:scrollbar` ✓ | fill ×1 | `fill()` ✓ |
+| `ports-view.ts:portRow` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `procs-view.ts:badge` ✓ | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| `procs-view.ts:band` ✓ | lit ×1, fill ×1 | `lit()`, `fill()` |
+| `procs-view.ts:command` ✓ | fill ×1 | `fill()` ✓ |
+| `procs-view.ts:confirmBand` ✓ | lit ×1, fill ×1, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
+| `procs-view.ts:detail` ✓ | rule ×1, fill ×3, art ×1 | `rule()`, `fill()`, `icon(art, plain)` / `dot()` |
+| `procs-view.ts:foldArrow` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `procs-view.ts:pip` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `procs-view.ts:treeRow` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `state.ts:(top)` ✓ | art ×1 | `icon(art, plain)` / `dot()` |
+| `vitals-view.ts:cell` ✓ | title ×2, rule ×1, fill ×1 | `titleBar()` / `heading()`, `rule()`, `fill()` |
+| `vitals-view.ts:spark` ✓ | rule ×1, fill ×1 | `rule()`, `fill()` |
+| `vitals-view.ts:vitalsStrip` ✓ | rule ×1, fill ×1 | `rule()`, `fill()` |
 
 #### scripts (2771 lines of its own, 3 functions): done
 

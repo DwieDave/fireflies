@@ -9,6 +9,8 @@ import { div, PathBuilder, Background } from "gpui-kit";
 import type { Color, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
+import { Array as Arr, Match, String as Str } from "effect";
+import { rule } from "@fireflies/look";
 import type { Point, Vital } from "./vitals.ts";
 import { VITALS, areaOf, topOf, cellText, stripLayout, layoutWidth, STRIP_PAD, STRIP_GAP, STRIP_TOP, NAME_H, GRAPH_GAP, LINE_H } from "./vitals.ts";
 import { scale } from "./sys.ts";
@@ -28,7 +30,7 @@ export function spark(view: ProcsDeck, t: Theme, id: string, values: readonly nu
 
   return div().id(id).relative().w(SPARK * 2).h(12).flex_none()
     .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edge(t), 1)))
-    .children(layer(view, hs.map((h, i) => {
+    .children(layer(view, Arr.map(hs, (h, i) => {
       const tall = Math.max(1, Math.round((h ?? 0) * 12));
 
       return { x: (SPARK - hs.length + i) * 2, y: 12 - tall, w: 2, h: tall };
@@ -39,7 +41,7 @@ export function spark(view: ProcsDeck, t: Theme, id: string, values: readonly nu
  *  with `fill`. Percentages of the box, so the zoom never shifts them; one element a layer
  *  keeps a frame inside its render budget. None when there are no bars. */
 export function layer(view: ProcsDeck, rects: readonly Rect[], fill: Background, w: number, h: number): Element[] {
-  if (!rects.length) return [];
+  if (rects.length === 0) return [];
 
   const px = (v: number): `${number}%` => `${(v / w) * 100}%`;
   const py = (v: number): `${number}%` => `${(v / h) * 100}%`;
@@ -59,27 +61,27 @@ interface Series {
 
 /** A series' paths: the area under its line dithered (one path), then the line (one path). */
 function seriesPaths(s: Series): Element[] {
-  if (!s.runs.length) return [];
+  if (s.runs.length === 0) return [];
 
   const out: Element[] = [];
 
-  if (!s.dotted) {
+  if (s.dotted !== true) {
     const fill = PathBuilder.fill();
 
-    for (const r of s.runs) fill.add_polygon(areaOf(r).map((p) => [pc(p.x), pc(p.y)]), true);
+    for (const r of s.runs) fill.add_polygon(Arr.map(areaOf(r), (p) => [pc(p.x), pc(p.y)]), true);
 
     out.push(window.paint_path(fill.build(), Background.checkerboard(s.color, dotCell()).opacity(0.55)).absolute().top(0).left(0).size_full());
   }
 
   const line = PathBuilder.stroke(1);
 
-  if (s.dotted) line.dash_array([1, 2]);
+  if (s.dotted === true) line.dash_array([1, 2]);
 
   for (const r of s.runs) {
-    r.forEach((p, i) => {
+    for (const [i, p] of r.entries()) {
       if (i === 0) line.move_to(pc(p.x), pc(p.y));
       else line.line_to(pc(p.x), pc(p.y));
-    });
+    }
   }
 
   out.push(window.paint_path(line.build(), Background.solid(s.color)).absolute().top(0).left(0).size_full());
@@ -89,9 +91,11 @@ function seriesPaths(s: Series): Element[] {
 
 /** The memory line's colour: the pressure's (normal green, warning amber, critical red). */
 function memColor(t: Theme, v: ProcsDeck): Color {
-  const p = v.now?.mem?.pressure;
-
-  return p === "critical" ? t.blocked : p === "warning" ? t.working : t.done;
+  return Match.value(v.now?.mem?.pressure ?? null).pipe(
+    Match.when("critical", () => t.blocked),
+    Match.when("warning", () => t.working),
+    Match.orElse(() => t.done),
+  );
 }
 
 /** A graph's series: what each reading draws, against what top. */
@@ -112,6 +116,13 @@ function seriesOf(v: ProcsDeck, t: Theme, k: Vital): Series[] {
   }
 }
 
+/** A cell's number's tone: dim with nothing to say, bright under the pointer. */
+function valueTone(t: Theme, value: string, on: boolean): Color {
+  if (value === "none" || value === "…") return t.dim;
+
+  return on ? t.foreground : t.muted;
+}
+
 /** One reading's cell: its name (the memory pressure's word beside it), its number, its graph. */
 function cell(v: ProcsDeck, t: Theme, k: Vital, w: number): Element {
   const c = cellText(k, v.now);
@@ -128,13 +139,13 @@ function cell(v: ProcsDeck, t: Theme, k: Vital, w: number): Element {
       }
     })
     .child(h_flex().h(NAME_H).gap(6).items_center().text_size(10)
-      .child(div().flex_none().text_color(on ? t.foreground : t.muted).child(c.name.toUpperCase()))
-      .children(c.flag ? [div().flex_none().text_color(tone ?? t.working).child(c.flag.toUpperCase())] : [])
+      .child(div().flex_none().text_color(on ? t.foreground : t.muted).child(Str.toUpperCase(c.name)))
+      .children(c.flag === null ? [] : [div().flex_none().text_color(tone ?? t.working).child(Str.toUpperCase(c.flag))])
       .child(div().flex_1())
-      .child(div().flex_none().text_size(11).text_color(c.value === "none" || c.value === "…" ? t.dim : on ? t.foreground : t.muted).child(c.value)))
+      .child(div().flex_none().text_size(11).text_color(valueTone(t, c.value, on)).child(c.value)))
     .child(div().id(`g-${k}`).relative().w_full().h(LINE_H).flex_none()
       .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edge(t), 1)))
-      .children(seriesOf(v, t, k).flatMap(seriesPaths)));
+      .children(Arr.flatMap(seriesOf(v, t, k), seriesPaths)));
 }
 
 /** The strip: four across, or two by two where the deck is too narrow for four; a dithered
@@ -145,7 +156,7 @@ export function vitalsStrip(v: ProcsDeck, t: Theme): Element {
 
   for (let r = 0; r < lay.rows; r++) {
     rows.push(h_flex().gap(STRIP_GAP).pt(STRIP_TOP)
-      .children(VITALS.slice(r * lay.cols, (r + 1) * lay.cols).map((k) => cell(v, t, k, lay.cell))));
+      .children(Arr.map(Arr.take(Arr.drop(VITALS, r * lay.cols), lay.cols), (k) => cell(v, t, k, lay.cell))));
   }
 
   return v_flex().id("vitals").relative().h(lay.h).flex_none().px(STRIP_PAD)
@@ -158,5 +169,5 @@ export function vitalsStrip(v: ProcsDeck, t: Theme): Element {
       }
     })
     .children(rows)
-    .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1)));
+    .child(rule(t, "bottom"));
 }

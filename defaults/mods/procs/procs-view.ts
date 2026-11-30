@@ -6,10 +6,12 @@ import { div, svg, Background } from "gpui-kit";
 import type { Color, Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
+import { Array as Arr } from "effect";
+import { boxed, dithered, dot, icon, lit, pick } from "@fireflies/look";
 import type { Row } from "./logic.ts";
-import { guardOf, terminalOf, uptime, memory, oneLine, count, wheelDelta, scrollBy } from "./logic.ts";
+import { filled, guardOf, terminalOf, uptime, memory, oneLine, count, wheelDelta, scrollBy } from "./logic.ts";
 import type { Ask, ProcRow, Rect } from "./state.ts";
-import { ROW, ART, IND, short, CMD_LINE, CHAR_W, W, D_LEFT, D_RIGHT, CMD_SHOWN, D_TOP, D_GAP, D_LINE, D_LINES_GAP, D_FOOT, D_AFTER, CONFIRM, isProcRow, COLS, HEAD, NUM_W, numCols } from "./state.ts";
+import { ROW, IND, short, CMD_LINE, CHAR_W, W, D_LEFT, D_RIGHT, CMD_SHOWN, D_TOP, D_GAP, D_LINE, D_LINES_GAP, D_FOOT, D_AFTER, CONFIRM, isProcRow, COLS, HEAD, NUM_W, numCols } from "./state.ts";
 import { zoom, unzoom, dither, toneOf, dotCell } from "./paint.ts";
 import { byPid, isFlat, moveTo, procOf, termPids } from "./listing.ts";
 import { begin, confirm, copyRow, killHard, showTerminal } from "./actions.ts";
@@ -21,18 +23,18 @@ import { procHeads } from "./heads.ts";
 import { edge as edgeTone } from "@fireflies/tones";
 
 export function pip(v: ProcsDeck, color: Color, live = false): Element {
-  const el = svg(`${ART}/pip.svg`).size(6).flex_none().text_color(color);
+  const el = dot(color, 6);
 
   return live ? el.loop("opacity", { from: 0.3, to: 1, period: 1600 }) : el;
 }
 
 export function badge(v: ProcsDeck, t: Theme, text: string, on: boolean): Element {
-  return div().flex_none().h(14).px(4).flex().items_center().border(1).border_color(on ? t.muted : edgeTone(t)).text_size(9).text_color(on ? t.muted : t.dim).child(text);
+  return boxed(t, div().flex_none().h(14).px(4).flex().items_center(), on ? t.muted : null).text_size(pick(9, 10)).text_color(on ? t.muted : t.dim).child(text);
 }
 
 /** The row under the cursor: a dithered band and a blue edge, like Nocturne's menus. */
 export function band(v: ProcsDeck, el: Element, t: Theme, on: boolean, edge: Color = t.accent): Element {
-  return el.when(on, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(edge)));
+  return el.when(on, (el) => lit(t, el, true, { mark: edge }));
 }
 
 export function actionChip(v: ProcsDeck, t: Theme, id: string, label: string, color: Color | null, go: (cx: Context) => void): Element {
@@ -59,7 +61,7 @@ export function foldArrow(v: ProcsDeck, t: Theme, r: Row, i: number): Element {
 
   const open = r.open;
 
-  return box.child(svg(`${ART}/${open ? "fold-open" : "fold-shut"}.svg`).size(6).text_color(t.dim))
+  return box.child(svg(icon(open ? "fold-open" : "fold-shut", open ? "chevron-down" : "chevron-right")).size(pick(6, 10)).text_color(t.dim))
     .child(div().id(`fold-${i}`).absolute().left(-5).right(-5).top(-4).bottom(-4).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
@@ -69,6 +71,13 @@ export function foldArrow(v: ProcsDeck, t: Theme, r: Row, i: number): Element {
         v.focus();
         cx.notify();
       }));
+}
+
+/** A process's name's tone: dim when it can't be ended from here, bright under the cursor. */
+function nameTone(t: Theme, guarded: boolean, on: boolean): Color {
+  if (guarded) return t.dim;
+
+  return on ? t.foreground : t.muted;
 }
 
 /** One tree row (its depth's guides are the list's, procsView). */
@@ -95,7 +104,7 @@ export function treeRow(v: ProcsDeck, t: Theme, r: Row, i: number, on: boolean, 
   const el = band(v, row, t, on).child(foldArrow(v, t, r, i));
 
   if (n.kind === "space") {
-    if (n.machine) {
+    if (filled(n.machine)) {
       return el.child(pip(v, t.dim)).child(div().relative().flex_none().text_color(t.muted).child(n.name))
         .child(div().relative().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`on ${n.machine} · this machine only for now`));
     }
@@ -117,12 +126,12 @@ export function treeRow(v: ProcsDeck, t: Theme, r: Row, i: number, on: boolean, 
     return el.child(div().relative().child(badge(v, t, n.address, on)))
       .child(div().relative().flex_none().max_w(160).truncate().text_color(on ? t.foreground : t.muted).child(n.name))
       .child(div().relative().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(short(n.cwd)))
-      .children(tone ? [div().relative().child(pip(v, tone, n.status === "working"))] : []);
+      .children(tone === null ? [] : [div().relative().child(pip(v, tone, n.status === "working"))]);
   }
 
   const p = procOf(v, n.pid);
 
-  if (!p) return el;
+  if (p === null) return el;
 
   const guard = guardOf(p, v.snap?.me);
   const mine = ports.get(p.pid);
@@ -130,12 +139,12 @@ export function treeRow(v: ProcsDeck, t: Theme, r: Row, i: number, on: boolean, 
   const addr = isFlat(v) ? terminalOf(p.pid, byPid(v), tp) ?? undefined : v.all ? tp.get(p.pid) : undefined;
 
   return el
-    .child(div().relative().flex_none().max_w(130).truncate().text_color(guard ? t.dim : on ? t.foreground : t.muted).child(p.name))
-    .when(Boolean(guard), (el) => el.child(svg(`${ART}/shield.svg`).size(8).flex_none().text_color(t.dim)))
+    .child(div().relative().flex_none().max_w(130).truncate().text_color(nameTone(t, guard !== null, on)).child(p.name))
+    .when(guard !== null, (el) => el.child(svg(icon("shield", "shield")).size(pick(8, 11)).flex_none().text_color(t.dim)))
     .children(addr === undefined ? [] : [div().relative().child(badge(v, t, addr, on))])
     .child(div().relative().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(oneLine(p.args)))
-    .children(mine ? [div().relative().flex_none().text_size(11).text_color(t.ansi6).child(mine.map((x) => `:${x}`).join(" "))] : [])
-    .children(numCols(v.width).map((col) => {
+    .children(mine === undefined ? [] : [div().relative().flex_none().text_size(11).text_color(t.ansi6).child(Arr.join(Arr.map(mine, (x) => `:${x}`), " "))])
+    .children(Arr.map(numCols(v.width), (col) => {
       switch (col) {
         case "cpu": return numCell(v, t, NUM_W.cpu, p.cpu.toFixed(1), p.cpu >= 20 ? t.working : null);
         case "mem": return numCell(v, t, NUM_W.mem, memory(p.rss));
@@ -151,13 +160,13 @@ export function cmdLines(v: ProcsDeck, pid: number, full: string): number {
   const drawn = v.cmd.pid === pid && v.cmd.h > 0 ? Math.round(v.cmd.h / CMD_LINE) : 0;
   const guess = Math.ceil((full.length * CHAR_W) / (W - 2 - D_LEFT - D_RIGHT));
 
-  return Math.max(1, Math.min(CMD_SHOWN, drawn || guess));
+  return Math.max(1, Math.min(CMD_SHOWN, drawn > 0 ? drawn : guess));
 }
 
 /** The detail block's height under the selected process's row. */
 export function blockH(v: ProcsDeck, pid: number): number {
   const p = procOf(v, pid);
-  const lines = p ? cmdLines(v, pid, oneLine(p.cmd)) : 1;
+  const lines = p === null ? 1 : cmdLines(v, pid, oneLine(p.cmd));
 
   return D_TOP + lines * CMD_LINE + D_GAP + D_LINE + D_LINES_GAP + D_LINE + D_FOOT + D_AFTER;
 }
@@ -170,7 +179,7 @@ export function detail(view: ProcsDeck, t: Theme, item: ProcRow): Element {
   const h = blockH(view, pid);
   const p = procOf(view, pid);
 
-  if (!p) return div().h(h);
+  if (p === null) return div().h(h);
 
   const up = procOf(view, p.ppid);
   const guard = guardOf(p, view.snap?.me);
@@ -186,20 +195,20 @@ export function detail(view: ProcsDeck, t: Theme, item: ProcRow): Element {
       .child(command(view, t, pid, full, cmdLines(view, pid, full) * CMD_LINE))
       .child(h_flex().id("facts").relative().h(D_LINE).mt(D_GAP).flex_none().gap(14).items_center()
         .child(meta("pid", String(p.pid), t.muted))
-        .children(up ? [meta("parent", `${up.name} ${up.pid}`)] : [])
+        .children(up === null ? [] : [meta("parent", `${up.name} ${up.pid}`)])
         .child(div().flex_1())
-        .when(Boolean(here), (el) => el.child(actionChip(view, t, "d-show", "show", null, () => showTerminal(view, item))))
+        .when(here !== null, (el) => el.child(actionChip(view, t, "d-show", "show", null, () => showTerminal(view, item))))
         .child(actionChip(view, t, "d-copy", "copy", null, (cx) => copyRow(view, item, cx)))
-        .when(!guard, (el) => el.child(actionChip(view, t, "d-end", "end", t.blocked, () => begin(view, item, false))))
-        .when(!guard && item.node.kids.length > 0, (el) => el.child(actionChip(view, t, "d-tree", "end tree", t.blocked, () => begin(view, item, true)))))
+        .when(guard === null, (el) => el.child(actionChip(view, t, "d-end", "end", t.blocked, () => begin(view, item, false))))
+        .when(guard === null && item.node.kids.length > 0, (el) => el.child(actionChip(view, t, "d-tree", "end tree", t.blocked, () => begin(view, item, true)))))
       .child(h_flex().id("live").relative().h(D_LINE).mt(D_LINES_GAP).flex_none().gap(8).items_center()
         .child(meta("cpu", `${p.cpu.toFixed(1)}%`, p.cpu >= 20 ? t.working : null).w(78))
         .child(spark(view, t, "sp-cpu", view.hist.get(pid)?.cpu, t.working, 100))
         .child(div().w(10).flex_none())
         .child(meta("mem", memory(p.rss)).w(62))
         .child(spark(view, t, "sp-mem", view.hist.get(pid)?.rss, t.accent, null))
-        .children(guard ? [div().flex_1(), h_flex().flex_none().gap(4).items_center()
-          .child(svg(`${ART}/shield.svg`).size(8).text_color(t.dim)).child(div().text_color(t.dim).child(guard))] : [])));
+        .children(guard === null ? [] : [div().flex_1(), h_flex().flex_none().gap(4).items_center()
+          .child(svg(icon("shield", "shield")).size(pick(8, 11)).text_color(t.dim)).child(div().text_color(t.dim).child(guard))])));
 }
 
 /** The detail block's whole command line in `box` px; one that runs longer scrolls under the
@@ -236,10 +245,35 @@ export function command(v: ProcsDeck, t: Theme, pid: number, full: string, box: 
       .child(dither(t.muted, 1))));
 }
 
+/** The band's question: ending what, still running, or held on. */
+function askTitle(a: Ask): string {
+  const others = a.pids.length - 1;
+
+  if (a.phase === "held") return `${a.left.length > 1 ? `${a.left.length} processes are` : `${a.name} (${a.left[0]}) is`} still running.`;
+
+  if (a.phase === "ending") return `ending ${a.name}…`;
+
+  if (filled(a.what)) return `End ${a.what}?`;
+
+  if (a.force === true) return `Force end ${a.name} (${a.pid})?`;
+
+  return others > 0 ? `End ${a.name} (${a.pid}) and the ${others} under it?` : `End ${a.name} (${a.pid})?`;
+}
+
+/** The band's second line: what it serves and how it ends. */
+function askWhy(a: Ask): string {
+  if (a.phase === "held") return "It didn't end on TERM. Kill -9 ends it at once, without cleanup.";
+
+  if (a.phase === "ending") return "TERM sent; a moment for it to clean up.";
+
+  return Arr.join([...(a.ports.length > 0 ? [`It serves ${Arr.join(Arr.map(a.ports, (p) => `:${p}`), " ")}.`] : []),
+    a.force === true ? "Kill -9 ends it at once, without cleanup." : "TERM first: it can clean up."], " ");
+}
+
 /** The band that asks before ending, then tells what held on. */
 export function confirmBand(v: ProcsDeck, t: Theme, a: Ask): Element {
-  const btn = (id: string, label: string, hot: boolean, go: (cx: Context) => void): Element => div().id(id).flex_none().h(20).px(8).flex().items_center().border(1).border_color(hot ? t.blocked : edgeTone(t))
-    .text_size(11).text_color(hot ? t.blocked : t.muted).cursor_pointer().hover((s) => s.bg(edgeTone(t)))
+  const btn = (id: string, label: string, hot: boolean, go: (cx: Context) => void): Element => boxed(t, div().id(id).flex_none().h(20).px(8).flex().items_center(), hot ? t.blocked : null)
+    .text_size(11).text_color(hot ? t.blocked : t.muted).cursor_pointer().hover((s) => s.bg(dithered() ? edgeTone(t) : t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
       cx.stop_propagation();
@@ -247,18 +281,8 @@ export function confirmBand(v: ProcsDeck, t: Theme, a: Ask): Element {
       cx.notify();
     }).child(label);
 
-  const others = a.pids.length - 1;
-
-  const title = a.phase === "held" ? `${a.left.length > 1 ? `${a.left.length} processes are` : `${a.name} (${a.left[0]}) is`} still running.`
-    : a.phase === "ending" ? `ending ${a.name}…`
-    : a.what ? `End ${a.what}?`
-    : a.force ? `Force end ${a.name} (${a.pid})?`
-    : others ? `End ${a.name} (${a.pid}) and the ${others} under it?` : `End ${a.name} (${a.pid})?`;
-
-  const why = a.phase === "held" ? "It didn't end on TERM. Kill -9 ends it at once, without cleanup."
-    : a.phase === "ending" ? "TERM sent; a moment for it to clean up."
-    : [...(a.ports.length ? [`It serves ${a.ports.map((p) => `:${p}`).join(" ")}.`] : []),
-      a.force ? "Kill -9 ends it at once, without cleanup." : "TERM first: it can clean up."].join(" ");
+  const title = askTitle(a);
+  const why = askWhy(a);
 
   return v_flex().id("confirm").relative().h(CONFIRM).flex_none().px(12).py(8).gap(5)
     .child(div().absolute().left(0).top(0).right(0).bottom(0).opacity(0.22).child(dither(t.blocked, 1)))
@@ -266,12 +290,19 @@ export function confirmBand(v: ProcsDeck, t: Theme, a: Ask): Element {
     .child(div().relative().text_size(12).text_color(t.blocked).truncate().child(title))
     .child(div().relative().text_size(11).text_color(t.muted).truncate().child(why))
     .child(h_flex().relative().gap(8)
-      .when(a.phase === "ask", (el) => el.child(btn("c-yes", a.force ? "enter · kill -9" : "enter · end it", true, (cx) => confirm(v, cx))).child(btn("c-no", "esc · keep", false, () => {
+      .when(a.phase === "ask", (el) => el.child(btn("c-yes", a.force === true ? "enter · kill -9" : "enter · end it", true, () => confirm(v))).child(btn("c-no", "esc · keep", false, () => {
         v.ask = null;
       })))
-      .when(a.phase === "held", (el) => el.child(btn("c-kill", "K · kill -9", true, (cx) => killHard(v, cx))).child(btn("c-leave", "esc · leave it", false, () => {
+      .when(a.phase === "held", (el) => el.child(btn("c-kill", "K · kill -9", true, () => killHard(v))).child(btn("c-leave", "esc · leave it", false, () => {
         v.ask = null;
       }))));
+}
+
+/** What a row's slot holds under it: the question band for its process, else the selected process's detail. */
+function underRow(v: ProcsDeck, t: Theme, r: Row, ask: Ask | null): Element | null {
+  if (ask !== null && ask.key === r.key) return confirmBand(v, t, ask);
+
+  return isProcRow(r) ? detail(v, t, r) : null;
 }
 
 /** The processes tab: column heads, then the rows at fixed y's, scrolled to keep the cursor and its block in sight. */
@@ -281,7 +312,7 @@ export function procsView(v: ProcsDeck, t: Theme, items: readonly Row[], ci: num
   for (const x of v.snap?.ports ?? []) {
     const list = ports.get(x.pid) ?? [];
 
-    if (!list.includes(x.port)) list.push(x.port);
+    if (!Arr.contains(list, x.port)) list.push(x.port);
 
     ports.set(x.pid, list);
   }
@@ -290,7 +321,13 @@ export function procsView(v: ProcsDeck, t: Theme, items: readonly Row[], ci: num
   const listHt = v.listH();
   const sel = items[ci];
   const ask = v.ask;
-  const extra = (r: Row): number => (ask && ask.tab === "procs" && ask.key === r.key ? CONFIRM : r === sel && isProcRow(r) ? blockH(v, r.node.pid) : 0);
+
+  const extra = (r: Row): number => {
+    if (ask !== null && ask.tab === "procs" && ask.key === r.key) return CONFIRM;
+
+    return r === sel && isProcRow(r) ? blockH(v, r.node.pid) : 0;
+  };
+
   const tops: number[] = [];
   let y = 0;
 
@@ -301,7 +338,7 @@ export function procsView(v: ProcsDeck, t: Theme, items: readonly Row[], ci: num
 
   const top = tops[ci];
 
-  if (sel && top !== undefined && v.follow) {
+  if (sel !== undefined && top !== undefined && v.follow) {
     const b = top + ROW + extra(sel);
 
     if (top < v.scroll.procs) v.scroll.procs = top;
@@ -322,25 +359,25 @@ export function procsView(v: ProcsDeck, t: Theme, items: readonly Row[], ci: num
   // element for the list, not two a level a row).
   const guides: Rect[] = [];
 
-  items.forEach((r, i) => {
+  for (const [i, r] of items.entries()) {
     const top = tops[i] ?? 0;
     const h = ROW + extra(r);
 
-    if (top + h <= s || top >= s + listHt) return;
+    if (top + h <= s || top >= s + listHt) continue;
 
     for (let g = 0; g < r.depth; g++) guides.push({ x: 12 + g * IND + 3, y: top - s, w: 1, h: ROW });
 
     const on = i === ci;
-    const under = h > ROW ? (ask?.key === r.key ? confirmBand(v, t, ask) : isProcRow(r) ? detail(v, t, r) : null) : null;
+    const under = h > ROW ? underRow(v, t, r, ask) : null;
 
     kids.push(v_flex().id(`slot-${r.key}`).absolute().left(0).right(0).top(top - s).h(h)
       .child(treeRow(v, t, r, i, on, ports, tp))
-      .children(under ? [under] : []));
-  });
+      .children(under === null ? [] : [under]));
+  }
 
   return v_flex().id("procs").h(COLS + listHt).flex_none()
     .child(procHeads(v, t))
-    .child(items.length
+    .child(items.length > 0
       ? div().id("procs-list").relative().h(listHt).flex_none().overflow_hidden()
         .on_scroll_wheel((e, cx) => wheelList(v, "procs", e, ROW, max, cx))
         .children(kids)

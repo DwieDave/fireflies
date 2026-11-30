@@ -1209,6 +1209,33 @@ read of it showed, and what closed each:
 | A zoom that isn't positive could size the deck by it (`settings().zoom \|\| 1`) | place.ts `unzoom` | a zoom that isn't positive is 1 |
 | Terminal escapes stripped character by character | state.ts `plain` | one pattern |
 
+**Wave 2: procs, done (2026-11-30).** The process deck in the Effect pass:
+its 736 findings fixed, its guard.ts gone. Its props, the shared keys
+(`procs.deck`, `procs.count`, `procs.sort`, `procs.handover`), the terminals
+(`listOf`, entry by entry), what a pane keeps in localStorage and the
+Databases hand-off through Schemas; ps, lsof, kill and the system reading
+through `Exec` (fx.ts); `alive`, `signal` and `endGently` effects, the grace
+on the copy's clock. Each copy attaches in `init`: both readings, the 2 s
+refresh, the quarter-second tick, the focus retries, the kill flow, a folder
+asked for, the step-aside after a move and the command loop are runs on it,
+ended by `close()`. Its tests (scripts/procs*.test.ts) run on
+scripts/procs-host.ts (a fake machine behind the kit's `Exec`, a slow system
+reading on a `Deferred`) with no async code; nocturne's draws are integrate's
+in nine states (scripts/fixtures/procs/nocturne.json). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| A kill that couldn't run was swallowed (`.catch(() => null)`) and the deck said "killed …" all the same | actions.ts `confirm`, `killHard` | "couldn't end / kill …" with the reason, the question gone (test) |
+| A `ps -p` that couldn't run read as "every process ended" | logic.ts `alive` | they count as still there: the deck offers KILL instead of claiming they ended (test) |
+| A folder lsof couldn't read said "can't be read" with the reason dropped | menu.ts `cwdOf` | the reason said (test) |
+| The readings, the refresh, the tick, the focus retries and the command loop were `cx.spawn` / `cx.timer.every`; `close()` ended none of them | main.ts | runs on the copy's runtime; `close()` ends them (test) |
+| The kill flow's grace was the caller's promise over `cx.timer.after` (`new Promise`), checked at run time for JavaScript callers | logic.ts `endGently` | `Effect.sleep` on the copy's clock (tested on a `TestClock`) |
+| The tree's and rows' caches were signed with `JSON.stringify` of every terminal's fields each frame | listing.ts | compared as values (`Equal`) |
+| What a pane kept and the Databases hand-off through `JSON.parse` / `JSON.stringify` | place.ts, menu.ts | Schemas (`fromJsonString`) |
+| A pane's slot from `Date.now()` and `Math.random()`; the beat, notes and the handover read the wall clock | place.ts, actions.ts, main.ts | the runtime's Clock and Random |
+| Its own copy of nocturne's `dither()`; `settings().zoom \|\| 1` let a negative zoom through | paint.ts | the look library's `fill`; a zoom that isn't positive is 1 |
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's

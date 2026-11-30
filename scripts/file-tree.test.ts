@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
-import { asJs, guard } from "./mod-source.ts";
+import { asJs } from "./mod-source.ts";
 import * as folders from "../defaults/mods/nocturne/folders.ts";
 import { Element, loadFileTree, run, walk } from "./file-tree-host.ts";
 import * as Effect from "effect";
@@ -28,7 +28,7 @@ function load(path: string, extra: Record<string, unknown> = {}): any {
   // The Effect modules a mod file imports by these names (its imports are dropped above).
   const fx = { Arr: Effect.Array, Str: Effect.String, Option: Effect.Option, Equal: Effect.Equal, Schema: Effect.Schema, decodeJsonOption: Kit.decodeJsonOption, sharedKey: Kit.sharedKey, readShared: Kit.readShared, writeShared: Kit.writeShared, readNow: (key: any, fallback: unknown) => Kit.readShared(herdr.shared, key, fallback), writeNow: (key: any, value: unknown) => Kit.writeShared(herdr.setShared, key, value), randomId: () => "r1", nowMs: () => Date.now() };
   // nocturne/files.ts reads its shared keys with the kit's (after guard.ts's names, which a loaded file of another mod may still use).
-  const scope: Record<string, unknown> = { ...guard, ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
+  const scope: Record<string, unknown> = { ...fx, ...kit, ...base, ...herdr, ...extra, window: { paint_path: () => new Element() } };
   return new Function(...Object.keys(scope), `${body}\nreturn { ${names.join(", ")} };`)(...Object.values(scope));
 }
 

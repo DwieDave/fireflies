@@ -9,16 +9,17 @@ import { div } from "gpui-kit";
 import type { Context, Element, KeyEvent, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Theme } from "herdr";
+import { Array as Arr, Option, String as Str } from "effect";
+import { dithered, lit, menuBox as lookMenuBox, pick as byLook, textWidth } from "@fireflies/look";
 import type { Item } from "./state.ts";
 import { W, H, PROW, ROW } from "./state.ts";
 import type { Menu } from "./menu.ts";
 import type { Anchor, Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { menuEntries, runAct } from "./menu.ts";
-import { dither, unzoom } from "./paint.ts";
+import { unzoom } from "./paint.ts";
 import { moveTo, procOf } from "./listing.ts";
 import type { default as ProcsDeck } from "./main.ts";
-import { edge as edgeTone } from "@fireflies/tones";
 
 export const MENU_W = 288;
 export const MENU_ROW = 20;
@@ -44,13 +45,13 @@ export function selectedRow(v: ProcsDeck): Rect {
 export function openMenu(v: ProcsDeck, items: readonly Item[], i: number, at: Anchor): void {
   const item = items[i];
 
-  if (!item) return;
+  if (item === undefined) return;
 
   moveTo(v, items, i);
 
   const entries = menuEntries(v, item);
 
-  if (!entries.length) return;
+  if (entries.length === 0) return;
 
   v.ask = null;
   v.menu = { key: item.key, entries, at: at ?? selectedRow(v), n: 0 };
@@ -64,7 +65,7 @@ export function rightPress(v: ProcsDeck, e: MouseButtonEvent, cx: Context): void
 
   v.pressed = null;
 
-  if (v.menu) {
+  if (v.menu !== null) {
     v.menu = null;
     cx.notify();
 
@@ -74,7 +75,7 @@ export function rightPress(v: ProcsDeck, e: MouseButtonEvent, cx: Context): void
   if (row === null) return;
 
   const items = v.list();
-  const i = items.findIndex((x) => x.key === row);
+  const i = Option.getOrElse(Arr.findFirstIndex(items, (x) => x.key === row), () => -1);
   const p = e.local_position ?? e.position;
 
   openMenu(v, items, i, { x: unzoom(p.x), y: unzoom(p.y) });
@@ -84,9 +85,8 @@ export function rightPress(v: ProcsDeck, e: MouseButtonEvent, cx: Context): void
 /** The menu's row, still in the list (a refresh may have taken it). */
 function menuItem(v: ProcsDeck, m: Menu): { item: Item; items: readonly Item[] } | null {
   const items = v.list();
-  const item = items.find((x) => x.key === m.key);
 
-  return item ? { item, items } : null;
+  return Option.getOrNull(Option.map(Arr.findFirst(items, (x) => x.key === m.key), (item) => ({ item, items })));
 }
 
 /** Runs entry `n` of the open menu on its row; the menu closes. */
@@ -96,43 +96,68 @@ export function pick(v: ProcsDeck, n: number, cx: Context): void {
   v.menu = null;
 
   const e = m?.entries[n];
-  const at = m ? menuItem(v, m) : null;
+  const at = m === null ? null : menuItem(v, m);
 
-  if (!e || !at) return;
+  if (e === undefined || at === null) return;
 
   v.follow = true;
   runAct(v, e.act, at.item, at.items, cx);
 }
 
+/** A key as the menu's entries name it: shift with a letter its capital, a space "space". */
+function keyName(k: string, shift: boolean): string {
+  if (shift && /^[a-z]$/.test(k)) return Str.toUpperCase(k);
+
+  return k === " " ? "space" : k;
+}
+
+/** The menu's row's name, in its top edge: a port, a process and its pid, a terminal, a group. */
+function titleOf(v: ProcsDeck, it: Item | undefined): string {
+  if (it === undefined) return "";
+
+  if ("port" in it) return `:${it.port} ${it.name}`;
+
+  const n = it.node;
+
+  if (n.kind === "proc") return `${procOf(v, n.pid)?.name ?? ""} ${n.pid}`;
+
+  return n.kind === "term" ? n.address : n.name;
+}
+
 /** A key while the menu is open: j k ↑ ↓ move, enter runs, an entry's key runs it, esc, m and q close. */
 export function menuKey(v: ProcsDeck, m: Menu, e: KeyEvent, cx: Context): void {
-  const k = e.key.toLowerCase();
-  const key = e.modifiers.shift && /^[a-z]$/.test(k) ? k.toUpperCase() : k === " " ? "space" : k;
+  const k = Str.toLowerCase(e.key);
+  const key = keyName(k, e.modifiers.shift);
 
   // q closes it too, as in every menu (unless an entry is q's).
-  if (k === "escape" || k === "m" || (key === "q" && !m.entries.some((x) => x.key === "q"))) v.menu = null;
+  if (k === "escape" || k === "m" || (key === "q" && !Arr.some(m.entries, (x) => x.key === "q"))) v.menu = null;
   else if (k === "j" || k === "down") m.n = Math.min(m.entries.length - 1, m.n + 1);
   else if ((k === "k" && !e.modifiers.shift) || k === "up") m.n = Math.max(0, m.n - 1);
   else if (k === "enter") pick(v, m.n, cx);
   else {
-    const n = m.entries.findIndex((x) => x.key === key);
+    const n = Arr.findFirstIndex(m.entries, (x) => x.key === key);
 
-    if (n < 0) return;
+    if (Option.isNone(n)) return;
 
-    pick(v, n, cx);
+    pick(v, n.value, cx);
   }
 
   cx.stop_propagation();
   cx.notify();
 }
 
+/** An entry's words' tone: under the cursor bright (an end in red), else muted. */
+function labelTone(t: Theme, on: boolean, danger: boolean) {
+  if (!on) return t.muted;
+
+  return danger ? t.blocked : t.foreground;
+}
+
 /** The menu over the deck: a layer that closes it on a press outside, the box at its place. */
 export function menuBox(v: ProcsDeck, t: Theme, m: Menu): Element {
   const at = menuPlace(m, m.entries.length, { w: v.width, h: v.deckH() - 2 });
-  const keyW = Math.max(30, ...m.entries.map((x) => x.key.length * 7 + 12));
-  const found = menuItem(v, m);
-  const it = found?.item;
-  const title = !it ? "" : "port" in it ? `:${it.port} ${it.name}` : it.node.kind === "proc" ? `${procOf(v, it.node.pid)?.name ?? ""} ${it.node.pid}` : it.node.kind === "term" ? it.node.address : it.node.name;
+  const keyW = Math.max(30, ...Arr.map(m.entries, (x) => byLook(x.key.length * 7, textWidth(x.key, 11)) + 12));
+  const title = titleOf(v, menuItem(v, m)?.item);
 
   const close = (cx: Context): void => {
     cx.stop_propagation();
@@ -146,7 +171,13 @@ export function menuBox(v: ProcsDeck, t: Theme, m: Menu): Element {
     .when(top, (el) => el.child(div().flex_shrink(1).min_w(0).px(4).truncate().bg(t.background).text_color(t.foreground).child(title)))
     .child(div().h(1).flex_1().min_w(8).bg(t.accent));
 
-  const rows = m.entries.map((x, i) => h_flex().id(`pm-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11).cursor_pointer()
+  const row = (i: number) => {
+    const base = h_flex().id(`pm-${i}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(byLook(11, 12));
+
+    return (dithered() ? base : base.mx(4)).cursor_pointer();
+  };
+
+  const rows = Arr.map(m.entries, (x, i) => row(i)
     .on_mouse_move((_e, cx) => {
       if (m.n !== i) {
         m.n = i;
@@ -160,13 +191,23 @@ export function menuBox(v: ProcsDeck, t: Theme, m: Menu): Element {
       v.focus();
       cx.notify();
     })
-    .when(i === m.n, (el) => el.child(dither(edgeTone(t), 1)).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(x.danger ? t.blocked : t.accent)))
-    .child(div().relative().w(keyW).flex_none().text_color(x.danger ? t.blocked : t.accent).child(x.key))
-    .child(div().relative().flex_1().min_w(0).truncate().text_color(i === m.n ? (x.danger ? t.blocked : t.foreground) : t.muted).child(x.label)));
+    .when(i === m.n, (el) => lit(t, el, true, { mark: x.danger === true ? t.blocked : t.accent }))
+    .child(div().relative().w(keyW).flex_none().text_color(x.danger === true ? t.blocked : t.accent).child(x.key))
+    .child(div().relative().flex_1().min_w(0).truncate().text_color(labelTone(t, i === m.n, x.danger === true)).child(x.label)));
 
-  return div().id("pm-layer").absolute().top(0).left(0).size_full()
+  const layer = div().id("pm-layer").absolute().top(0).left(0).size_full()
     .on_mouse_down("left", (_e, cx) => close(cx))
-    .on_mouse_down("right", (_e, cx) => close(cx))
+    .on_mouse_down("right", (_e, cx) => close(cx));
+
+  // A plain layout: upstream's popover, the row's name its first line.
+  if (!dithered()) {
+    return layer.child(lookMenuBox(t, v_flex().id("pm-menu").absolute().left(at.x).top(at.y).w(MENU_W).py(6))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .child(div().px(14).pb(4).text_size(11).text_color(t.dim).truncate().child(title))
+      .children(rows));
+  }
+
+  return layer
     .child(v_flex().id("pm-menu").absolute().left(at.x).top(at.y).w(MENU_W).pt(8).pb(8).bg(t.background).border_l(1).border_r(1).border_color(t.accent)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .children(rows)

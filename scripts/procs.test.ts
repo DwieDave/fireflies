@@ -9,6 +9,9 @@ import {
   wheelDelta, scrollBy,
 } from "../defaults/mods/procs/logic.ts";
 import { COMM, PS, LSOF, TERMS, PANES, SPACES } from "./fixtures/procs.ts";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { execTest } from "@fireflies/kit/testing";
 
 const procs = () => parsePs(PS, parseComm(COMM));
 const byPid = () => index(procs()).byPid;
@@ -124,48 +127,70 @@ test("targets: one process, or its subtree; never a guarded one or what's under 
   expect(targets(424242, o)).toEqual([]);
 });
 
-/** A fake exec: kill records signals; ps -p lists who's still alive. */
+/** A fake machine behind the kit's Exec: kill records signals; ps -p lists who's still alive. */
 function fakeExec(stubborn: number[] = [], zombies: number[] = []) {
   const calls: string[][] = [];
   const dead = new Set<number>();
-  const exec = async (cmd: string, args: string[]) => {
+  const exec = execTest((cmd, args) => {
     calls.push([cmd, ...args]);
     if (cmd === "kill") {
-      const sig = args[0], pids = args.slice(1).map(Number);
-      for (const p of pids) if (sig === "-KILL" || !stubborn.includes(p)) dead.add(p);
+      const sig = args[0];
+      for (const p of args.slice(1).map(Number)) if (sig === "-KILL" || !stubborn.includes(p)) dead.add(p);
       return { code: 0, stdout: "", stderr: "" };
     }
     if (cmd === "ps") {
-      const pids = args[args.length - 1].split(",").map(Number);
+      const pids = (args[args.length - 1] ?? "").split(",").map(Number);
       const out = pids.filter((p) => !dead.has(p) || zombies.includes(p)).map((p) => `${p} ${zombies.includes(p) ? "Z" : "S"}`).join("\n");
       return { code: out ? 0 : 1, stdout: out, stderr: "" };
     }
     return { code: 1, stdout: "", stderr: "" };
-  };
-  return { exec, calls };
+  });
+  return { layer: Layer.merge(exec.layer, TestClock.layer()), calls };
 }
 
-test("the kill flow: TERM, a moment, the ones still there; KILL ends those", async () => {
-  const { exec, calls } = fakeExec([50118]);
-  const waits: number[] = [];
-  const left = await endGently([50112, 50118, 50121], { exec, wait: async (ms: number) => { waits.push(ms); }, grace: 2000 });
-  expect(calls[0]).toEqual(["kill", "-TERM", "50112", "50118", "50121"]);
-  expect(waits).toEqual([2000]);
-  expect(left).toEqual([50118]);
-  await signal(left, "KILL", exec);
-  expect(calls.at(-1)).toEqual(["kill", "-KILL", "50118"]);
-  expect(await alive([50118], exec)).toEqual([]);
+test("the kill flow: TERM, the grace on the clock, the ones still there; KILL ends those", () => {
+  const { layer, calls } = fakeExec([50118]);
+
+  return Effect.runPromise(Effect.gen(function* () {
+    const ending = yield* Effect.forkChild(endGently([50112, 50118, 50121], 2000));
+
+    yield* TestClock.adjust(1999);
+    expect(calls).toEqual([["kill", "-TERM", "50112", "50118", "50121"]]);
+    // Who's left is asked once the grace is up, not before.
+    yield* TestClock.adjust(1);
+
+    const left = yield* Fiber.join(ending);
+
+    expect(left).toEqual([50118]);
+    yield* signal(left, "KILL");
+    expect(calls.at(-1)).toEqual(["kill", "-KILL", "50118"]);
+    expect(yield* alive([50118])).toEqual([]);
+  }).pipe(Effect.provide(layer)));
 });
 
-test("the kill flow: all gone on TERM leaves nothing; a zombie counts as ended; nothing to end sends nothing", async () => {
-  const { exec, calls } = fakeExec([], [7]);
-  expect(await endGently([7, 8], { exec, wait: async () => {} })).toEqual([]);
-  // No setTimeout in the engine: without the caller's timer it refuses before signalling anything.
-  await expect(endGently([7, 8], { exec } as any)).rejects.toThrow("endGently needs wait(ms)");
-  const n = calls.length;
-  await signal([], "TERM", exec);
-  expect(await alive([], exec)).toEqual([]);
-  expect(calls.length).toBe(n);
+test("the kill flow: all gone on TERM leaves nothing; a zombie counts as ended; nothing to end sends nothing", () => {
+  const { layer, calls } = fakeExec([], [7]);
+
+  return Effect.runPromise(Effect.gen(function* () {
+    const ending = yield* Effect.forkChild(endGently([7, 8], 10));
+
+    yield* TestClock.adjust(10);
+    expect(yield* Fiber.join(ending)).toEqual([]);
+
+    const n = calls.length;
+
+    yield* signal([], "TERM");
+    expect(yield* alive([])).toEqual([]);
+    expect(calls.length).toBe(n);
+  }).pipe(Effect.provide(layer)));
+});
+
+test("a ps that can't run tells nothing: every pid still counts as there (the deck offers KILL)", () => {
+  const exec = execTest(() => { throw new Error("ps: not found"); });
+
+  return Effect.runPromise(Effect.gen(function* () {
+    expect(yield* alive([1, 2])).toEqual([1, 2]);
+  }).pipe(Effect.provide(exec.layer)));
 });
 
 test("ports: the address, the terminal behind a process, where that terminal is", () => {
