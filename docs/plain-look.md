@@ -689,17 +689,22 @@ names the art folder the primitives take over.
 | `rows-view.ts:runChip` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `state.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
 
-#### pip (846 lines of its own, 7 functions)
+#### pip (846 lines of its own, 7 functions): done
+
+In fx-wave2. Open, by design: « » ❚❚ ▶ have no line icon in the plain set
+(@fireflies/look's `PlainIcon`), so they stay glyphs there; the window's own
+edge stays a square 1 px `t.border` line in both looks (the video is a native
+view, which a rounded frame can't clip).
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `look.ts:seamTone` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:label` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:more` | glyph ×1 | `glyph(text, plain)` |
-| `main.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderKeys` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderMenu` | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `main.ts:seam` | fill ×1 | `fill()` |
+| `look.ts:seamTone` ✓ | glyph ×2 | a color, not chrome (the seams' tone, both looks) |
+| `main.ts:label` ✓ (now controls.ts) | glyph ×2 | a line icon per control where the set has one (`arrow-left`, `panel-left`, `pin`, `maximize-2`, `keyboard`, `x`) |
+| `main.ts:more` ✓ | glyph ×1 | `glyph("⋯", "ellipsis")` |
+| `main.ts:render` ✓ | box ×1 | stays (see above) |
+| `main.ts:renderKeys` ✓ | box ×1 | `frameBox()` |
+| `main.ts:renderMenu` ✓ | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `frameBox()` in nocturne / `menuBox()` in plain |
+| `main.ts:seam` ✓ | fill ×1 | `fill()` |
 
 #### diff (118 lines of its own, 1 functions): done
 

@@ -5,7 +5,7 @@
 import { test, expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { NOCTURNE_MODS } from "./nocturne-mods.ts";
-import { arrayOf, isBoolean, isNumber, isString, literal, nullable, object, oneOf, parseJson, parseJsonMap, readShared, readSharedList, readSharedMap, sharedKey, sharedListKey, sharedMapKey, writeShared, writeSharedMap } from "../defaults/mods/pip/guard.ts";
+import { arrayOf, isBoolean, isNumber, isString, literal, nullable, object, oneOf, parseJson, parseJsonMap, readShared, readSharedList, readSharedMap, sharedKey, sharedListKey, sharedMapKey, writeShared, writeSharedMap } from "../defaults/mods/nocturne/guard.ts";
 
 const MODS = `${import.meta.dir}/../defaults/mods`;
 const mods = readdirSync(MODS).filter((m) => !m.startsWith("."));
@@ -13,10 +13,10 @@ const sources = (m: string) => readdirSync(`${MODS}/${m}`).filter((f) => /\.(js|
 const imports = (m: string, file: string) => sources(m).some((f) => readFileSync(`${MODS}/${m}/${f}`, "utf8").includes(`from "./${file}"`));
 
 /** Mods converted to Effect (docs/effect-mods.md): they decode with Schema through @fireflies/kit, and carry no guard.ts. */
-const ON_THE_KIT = ["usage", "git", "github", "notifications", "preview", "agent-graph", "databases", "file-tree", "diff", "equalize-panes"];
+const ON_THE_KIT = ["usage", "git", "github", "notifications", "preview", "agent-graph", "databases", "file-tree", "diff", "equalize-panes", "pip"];
 
 test("every copy of guard.ts is the same file: nocturne and each of its mods has one, but those on the Effect kit", () => {
-  const source = readFileSync(`${MODS}/pip/guard.ts`, "utf8");
+  const source = readFileSync(`${MODS}/nocturne/guard.ts`, "utf8");
   const copies = mods.filter((m) => existsSync(`${MODS}/${m}/guard.ts`));
   for (const m of copies) expect([m, readFileSync(`${MODS}/${m}/guard.ts`, "utf8") === source]).toEqual([m, true]);
   expect(copies.sort()).toEqual(["nocturne", ...NOCTURNE_MODS].filter((m) => !ON_THE_KIT.includes(m)).sort());

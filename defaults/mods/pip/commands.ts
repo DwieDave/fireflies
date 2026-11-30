@@ -2,8 +2,8 @@
 // for (keyControl), a command's text as one (parseCommand), and the ⋯ menu's
 // cursor (menuMove). Pure, so scripts/pip.test.ts tests them without a window.
 
+import { Array as Arr, Schema, String as Str } from "effect";
 import type { KeyEvent } from "gpui-kit";
-import { isString, literal } from "./guard.ts";
 
 /** Seconds a « or » skips. */
 export const SKIP = 10;
@@ -12,23 +12,27 @@ export const SKIP = 10;
 export type ControlId = "back" | "rewind" | "toggle" | "forward" | "mute" | "pane" | "park" | "out" | "snap" | "keys" | "close";
 
 /** Where `to:` moves the window: one of the pane grid's eight places, or the next place that way. */
-type SnapTo = "top-left" | "top" | "top-right" | "right" | "bottom-right" | "bottom" | "bottom-left" | "left" | "up" | "down";
+const SnapToSchema = Schema.Literals(["top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "up", "down"]);
 
-const isSnapTo = literal("top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left", "up", "down");
+type SnapTo = typeof SnapToSchema.Type;
+
+const isSnapTo = Schema.is(SnapToSchema);
 
 /** What a key or a command asks of the player: a control, the keyboard back to the
  *  pane, snapping set on or off, or the window onto a place (`to:<place | left | right | up | down>`). */
 export type Command = ControlId | "unfocus" | "snap:on" | "snap:off" | `to:${SnapTo}`;
 
-const isControlCommand = literal("back", "rewind", "toggle", "forward", "mute", "pane", "park", "out", "snap", "keys", "close", "unfocus", "snap:on", "snap:off");
+const isControlCommand = Schema.is(Schema.Literals(["back", "rewind", "toggle", "forward", "mute", "pane", "park", "out", "snap", "keys", "close", "unfocus", "snap:on", "snap:off"]));
 
 /** A command's text (`pip.` taken off) as a Command, or null. */
 export function parseCommand(c: string): Command | null {
   if (isControlCommand(c)) return c;
 
-  const to = c.startsWith("to:") ? c.slice(3) : null;
+  if (!Str.startsWith("to:")(c)) return null;
 
-  return to !== null && isSnapTo(to) ? `to:${to}` : null;
+  const to = Str.slice(3)(c);
+
+  return isSnapTo(to) ? `to:${to}` : null;
 }
 
 /** What ? lists: every key keyControl() takes, ? keys last. */
@@ -52,20 +56,24 @@ type Key = Pick<KeyEvent, "key"> & { readonly key_char?: string | null | undefin
 export function keyControl(e: Key | null | undefined): Command | null {
   const m = e?.modifiers;
 
-  if (m?.platform || m?.control || m?.alt) return null;
+  if (m?.platform === true || m?.control === true || m?.alt === true) return null;
 
   const c = e?.key_char;
   const key = e?.key ?? "";
   // Shift with an arrow (the arrows type no character).
-  const arrow = m?.shift && ["left", "right", "up", "down"].includes(key) ? `shift-${key}` : null;
-  const k = arrow ?? (isString(c) && c.length === 1 && c.trim() !== "" ? c : key);
+  const arrow = m?.shift === true && Arr.contains(["left", "right", "up", "down"], key) ? `shift-${key}` : null;
+  const k = arrow ?? (c !== null && c !== undefined && c.length === 1 && Str.trim(c) !== "" ? c : key);
 
   return KEY_COMMANDS.get(k) ?? null;
 }
 
 /** The ⋯ menu's cursor after a key (null: not a moving key). */
 export function menuMove(k: string, at: number, n: number): number | null {
-  const d = k === "down" || k === "j" ? 1 : k === "up" || k === "k" ? -1 : 0;
+  if (n <= 0) return null;
 
-  return d !== 0 && n > 0 ? (at + d + n) % n : null;
+  if (k === "down" || k === "j") return (at + 1) % n;
+
+  if (k === "up" || k === "k") return (at - 1 + n) % n;
+
+  return null;
 }
