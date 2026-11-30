@@ -17,8 +17,8 @@
 // - reports what failed the mod's own way (`report`: its `say`, a toast),
 //   and redraws the copy when an effect it started ends.
 
-import { Array as Arr, Cause, Clock, Context, Duration, Effect, Exit, Fiber, ManagedRuntime, String as Str } from "effect";
-import type { Layer } from "effect";
+import { Array as Arr, Cause, Clock, Context, Duration, Effect, Exit, Fiber, Inspectable, Layer, Logger, ManagedRuntime, Predicate, References, String as Str } from "effect";
+import type { LogLevel } from "effect";
 import type { AsyncContext } from "gpui-kit";
 
 /** Redraws the copy that started the running effect (its `cx.notify()`). */
@@ -109,9 +109,37 @@ export interface ModRuntime<R> {
   readonly runtime: ManagedRuntime.ManagedRuntime<R, never>;
 }
 
-/** The mod's runtime over `layer` (live.ts `Live`, or a test layer). */
+/** The console method a level is written with: the engine logs each at its own level. */
+const writerOf = (level: LogLevel.LogLevel): ((...values: unknown[]) => void) => {
+  switch (level) {
+    case "Fatal":
+    case "Error": return console.error;
+    case "Warn": return console.warn;
+    case "Debug":
+    case "Trace": return console.debug;
+    default: return console.info;
+  }
+};
+
+/**
+ * Effect's logs in the app's log: the engine's console writes to `tracing`
+ * (target `gpui_shell::script`) at each entry's level, so the app's filter
+ * (`HERDR_APP_LOG`, e.g. `gpui_shell::script=debug`) decides what shows,
+ * `Effect.logDebug` included.
+ */
+export const appLogger = Logger.make(({ logLevel, message, cause }) => {
+  // One line: the message's parts (text as it is, other values inspected), then the cause when there is one.
+  const said = Arr.join(Arr.map(Arr.ensure(message), (m) => (Predicate.isString(m) ? m : Inspectable.toStringUnknown(m, 0))), " ");
+
+  writerOf(logLevel)(cause.reasons.length === 0 ? said : `${said}\n${Cause.pretty(cause)}`);
+});
+
+/** The app's log for a mod's effects: appLogger, every level handed on (the app filters, not Effect: its minimum is Info otherwise). */
+export const AppLog: Layer.Layer<never> = Layer.mergeAll(Logger.layer([appLogger]), Layer.succeed(References.MinimumLogLevel, "Debug"));
+
+/** The mod's runtime over `layer` (live.ts `Live`, or a test layer), its logs in the app's (AppLog). */
 export function modRuntime<R>(layer: Layer.Layer<R>): ModRuntime<R> {
-  const runtime = ManagedRuntime.make(layer);
+  const runtime = ManagedRuntime.make(Layer.merge(layer, AppLog));
 
   const attach = (cx: AsyncContext, report: Report): ViewFx<R> => {
     const fibers = new Set<Fiber.Fiber<unknown, unknown>>();
