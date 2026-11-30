@@ -8,7 +8,7 @@
 //   await Effect.runPromise(refreshUsage("force").pipe(Effect.provide(Layer.mergeAll(shared.layer, exec.layer, …))));
 //   expect(shared.store.get("usage.last")).toEqual(…);
 
-import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect";
+import { Array as Arr, Effect, Layer, Option, Order, Queue, Schema, Stream, String as Str } from "effect";
 import { HttpClient } from "effect/http";
 import type { ExecResult, Settings, agents, focused, panes, spaces, window as appWindow } from "herdr";
 import { fetchClient } from "./http.ts";
@@ -87,12 +87,34 @@ const namesIn = (paths: Iterable<string>, dir: string): Option.Option<readonly s
   return names.size === 0 ? Option.none() : Option.some(Arr.sort([...names], Order.String));
 };
 
+/** What else a test's files hold: other machines' files, and folders that can't be watched. */
+export interface FilesElsewhere {
+  /** Files on other machines: machine (a space's `machine`) → path → text, read with `{ on }`. */
+  readonly machines?: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** Folders whose `watch` fails with a `FileError` (the app's "too big to watch"). */
+  readonly unwatchable?: ReadonlySet<string>;
+}
+
 /**
  * Files in a Map by path; `write` honors `expected` as the app does. `list`
  * answers from the paths (a folder is there when a file is under it, or
- * when it is in `folders`); listing a file's path is a `FileError`.
+ * when it is in `folders`); listing a file's path is a `FileError`. A read
+ * `on` a machine answers from `elsewhere.machines`. `watch(dir)` yields
+ * the batches the test hands `changed(dir, paths)`, in order, and nothing
+ * else: a folder nobody changes stays still.
  */
-export function filesTest(files = new Map<string, string>(), folders: ReadonlySet<string> = new Set()) {
+export function filesTest(files = new Map<string, string>(), folders: ReadonlySet<string> = new Set(), elsewhere: FilesElsewhere = {}) {
+  const watched = new Map<string, Queue.Queue<readonly string[]>>();
+
+  const queueOf = (dir: string) => Effect.suspend(() => {
+    const known = watched.get(dir);
+
+    return known === undefined ? Effect.tap(Queue.unbounded<readonly string[]>(), (queue) => Effect.sync(() => watched.set(dir, queue))) : Effect.succeed(known);
+  });
+
+  /** Hands the folder's watch one batch of changed paths (a batch holding `dir` itself: "read everything again"). */
+  const changed = (dir: string, paths: readonly string[]): Effect.Effect<void> => Effect.asVoid(Effect.flatMap(queueOf(dir), (queue) => Queue.offer(queue, paths)));
+
   const layer = Layer.succeed(Files, Files.of({
     list: (dir) => Effect.suspend(() => {
       if (files.has(dir)) return Effect.fail(fileError(dir)(new Error("not a directory")));
@@ -101,7 +123,14 @@ export function filesTest(files = new Map<string, string>(), folders: ReadonlySe
 
       return Effect.succeed(Option.isNone(listed) && folders.has(dir) ? Option.some([]) : listed);
     }),
-    read: (path) => Effect.sync(() => Option.fromUndefinedOr(files.get(path))),
+    read: (path, options) => Effect.sync(() => {
+      const on = options?.on ?? null;
+
+      return Option.fromUndefinedOr(on === null ? files.get(path) : elsewhere.machines?.get(on)?.get(path));
+    }),
+    watch: (dir) => (elsewhere.unwatchable?.has(dir) === true
+      ? Stream.fail(fileError(dir)(new Error("too many files to watch")))
+      : Stream.unwrap(Effect.map(queueOf(dir), (queue) => Stream.fromQueue(queue)))),
     write: (path, text, expected) => Effect.suspend(() => {
       if ((files.get(path) ?? null) !== expected) return Effect.fail(writeError(path)(new Error("stale: the file changed since it was read")));
 
@@ -111,7 +140,7 @@ export function filesTest(files = new Map<string, string>(), folders: ReadonlySe
     }),
   }));
 
-  return { layer, files };
+  return { layer, files, changed };
 }
 
 /** What a test's window shows; each field read when the code asks. */

@@ -4,6 +4,8 @@
 // "grid" rearranges the tab's panes into an even grid first (Nocturne's
 // nocturne.gridify, which evens it out after).
 
+import { Array as Arr, Match, Option } from "effect";
+
 export type Scope = "all" | "row" | "column" | "grid";
 
 /** One way to even out: its key in the popup, its name, its icon (an svg of this mod) and
@@ -42,7 +44,7 @@ const equalizeArgs = (scope: Scope, pane: string | null): EqualizeArgs => (pane 
  *  with one pane. A pane without a row (or column) gets an error back from
  *  the app and nothing changes. */
 export function rows(pane: string | null, count: number): ScopeRow[] {
-  return SCOPES.map((s) => ({ ...s, command: s.command ?? "pane.equalize", args: s.command === undefined ? equalizeArgs(s.scope, pane) : {}, off: count < 2 }));
+  return Arr.map(SCOPES, (s) => ({ ...s, command: s.command ?? "pane.equalize", args: s.command === undefined ? equalizeArgs(s.scope, pane) : {}, off: count < 2 }));
 }
 
 /** A key binding as herdr's `keys()` lists it. */
@@ -54,7 +56,11 @@ export interface Binding {
 
 /** The keys bound to pane.equalize with this scope ("pane.equalize" alone is "all"), as keys.json spells them. */
 export function shortcut(bindings: readonly Binding[], scope: Scope): string {
-  const actions = scope === "all" ? ["pane.equalize", "pane.equalize:all"] : scope === "grid" ? ["nocturne.gridify"] : [`pane.equalize:${scope}`];
+  const actions = Match.value(scope).pipe(
+    Match.when("all", () => ["pane.equalize", "pane.equalize:all"]),
+    Match.when("grid", () => ["nocturne.gridify"]),
+    Match.orElse((s) => [`pane.equalize:${s}`]),
+  );
 
-  return bindings.find((b) => actions.includes(b.action) && b.section !== "terminal")?.keys ?? "";
+  return Option.match(Arr.findFirst(bindings, (b) => Arr.contains(actions, b.action) && b.section !== "terminal"), { onNone: () => "", onSome: (b) => b.keys });
 }

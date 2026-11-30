@@ -2,14 +2,13 @@
 // again on changes, folding, and the rows it shows (the tree, or the search's
 // hits; the name row of a new file among them).
 
-import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Option, Stream, String as Str } from "effect";
 import type { Context } from "gpui-kit";
 import { panes } from "herdr";
-import { Exec } from "@fireflies/kit";
+import { Exec, Files as FileSystem } from "@fireflies/kit";
 import type { Row, TreeRow } from "./logic.ts";
 import { parent, parseIgnored, isIgnored, isHidden, lists } from "./logic.ts";
 import { MOD, directory, PER_FOLDER, TOTAL, byName, isSlotted } from "./state.ts";
-import { TreeApp } from "./fx.ts";
 import type { default as Files } from "./main.ts";
 import { reloadLook } from "./look.ts";
 import { clearSearch } from "./search.ts";
@@ -144,24 +143,22 @@ export function refreshTree(v: Files): void {
   ));
 }
 
-/** Reads the tree again each time something under the root changes. A watch that fails stops;
- *  the next refresh starts it again. Another machine's folders can't be watched: the timer polls them. */
+/** Reads the tree again each time something under the root changes. A watch that fails (a tree too
+ *  big to watch) stops; the timer still polls, and the next refresh tries it again. Another machine's
+ *  folders can't be watched: the timer polls them. */
 export function watchTree(v: Files): void {
   if ((v.on !== null && v.on !== "") || v.watched === v.root) return;
 
   const root = v.root;
 
   v.watched = root;
-  v.fx?.run(Effect.gen(function* () {
-    while (v.watched === root) {
-      yield* TreeApp.use((a) => a.changed(root));
+  // Rooted elsewhere, the next watch replaces this one (the same key).
+  v.fx?.run(FileSystem.use((f) => Stream.runForEach(f.watch(root), () => Effect.sync(() => {
+    if (v.watched !== root) return;
 
-      if (v.watched === root) {
-        v.refresh();
-        reloadLook(v);
-      }
-    }
-  }).pipe(Effect.catchTag("FileError", () => Effect.sync(() => {
+    v.refresh();
+    reloadLook(v);
+  }))).pipe(Effect.catchTag("FileError", () => Effect.sync(() => {
     if (v.watched === root) v.watched = null;
   }))), { key: "watch", redraw: false });
 }

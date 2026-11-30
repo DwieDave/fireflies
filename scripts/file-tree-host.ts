@@ -17,9 +17,9 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Queue, Schema } from "effect";
 import type { ExecResult } from "herdr";
-import { Commands, Exec, Shared, fileError } from "@fireflies/kit";
+import { Commands, Exec, Shared, execError, fileError } from "@fireflies/kit";
 import { filesTest, workspaceTest } from "@fireflies/kit/testing";
 import { copier } from "./mod-source.ts";
 
@@ -78,15 +78,12 @@ export interface Host {
   exec: (cmd: string, args: string[], options?: any) => Reply | { code: number; stdout: string | null; stderr?: string };
   /** The index's answer; a throw: it can't go there. */
   find: (root: string, query: string) => Found;
-  /** The folder watch: the next change under `root` (the default: none ever). */
-  changed: (root: string) => Effect.Effect<readonly string[]>;
-  /** Whether the Databases mod is installed. */
-  databases: boolean;
+  /** This machine's files the pane reads (Files): the Databases mod's mod.json says it's installed. */
+  readonly files: Map<string, string>;
   /** The app's highlighter (the preview's code). */
   highlight: (text: string, lang: string) => (readonly [number, number, string])[];
   readonly execs: { cmd: string; args: readonly string[]; on: string | null; cwd?: string }[];
   readonly commands: [string, any][];
-  readonly queue: string[];
   readonly nativeCalls: [string, string, any][];
   readonly clipboard: string[];
   /** The files the viewer reads (readTextFile), by path. */
@@ -98,8 +95,8 @@ const NO: ExecResult = { code: 1, stdout: "", stderr: "" };
 /** A host with nothing in it, at home in /home/me, zoom 1, on Linux. */
 export const newHost = (): Host => ({
   props: {}, panes: [], spaces: [], terminals: [], shared: {}, settings: { zoom: 1 }, focused: null, platform: "linux", native: true,
-  exec: () => NO, find: () => ({ files: [], scanning: false }), changed: () => Effect.never, databases: false, highlight: () => [],
-  execs: [], commands: [], queue: [], nativeCalls: [], clipboard: [], texts: new Map(),
+  exec: () => NO, find: () => ({ files: [], scanning: false }), files: new Map(), highlight: () => [],
+  execs: [], commands: [], nativeCalls: [], clipboard: [], texts: new Map(),
 });
 
 /** A real program's run, to its end (the test's process waits: no promise, no clock). */
@@ -246,30 +243,53 @@ export function loadFileTree(h: Host = newHost(), options: LoadOptions = {}) {
   const fx = require("fx.ts");
 
   const exec = Layer.succeed(Exec, Exec.of({
-    run: (command, args, opts) => Effect.suspend(() => {
-      h.execs.push({ cmd: command, args, on: opts?.on ?? null, cwd: opts?.cwd });
+    // A handler that throws: the program couldn't run (an ExecError, as the app's exec rejecting).
+    run: (command, args, opts) => Effect.flatMap(Effect.try({
+      try: () => {
+        h.execs.push({ cmd: command, args, on: opts?.on ?? null, cwd: opts?.cwd });
 
-      return reply(h.exec(command, [...args], opts));
-    }),
+        return h.exec(command, [...args], opts);
+      },
+      catch: execError(command),
+    }), reply),
   }));
+  // Key commands for the mod: `command(name)` hands the next one to whichever copy is waiting.
+  const queue = Effect.runSync(Queue.unbounded<string>());
   const commands = Layer.succeed(Commands, Commands.of({
     run: (name, args) => Effect.sync(() => { h.commands.push([name, args]); }),
-    next: Effect.suspend(() => {
-      const c = h.queue.shift();
-
-      return c === undefined ? Effect.never : Effect.succeed(c);
-    }),
+    next: Queue.take(queue),
   }));
   const shared = sharedOver(h);
   const tree = Layer.succeed(fx.TreeApp, fx.TreeApp.of({
-    changed: (root: string) => h.changed(root),
     find: (root: string, query: string, _limit: number) => Effect.try({ try: () => h.find(root, query), catch: fileError(root) }),
-    databases: Effect.sync(() => h.databases),
   }));
+  // `h.files`, and the folder watch (files.changed hands it a batch).
+  const files = filesTest(h.files);
   const workspace = workspaceTest({ spaces: () => h.spaces, panes: () => h.panes, terminals: () => h.terminals, focused: () => h.focused, settings: () => h.settings });
-  const services = Layer.mergeAll(exec, commands, shared, workspace.layer, filesTest().layer, tree);
+  const services = Layer.mergeAll(exec, commands, shared, workspace.layer, files.layer, tree);
 
   fx.useServices(services);
+
+  // Every copy opened, so a test can close the ones before it (their loops would take its commands).
+  const opened = new Set<any>();
+  const proto = require("main.ts").default.prototype;
+  const init = proto.init;
+
+  proto.init = function (this: any, ...args: unknown[]) {
+    opened.add(this);
+
+    return init.apply(this, args);
+  };
+
+  /** Closes a copy as the app does when its pane goes (View.close): everything it runs ends. */
+  const close = (view: any): Effect.Effect<void, Error> => Effect.tryPromise({
+    try: () => {
+      opened.delete(view);
+
+      return view.close() ?? Effect.runPromise(Effect.void);
+    },
+    catch: (e) => new Error(`close: ${String(e)}`),
+  });
 
   const next = (): Timer | undefined => timers.filter((t) => t.live).sort((a, b) => a.at - b.at)[0];
 
@@ -303,6 +323,13 @@ export function loadFileTree(h: Host = newHost(), options: LoadOptions = {}) {
 
   return {
     h, cx, kit, base, herdr, require, fx, services,
+    close,
+    /** Closes every copy still open. */
+    closeAll: Effect.suspend(() => Effect.forEach([...opened], close, { discard: true })),
+    /** A key command for the mod (`file-tree.keys`), to the copy waiting for one. */
+    command: (name: string): Effect.Effect<void> => Effect.asVoid(Queue.offer(queue, name)),
+    /** Hands the folder watch under `dir` a batch of changed paths. */
+    changed: files.changed,
     /** Another mod (preview, finder) with the same stand-ins, herdr's with `more`: its copy's require. */
     other: (mod: string, more: Record<string, unknown> = {}) => copyMod(mod, { ...standins, herdr: { ...herdr, ...more } }), scrolled, scrollTop, entities, settle, advance, flush, now: () => now,
     /** The timers waiting, each with how long it has left (ms). */

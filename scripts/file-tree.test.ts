@@ -1802,3 +1802,94 @@ test("a row on another machine: copy path names the machine, relative path works
   expect(clipboard.at(-1)).toBe("src/main.rs");
   world.platform = "linux";
 });
+
+
+// ---- the copy's runtime (fx.ts): its reads, watch, timers and loops are runs it ends on close
+
+/** A pane on /w whose programs answer from `answer` (the listing: LIST's kind\0name\0 pairs), read once. */
+function* readPane(answer: (cmd: string, args: string[]) => any) {
+  // The panes before it close: their loops and timers would take its commands and run its programs.
+  yield* t.closeAll;
+  world.exec = answer;
+  world.props = { path: "/w", slot: "rt" };
+  world.panes = [{ pane: "pr", tab: "t1", mod: "file-tree", props: world.props }];
+  const view: any = new Files();
+  view.init.call(view, world.props, cx);
+  yield* settle;
+  return view;
+}
+const listing = (cmd: string, args: string[]) => (cmd === "sh" && args[2] === "files" ? { code: 0, stdout: args[3] === "/w" ? "d\0src\0f\0a.txt\0" : "f\0b.rs\0", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+
+test("a change under the root reads the tree again; closing the pane ends its watch, timers and command loop", () => run(function* () {
+  const view = yield* readPane(listing);
+  expect(view.shown().map((r: any) => r.path)).toEqual(["src", "a.txt"]);
+  expect(view.watched).toBe("/w");
+  world.exec = (cmd: string, args: string[]) => (cmd === "sh" && args[2] === "files" ? { code: 0, stdout: "d\0src\0f\0a.txt\0f\0new.md\0", stderr: "" } : { code: 1, stdout: "", stderr: "" });
+  yield* t.changed("/w", ["/w/new.md"]);
+  yield* settle;
+  expect(view.shown().map((r: any) => r.path)).toEqual(["src", "a.txt", "new.md"]);
+  expect(view.fx.running()).toBeGreaterThan(0);
+  yield* t.close(view);
+  expect(view.fx.running()).toBe(0);
+  // Nothing of it runs on: a change, the poll's time.
+  const before = world.execs.length;
+  yield* t.changed("/w", ["/w/a.txt"]);
+  yield* t.advance(60_000);
+  expect(world.execs.length).toBe(before);
+  world.exec = noExec;
+}));
+
+test("a key command reaches the pane through its loop: keys and look toggle, focus takes the keyboard", () => run(function* () {
+  const view = yield* readPane(listing);
+  yield* t.command("file-tree.keys");
+  yield* settle;
+  expect(view.keysShown).toBe(true);
+  yield* t.command("file-tree.look");
+  yield* settle;
+  expect(view.lookState.on).toBe(true);
+  view.sel = null;
+  yield* t.command("file-tree.focus");
+  yield* settle;
+  expect(view.sel).toBe("src");
+  world.exec = noExec;
+}));
+
+test("a folder that can't be listed says why; git missing leaves the tree without marks", () => run(function* () {
+  const view = yield* readPane((cmd, args) => (cmd === "git" ? (() => { throw new Error("git: not found"); })() : cmd === "sh" && args[2] === "files" ? { code: 1, stdout: "", stderr: "" } : { code: 1, stdout: "", stderr: "" }));
+  expect(view.error).toBe("Cannot list this folder");
+  const ok = yield* readPane((cmd, args) => (cmd === "git" ? (() => { throw new Error("git: not found"); })() : listing(cmd, args)));
+  expect([ok.error, ok.marks.size, ok.branch]).toEqual([null, 0, null]);
+  expect(ok.shown().map((r: any) => r.path)).toEqual(["src", "a.txt"]);
+  const denied = yield* readPane((cmd, args) => (cmd === "sh" && args[2] === "files" ? { code: 1, stdout: "", stderr: "ls: /w: Permission denied\n" } : { code: 1, stdout: "", stderr: "" }));
+  expect(denied.error).toBe("ls: /w: Permission denied");
+  world.exec = noExec;
+}));
+
+test("the Databases mod is offered for a database file once its mod.json is there", () => run(function* () {
+  const db = "/home/me/.config/herdr-app/mods/databases/mod.json";
+  world.files.delete(db);
+  expect((yield* readPane(listing)).dbMod).toBe(false);
+  world.files.set(db, "{}");
+  expect((yield* readPane(listing)).dbMod).toBe(true);
+  world.files.delete(db);
+  world.exec = noExec;
+}));
+
+test("a trash probe that couldn't run asks permanently this time and probes again the next", () => run(function* () {
+  let probes = 0;
+  const view = yield* readPane((cmd, args) => {
+    if (args[2] === "files-trash-probe") { probes++; if (probes === 1) throw new Error("sh: cannot run"); return { code: 0, stdout: "/usr/bin/trash\n", stderr: "" }; }
+    return listing(cmd, args);
+  });
+  view.sel = "a.txt";
+  view.key({ key: "d" }, cx);
+  yield* settle;
+  expect(view.ask).toMatchObject({ path: "a.txt", trash: "" });
+  view.ask = null;
+  view.key({ key: "d" }, cx);
+  yield* settle;
+  expect(view.ask).toMatchObject({ path: "a.txt", trash: "/usr/bin/trash" });
+  expect(probes).toBe(2);
+  view.ask = null;
+  world.exec = noExec;
+}));

@@ -20,7 +20,11 @@ import { held, sh, waiting, blank, STAMP, unzoom, CH, ROW, GUTTER_MIN, CELL, che
 import { failWith, failed, runRead, tools } from "./viewer-load.ts";
 import type { default as Viewer } from "./viewer.ts";
 
-/** Whether the Databases mod is installed (its folder in the app's mods). */
+/**
+ * Whether the Databases mod is installed (its mod.json in the app's mods),
+ * read on the caller's own `Files`: a mod on Effect (the files pane) asks
+ * this one. A `FileError` is the caller's to read as "not there".
+ */
 export const databasesInstalled = Effect.map(waiting(Files.use((f) => f.read(`${herdr.appHome()}/mods/databases/mod.json`))), Option.isSome);
 
 /**

@@ -133,7 +133,7 @@ import type { Menu, Draft, Ask, Msg, MarkRange, Drag, Press, LookDir, Geo, Files
 import { isFilesProps, FILTERS, LOOK, MOD, isAlone, FROM, NATIVE_IDS, DRAFT, DOUBLE } from "./state.ts";
 import { keptFor, refreshTree, reroot, shownRows, toggleFolder, treeRows, watchTree } from "./tree.ts";
 import type { FilesFx } from "./fx.ts";
-import { TreeApp, attach, nowMs } from "./fx.ts";
+import { attach, nowMs } from "./fx.ts";
 import { mountLook, scrollLookBy, toggleLook, placeLook } from "./look.ts";
 import { enterRow, reveal, runSearch } from "./search.ts";
 import { editPath, openFileAt, ownPane, publish } from "./opening.ts";
@@ -149,6 +149,7 @@ import type { At, Entry, LookState, Side } from "./split-size.ts";
 import type { Size } from "@fireflies/viewer";
 import { newLook, DIVIDER } from "./split-size.ts";
 import type { ViewerProps } from "@fireflies/viewer";
+import { databasesInstalled } from "@fireflies/viewer";
 
 export default class Files extends View {
   /** This copy's handle on the mod's runtime (init attaches it): its reads, file operations, watch and timers. */
@@ -248,9 +249,10 @@ export default class Files extends View {
     const fx = attach(cx);
 
     this.fx = fx;
-    fx.run(Effect.map(TreeApp.use((a) => a.databases), (installed) => {
+    // A mods folder that can't be read: no Databases entry in a database file's menu.
+    fx.run(databasesInstalled.pipe(Effect.orElseSucceed(() => false), Effect.map((installed) => {
       this.dbMod = installed;
-    }));
+    })));
 
     const kept = slot !== null && slot !== "" ? readShared(shared, FILTERS, new Map()).get(slot) : undefined;
 

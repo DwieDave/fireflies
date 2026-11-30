@@ -38,7 +38,9 @@ mock.module("gpui-base", () => ({
 (globalThis as any).window = { paint_path: () => el };
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
-const { hasDatabases, openInDatabases } = await import("@fireflies/viewer");
+const { databasesInstalled, hasDatabases, openInDatabases } = await import("@fireflies/viewer");
+const { Effect } = await import("effect");
+const { filesTest } = await import("@fireflies/kit/testing");
 const { drawStrip } = await import("../defaults/lib/@fireflies/viewer/viewer-bars.ts");
 const { menuItems, isDatabaseFile } = await import("../defaults/mods/file-tree/logic.ts");
 
@@ -63,6 +65,13 @@ test("installed is its mod.json there; the window opens on the file, read only, 
   sharedState = { layout: "main" };
   openInDatabases("/w/app.db", "the preview");
   expect(opened.at(-1)).toMatchObject({ mod: "databases", kind: "window", key: "databases", props: { connect: { kind: "sqlite", path: "/w/app.db", readonly: true, from: "the preview" } } });
+});
+
+test("databasesInstalled reads the caller's own Files: its mod.json there, nothing else counts", () => {
+  const on = (files: [string, string][]) => Effect.runSync(Effect.provide(databasesInstalled, filesTest(new Map(files)).layer));
+  expect(on([["/tmp/app/mods/databases/mod.json", "{}"]])).toBe(true);
+  expect(on([])).toBe(false);
+  expect(on([["/tmp/app/mods/databases/main.ts", ""], ["/home/me/mods/databases/mod.json", "{}"]])).toBe(false);
 });
 
 test("the preview's table strip offers it for a database here, not without the mod", () => {
