@@ -27,10 +27,10 @@ space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
 
 | firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
 | --- | --- | --- | --- | --- |
-| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; m or "." is Developer's open question) |
-| fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | file-tree (eeff5ad3) |
+| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). Queue: envrc cache and scratch Autosave on Effect (for fx-editor), m, the rest of github's look |
+| fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | file-tree (eeff5ad3, fixes e34a604b, 0efffeb0) |
 | fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder, markdown (da8d5588) |
-| fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | nothing yet |
+| fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | done: the conversion (1bb96c03), the plain look (b9bc2baa); the firefly has stopped |
 | fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | diff, equalize-panes, pip (8d5fa089); win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
 | fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | done: 71113b1, fast-forwarded into its local main on 2026-11-30, not pushed (built against integrate 75230270's kit) |
 
@@ -75,6 +75,7 @@ As CLAUDE.md, with these additions:
 - Never merge into `integrate` while a test run is going there. Merge the commit a report names, never the branch head: a firefly's head may already hold wip.
 - The test bar: `/Volumes/data/coding/fireflies-wt/briefs/test.sh <tag>` (a copy: `.claude/handoff/test.sh`). It sets a short TMPDIR: without one, from an agent's shell, two cargo tests fail on the temp folder (terminal other_drops_are_left_alone: not writable; control a_second_launch: socket path too long).
 - Two one-line lists conflict at nearly every merge: the justfile's `effect_sources` (`/Volumes/data/coding/fireflies-wt/briefs/union-sources.py justfile` resolves it; a copy: `.claude/handoff/union-sources.py`) and `ON_THE_KIT` in scripts/mods-typescript.test.ts (by hand: the union).
+- Flaky under load, green alone (seen 2026-11-30 with five fireflies testing): files::tests::renamed_/replaced_directory_and_descendants_keep_reporting_changes, and once nocturne-machines' draw count. Rerun alone before sending anything back.
 - Update the table's last column and commit this file with each merge.
 
 ## Left when the last firefly has reported
