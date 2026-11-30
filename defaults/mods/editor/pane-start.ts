@@ -25,7 +25,7 @@ import { focusedHere, newDoc, publish, select } from "./pane-tabs.ts";
 import { setShared, settings, shared, theme } from "herdr";
 import { syntaxColors } from "./logic.ts";
 import { vimSettled } from "./pane-vim.ts";
-import { Array as Arr, Effect, String as Str } from "effect";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
 import { Commands, redraw } from "@fireflies/kit";
 import { afterThis, nowMs, runtime } from "./fx.ts";
 
@@ -34,6 +34,24 @@ import { afterThis, nowMs, runtime } from "./fx.ts";
 const GOTO = "editor.goto";
 
 const GOTO_KEY = sharedKey(GOTO, nullable(object({ path: isString, n: isNumber }, { line: isNumber, col: isNumber })));
+
+/** settings.json editor.leader: the key it names ("space", "comma", else its first character; none: space). */
+const leaderKey = (name: string): string => {
+  if (name === "space") return " ";
+
+  if (name === "comma") return ",";
+
+  const first = Str.slice(0, 1)(name);
+
+  return first === "" ? " " : first;
+};
+
+/** This pane's own vim switch as its localStorage keeps it ("on", "off"; anything else: not flipped here). */
+const paneVimOf = (v: string | null): boolean | null => {
+  if (v === "on") return true;
+
+  return v === "off" ? false : null;
+};
 
 /** When a new editor takes the keyboard (ms after opening): at once, and twice more. */
 const TAKE_KEYBOARD = ["0 millis", "120 millis", "280 millis"] as const;
@@ -61,13 +79,13 @@ export function startFields(ed: EditorPane, pr: PaneProps, cx: AsyncContext): vo
   // Vim: the pane's own switch, else settings.json editor.vim (default on).
   const leader = settings().editor.leader ?? "space";
 
-  ed.vim = createVim({ leader: leader === "space" ? " " : leader === "comma" ? "," : Str.slice(0, 1)(leader) || " " });
+  ed.vim = createVim({ leader: leaderKey(leader) });
 
   // This pane's own vim switch, if it was flipped here before.
   try {
     const v = localStorage.getItem("vim");
 
-    ed.paneVim = v === "on" ? true : v === "off" ? false : null;
+    ed.paneVim = paneVimOf(v);
   } catch {
     ed.paneVim = null;
   }
@@ -134,7 +152,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   const keptAny = (keptTabsNote?.paths?.length ?? 0) > 0;
   // The props' file opened to be looked at (a terminal's link: `look`) starts drawn.
   const req = readShared(shared, OPEN_KEY, null);
-  const asked = req && req.slot === null && req.path === pr.path && nowMs() - (req.at ?? 0) < 10000 ? req : null;
+  const asked = req !== null && req.slot === null && req.path === pr.path && nowMs() - (req.at ?? 0) < 10000 ? req : null;
   // A tab popped out of another editor into this new one: what it had (tabs.ts handover).
   const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path, nowMs());
 
@@ -150,7 +168,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   let go: Go | null = null;
 
   if (pr.line !== undefined && pr.line !== 0) {
-    ed.cur = ed.docs.find((x) => x.path === pr.path) ?? first;
+    ed.cur = Option.getOrElse(Arr.findFirst(ed.docs, (x) => x.path === pr.path), () => first);
     go = { line: pr.line, col: pr.col ?? 1 };
   }
 
@@ -175,7 +193,7 @@ export function runLoops(ed: EditorPane, _cx: AsyncContext): void {
     if (focusedHere(ed)) focusText(ed);
   });
 
-  ed.fx?.run(Effect.forEach(TAKE_KEYBOARD, (wait) => Effect.andThen(Effect.sleep(wait), take), { discard: true }), { redraw: false });
+  ed.fx?.run(Effect.forEach(TAKE_KEYBOARD, (wait) => Effect.andThen(Effect.sleep(wait), take), { concurrency: 1, discard: true }), { redraw: false });
 
   // editor.<command> (keys.json, `fireflies do`): the pane that has them takes them.
   ed.fx?.run(Effect.forever(Commands.use((c) => c.next).pipe(

@@ -19,7 +19,7 @@ import { editorPress } from "./cmd-click.ts";
 import { answerClose } from "./pane-tabs.ts";
 import { previewView } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Effect, Option, String as Str } from "effect";
+import { Array as Arr, Effect, Match, Option, String as Str } from "effect";
 import { Files } from "@fireflies/kit";
 
 export const DRAWER = 132;
@@ -306,7 +306,13 @@ export function drawerView(ed: EditorPane, t: Theme): Element {
   const at = ed.editor.cursor();
   const s = ed.server;
   const empty = ed.problems.length === 0;
-  const none = s?.status === "ready" ? "No problems." : s?.status === "exited" ? s.note : s?.status === "starting" ? "The language server is starting…" : "No language server for this file.";
+
+  const none = s === null ? "No language server for this file." : Match.value(s).pipe(
+    Match.when({ status: "ready" }, () => "No problems."),
+    Match.when({ status: "exited" }, (x) => x.note),
+    Match.when({ status: "starting" }, () => "The language server is starting…"),
+    Match.orElse(() => "No language server for this file."),
+  );
 
   return v_flex()
     .id("editor-problems")

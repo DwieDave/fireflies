@@ -30,8 +30,9 @@ import { home, notify } from "herdr";
 import { edge } from "@fireflies/tones";
 import type { Pt } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
-import { String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 import { nowMs } from "./fx.ts";
+import type { AutosaveState } from "@fireflies/scratch";
 
 /** The more button's mark: three dots on the pixel grid. */
 const MORE = "mods/editor/art/more.svg";
@@ -118,7 +119,7 @@ export function moreKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
   if (["shift", "control", "alt", "platform", "function", "capslock"].includes(e.key)) return true;
 
   const m = e.modifiers;
-  const item = !m.platform && !m.control && !m.alt ? MORE_ITEMS.find((x) => x.key === e.key) : undefined;
+  const item = !m.platform && !m.control && !m.alt ? Option.getOrUndefined(Arr.findFirst(MORE_ITEMS, (x) => x.key === e.key)) : undefined;
 
   if (item !== undefined) runMore(ed, item, cx);
   else {
@@ -136,10 +137,13 @@ function where(ed: EditorPane): string {
   return ed.view === "rendered" && (r !== null && r !== undefined) ? kindWord(r.unit) : ed.view;
 }
 
+/** What the save says, by its state. */
+const SAVE_WORDS = { error: "not saved", saved: "saved", pending: "saving…", saving: "saving…" } as const satisfies Readonly<Record<AutosaveState, string>>;
+
 /** The save: a quiet "saved" (its green square), "saving…" (yellow), "not saved" (red). */
 function saveWord(ed: EditorPane, t: Theme): Element {
   const st = ed.saveState;
-  const color = st === "error" ? t.ansi1 : st === "saved" ? t.ansi2 : t.ansi3;
+  const color = { error: t.ansi1, saved: t.ansi2, pending: t.ansi3, saving: t.ansi3 }[st];
 
   return h_flex()
     .id("bar-autosave")
@@ -148,7 +152,7 @@ function saveWord(ed: EditorPane, t: Theme): Element {
     .items_center()
     .text_color(st === "saved" ? t.dim : color)
     .child(div().relative().size(7).border(1).border_color(color).child(dither(color, 1)))
-    .child(st === "error" ? "not saved" : st === "saved" ? "saved" : "saving…");
+    .child(SAVE_WORDS[st]);
 }
 
 /** "format": the Markdown commands' list (a click opens it at the caret; its key beside it). */

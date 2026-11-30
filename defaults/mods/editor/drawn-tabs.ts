@@ -36,7 +36,7 @@ export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
   const d = ed.cur;
   const path = d?.look === true ? d.path : null;
 
-  if (path === ed.viewerProps.path && Object.keys(change).length === 0) return;
+  if (path === ed.viewerProps.path && change.scroll === undefined && change.reload === undefined) return;
 
   ed.viewerProps = { ...ed.viewerProps, path, on: ed.on, ...change };
   ed.viewer?.set_props(viewerPropsOf(ed.viewerProps));
@@ -45,7 +45,8 @@ export function syncViewer(ed: EditorPane, change: ViewerChange = {}): void {
 /** Tab `d` drawn (true) or as text (false); a "look" file (a picture)
  *  stays drawn. `focus`: the shown tab takes the keyboard after. */
 export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, focus = true): void {
-  const on = d.kind === "look" ? true : d.kind === "text" ? false : drawn;
+  // A picture is always drawn, text never; a table, a patch, an SVG either.
+  const on = d.kind === "either" ? drawn : d.kind === "look";
 
   if (on === d.look) return;
 

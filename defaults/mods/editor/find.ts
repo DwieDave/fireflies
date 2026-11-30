@@ -14,7 +14,7 @@ import { dither, FIND, focusOn } from "./pane-kit.ts";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
-import { Effect, String as Str } from "effect";
+import { Array as Arr, Effect, Option, String as Str } from "effect";
 
 /** A first layout is done by then (a caret put before it has nothing to scroll). */
 const LAID_OUT = "60 millis";
@@ -90,14 +90,14 @@ export function search(ed: EditorPane, cx: Context): void {
 }
 
 export function step(ed: EditorPane, d: number, cx: Context): void {
-  if (!ed.findInput?.value()) return;
+  if ((ed.findInput?.value() ?? "") === "") return;
 
   ed.find = d > 0 ? ed.editor.find_next() : ed.editor.find_prev();
   cx.notify();
 }
 
 export function replaceFound(ed: EditorPane, all: boolean, cx: Context): void {
-  if (!ed.findInput?.value()) return;
+  if ((ed.findInput?.value() ?? "") === "") return;
 
   ed.find = ed.editor.replace(ed.replaceInput?.value() ?? "", all);
   cx.notify();
@@ -119,7 +119,7 @@ export function findKey(ed: EditorPane, e: KeyEvent, cx: Context): void {
   if (ed.mode !== "find" && ed.mode !== "replace") return;
 
   const stops = ed.mode === "replace" ? REPLACE_STOPS : FIND_STOPS;
-  const i = Math.max(0, stops.findIndex((s) => s.id === ed.findAt));
+  const i = Option.getOrElse(Arr.findFirstIndex(stops, (s) => s.id === ed.findAt), () => 0);
   const here = stops[i];
   const a = formKey(stops, i, e.key, e.modifiers, e.key_char ?? null);
 
@@ -194,7 +194,7 @@ function findHint(t: Theme, k: string, what: string): Element {
 
 /** The find (or go to line) row: its field, the count, case, previous / next, its keys. */
 function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element {
-  const count = ed.find.count !== 0 ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : ed.findInput?.value() ? "none" : "";
+  const count = ed.find.count !== 0 ? `${(ed.find.current ?? 0) + 1} / ${ed.find.count}` : (ed.findInput?.value() ?? "") !== "" ? "none" : "";
   const input = line ? ed.lineInput : ed.findInput;
 
   return (

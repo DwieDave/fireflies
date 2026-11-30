@@ -105,7 +105,7 @@ export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
 export function tabRect(ed: EditorPane, index: number): Rect {
   const w = ed.tabW?.(index) ?? 0;
 
-  return ed.stripH() && w > 0 ? { x: ed.tabX?.(index) ?? 0, y: 0, w, h: ed.stripH() } : { x: 0, y: 0, w: ed.size.width / zoom(), h: ed.stripH() + BAR };
+  return ed.stripH() > 0 && w > 0 ? { x: ed.tabX?.(index) ?? 0, y: 0, w, h: ed.stripH() } : { x: 0, y: 0, w: ed.size.width / zoom(), h: ed.stripH() + BAR };
 }
 
 /** The menu's width, and a row's height. */

@@ -27,6 +27,13 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr } from "effect";
 import { nowMs } from "./fx.ts";
 
+/** A file's name for the bar ("untitled" for none). */
+const fileName = (path: string): string => {
+  const name = basename(path);
+
+  return name === "" ? "untitled" : name;
+};
+
 export const TABS = 26;
 
 // A tab's name is cut past this (px); its full path is in the bar.
@@ -69,7 +76,7 @@ export function bar(ed: EditorPane, t: Theme): Element {
   const narrow = ed.size.width < 520;
   const vim = ed.vimOn();
   const recording = ed.vim.recording;
-  const msg = ed.message && nowMs() - ed.message.at < 4000 ? ed.message : null;
+  const msg = ed.message !== null && nowMs() - ed.message.at < 4000 ? ed.message : null;
 
   // A scratchpad's own quiet line (scratch-bar.ts).
   if (ed.scratch) {
@@ -156,7 +163,7 @@ function oneFile(ed: EditorPane, t: Theme): Element[] {
       .max_w(MAX_TAB_NAME * 1.5)
       .truncate()
       .text_color(t.foreground)
-      .child(ed.scratch ? "scratchpad" : basename(ed.path) || "untitled");
+      .child(ed.scratch ? "scratchpad" : fileName(ed.path));
 
   return [...(ed.scratch ? [] : [mark]), typeMark(ed, t, ed.shown(), "bar-icon", true), name];
 }
@@ -190,7 +197,7 @@ function serverWord(ed: EditorPane, t: Theme): readonly [Color, string] | null {
   // A running server's own words for what it's doing: "indexing 120/340"
   // while answers wait on it (yellow), "· cargo check" beside its name after.
   const work = s?.status === "ready" ? progressWord(ed.progress) : null;
-  const envKind = s && "envKind" in s ? s.envKind : undefined;
+  const envKind = s !== null && "envKind" in s ? s.envKind : undefined;
 
   const server: readonly [Color, string] | null =
     s?.status === "ready" && (work !== null && work !== "")
@@ -396,7 +403,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
   const fit = visibleTabs(widths, active, room);
 
   // Where each drawn tab starts (px, unzoomed): the tab menu opens under it.
-  ed.tabX = (i) => (i < fit.from || i >= fit.to ? 8 : (fit.before > 0 ? MORE : 0) + widths.slice(fit.from, i).reduce((a, b) => a + b, 0));
+  ed.tabX = (i) => (i < fit.from || i >= fit.to ? 8 : (fit.before > 0 ? MORE : 0) + Arr.reduce(widths.slice(fit.from, i), 0, (a, b) => a + b));
   ed.tabW = (i) => (i < fit.from || i >= fit.to ? 0 : widths[i] ?? 0);
 
   const drag = ed.tabDrag;

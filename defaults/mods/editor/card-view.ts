@@ -7,7 +7,7 @@ import type { CardPlace, ColorRun } from "./logic.ts";
 import type { Problem } from "./lsp-replies.ts";
 import { basename, cardMarkdown, cardPlace, colorRuns, syntaxColors } from "./logic.ts";
 import { h_flex, TextView, v_flex } from "gpui-base";
-import type { Context, Element } from "gpui-kit";
+import type { Color, Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import type { Theme } from "herdr";
 import { highlight, languageOf } from "herdr";
@@ -22,6 +22,23 @@ import { nowMs } from "./fx.ts";
 
 /** How long the card stays once the pointer leaves it (it may be on its way back). */
 const LEAVE = "250 millis";
+
+/** The lines the find line takes, by its mode (replace adds its own). */
+const FIND_LINES = { find: 1, line: 1, replace: 2 } as const;
+
+/** A card link's color: the web's, a file's, else dim. */
+const linkColor = (t: Theme, kind: string): Color => {
+  if (kind === "web") return t.ansi4;
+
+  return kind === "file" ? t.ansi5 : t.dim;
+};
+
+/** Where a card's link goes, as its mark: the web, a file, elsewhere. */
+const linkMark = (kind: string): string => {
+  if (kind === "web") return "↗";
+
+  return kind === "file" ? "→" : "·";
+};
 
 export const CARD_W = 520;
 
@@ -100,7 +117,8 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
       Arr.map(list, (l, i) => {
         const to = linkTarget(l.url, ed.path);
         const on = c.link === i;
-        const color = to?.kind === "web" ? t.ansi4 : to?.kind === "file" ? t.ansi5 : t.dim;
+        const kind = to?.kind ?? "other";
+        const color = linkColor(t, kind);
 
         return h_flex()
           .id(`card-link-${i}`)
@@ -121,7 +139,7 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
               .flex_none()
               .w(12)
               .text_color(color)
-              .child(to?.kind === "web" ? "↗" : to?.kind === "file" ? "→" : "·"),
+              .child(linkMark(kind)),
           )
           .child(div().flex_1().min_w(0).truncate().child(l.label))
           .child(div().flex_none().max_w(200).truncate().text_color(t.dim).child(linkWhere(to)));
@@ -132,7 +150,9 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
 /** How far down the pane the text starts: the bar, and whatever lines sit
  *  between it and the text (a conflict, find / replace, vim's ex line). */
 export function textTop(ed: EditorPane): number {
-  return stripH(ed) + BAR + (ed.asking !== null ? FIND : 0) + (ed.conflict ? FIND : 0) + (ed.mode === "replace" ? 2 * FIND : ed.mode !== null ? FIND : 0) + (ed.vim.ex !== null ? FIND : 0);
+  const findLines = ed.mode === null ? 0 : FIND_LINES[ed.mode];
+
+  return stripH(ed) + BAR + (ed.asking !== null ? FIND : 0) + (ed.conflict ? FIND : 0) + findLines * FIND + (ed.vim.ex !== null ? FIND : 0);
 }
 
 /** The card's word in pane coordinates (unzoomed), from where the editor
@@ -262,7 +282,7 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
                   .id(`card-rel-${i}-${j}`)
                   .px(12)
                   .text_color(t.dim)
-                  .child(`${r.path ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),),
+                  .child(`${r.path !== null && r.path !== "" ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),),
             ),
           )
           .child(
