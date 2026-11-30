@@ -24,7 +24,8 @@ import { parseDbUrl } from "./discover.ts";
 import { saveSecret } from "./secrets.ts";
 import { changePinned } from "./pinned.ts";
 import { test } from "./conns.ts";
-import { chip, popupScrim, stop } from "./kit.ts";
+import { chip, popupScrim, stop, tick } from "./kit.ts";
+import { button as raised, dithered, menuBox, pick as byLook, radius } from "@fireflies/look";
 import { hint } from "@fireflies/keyhelp";
 import type { default as DbView } from "./main.ts";
 import { nowMs, pickFile } from "./app.ts";
@@ -332,7 +333,7 @@ export class ConnForm {
 
     return div().id("db-form").absolute().inset_0().flex().items_center().justify_center().text_size(12)
       .child(popupScrim("db-form-scrim"))
-      .child(v_flex().id("db-form-box").relative().w(Math.min(600, v.size.width - 32)).max_h(v.size.height - 40).overflow_y_scroll().bg(t.background).border(1).border_color(t.accent)
+      .child(menuBox(t, v_flex().id("db-form-box").relative().w(Math.min(600, v.size.width - 32)).max_h(v.size.height - 40).overflow_y_scroll())
         .on_mouse_down("left", stop)
         .child(h_flex().h(30).px(14).items_center().text_color(t.foreground).child(this.editing?.origin === "saved" ? `Edit ${this.editing.name}` : "New connection"))
         .child(v_flex().px(14).pb(10).gap(10)
@@ -351,7 +352,7 @@ export class ConnForm {
     const missing = found !== undefined && "missing" in found && !(this.kind === "libsql" && this.remote) ? found.missing : null;
 
     return v_flex().gap(4).child(div().text_color(t.foreground).child("kind"))
-      .child(ring(h_flex().gap(4).p(2), focused, t.accent).children(Arr.map(KINDS, (k) => chip(t, `form-kind-${k}`, KIND_NAME[k], this.kind === k, () => {
+      .child(ring(h_flex().gap(4).p(2), focused, t.accent, radius(6)).children(Arr.map(KINDS, (k) => chip(t, `form-kind-${k}`, KIND_NAME[k], this.kind === k, () => {
         this.kind = k;
         this.at = 0;
         this.v.run(clientOf(this.v, k));
@@ -365,7 +366,10 @@ export class ConnForm {
     const cell = (f: Field) => {
       const input = this.inputs.get(f);
 
-      const box = h_flex().h(26).px(8).items_center().border(1).border_color(on(f) ? t.accent : t.muted).when(on(f), (el) => el.bg(`${edge(t)}66`))
+      const frame = h_flex().h(26).px(8).items_center();
+
+      // Nocturne: a square box, lit while focused. Plain: upstream's field, the accent ring while focused.
+      const box = (dithered() ? frame.border(1).border_color(on(f) ? t.accent : t.muted).when(on(f), (el) => el.bg(`${edge(t)}66`)) : frame.border(1).border_color(on(f) ? t.accent : t.input).rounded(6))
         .child(input !== undefined ? Input.new(input).flex_1().text_size(12).text_color(t.foreground) : div())
         .when(f === "path", (el) => el.child(chip(t, "form-pick", "pick…", false, () => this.v.run(this.pick()))));
 
@@ -394,9 +398,9 @@ export class ConnForm {
         this.flip(id);
         cx.notify();
       })
-      .child(div().text_color(value ? t.accent : t.dim).child(value ? "▣" : "□"))
+      .child(div().text_color(value ? t.accent : t.dim).child(tick(value)))
       .child(div().text_color(t.muted).child(label))
-      .when(note !== "", (el) => el.child(div().id(`form-${id}-note`).text_color(t.dim).child(note))), on(id), t.accent);
+      .when(note !== "", (el) => el.child(div().id(`form-${id}-note`).text_color(t.dim).child(note))), on(id), t.accent, radius(6));
 
     const ids = Arr.map(Arr.filter(this.stops(), (s) => s.kind === "toggle"), (s) => s.id);
 
@@ -409,14 +413,20 @@ export class ConnForm {
   }
 
   buttons(t: Theme, on: (id: string) => boolean): Element {
-    const button = (id: string, label: string, key: string, main = false) => ring(h_flex().id(`form-${id}`).h(24).px(10).gap(8).items_center().border(1)
-      .border_color(main ? t.accent : t.muted).text_color(main ? t.foreground : t.muted).cursor_pointer()
+    const buttonBox = (id: string, main: boolean): Element => {
+      const base = h_flex().id(`form-${id}`).h(byLook(24, 32)).px(10).gap(8).items_center();
+
+      // Nocturne's square outline; upstream's raised button in a plain layout (the main one in the accent).
+      return dithered() ? base.border(1).border_color(main ? t.accent : t.muted).text_color(main ? t.foreground : t.muted).cursor_pointer() : raised(t, base).when(main, (el) => el.border_color(t.accent));
+    };
+
+    const button = (id: string, label: string, key: string, main = false) => ring(buttonBox(id, main)
       .on_mouse_down("left", (_e, cx) => {
         cx.stop_propagation();
         this.press(id);
         cx.notify();
       })
-      .child(div().child(label)).child(div().text_size(10.8).text_color(t.accent).child(key)), on(id), t.accent);
+      .child(div().child(label)).child(div().text_size(10.8).text_color(t.accent).child(key)), on(id), t.accent, radius(6));
 
     return h_flex().gap(8).justify_end()
       .child(button("test", "Test", ""))

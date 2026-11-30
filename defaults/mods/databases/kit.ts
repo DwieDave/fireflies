@@ -198,6 +198,12 @@ export function chip(t: Theme, id: string, label: string | Element, on: boolean,
     .child(div().relative().child(label));
 }
 
+/** This mod's own line icons (Lucide, as look's set; ISC): what that set lacks. */
+export const OWN_PLAIN = "mods/databases/plain";
+
+/** A toggle's mark: nocturne's ▣ □, a plain layout's checkbox line icon. */
+export const tick = (on: boolean): Element | string => (dithered() ? (on ? "▣" : "□") : svg(`${OWN_PLAIN}/${on ? "square-check" : "square"}.svg`).size(14).flex_none());
+
 /** A field's box (an input's): a 1 px line in `color`, square in nocturne, rounded in a plain layout. */
 export function fieldBox(el: Element, color: Color): Element {
   const box = el.border(1).border_color(color);

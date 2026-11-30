@@ -13,7 +13,7 @@ import { Array as Arr, Match, Option, String as Str } from "effect";
 import type { QueryTab } from "./state.ts";
 import { PANEL_KEY } from "./state.ts";
 import type { TabMore } from "./kit.ts";
-import { chip, empty, panel, pip, titleTabs, unzoom, unzoomSize } from "./kit.ts";
+import { OWN_PLAIN, chip, empty, panel, pip, titleTabs, unzoom, unzoomSize } from "./kit.ts";
 import { divider } from "@fireflies/dividers";
 import { editorDivider } from "./layout.ts";
 import { colWidth, grid } from "./grid.ts";
@@ -36,9 +36,6 @@ import { insertName } from "./actions.ts";
 import type { default as DbView } from "./main.ts";
 import { edge as edgeTone } from "@fireflies/tones";
 import { PLAIN, dithered, glyph, pick as byLook, rule } from "@fireflies/look";
-
-/** This mod's own line icons (Lucide, as look's set; ISC): what that set lacks. */
-const OWN_PLAIN = "mods/databases/plain";
 
 /** The grid's handlers for the shown grid (the Rows tab's or a query's). */
 function handlers(t: Theme, v: DbView, q: QueryTab | null): GridHandlers {
