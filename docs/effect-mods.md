@@ -982,6 +982,38 @@ showed, and what closed each:
 | gg's second press timed with `Date.now()` | `key` | the runtime's `Clock` |
 | The viewer's test evaluated its files' text with the imports dropped, with stand-ins for every import | scripts/markdown.test.ts | markdown-view.test.ts imports it for real on one stand-in |
 
+**Wave 1: browser, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/browser`): its 523 findings fixed (by
+hand and by a codemod over the lint's own spans, its boolean rewrites checked
+one by one), its guard.ts gone: props, the tab menu, the saved tabs (read entry
+by entry, `listOf`), the commands' JSON (`open:`, `show:`, `tab_act:`,
+`reopen:`) and every web view event (one `Schema.Union` on the event's name)
+are Schemas; the shared records are the kit's `sharedKey`s (`mapOf` for the
+titles, icons, shown tabs and inspectors; the shelf's pins `listOf` a
+`StructWithRest`, so a record keeps the fields of its own nocturne or another
+mod gave it). The web views' event stream is the mod's `WebViews` service
+(fx.ts, `Effect.tryPromise` at the edge); the favicon cache is read with the
+kit's `Files.list` and a favicon fetched by curl through `Exec` (the engine's
+fetch gives text, and the icon is a binary written into the cache folder: not
+`fetchClient`). Each copy (a web pane, its inspector pane, a tab's menu)
+attaches in `init`: the events loop, the command loop, the shown tabs' poll,
+the favicons and every wait (the bar's focus retries, a new page taking the
+keyboard, the player's move, the inspector's pane being found) are runs on it,
+ended by `close`. Its tests run on scripts/browser-host.ts (a copy of the mod
+per web pane, each with its own services through its fx.ts; one clock;
+commands on a Queue; no async bodies). What a read of it showed, and what
+closed each:
+
+| weakness | where | now |
+| --- | --- | --- |
+| Nothing ended with the pane: its events loop, command loop and the 500 ms poll of the shown tabs (`cx.spawn`, `cx.timer.every`) went on after `close` (which only dropped its records); an inspector's loops too | startup.ts, inspector.ts, main.ts | runs on the copy's runtime; `close()` interrupts them all (browser.test.ts: a command after close reaches nothing) |
+| The favicon cache was listed by running `ls` with `.catch(() => null)`: a folder it couldn't read looked empty, said nothing | publish.ts | `Files.list` (no program); a `FileError` is said once (the toast), and the fetches still go: they wait on a `Deferred` released whatever ends the listing (test) |
+| A fetch that couldn't run (`.catch(() => null)`) and one that failed looked alike | publish.ts | `ExecError` caught by tag where the web mark is the answer, named beside it |
+| pip.popIn's `then` read through a property descriptor so the guard's object wasn't a thenable | page-events.ts | decoded as `after` (`Schema.encodeKeys`), the event union proven where it comes in |
+| A pinned tab wrote the shelf's records back through a guard; a Schema struct would drop another mod's own fields | tabs.ts | `StructWithRest` over JSON: a record's own fields kept (test) |
+| Commands' arguments and the saved tabs built with `JSON.stringify`; the slot from `Math.random()`, a pin's time from `Date.now()` | tab-menu.ts, media.ts, tabs.ts, main.ts | encoded through their Schemas; the runtime's Random and Clock (fx.ts `newSlot`, `nowMs`) |
+| Every wait a `cx.timer.after` that could fire into a closed pane | address.ts, page-events.ts, tab-menu.ts, startup.ts, inspector.ts | `view.later`: a run on the copy's clock, ended by `close` |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings

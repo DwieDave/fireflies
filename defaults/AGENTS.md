@@ -802,7 +802,10 @@ the highlighted line shows where it will land.
   fullscreen button, YouTube's `f`, any `requestFullscreen`): it fills the
   screen in a macOS fullscreen space of its own, as in Safari, and Esc (or the
   page's own button) brings it back into its pane. Picture in picture (`p`, ⧉)
-  from a page in fullscreen brings it back first.
+  from a page in fullscreen brings it back first. In a plain layout (main,
+  herdr-app's default) the bar and the strip draw upstream's look: no checker,
+  1 px lines, rings and hovers rounded, the tab menu a popover, no moon on a
+  blank page; nocturne's look is as it was.
   **Web tabs**: one web pane holds several pages, each alive (its video, scroll
   and forms survive a switch); from two on, a strip over the bar shows them
   (number, title, ×, and + for a blank one). A middle click or Cmd-click on a
