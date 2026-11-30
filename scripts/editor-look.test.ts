@@ -36,9 +36,10 @@ class Element {
 const STYLES = new Set(["hover", "active", "group_hover", "focus", "focus_visible"]);
 /** What a call's argument draws: data kept, handlers and entities left out. */
 const plain = (x: any): any => (typeof x === "function" ? undefined : x instanceof Element ? shape(x) : Array.isArray(x) ? x.map(plain) : x !== null && typeof x === "object" ? (x.style !== undefined || x.kind === "style" ? x : Object.getPrototypeOf(x) === Object.prototype ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]).filter(([, v]) => v !== undefined)) : "object") : x);
-/** An element tree as plain data (what's drawn, not the handlers), to compare two renders. */
+/** An element tree as plain data (what's drawn, not the handlers), to compare two renders: an
+ *  element's calls as a set (the order its style setters ran in draws nothing), its children in order. */
 const shape = (el: any): any => (el instanceof Element
-  ? { kind: el.kind, arg: plain(el.arg) ?? null, calls: el.calls.map(([k, a]) => [k, a.map(plain).filter((x: any) => x !== undefined)]), nodes: el.nodes.map(shape) }
+  ? { kind: el.kind, arg: plain(el.arg) ?? null, calls: el.calls.map(([k, a]) => JSON.stringify([k, a.map(plain).filter((x: any) => x !== undefined)])).sort(), nodes: el.nodes.map(shape) }
   : typeof el === "object" && el !== null ? "entity" : el);
 const walk = (el: any): any[] => (el instanceof Element ? [el, ...el.nodes.flatMap(walk)] : []);
 
