@@ -13,12 +13,13 @@
 // it's typed there), nor without a prompt (sudo took a cached password, or
 // Touch ID's own dialog asks). The strip's timer calls watchPrompts.
 
-import { hc, openOverlay, closeOverlay } from "herdr";
+import { openOverlay, closeOverlay } from "herdr";
 import type { OverlaySpec } from "herdr";
-import { Array as Arr, String as Str, Schema } from "effect";
+import { Array as Arr, String as Str, Schema, Effect, Semaphore } from "effect";
 import { sharedKey, mapOf } from "@fireflies/kit";
 import { LabelsSchema } from "./schemas.ts";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
+import { Hc } from "@fireflies/kit";
 
 /** A copy of ../scripts/nix.ts SUDO_PROMPT (a mod can't import another's files). */
 export const SUDO_PROMPT = "password to activate (sudo): ";
@@ -74,45 +75,47 @@ const RunSchema = Schema.Struct({ address: Schema.String, labels: Schema.optiona
 
 const isRun = Schema.is(RunSchema);
 
-let busy = false;
+/** One watch at a time (the strip's timer while a read is slow): a look while one is under way does nothing. */
+const one = Semaphore.makeUnsafe(1);
+
+/** A run's screen, or null when hc couldn't read it (the next look reads it again). */
+const screenOf = (address: string): Effect.Effect<string | null, never, Hc> =>
+  Hc.use((x) => x.run(["read", address, "--lines", "0"])).pipe(
+    Effect.map((r) => (r.code === 0 ? r.stdout : null)),
+    Effect.catchTag("ExecError", () => Effect.succeed(null)),
+  );
 
 /** Opens and closes the small windows for the live switch runs' prompts. */
-export async function watchPrompts(): Promise<void> {
+export const watchPrompts: Effect.Effect<void, never, Hc> = Effect.suspend(() => {
   const live = Arr.filter(Arr.filter(terminalsNow(), (t) => isRun(t)), (t) => (t.labels?.["nocturne.script.plan"] ?? "") !== "");
 
-  if (busy || (live.length === 0 && promptsNow().size === 0)) return;
+  if (live.length === 0 && promptsNow().size === 0) return Effect.void;
 
-  busy = true;
+  return Effect.asVoid(one.withPermitsIfAvailable(1)(Effect.andThen(Effect.forEach(live, (t) => Effect.map(screenOf(t.address), (screen) => {
+    if (screen === null) return;
 
-  try {
-    for (const t of live) {
-      const r = await hc(["read", t.address, "--lines", "0"]).catch(() => null);
+    const now = promptsNow();
+    const mine = now.get(t.address);
 
-      if (r?.code !== 0) continue;
+    if (asking(screen)) {
+      if (mine != null || t.floating === true) return;
 
-      const now = promptsNow();
-      const mine = now.get(t.address);
+      // Claimed before it opens, so another copy of the strip doesn't open one too.
+      writeNow(PROMPTS_KEY, now.set(t.address, { id: null }));
 
-      if (asking(r.stdout)) {
-        if (mine != null || t.floating === true) continue;
+      const id = openOverlay(promptOverlay(t.address, t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"]));
 
-        // Claimed before it opens, so another copy of the strip doesn't open one too.
-        writeNow(PROMPTS_KEY, now.set(t.address, { id: null }));
+      writeNow(PROMPTS_KEY, promptsNow().set(t.address, { id }));
+    } else {
+      const id = idOf(mine);
 
-        const id = openOverlay(promptOverlay(t.address, t.labels?.["nocturne.script.name"] || t.labels?.["nocturne.script"]));
-
-        writeNow(PROMPTS_KEY, promptsNow().set(t.address, { id }));
-      } else {
-        const id = idOf(mine);
-
-        if (id != null && id !== "") {
-          closeOverlay(id);
-          now.delete(t.address);
-          writeNow(PROMPTS_KEY, now);
-        }
+      if (id != null && id !== "") {
+        closeOverlay(id);
+        now.delete(t.address);
+        writeNow(PROMPTS_KEY, now);
       }
     }
-
+  }), { discard: true }), Effect.sync(() => {
     // A run that ended takes its window with it (an overlay with its terminal closes by itself).
     const left = promptsNow();
     const gone = Arr.filter([...left.keys()], (a) => !Arr.some(live, (t) => t.address === a));
@@ -126,7 +129,5 @@ export async function watchPrompts(): Promise<void> {
     }
 
     if (gone.length !== 0) writeNow(PROMPTS_KEY, left);
-  } finally {
-    busy = false;
-  }
-}
+  }))));
+});

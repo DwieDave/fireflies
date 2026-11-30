@@ -27,12 +27,13 @@
 // calls still load Nocturne; a read that can't run leaves the list as it was.
 import * as herdr from "herdr";
 import { run } from "herdr";
-import * as fs from "fs/promises";
 import type { Panel } from "./panels.ts";
-import { Array as Arr, String as Str, Schema, Option } from "effect";
+import { Array as Arr, String as Str, Schema, Option, Effect } from "effect";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import { randomId } from "./fx.ts";
+import { Files, Notify, decodeJson } from "@fireflies/kit";
+import type { FileError } from "@fireflies/kit";
 
 const LauncherSchema = Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String), words: Schema.optionalKey(Schema.String), window: Schema.optionalKey(Schema.Boolean), pane: Schema.optionalKey(Schema.Boolean), key: Schema.optionalKey(Schema.String) });
 
@@ -55,23 +56,45 @@ export function launchers(): readonly Launcher[] {
 /** A mod folder's name as Fireflies takes it (no hidden ones, no paths). */
 const plainName = (n: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(n);
 
-/** Reads every mod's mod.json for a launcher and keeps the list (written only when it changed). */
-export async function readLaunchers(): Promise<void> {
+/** mod.json, as far as a launcher goes: whether it has one, then its shape. */
+const HasLauncherSchema = Schema.Struct({ launcher: Schema.optionalKey(Schema.Unknown) });
+
+const decodeModJson = decodeJson(ModJsonSchema, "its launcher");
+
+/** Mods whose mod.json's launcher was of another shape, said once each (a toast) for as long as the app runs. */
+const toldOdd = new Set<string>();
+
+/** A mod's launcher: none when it has none, or its mod.json can't be read or isn't JSON (that mod.json is
+ *  someone else's to mend); one that is there in another shape is said once, then left out. */
+const launcherOf = (dir: string, mod: string): Effect.Effect<Option.Option<Launcher>, never, Files | Notify> => {
+  const path = `${dir}/${mod}/mod.json`;
+
+  return Files.use((f) => f.read(path)).pipe(
+    Effect.map(Option.filter((text) => Option.isSome(Option.flatMap(decodeJsonOption(HasLauncherSchema)(text), (m) => Option.fromUndefinedOr(m.launcher))))),
+    Effect.flatMap(Option.match({
+      onNone: () => Effect.succeed(Option.none<Launcher>()),
+      onSome: (text) => Effect.map(decodeModJson(text), (m) => Option.filter(Option.map(Option.fromUndefinedOr(m.launcher), (l) => ({ ...l, mod })), (l) => l.window === true || l.pane === true)),
+    })),
+    Effect.catchTag("DecodeError", (e) => {
+      if (toldOdd.has(mod)) return Effect.succeed(Option.none<Launcher>());
+
+      toldOdd.add(mod);
+
+      return Effect.as(Notify.use((n) => n.post({ title: `${mod}: its launcher is left out`, body: `mods/${mod}/mod.json: ${e.message}`, level: "warning" })), Option.none<Launcher>());
+    }),
+    Effect.catchTag("FileError", () => Effect.succeed(Option.none<Launcher>())),
+  );
+};
+
+/** Reads every mod's mod.json for a launcher and keeps the list (written only when it changed). A mods folder that
+ *  can't be listed leaves the list as it was. */
+export const readLaunchers: Effect.Effect<void, FileError, Files | Notify> = Effect.gen(function* () {
   const dir = `${herdr.appHome()}/mods`;
-  const names = await fs.readdir(dir).catch(() => []);
-  const found: Launcher[] = [];
-
-  for (const mod of Arr.filter(names, plainName).sort()) {
-    const text = await herdr.readTextFile(`${dir}/${mod}/mod.json`).catch(() => null);
-    const l = text != null && text !== "" ? Option.getOrUndefined(decodeJsonOption(ModJsonSchema)(text))?.launcher : undefined;
-
-    if (l == null || (l.window !== true && l.pane !== true)) continue;
-
-    found.push({ ...l, mod });
-  }
+  const names = Option.getOrElse(yield* Files.use((f) => f.list(dir)), () => []);
+  const found = Arr.getSomes(yield* Effect.forEach(Arr.filter(names, plainName), (mod) => launcherOf(dir, mod)));
 
   if (!sameLaunchers(found, launchers())) writeNow(LAUNCHERS, found);
-}
+});
 
 /** A new pane's or tab's slot (the mod finds its own pane by it). */
 const slot = (): string => randomId();

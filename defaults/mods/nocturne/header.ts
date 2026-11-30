@@ -36,12 +36,12 @@ import { statusMark } from "./winged.ts";
 import { ART, LOGO, dither, dropBelow, WORD, givenName, nameTerminal, navRing } from "./kit.ts";
 import { CURSOR_KEY } from "./nav.ts";
 import { field } from "./inline.ts";
-import { isLazygit, gitState } from "./lazygit.ts";
+import { isLazygit, pollGit } from "./lazygit.ts";
 import type { GitState } from "./lazygit.ts";
 import { openEqualize } from "./equalize.ts";
 import { launchers, launcherIcon } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { Array as Arr, Option, String as Str, Schema, Effect } from "effect";
 import { sharedKey } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import { titlesKey } from "./schemas.ts";
@@ -294,7 +294,6 @@ export default class Header {
   naming = false;
   nameInput: InputState | null = null;
   nameAsked: number | null = null;
-  polling = false;
 
   init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
     this.fx = fx;
@@ -311,8 +310,9 @@ export default class Header {
     // a request from before this header was made is old.
     this.nameAsked = readNow(NAME_ASK, null)?.at ?? null;
     // Only a lazygit pane shows git state; every other header stays idle.
-    this.poll(cx);
-    cx.timer.every(4000, (later) => this.poll(later));
+    fx.run(Effect.forever(Effect.andThen(pollGit(() => this.gitWhere(), () => this.git, (g) => {
+      this.git = g;
+    }), Effect.sleep(4000))), { redraw: false });
   }
 
   /** The pane this header is for (peek.ts describes a pane-less terminal instead). */
@@ -328,29 +328,12 @@ export default class Header {
     return Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === p.tab)))?.machine ?? null;
   }
 
-  poll(cx: Context): void {
+  /** Where a lazygit pane's git state is read: its folder, on its machine (null: not a lazygit pane). */
+  gitWhere(): { readonly folder: string; readonly on: string | null } | null {
     const p = this.target();
     const cwd = p?.cwd;
 
-    if (p == null || !isLazygit(p) || cwd == null || cwd === "" || this.polling) return;
-
-    const on = this.machine(p);
-
-    this.polling = true;
-    cx.spawn(async (later) => {
-      try {
-        const g = await gitState(cwd, on);
-
-        if (JSON.stringify(g) !== JSON.stringify(this.git)) {
-          this.git = g;
-          later.notify();
-        }
-      } catch {
-        /* unreachable: keep the last state */
-      } finally {
-        this.polling = false;
-      }
-    });
+    return p == null || !isLazygit(p) || cwd == null || cwd === "" ? null : { folder: cwd, on: this.machine(p) };
   }
 
   startNaming(p: HeaderPane): void {

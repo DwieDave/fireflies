@@ -47,7 +47,7 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey, mapOf } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
-import { nowMs } from "./fx.ts";
+import { nowMs, act } from "./fx.ts";
 
 /** An agent as knownAgents() reports it (and the shipped new-menu keeps it). */
 const KnownAgentSchema = Schema.Struct({ key: Schema.String, name: Schema.String, run: Schema.Array(Schema.String), installed: Schema.Boolean, icon: Schema.optionalKey(Schema.NullOr(Schema.String)), tint: Schema.optionalKey(Schema.Boolean), app: Schema.optionalKey(Schema.NullOr(Schema.String)) });
@@ -244,7 +244,7 @@ export function openNewMenu({ centered = false, at = null, wasOpen = false }: Ne
   if (wasOpen) return;
 
   // An optional mod installed since the last look gets its tile (launchers.ts).
-  readLaunchers().catch(() => undefined);
+  act(readLaunchers);
 
   // It sets its own height (menuHeight) as it finds agents and shows or hides
   // the ones that aren't installed: a popup is as tall as its content up to

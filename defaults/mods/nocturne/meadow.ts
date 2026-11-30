@@ -7,7 +7,7 @@ import { doneBadge, flyMark, wingedMark } from "./winged.ts";
 import type { Beat } from "./winged.ts";
 import type { Color, Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, hc, settings } from "herdr";
+import { run, settings } from "herdr";
 import type { AgentInfo, Theme } from "herdr";
 import { ART, WORD, cursorMark, dither, hash, givenName, navRing, cornerTicks, terminalsNow, GLOW_SQUARE, TICK_OUT } from "./kit.ts";
 import { stamps } from "./pins.ts";
@@ -21,8 +21,9 @@ import { machineTag } from "./machines.ts";
 import { shelfView } from "./shelf.ts";
 import type Sky from "./sky.ts";
 import { edge as edgeTone } from "@fireflies/tones";
-import { Array as Arr, String as Str } from "effect";
-import { nowMs } from "./fx.ts";
+import { Array as Arr, String as Str, Effect } from "effect";
+import { act, nowMs } from "./fx.ts";
+import { Hc } from "@fireflies/kit";
 
 /** How the sidebar's wings beat (sky-plan.ts FLAP): by status, a landing one
  *  as a working one; 3 cells deep; resting ones and a calm sky hold them still. */
@@ -327,7 +328,8 @@ export function stamp(sky: Sky): void {
     if (sky.stamped.has(key)) continue;
 
     sky.stamped.set(key, now);
-    hc(["label", terminal, kv]).catch(() => {});
+    // A stamp hc refused or couldn't write is stamped again once this one is 5 s old (sky.stamped above).
+    act(Effect.catchTag(Hc.use((x) => x.run(["label", terminal, kv])), "ExecError", () => Effect.void));
   }
 }
 

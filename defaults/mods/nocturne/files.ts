@@ -16,14 +16,16 @@
 // A bare path (`nocturne.reveal:/abs/x`) works too; `~/` is the home; this
 // computer's paths only. The files pane's menu runs nocturne.reveal.
 
-import { spaces, panes, focused, run, exec, notify, home, window as appWindow } from "herdr";
+import { spaces, panes, focused, run, home, window as appWindow } from "herdr";
 import type { PaneInfo } from "herdr";
 import { folderCandidates } from "./folders.ts";
-import { Array as Arr, Option, Schema } from "effect";
+import { Array as Arr, Option, Schema, Effect, String as Str } from "effect";
 import { tilde } from "./folderlist.ts";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import { randomId } from "./fx.ts";
+import { Exec, Notify } from "@fireflies/kit";
+import { act } from "./fx.ts";
 
 const MOD = "file-tree";
 const WIDTH = 280;
@@ -128,29 +130,24 @@ function pathOf(value: string): string | null {
   return /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path) ? path : null;
 }
 
-/** A toast, if one can show. */
-function tell(level: "success" | "error", title: string, body: string): void {
-  try {
-    notify({ title, body, level });
-  } catch {
-    /* said nothing */
-  }
-}
+/** A toast saying what happened. */
+const say = (level: "success" | "error", title: string, body: string): Effect.Effect<void, never, Notify> => Notify.use((n) => n.post({ title, body, level }));
 
-async function reveal(path: string): Promise<void> {
+/** A toast, from a command's handler (fx.ts act). */
+const tell = (level: "success" | "error", title: string, body: string): void => act(say(level, title, body));
+
+/** Shows `path` in the system's file manager; a manager that can't run or refuses says why in a toast. */
+const reveal = (path: string): Effect.Effect<void, never, Exec | Notify> => {
   const platform = appWindow().platform;
   const [cmd, args] = revealArgv(platform, path);
-  const failed = (why: string) => tell("error", "couldn't show it in the file manager", why);
+  const failed = (why: string) => say("error", "couldn't show it in the file manager", why);
 
-  try {
-    const r = await exec(cmd, args);
-
+  return Exec.use((x) => x.run(cmd, args)).pipe(
     // explorer answers 1 when it worked.
-    if (r.code !== 0 && platform !== "windows") failed(r.stderr.trim() || `${cmd} exited with ${r.code}`);
-  } catch (cause) {
-    failed(cause instanceof Error ? cause.message : String(cause));
-  }
-}
+    Effect.flatMap((r) => (r.code !== 0 && platform !== "windows" ? failed(Str.trim(r.stderr) || `${cmd} exited with ${r.code}`) : Effect.void)),
+    Effect.catchTag("ExecError", (e) => failed(e.message)),
+  );
+};
 
 /** nocturne.copy-path:<path> and nocturne.reveal:<path> (true: it was one of them). */
 export function pathCommand(c: string, cx: { write_to_clipboard(text: string): void }): boolean {
@@ -168,7 +165,7 @@ export function pathCommand(c: string, cx: { write_to_clipboard(text: string): v
   }
 
   if (what === "reveal") {
-    void reveal(path);
+    act(reveal(path));
 
     return true;
   }

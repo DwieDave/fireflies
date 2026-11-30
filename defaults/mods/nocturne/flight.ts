@@ -18,10 +18,11 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import type { MotionEasing } from "gpui-shell";
-import { exec, window as appWindow } from "herdr";
+import { window as appWindow } from "herdr";
 import type { Status } from "herdr";
-import { Array as Arr, String as Str } from "effect";
-import { nowMs } from "./fx.ts";
+import { Array as Arr, String as Str, Effect } from "effect";
+import { act, nowMs } from "./fx.ts";
+import { Exec } from "@fireflies/kit";
 
 /** A glow's flash: its opacity range, period and easing. */
 interface Glow {
@@ -71,13 +72,20 @@ function askReduced(): void {
   if (nowMs() - asked < ASK_EVERY) return;
   asked = nowMs();
   const mac = appWindow().platform === "macos";
-  const ask = mac ? exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"]) : exec("gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]);
+  const [cmd, args] = mac ? ["defaults", ["read", "com.apple.universalaccess", "reduceMotion"]] : ["gsettings", ["get", "org.gnome.desktop.interface", "enable-animations"]];
 
-  ask.then((r) => {
-    const out = Str.trim(r.stdout);
+  act(Exec.use((x) => x.run(cmd, args)).pipe(
+    Effect.map((r) => {
+      const out = Str.trim(r.stdout);
 
-    reduced = mac ? r.code === 0 && out === "1" : r.code === 0 && out === "false";
-  }).catch(() => {});
+      return mac ? r.code === 0 && out === "1" : r.code === 0 && out === "false";
+    }),
+    // A system that can't be asked (no defaults, no gsettings) keeps the last answer; the next ask is in a minute.
+    Effect.catchTag("ExecError", () => Effect.succeed(reduced)),
+    Effect.tap((less) => Effect.sync(() => {
+      reduced = less;
+    })),
+  ));
 }
 
 /** The system asks for less motion (last answer). */

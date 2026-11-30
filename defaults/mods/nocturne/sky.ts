@@ -47,7 +47,7 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, Entity, FocusHandle, KeyEvent, Point, Size, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState } from "gpui-base";
-import { spaces, panes, run, hc, theme, setAgentOrder, setShared, settings, layout, focused } from "herdr";
+import { spaces, panes, run, theme, setAgentOrder, setShared, settings, layout, focused } from "herdr";
 import type { AgentInfo, SpaceInfo, Status, Theme } from "herdr";
 import { ART, WORD, atRest, dither, eyebrow, givenName, nameTerminal, oneListing, sortedAgents, goToPin, pinDockShell, jar as jarNow, paneRecordsNow, tabRecordsNow, navRing, tracked, GLOW_SQUARE } from "./kit.ts";
 import { tidy, tidyTabs, onShelf, storedRecords, PANES_KEY, TABS_KEY, GONE_AFTER as PIN_GONE } from "./pins.ts";
@@ -81,8 +81,8 @@ import { railView } from "./rail.ts";
 import { readNow, writeNow } from "./draw.ts";
 import type { Fx } from "./fx.ts";
 import { attach, every, nowMs } from "./fx.ts";
-import { Commands } from "@fireflies/kit";
 import { skyCommand } from "./sky-commands.ts";
+import { Commands, Hc } from "@fireflies/kit";
 
 /** After a draw, the dock's (dock.ts) open asks: a dock being made that has
  *  appeared gets its id, then what was asked of it; a shell asked for there is
@@ -532,15 +532,14 @@ export default class Sky {
 
     // Also redraw the window itself once things settle.
     cx.timer.after(REDRAW_DELAY, (later) => later.notify());
-    cx.timer.after(REDRAW_DELAY, () => {
-      if (this.shownTab !== tab) return; // switched on again meanwhile
+    this.fx?.run(Effect.andThen(Effect.sleep(REDRAW_DELAY), Effect.suspend(() => {
+      if (this.shownTab !== tab) return Effect.void; // switched on again meanwhile
 
-      for (const p of panes()) {
-        if (p.tab === tab && p.terminal != null && p.terminal !== "" && p.app === "claude-code" && p.status !== "blocked") {
-          hc(["keys", p.terminal, "x", "backspace"]).catch(() => {});
-        }
-      }
-    });
+      const nudged = Arr.filter(panes(), (p) => p.tab === tab && p.terminal != null && p.terminal !== "" && p.app === "claude-code" && p.status !== "blocked");
+
+      // A nudge a terminal didn't take leaves its old frame: nothing to say.
+      return Effect.forEach(nudged, (p) => Effect.catchTag(Hc.use((x) => x.run(["keys", p.terminal ?? "", "x", "backspace"])), "ExecError", () => Effect.void), { discard: true });
+    })), { redraw: false });
   }
 
   /** The sidebar's keys (sky-keys.ts sidebarKey). */

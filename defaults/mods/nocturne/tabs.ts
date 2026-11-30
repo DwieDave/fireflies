@@ -36,10 +36,10 @@
 // bell and "+ new" draw the cursor from shared(nav.ts CURSOR).
 
 import { div, svg, image } from "gpui-kit";
-import type { Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, MouseMoveEvent } from "gpui-kit";
+import type { Color, Context, Element, FocusHandle, KeyEvent, MouseButtonEvent, MouseMoveEvent, AsyncContext } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, theme, layout, focused, nextCommand } from "herdr";
+import { spaces, panes, run, theme, layout, focused } from "herdr";
 import type { SpaceInfo, TabInfo, Theme } from "herdr";
 import { statusMark } from "./winged.ts";
 import { byKey, dither, spaceFolder, givenName, dropBelow, navRing, toolGround, toolHover, TOOL_LOOK, pinTab } from "./kit.ts";
@@ -53,7 +53,7 @@ import { keysHint } from "@fireflies/keyhelp";
 import { headerControls, iconPath, modLook, paneMenu, renamePane } from "./header.ts";
 import { CURSOR_KEY, STRIP_KEYS, STRIP_HELP, HEADER_HELP, PARKED_HELP, keyVerb, move, blockOf, hasMod, isLayoutNode } from "./nav.ts";
 import type { ChromeCursor, LayoutNode } from "./nav.ts";
-import { gitState } from "./lazygit.ts";
+import { pollGit } from "./lazygit.ts";
 import type { GitState } from "./lazygit.ts";
 import { gitOpen, toggleGit } from "./git.ts";
 import { githubOpen } from "./github.ts";
@@ -67,8 +67,11 @@ import { DRAG_START, gapAt, dropIndex, stakeAt, stake, lift } from "./tabdrag.ts
 import type { Gap, StakeAt } from "./tabdrag.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
-import { Array as Arr, Option, String as Str, Predicate } from "effect";
+import { Array as Arr, Option, String as Str, Predicate, Effect } from "effect";
 import { readNow, writeNow } from "./draw.ts";
+import type { Fx } from "./fx.ts";
+import { Commands } from "@fireflies/kit";
+import { attach } from "./fx.ts";
 
 const chrome = (n: string) => `mods/workspace-chrome/${n}.svg`;
 
@@ -123,11 +126,13 @@ const tree = (): LayoutNode | null => {
 };
 
 export default class Tabs {
+  /** The copy's handle on the runtime (fx.ts): what this tabs runs ends with it. */
+  fx: Fx | null = null;
+
   pressed: { readonly id: string; readonly x: number } | null = null; // the tab a left press went down on, and where
   drag: { readonly id: string; gap: Gap | null } | null = null; // the tab being dragged and the gap it's over (tabdrag.ts)
   order: string[] = []; // the active space's tab ids, as last drawn
   git: GitState | null = null; // gitState() of the active space's folder, null outside a repo
-  polling = false;
   press: Press | null = null;
   handle: FocusHandle | null = null;
   edges = new StripScroll(); // the strip's scroll (tabscroll.ts)
@@ -136,22 +141,20 @@ export default class Tabs {
   want: Row | null = null;
   rows: Rows = { tabs: [], head: [], parked: [] };
 
-  init(_props: Props | undefined, cx: Context): void {
+  init(_props: Props | undefined, cx: AsyncContext, fx: Fx = attach(cx)): void {
+    this.fx = fx;
     // Optional mods' launchers for "+ new" and the palette (launchers.ts), read once at the start.
-    readLaunchers().catch(() => undefined);
-    this.poll(cx);
-    cx.timer.every(5000, (later) => this.poll(later));
+    fx.run(readLaunchers, { redraw: false });
+    // The git button's state: the shown space's folder, every 5 s.
+    fx.run(Effect.forever(Effect.andThen(pollGit(() => this.gitWhere(), () => this.git, (g) => {
+      this.git = g;
+    }), Effect.sleep(5000))), { redraw: false });
     // Scripts that failed since the last look get a toast.
     // The deck's queued jobs (jobs.ts) run here, on the render queueing them
-    // causes; the timer catches any that render missed.
-    cx.timer.every(1500, () => {
-      runJobs();
-      trackRuns().then(() => tellFailures(scriptRuns()));
-    });
+    // causes; the loop catches any that render missed.
+    fx.run(Effect.forever(Effect.andThen(Effect.sleep(1500), Effect.all([runJobs, Effect.andThen(trackRuns, Effect.sync(() => tellFailures(scriptRuns())))], { discard: true }))), { redraw: false });
     // A switch's sudo prompt gets its small window (prompt.ts); it reads only while one runs.
-    cx.timer.every(700, () => {
-      watchPrompts();
-    });
+    fx.run(Effect.forever(Effect.andThen(Effect.sleep(700), watchPrompts)), { redraw: false });
     // The keyboard (nav.ts): the row and control the cursor is on, the rows as last drawn.
     this.handle = cx.focus_handle();
     this.edges.handle = ScrollHandle.new();
@@ -162,18 +165,16 @@ export default class Tabs {
     // nocturne.tabstrip / nocturne.header (keys.json): into the strip on that
     // row, or back out. Every nocturne.* command reaches every copy: the sky
     // takes its own.
-    cx.spawn(async (later) => {
-      for (;;) {
-        const c = Str.replace(/^nocturne\./, "")((await nextCommand()));
+    fx.run(Effect.forever(Effect.flatMap(Commands.use((x) => x.next), (command) => Effect.sync(() => {
+      const c = Str.replace(/^nocturne\./, "")(command);
 
-        if (c === "focus") this.takeKeys();
-        else if (c === "tabstrip") this.toggleKeys("tabs");
-        else if (c === "header") this.toggleKeys("head");
-        else continue;
+      if (c === "focus") this.takeKeys();
+      else if (c === "tabstrip") this.toggleKeys("tabs");
+      else if (c === "header") this.toggleKeys("head");
+      else return;
 
-        later.notify();
-      }
-    });
+      cx.notify();
+    }))), { redraw: false });
   }
 
   // ---- the keyboard (nav.ts)
@@ -488,26 +489,11 @@ export default class Tabs {
     return { folder: spaceFolder(space, panes()), on: space?.machine ?? null };
   }
 
-  poll(cx: Context): void {
+  /** Where the git button's state is read: the shown space's folder, on its machine (null: none). */
+  gitWhere(): { readonly folder: string; readonly on: string | null } | null {
     const { folder, on } = this.target();
 
-    if (folder == null || folder === "" || this.polling) return;
-
-    this.polling = true;
-    cx.spawn(async (later) => {
-      try {
-        const g = await gitState(folder, on);
-
-        if (JSON.stringify(g) !== JSON.stringify(this.git)) {
-          this.git = g;
-          later.notify();
-        }
-      } catch {
-        /* not reachable: keep the last state */
-      } finally {
-        this.polling = false;
-      }
-    });
+    return folder == null || folder === "" ? null : { folder, on };
   }
 
   /** A square icon button on the strip; `on`: its panel is open (a dithered band, a blue foot).
@@ -652,7 +638,7 @@ export default class Tabs {
   }
 
   render(): Element {
-    if (pendingJobs()) runJobs();
+    if (pendingJobs()) this.fx?.run(runJobs, { redraw: false });
 
     const t = theme();
     const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));

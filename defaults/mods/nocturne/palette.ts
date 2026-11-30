@@ -27,6 +27,7 @@ import { edge } from "@fireflies/tones";
 import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { sharedKey, decodeJsonOption } from "@fireflies/kit";
 import { readNow } from "./draw.ts";
+import { act } from "./fx.ts";
 
 // Fixed heights, so the list keeps one height while you move.
 const SHOWN = 12;
@@ -144,7 +145,7 @@ export default class Palette {
     const input = InputState.new({ placeholder: "type a command" });
 
     // Optional mods' entries (launchers.ts), read again as the palette opens.
-    readLaunchers().catch(() => undefined);
+    act(readLaunchers);
     this.query = query;
     this.input = input;
 

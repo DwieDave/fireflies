@@ -10,11 +10,13 @@
 // Nothing opens it any more (the git window, git.ts, took its place); a lazygit
 // pane or float started by hand still gets its header and float bar.
 
-import { spaces, panes, run, exec, appHome } from "herdr";
+import { spaces, panes, run, appHome } from "herdr";
 import type { PaneInfo } from "herdr";
 import { spaceFolder, terminalsNow } from "./kit.ts";
-import { Array as Arr, Option, String as Str } from "effect";
+import { Array as Arr, Option, String as Str, Effect } from "effect";
 import type { Terminal } from "./schemas.ts";
+import { Exec, redraw } from "@fireflies/kit";
+import type { ExecError, Redraw } from "@fireflies/kit";
 
 /** How to start Nocturne's lazygit: the wrapper this mod ships, here; on
  *  another machine (`on`) whatever it has on its PATH. */
@@ -98,15 +100,33 @@ export interface GitState {
   changed: number;
 }
 
-/** Branch, ahead/behind and changed files of a folder's repo, or null. */
-export async function gitState(folder: string, on: string | null): Promise<GitState | null> {
-  const r = await exec("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd: folder, on });
+/** Branch, ahead/behind and changed files of a folder's repo; null where git says it isn't one. */
+export const gitState = (folder: string, on: string | null): Effect.Effect<GitState | null, ExecError, Exec> =>
+  Effect.map(Exec.use((x) => x.run("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd: folder, on })), (r) => (r.code !== 0 ? null : statusOf(r.stdout)));
 
-  if (r.code !== 0) return null;
+/** The same state (a poll redraws only when it changed). */
+const sameGit = (a: GitState | null, b: GitState | null): boolean =>
+  a === b || (a !== null && b !== null && a.branch === b.branch && a.ahead === b.ahead && a.behind === b.behind && a.changed === b.changed);
 
+/** One look at the git state of `where()` (null: nothing to look at): `keep` gets it and the copy redraws when it
+ *  changed. A git that couldn't run keeps the last state; the next poll asks again. */
+export const pollGit = (where: () => { readonly folder: string; readonly on: string | null } | null, last: () => GitState | null, keep: (g: GitState | null) => void): Effect.Effect<void, never, Exec | Redraw> =>
+  Effect.suspend(() => {
+    const w = where();
+
+    if (w === null) return Effect.void;
+
+    return gitState(w.folder, w.on).pipe(
+      Effect.flatMap((g) => (sameGit(g, last()) ? Effect.void : Effect.andThen(Effect.sync(() => keep(g)), redraw))),
+      Effect.catchTag("ExecError", () => Effect.void),
+    );
+  });
+
+/** `git status --porcelain=v2 --branch`, read. */
+export function statusOf(out: string): GitState {
   const s: GitState = { branch: null, ahead: 0, behind: 0, changed: 0 };
 
-  for (const line of Str.split(r.stdout, "\n")) {
+  for (const line of Str.split(out, "\n")) {
     if (Str.startsWith("# branch.head ")(line)) s.branch = Str.slice(14)(line);
     else if (Str.startsWith("# branch.ab ")(line)) {
       const m = /\+(\d+) -(\d+)/.exec(line);

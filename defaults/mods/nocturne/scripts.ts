@@ -14,17 +14,18 @@
 import { div, svg } from "gpui-kit";
 import type { Color, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { openOverlay, closeOverlay, notify, hc, exec } from "herdr";
+import { openOverlay, closeOverlay, notify } from "herdr";
 import type { Status, Theme } from "herdr";
 import { ART, dither, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
 import { here } from "./panels.ts";
-import { Array as Arr, String as Str, Schema, Option } from "effect";
+import { Array as Arr, String as Str, Schema, Option, Effect, Semaphore } from "effect";
 import { sharedKey, mapOf, decodeJsonOption } from "@fireflies/kit";
 import { TerminalSchema } from "./schemas.ts";
 import type { Terminal } from "./schemas.ts";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
-import { nowMs } from "./fx.ts";
+import { act, nowMs } from "./fx.ts";
+import { Hc, execOk } from "@fireflies/kit";
 
 export const DECK = "scripts.deck";
 
@@ -63,9 +64,16 @@ export function scriptTerminals(): Terminal[] {
  *  started, which may end before it's ever seen) is in shared(TRACK); once it
  *  isn't live any more, `hc get` gives its last record (exit code, how it
  *  ended), kept in shared(ENDED), the newest 30. */
-let checking = false;
+const checking = Semaphore.makeUnsafe(1);
 
-export async function trackRuns(): Promise<void> {
+/** A run's last record from `hc get`: none when hc couldn't say (it is asked again on the next look). */
+const lastRecord = (address: string): Effect.Effect<Terminal | null, never, Hc> =>
+  Hc.use((x) => x.run(["get", address, "--json"])).pipe(
+    Effect.map((r) => (r.code === 0 ? Option.getOrNull(decodeJsonOption(TerminalSchema)(r.stdout)) : null)),
+    Effect.catchTag("ExecError", () => Effect.succeed(null)),
+  );
+
+export const trackRuns: Effect.Effect<void, never, Hc> = Effect.suspend(() => {
   const live = liveRuns();
   const tracked = new Map(readNow(TRACK, new Map()));
   let changed = false;
@@ -81,18 +89,13 @@ export async function trackRuns(): Promise<void> {
 
   const gone = Arr.filter([...tracked.keys()], (a) => !Arr.some(live, (t) => t.address === a));
 
-  if (gone.length === 0 || checking) return;
+  if (gone.length === 0) return Effect.void;
 
-  checking = true;
-
-  try {
+  return Effect.asVoid(checking.withPermitsIfAvailable(1)(Effect.flatMap(Effect.forEach(gone, (a) => Effect.map(lastRecord(a), (rec) => [a, rec] as const)), (records) => Effect.sync(() => {
     const ended = new Map(readNow(ENDED_KEY, new Map()));
     const now = new Map(readNow(TRACK, new Map()));
 
-    for (const a of gone) {
-      const r = await hc(["get", a, "--json"]).catch(() => null);
-      const rec = r?.code === 0 ? (Option.getOrUndefined(decodeJsonOption(TerminalSchema)(r.stdout)) ?? null) : null;
-
+    for (const [a, rec] of records) {
       if (rec?.state === "live") {
         // Started a moment ago, not in terminals() yet; give up on it after a minute.
         if (nowMs() - (tracked.get(a) ?? 0) > 60000) now.delete(a);
@@ -114,10 +117,8 @@ export async function trackRuns(): Promise<void> {
 
     writeNow(ENDED_KEY, new Map(Arr.map(newest, (t) => [t.address, t])));
     writeNow(TRACK, now);
-  } finally {
-    checking = false;
-  }
-}
+  }))));
+});
 
 /** A run, as the strip and the palette read it. */
 export interface ScriptRun {
@@ -231,17 +232,18 @@ const APP_MANAGEMENT = {
 /** The toast's click for that failure (nocturne.scripts-grant): opens the
  *  setting and shows Herdr Core in Finder, on the machine the run was on. */
 export function grantAppManagement(): void {
-  exec("sh", ["-c", APP_MANAGEMENT.open], { on: lastFailedRun()?.on ?? null }).catch(() => null);
+  act(execOk("sh", ["-c", APP_MANAGEMENT.open], { on: lastFailedRun()?.on ?? null }));
 }
 
-/** A failed nix-darwin switch's output says Herdr Core lacks App Management. */
-async function needsAppManagement(r: ScriptRun): Promise<boolean> {
-  if (!Str.startsWith("darwin-rebuild:")((r.plan ?? ""))) return false;
+/** A failed nix-darwin switch's output says Herdr Core lacks App Management (a screen hc couldn't read says nothing of it). */
+const needsAppManagement = (r: ScriptRun): Effect.Effect<boolean, never, Hc> => {
+  if (!Str.startsWith("darwin-rebuild:")(r.plan ?? "")) return Effect.succeed(false);
 
-  const res = await hc(["read", r.address, "--lines", "300"]).catch(() => null);
-
-  return res?.code === 0 && Str.includes(APP_MANAGEMENT.match)(res.stdout);
-}
+  return Hc.use((x) => x.run(["read", r.address, "--lines", "300"])).pipe(
+    Effect.map((res) => res.code === 0 && Str.includes(APP_MANAGEMENT.match)(res.stdout)),
+    Effect.catchTag("ExecError", () => Effect.succeed(false)),
+  );
+};
 
 /** One toast per failed run (killed ones aren't failures). */
 export function tellFailures(list: readonly ScriptRun[]): void {
@@ -266,9 +268,9 @@ export function tellFailures(list: readonly ScriptRun[]): void {
     const cancelled = Boolean(r.admin) && r.code === 130;
 
     if (!cancelled && r.plan != null && r.plan !== "") {
-      needsAppManagement(r).then((grant) => notify(grant
+      act(Effect.map(needsAppManagement(r), (grant) => notify(grant
         ? { title: "Herdr Core needs App Management", body: `${name} · click to open the setting`, level: "error", action: { name: "nocturne.scripts-grant" } }
-        : { title: `${name} failed · exit ${r.code ?? ""}`, body: "click to see its output", level: "error", action: { name: "nocturne.scripts-failed" } }));
+        : { title: `${name} failed · exit ${r.code ?? ""}`, body: "click to see its output", level: "error", action: { name: "nocturne.scripts-failed" } })));
       continue;
     }
 
