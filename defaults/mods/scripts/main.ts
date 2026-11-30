@@ -60,7 +60,8 @@ import { outputKey, typedKey } from "./input.ts";
 import type { RunMenu } from "./run-menu.ts";
 import { openRunMenu, runMenuKey, runMenuLayer } from "./run-menu.ts";
 import { deckHeight, headHeight, inPane, move as moveDeck, quit, takeHandover, toPane, toWindow, unzoom } from "./place.ts";
-import { frameBox, titleShown } from "@fireflies/look";
+import { frameBox, phone, titleShown } from "@fireflies/look";
+import { phoneDeck } from "./phone.ts";
 
 export { useServices } from "./fx.ts";
 
@@ -375,6 +376,9 @@ export default class ScriptsDeck extends View {
     const t = theme();
 
     if (this.bar !== null) return passwordBar(this, t, this.bar);
+
+    // On a phone, the same deck as a sheet for a finger (phone.ts).
+    if (phone()) return phoneDeck(this);
 
     const all = allRuns();
     const rows = this.scripts === null ? [] : rank(this.scripts, this.query, recent(this));

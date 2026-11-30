@@ -54,6 +54,31 @@ export const newHost = (): Host => ({
   platform: "macos", zoom: 0.9, exec: () => NONE, hc: () => NONE, opened: [], closed: [], runs: [], notes: [], hcs: [], execs: [],
 });
 
+/** A text field's state (the phone's filter): its value, its handlers; `type` is a finger typing. */
+export class FakeInput {
+  readonly handlers = new Map<string, (e: unknown, cx: unknown) => void>();
+
+  constructor(public text: string) {}
+
+  value() { return this.text; }
+
+  set_value(next: string) { this.text = next; }
+
+  on(event: string, handler: (e: unknown, cx: unknown) => void) {
+    this.handlers.set(event, handler);
+
+    return true;
+  }
+
+  focus() {}
+
+  /** What a finger typed: the value, then its change handler. */
+  type(text: string, cx: unknown) {
+    this.text = text;
+    this.handlers.get("change")?.({}, cx);
+  }
+}
+
 let looks = 0;
 
 /** Draws from here on in `name`'s look (a new layout name: the look library reads it again). */
@@ -107,7 +132,11 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}, options
   if (options.gpui === false) return;
 
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
-  mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex"), ScrollHandle: { new: () => ({ scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }) } }));
+  mock.module("gpui-base", () => ({
+    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => new FakeInput(o?.value ?? "") },
+    // `scrolled`: the items asked into sight, kept out of a recorded tree (not enumerable).
+    ScrollHandle: { new: () => Object.defineProperty({ scroll_to_item(i: number) { (this as any).scrolled.push(i); }, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }, "scrolled", { value: [], enumerable: false }) },
+  }));
   (globalThis as any).window = { paint_path: make("paint_path") };
 }
 
@@ -139,7 +168,7 @@ export function scriptsServices(host: Host) {
 /** A timer the copy set (its sleeps), until the test moves the clock past it. */
 interface Timer {
   readonly at: number;
-  readonly fire: () => void;
+  readonly fire: (cx: unknown) => void;
   live: boolean;
 }
 
@@ -159,7 +188,7 @@ export function context() {
     bind_keys() { seen.bound += 1; },
     write_to_clipboard() {},
     timer: {
-      after(ms: number, fire: () => void) {
+      after(ms: number, fire: (cx: unknown) => void) {
         const t: Timer = { at: now + ms, fire, live: true };
 
         timers.push(t);
@@ -175,7 +204,7 @@ export function context() {
 
     for (const t of timers.filter((x) => x.live && x.at <= now).sort((a, b) => a.at - b.at)) {
       t.live = false;
-      t.fire();
+      t.fire(cx);
     }
   };
 

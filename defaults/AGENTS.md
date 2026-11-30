@@ -656,6 +656,16 @@ the highlighted line shows where it will land.
   `nocturne.script.name`, `.runner`, `.cmd`, `.folder`), so a script you start
   that way shows there too: `fireflies run --bg --no-parent --cwd ~/app --label
   nocturne.script=dev --label nocturne.script.name=dev -- "bun run dev"`.
+  On a phone (`phone()`, scripts/phone.ts; docs/touch-mods.md) the same deck
+  is a sheet: the head names the folder; the runs first (a pip in their
+  state's tone, runner and state, how long): a tap watches one (an ended
+  one's output in the sheet, scrolled to its end, ‹ back, run it again in
+  the bar), a hold opens its menu (watch, again, stop or remove); then the
+  scripts by manifest: a tap picks one, a hold runs it or runs and watches
+  it; the filter and run / run and watch the picked script in the bar.
+  Stopping a running one, or running it again, asks in a sheet at the foot.
+  scripts/phone-acts.ts places every key of `?`; scripts/scripts-touch.test.ts
+  walks them. A switch's password bar stays the desktop's.
 - **Processes and ports** (Nocturne's manager, the `procs` mod): the
   tab strip's tree mark beside ▶, with `:n` in teal when processes in this
   app's terminals listen on n TCP ports. A click hangs the deck under it (a

@@ -201,6 +201,16 @@ finger-driven tablet, the one-column layout to a phone).
 16. procs: ⋯ holds whose processes, a sort by each column (again: the other
     way, as a column head's click), tree or flat while a number sorts, read
     again. The head drops the deck's move (◧ / ⧉: panes are the desktop's).
+17. scripts: a tap on a run watches it, as the desktop's click (a running
+    one floats its terminal, an ended one shows its output in the sheet,
+    scrolled to its end); a tap on a script only picks it: the bar runs it
+    (the desktop's click runs at once; a finger's slip shouldn't). A hold on
+    a script runs it, or runs it and watches it.
+18. scripts: stopping a running one, or running it again, asks in a sheet at
+    the foot (the desktop's chip asks by a second press within 3 s, which a
+    finger can't see coming). No ⋯: the deck has no acts beyond its rows.
+19. scripts: a switch's password bar (its own small window) stays the
+    desktop's drawing.
 
 ## The checklist, per mod
 
@@ -256,6 +266,8 @@ the tests included. Each firefly ticks its rows in its report.
   (`PLACES` by deckKeys), scripts/procs-touch.test.ts; `forms` in mod.json.
 - scripts: runs and scripts; a run's chips (watch, again, remove/stop) show
   on hover or the cursor: on the phone in the hold menu; run in the bar.
+  ✓ done (touch-decks): scripts/phone.ts, phone-acts.ts (`PLACES` by
+  deckKeys), scripts/scripts-touch.test.ts; `forms` in mod.json.
 - usage: the candle, moon and path; providers segmented: chips. Phone: the
   sky as the head, one provider at a time, nothing to act on but the chips.
 
