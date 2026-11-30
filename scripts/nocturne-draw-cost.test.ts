@@ -64,8 +64,8 @@ function cost(n: number, times = 20) {
 
   const per = (x: number | undefined) => (x ?? 0) / times;
 
-  // The layout's name is the look library's (@fireflies/layout-look): read raw per drawn part, decoded only when it changes.
-  const reads = Object.fromEntries(Object.entries(host.reads).filter(([k]) => k !== "layout").map(([k, v]) => [k, per(v)]));
+  // Every key, the layout's name too (the look library's lookNow keeps it for the engine's turn: once a render, or less).
+  const reads = Object.fromEntries(Object.entries(host.reads).map(([k, v]) => [k, per(v)]));
 
   return { terminals: per(host.calls.terminals), reads, listings: per(decoded.listings), keys: per(decoded.keys), lanes: lanes(host).length };
 }
@@ -83,5 +83,6 @@ test("a draw reads the listing once and each shared key at most once, however ma
   expect(more.keys).toBe(dozen.keys);
   expect(more.reads).toEqual(dozen.reads);
   for (const [k, v] of Object.entries(dozen.reads)) expect([k, v <= 4]).toEqual([k, true]);
+  expect((dozen.reads.layout ?? 0) <= 1).toBe(true);
   expect(dozen.keys).toBeLessThan(40);
 });
