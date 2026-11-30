@@ -10,6 +10,7 @@ import type { Context } from "gpui-kit";
 import { notify, settings } from "herdr";
 import { decodeJsonOption } from "@fireflies/kit";
 import type { Tab } from "./tabs.ts";
+import { hostOf as hostOfHref } from "./tabs.ts";
 import type Browser from "./main.ts";
 
 /** web.mediaUnsupported's data: why (error, nosource, drm, probe), what it asked for, how sure. */
@@ -24,7 +25,7 @@ export function wanted(d: MediaData): string {
   return /mp4a|aac|audio/i.test(d.codec ?? "") ? "AAC audio" : "H.264 video";
 }
 
-const hostOf = (tab: Tab): string => /^[a-z]+:\/\/([^/?#]+)/i.exec(tab.page.href ?? "")?.[1]?.replace(/^www\./, "") ?? "This page";
+const hostOf = (tab: Tab): string => hostOfHref(tab.page.href) ?? "This page";
 
 /** The policy: settings.json `chromium_video`. */
 export const policy = (): "fallback" | "ask" | "error" => {

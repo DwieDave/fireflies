@@ -106,7 +106,8 @@ export function stepTab(view: Browser, id: string, by: number) {
 
 /** The tab the bar's tab keys act on: the one the ring is on, else the shown one. */
 export function keyTab(view: Browser): string {
-  const ringed = view.ring?.startsWith("tab:") ? Str.slice(4)(view.ring) : null;
+  const ring = view.ring;
+  const ringed = ring !== null && Str.startsWith("tab:")(ring) ? Str.slice(4)(ring) : null;
 
   return (ringed !== null && ringed !== "") && Arr.some(view.tabs.list, (t) => t.id === ringed) ? ringed : view.tabs.active;
 }

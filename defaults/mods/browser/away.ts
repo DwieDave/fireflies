@@ -88,7 +88,7 @@ export function hidePane(view: Browser) {
   }
 
   const space = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => Arr.some(s.tabs, (c) => c.id === me.tab)));
-  const tab = space?.tabs.find((c) => c.id === me.tab);
+  const tab = space === undefined ? undefined : Option.getOrUndefined(Arr.findFirst(space.tabs, (c) => c.id === me.tab));
 
   if (space === undefined || tab === undefined || tab.settled) return;
 
@@ -114,7 +114,7 @@ export function unhide(view: Browser, show: boolean) {
   if (h === null) return;
 
   if ("pane" in h) {
-    if (Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === h.pane))?.parked) run("pane.unpark", { pane: h.pane });
+    if (Option.getOrUndefined(Arr.findFirst(panes(), (x) => x.pane === h.pane))?.parked === true) run("pane.unpark", { pane: h.pane });
 
     return;
   }

@@ -33,7 +33,7 @@ export function originOf(href: string | null | undefined): Origin | null {
 
   const key = Str.replace(/[^a-z0-9.-]/g, "_")(Str.toLowerCase(url.host));
 
-  return Str.replace(/[._-]/g, "")(key) ? { origin: url.origin, key } : null;
+  return Str.replace(/[._-]/g, "")(key) !== "" ? { origin: url.origin, key } : null;
 }
 
 /** The icon file of a cached origin, as image() takes it. */

@@ -306,12 +306,19 @@ export function source(url: string): Source {
   return path !== null && path !== "" ? { path, trust: "interactive" } : { url };
 }
 
+/** An address's host without its www., or null (not a scheme://host address). */
+export const hostOf = (href: string | null | undefined): string | null => {
+  const host = /^[a-z]+:\/\/([^/?#]+)/i.exec(href ?? "")?.[1];
+
+  return host === undefined ? null : Str.replace(/^www\./, "")(host);
+};
+
 /** A tab's name in the strip: its page's title, else its host (a file: its
  *  name), else "new tab". */
 export function label(tab: Tab): string {
-  const title = tab.page.title?.trim();
+  const title = Str.trim(tab.page.title ?? "");
 
-  if (title !== undefined && title !== "") return title;
+  if (title !== "") return title;
 
   const href = tab.page.href ?? tab.start ?? "";
   const file = filePath(href);
@@ -482,7 +489,7 @@ export function menuStep(rows: readonly MenuRow[], at: number, by: number): numb
   for (let k = 1; k <= n; k++) {
     const i = (((at + by * k) % n) + n) % n;
 
-    if (rows[i]?.enabled) return i;
+    if (rows[i]?.enabled === true) return i;
   }
 
   return at;

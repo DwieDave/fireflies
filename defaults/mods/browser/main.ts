@@ -402,10 +402,10 @@ export default class Browser extends View {
     if (c === "keys") this.keysShown = !this.keysShown;
     else if (c === "url") this.edit();
     else if (c === "inspect") {
-      if (this.start !== null && this.start !== "") this.inspector(cx);
+      if (this.start !== null && this.start !== "") this.inspector();
     }
     // Nothing open yet: no page to move (a call would only say there's no view).
-    else if ((c === "reload" || c === "back" || c === "forward" || c === "web") && !(this.start && available())) return;
+    else if ((c === "reload" || c === "back" || c === "forward" || c === "web") && !(this.start !== null && this.start !== "" && available())) return;
     else if (c === "reload" && this.tab.failed !== null && !this.page.loading) retry(this);
     else if (c === "reload") this.call(this.page.loading ? "browser.stop" : "browser.reload");
     else if (c === "back") this.call("browser.back");
@@ -525,7 +525,7 @@ export default class Browser extends View {
     else if (k === "-") this.command("zoom_out");
     else if (k === "0") this.command("zoom_reset");
     else if (k === "p" && ready && (this.video || this.away)) this.command("pip");
-    else if (k === "d" && ready) this.inspector(cx);
+    else if (k === "d" && ready) this.inspector();
     else if (k === "O") this.external();
     else if (k === "t") this.command("tab_new", cx);
     else if (k === "x") this.command("tab_close", cx);

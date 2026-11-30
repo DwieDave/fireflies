@@ -17,9 +17,9 @@ export const WEB_MARK = "mods/workspace-chrome/monitor.svg";
 
 /** A key's name: the typed character for printable keys ("H", "?", "+"), else GPUI's key. */
 export const keyOf = (e: KeyEvent): string => {
-  const typed = e.key_char;
+  const typed = e.key_char ?? "";
 
-  return typeof typed === "string" && typed.length === 1 && Str.trim(typed) !== "" ? typed : e.key;
+  return typed.length === 1 && Str.trim(typed) !== "" ? typed : e.key;
 };
 
 // The copy that last had the keyboard or a click: it takes broadcast commands

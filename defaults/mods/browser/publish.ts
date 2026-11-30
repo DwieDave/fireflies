@@ -2,7 +2,7 @@
 // tab's title and favicon by the pane's slot for nocturne's shelf, the
 // favicons fetched into the cache.
 
-import { Array as Arr, Deferred, Effect, Option, Schema } from "effect";
+import { Array as Arr, Deferred, Effect, Option, Record as Rec, Schema } from "effect";
 import * as herdr from "herdr";
 import { shared, setShared, panes } from "herdr";
 import { Exec, Files, mapOf, readShared, sharedKey, writeShared } from "@fireflies/kit";
@@ -32,11 +32,11 @@ export const TAB_TITLES = sharedKey("browser.tab-titles", mapOf(StoredTitlesSche
 
 /** Every pane's tab titles (or icons), by slot, then by tab. */
 export const tabTitlesNow = (key: TitlesKey = TAB_TITLES): ReadonlyMap<string, ReadonlyMap<string, string>> =>
-  new Map(Arr.map([...readShared(shared, key, new Map())], ([slot, titles]) => [slot, new Map(Object.entries(titles))]));
+  new Map(Arr.map([...readShared(shared, key, new Map())], ([slot, titles]) => [slot, new Map(Rec.toEntries(titles))]));
 
 /** Writes every pane's tab titles (or icons; by slot, then by tab) as stored. */
 export const writeTabTitles = (all: ReadonlyMap<string, ReadonlyMap<string, string>>, key: TitlesKey = TAB_TITLES) =>
-  writeShared(setShared, key, new Map(Arr.map([...all], ([slot, titles]) => [slot, Object.fromEntries(titles)])));
+  writeShared(setShared, key, new Map(Arr.map([...all], ([slot, titles]) => [slot, Rec.fromEntries(titles)])));
 
 // The tab each pane shows, for the shelf: { [props.slot]: tab id }. A tab pinned
 // on its own is lit (and wears the focus) only while its pane shows it.
@@ -191,6 +191,7 @@ export function fetchIcon(view: Browser, t: Tab, link: string | null) {
     if (view.icons.has(o.key)) return;
 
     const args = ["-c", Favicons.FETCH, "favicon", `${herdr.appHome()}/${Favicons.ICON_DIR}`, o.key, ...Favicons.iconUrls(o, link)];
+
     // An icon that can't be fetched (no network, none there, sh can't run): the tab keeps the web mark.
     const fetched = yield* Exec.use((x) => x.run("sh", args, { timeout: 30000 })).pipe(
       Effect.map((r) => r.code === 0),

@@ -129,7 +129,7 @@ export function barView(view: Browser, t: Theme): Element {
     // focus: the press focuses this pane first, so the pane hidden for the player is this one.
     // Picture in picture is WebKit's (its player takes a WKWebView): not for a Chromium tab.
     .when(Boolean(view.start && available() && (view.video || view.away) && viewKind(view.tab.engine, view.tab.start) === "web"), (el) => el.child(barIcon(view, t, "pip", "picture-in-picture", true, () => view.command("pip"), true)))
-    .child(barIcon(view, t, "inspect", "code", Boolean(view.start && available()), (cx) => toggleInspector(view), true))
+    .child(barIcon(view, t, "inspect", "code", Boolean(view.start && available()), () => toggleInspector(view), true))
     .child(barIcon(view, t, "external", "external-link", Boolean(view.start && p.href), () => external(view)))
     .child(keysButton(view, t))
     // Loading: a dithered line along the bar's foot, as far as the page has come.

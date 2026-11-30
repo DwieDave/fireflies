@@ -64,5 +64,5 @@ export function chromiumWords(code: number, host: string): string | null {
 /** The native view kind a tab's page is made with: Chromium only while it is
  *  ready and for an http(s) page (a file:// page is always WebKit's). */
 export function viewKind(engine: Engine, url: string | null): "web" | "chromium" {
-  return engine === "chromium" && chromiumReady() && !Tabs.filePath(url) ? "chromium" : "web";
+  return engine === "chromium" && chromiumReady() && Tabs.filePath(url) === null ? "chromium" : "web";
 }

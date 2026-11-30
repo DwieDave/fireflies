@@ -39,7 +39,7 @@ export function goTo(view: Browser, text: string, cx?: Context) {
   if (first) view.start = url; // the view is created on it
   // A file (file://): the view's source changes (it loads the file in
   // place); navigate takes http(s) only.
-  else if (Tabs.filePath(url)) view.start = url;
+  else if (Tabs.filePath(url) !== null) view.start = url;
   else view.call("browser.navigate", { url });
 
   view.page = { ...view.page, href: url, loading: true, progress: 0.05 };

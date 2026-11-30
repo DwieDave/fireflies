@@ -8,6 +8,7 @@ import { MediaDataSchema, mediaUnsupported } from "./media.ts";
 import type { Context } from "gpui-kit";
 import { shared, setShared, panes, openOverlay } from "herdr";
 import type { Tab } from "./tabs.ts";
+import { hostOf } from "./tabs.ts";
 import { decodeJsonOption, readShared, writeShared } from "@fireflies/kit";
 import { openTab } from "./tab-ops.ts";
 import { saveTabs, fetchIcon } from "./publish.ts";
@@ -22,8 +23,9 @@ const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(
 /** web.newTab: what would open a window. */
 export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean) });
 
-/** web.inspector, pip.enter, pip.popIn: the web view meant (pip.popIn's `then` read by thenOf). */
-export const OfDataSchema = Schema.Struct({ of: Schema.String, then: Schema.optionalKey(Schema.Json) });
+/** web.inspector, pip.enter, pip.popIn: the web view meant; pip.popIn's `then` read as `after`
+ *  (a field named then would make the decoded object look like a promise). */
+export const OfDataSchema = Schema.Struct({ of: Schema.String, after: Schema.optionalKey(Schema.Json) }).pipe(Schema.encodeKeys({ after: "then" }));
 
 export type OfData = typeof OfDataSchema.Type;
 
@@ -31,7 +33,7 @@ export const isAfter = Schema.is(Schema.Literals(["pane", "park"]));
 
 /** pip.popIn's `then`: the player goes on into a pane or a chip (null: it stays a window,
  *  as for any other value). */
-export const thenOf = (d: OfData): "pane" | "park" | null => (isAfter(d.then) ? d.then : null);
+export const thenOf = (d: OfData): "pane" | "park" | null => (isAfter(d.after) ? d.after : null);
 
 /** load.* and web.location: the page's state (fields left out keep theirs). */
 export const PageStateSchema = Schema.Struct({
@@ -101,14 +103,15 @@ export function loadFailure(d: LoadError): Failure | null {
 
   // A Chromium view's net::Error (its ERR_ABORTED never comes: chromium.rs drops it).
   if (domain === "chromium") {
-    const host = /^[a-z]+:\/\/([^/?#]+)/i.exec(url ?? d.href ?? "")?.[1]?.replace(/^www\./, "") ?? "The site";
+    const host = hostOf(url ?? d.href) ?? "The site";
+    const said = Str.trim(d.message ?? "");
 
-    return { message: chromiumWords(code, host) ?? (d.message?.trim() || `The page didn't load (error ${code}).`), url };
+    return { message: chromiumWords(code, host) ?? (said !== "" ? said : `The page didn't load (error ${code}).`), url };
   }
 
   if (web && (code === 102 || code === 204)) return null;
 
-  const host = /^[a-z]+:\/\/([^/?#]+)/i.exec(url ?? d.href ?? "")?.[1]?.replace(/^www\./, "") ?? "The site";
+  const host = hostOf(url ?? d.href) ?? "The site";
 
   const words = domain === "NSURLErrorDomain" || domain === null ? new Map<number, string>([
     [-1009, "You're offline."],

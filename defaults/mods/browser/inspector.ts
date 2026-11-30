@@ -77,7 +77,7 @@ export function toggleInspector(view: Browser) {
 
 /** Opens an inspector pane for the web view `of`, beside this pane. */
 export function openInspector(view: Browser, of: string) {
-  if (inspectorPane(view, of)) return;
+  if (inspectorPane(view, of) !== null) return;
 
   const mine = view.ownPane();
   const before = new Set(Arr.map(panes(), (x) => x.pane));
