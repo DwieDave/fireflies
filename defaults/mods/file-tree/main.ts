@@ -323,7 +323,10 @@ export default class Files extends View {
 
     if (this.lookState.on) mountLook(this, cx);
 
-    reroot(this, Option.getOrElse(Option.orElse(given, () => (shown !== null ? shown.folder : Option.none())), home), cx);
+    // A space without a folder of its own (a half-made one) counts as none.
+    const found = shown !== null ? Option.filter(shown.folder, (f) => typeof f === "string" && f !== "") : Option.none<string>();
+
+    reroot(this, Option.getOrElse(Option.orElse(given, () => found), home), cx);
 
     // Opened as the focused pane (cmd-e, files.open): the keyboard comes here,
     // which the app leaves with the window for a mod pane. Again a little
