@@ -15,7 +15,8 @@ import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
 import { settings, theme } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { dither, GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
+import { GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
+import { fill } from "@fireflies/look";
 import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
@@ -65,7 +66,7 @@ export function renderedHost(ed: EditorPane): RenderedHost {
     colors: ed.colors ?? syntaxColors(theme()),
     selection: selectionColor(theme()),
     zoom,
-    dither: (color) => dither(color, 1),
+    dither: (color) => fill(color, 1),
     moon: (t) => svg("mods/nocturne/art/moon-8.svg").w(44).h(44).text_color(t.muted),
     onKey: (e, cx) => blockKey(ed, e, cx),
     link: (url, cx) => previewLink(ed, url, cx),
@@ -297,7 +298,7 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
         .gap(10)
         .items_center()
         .child(div().text_color(t.accent).child(`${ed.vimOn() ? "space ." : "cmd-."}  ${ed.scratch ? "format" : "markdown"}`))
-        .child(div().relative().flex_1().min_w(40).h(1).opacity(0.6).child(dither(t.muted, 1)))
+        .child(div().relative().flex_1().min_w(40).h(1).opacity(0.6).child(fill(t.muted, 1)))
         .child(div().text_color(t.dim).child("esc")),
     )
     .child(

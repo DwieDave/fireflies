@@ -17,7 +17,8 @@ import type { Context, Element, KeyEvent } from "gpui-kit";
 import type { Theme } from "herdr";
 import { appHome, languageOf, run, setShared, setUnsaved, shared, window as appWindow } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { dither, focusOn, MOD, PATHS_MAP_KEY, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
+import { focusOn, MOD, PATHS_MAP_KEY, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
+import { fill } from "@fireflies/look";
 import { Array as Arr, Clock, Effect, Match, Option, Random, String as Str } from "effect";
 import { causeMessage, Exec, execOk, FileError, readShared, writeShared } from "@fireflies/kit";
 import { lspNotify, lspRelease } from "./lsp-client.ts";
@@ -443,7 +444,7 @@ export function previewView(ed: EditorPane, t: Theme): Element {
         onImage: (abs) => {
           if ((ed.slot !== null && ed.slot !== "") && (abs !== null && abs !== "")) writeShared(setShared, OPEN_KEY, { slot: ed.slot, path: abs, look: true, n: (readShared(shared, OPEN_KEY, null)?.n ?? 0) + 1, at: nowMs() });
         },
-        dither: (color) => dither(color, 1),
+        dither: (color) => fill(color, 1),
         focused,
         size: 13,
         maxWidth: ed.view === "preview" ? 780 : 720,

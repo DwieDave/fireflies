@@ -20,7 +20,8 @@ import { kindWord } from "./rendered-column.ts";
 import { tilde } from "./logic.ts";
 import { focusText, openMdMenu } from "./md-pane.ts";
 import type { Doc } from "./pane-kit.ts";
-import { BAR, dither, zoom } from "./pane-kit.ts";
+import { BAR, zoom } from "./pane-kit.ts";
+import { fill } from "@fireflies/look";
 import { setWrap, toggleVim } from "./pane-vim.ts";
 import { h_flex, v_flex } from "gpui-base";
 import type { Color, Context, Element, KeyEvent } from "gpui-kit";
@@ -151,7 +152,7 @@ function saveWord(ed: EditorPane, t: Theme): Element {
     .gap(6)
     .items_center()
     .text_color(st === "saved" ? t.dim : color)
-    .child(div().relative().size(7).border(1).border_color(color).child(dither(color, 1)))
+    .child(div().relative().size(7).border(1).border_color(color).child(fill(color, 1)))
     .child(SAVE_WORDS[st]);
 }
 

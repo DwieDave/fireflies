@@ -10,7 +10,8 @@ import type { Context, Element, KeyEvent } from "gpui-kit";
 import { div } from "gpui-kit";
 import type { Theme } from "herdr";
 import { settings, window as appWindow } from "herdr";
-import { dither, FIND, focusOn } from "./pane-kit.ts";
+import { FIND, focusOn } from "./pane-kit.ts";
+import { fill } from "@fireflies/look";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
@@ -161,7 +162,7 @@ export function findLine(ed: EditorPane, t: Theme): Element {
     .map((el) => tabActions(el, (e, cx) => findKey(ed, e, cx)))
     .child(findRow(ed, t, line, font))
     .when(ed.mode === "replace", (el) => el.child(replaceRow(ed, t, font)))
-    .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1)));
+    .child(div().absolute().left(0).right(0).bottom(0).h(2).child(fill(edge(t), 1)));
 }
 
 /** A chip on the find line; one with the keyboard wears the dialogs' ring: a band, an accent edge. */

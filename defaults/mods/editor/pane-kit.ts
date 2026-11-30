@@ -11,11 +11,9 @@ import type { AutosaveFx, AutosaveState } from "@fireflies/scratch";
 import type { FileError, Files, StaleFile } from "@fireflies/kit";
 import type { Handover, TabKind } from "./tabs.ts";
 import type { EditorFindState, EditorState as EditorStateT } from "gpui-base";
-import type { Color, Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
-import { Background, PathBuilder } from "gpui-kit";
+import type { Context, Element, FocusHandle, MouseButtonEvent } from "gpui-kit";
 import type { PaneInfo, Theme } from "herdr";
-import { settings, window as appWindow } from "herdr";
-import { flat } from "@fireflies/layout-look";
+import { settings } from "herdr";
 import { Array as Arr, Option, Schema, String as Str } from "effect";
 import { mapOf, sharedKey } from "@fireflies/kit";
 import { PATHS } from "@fireflies/editor-route";
@@ -46,20 +44,7 @@ export const GUTTER_INSET = 12;
 // Links to these open in the preview pane (preview); other files with a language in the editor.
 export const PREVIEWED = /\.(png|jpe?g|gif|webp|bmp|tiff?|ico|svg|avif|hei[cf]|pdf|csv|tsv|sqlite3?|db3?|diff|patch|ttf|otf|ttc|woff2?|mp4|m4v|mov|mp3|m4a|aac|wav|aiff?|flac|caf)$/i;
 
-export const RECT = (): ReturnType<ReturnType<typeof PathBuilder.fill>["build"]> => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-
 export const zoom = (): number => Number(settings().zoom) || 1;
-
-/** A 50% checker dither filling the parent (as nocturne/kit.ts). */
-export function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
-
-  if (plain !== null) return plain;
-
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom() * dpr)))).absolute().top(0).left(0).size_full();
-}
 
 export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 

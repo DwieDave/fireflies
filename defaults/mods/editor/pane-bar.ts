@@ -16,7 +16,8 @@ import { div, svg } from "gpui-kit";
 import type { Theme } from "herdr";
 import { home } from "herdr";
 import type { Doc } from "./pane-kit.ts";
-import { BAR, dither, MOD, stop, zoom } from "./pane-kit.ts";
+import { BAR, MOD, stop, zoom } from "./pane-kit.ts";
+import { boxed, dithered, fill, icon, menuBox, rule } from "@fireflies/look";
 import { setDrawn } from "./drawn-tabs.ts";
 import { focusText, openMdMenu } from "./md-pane.ts";
 import { closeTab, select, stepShownTab } from "./pane-tabs.ts";
@@ -39,8 +40,8 @@ export const TABS = 26;
 // A tab's name is cut past this (px); its full path is in the bar.
 export const MAX_TAB_NAME = 180;
 
-/** A scratchpad's mark (nocturne's art: the "+ new" menu's tile has it too). */
-export const SCRATCH_MARK = "mods/nocturne/art/scratchpad.svg";
+/** A scratchpad's mark (nocturne's art: the "+ new" menu's tile has it too; a notebook in a plain layout). */
+export const scratchMark = (): string => icon("scratchpad", "notebook-pen");
 
 /** Where a dragged tab lands: a 2 px accent bar capped top and bottom, at the
  *  left edge of its box (as the app's tab strip, nocturne/tabdrag.ts). */
@@ -139,22 +140,15 @@ function modeChip(ed: EditorPane, t: Theme): Element {
       .px(6)
       .flex()
       .items_center()
-      .child(div().absolute().inset_0().opacity(0.3).child(dither(modeColor, 1)))
+      .child(div().absolute().inset_0().opacity(0.3).child(fill(modeColor, 1)))
       .child(div().relative().text_color(modeColor).child(MODE_NAME[ed.vim.mode]))
   );
 }
 
 /** One file (no strip): its unsaved mark (not a scratchpad's), its type mark and its name. */
 function oneFile(ed: EditorPane, t: Theme): Element[] {
-  const mark =
-    div()
-      .id("bar-mark")
-      .relative()
-      .size(8)
-      .flex_none()
-      .border(1)
-      .border_color(ed.dirty ? t.ansi3 : edge(t))
-      .when(ed.dirty, (el) => el.child(dither(t.ansi3, 1)));
+  const mark = boxed(t, div().id("bar-mark").relative().size(8).flex_none(), ed.dirty ? t.ansi3 : null)
+    .when(ed.dirty, (el) => el.child(fill(t.ansi3, 1)));
 
   const name =
     div()
@@ -182,7 +176,7 @@ function problemChips(ed: EditorPane, t: Theme): Element[] {
         ed.drawer = !ed.drawer;
         cx.notify();
       })
-      .child(div().relative().size(7).border(1).border_color(color).child(dither(color, 1)))
+      .child(boxed(t, div().relative().size(7), color).child(fill(color, 1)))
       .child(div().text_color(color).child(String(n)));
 
   return [...(c.error > 0 ? [sev(c.error, t.ansi1, "bar-errors")] : []), ...(c.warning > 0 ? [sev(c.warning, t.ansi3, "bar-warnings")] : [])];
@@ -374,8 +368,8 @@ export function stripH(ed: EditorPane): number {
 /** A file's type mark (file-icons.ts) before its name: tinted by its kind, dimmed on a tab
  *  not shown; a scratchpad's is the scratchpad's own mark. */
 export function typeMark(ed: EditorPane, t: Theme, d: Doc, id: string, on: boolean): Element {
-  const icon = fileIcon(d.path);
-  const src = d.scratch ? SCRATCH_MARK : iconSvg(icon, MOD);
+  const kind = fileIcon(d.path);
+  const src = d.scratch ? scratchMark() : iconSvg(kind, MOD);
 
   return div()
     .id(id)
@@ -383,7 +377,7 @@ export function typeMark(ed: EditorPane, t: Theme, d: Doc, id: string, on: boole
     .flex_none()
     .size(ICON_SIZE)
     .opacity(on ? 1 : 0.5)
-    .child(svg(src).size(ICON_SIZE).text_color(d.scratch ? t.accent : iconColor(icon, t)));
+    .child(svg(src).size(ICON_SIZE).text_color(d.scratch ? t.accent : iconColor(kind, t)));
 }
 
 export function tabStrip(ed: EditorPane, t: Theme): Element {
@@ -442,7 +436,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
         cx.notify();
       }
     })
-    .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edge(t), 1)))
+    .child(rule(t, "bottom", { height: 1 }))
     .when(fit.before > 0, (el) => el.child(moreTabs(ed, t, "editor-tabs-before", `‹ ${fit.before}`, -1)))
     .children(Arr.map(docs.slice(fit.from, fit.to), (d, j) => stripTab(ed, t, d, fit.from + j, labels[fit.from + j] ?? { name: basename(d.path), hint: null }, stakeBefore)))
     .child(end)
@@ -492,9 +486,9 @@ function stripTab(ed: EditorPane, t: Theme, d: Doc, i: number, l: TabLabel, stak
       .border_r(1)
       .border_color(edge(t))
       .text_color(on || lifted ? t.foreground : t.muted)
-      .when(on && !lifted, (el) => el.child(div().absolute().inset_0().opacity(0.45).child(dither(edge(t), 1))).child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)))
+      .when(on && !lifted, (el) => (dithered() ? el.child(div().absolute().inset_0().opacity(0.45).child(fill(edge(t), 1))).child(div().absolute().left(0).right(0).top(0).h(2).bg(t.accent)) : el.bg(t.selected)))
       // Dragged: lifted where it is (a plate edged in the accent, a dither shadow), behind its words.
-      .when(lifted, (el) => el.child(div().absolute().left(5).right(-1).top(5).bottom(1).child(dither(edge(t), 1))).child(div().absolute().left(2).right(2).top(2).bottom(4).bg(t.background).border(1).border_color(t.accent)))
+      .when(lifted, (el) => el.child(div().absolute().left(5).right(-1).top(5).bottom(1).child(fill(edge(t), 1))).child(menuBox(t, div().absolute().left(2).right(2).top(2).bottom(4))))
       .when(!on && drag === null, (el) => el.hover((s) => s.text_color(t.foreground)))
       .on_mouse_down("left", (e) => {
         ed.tabPress = { index: i, x: e.position.x };
@@ -523,16 +517,7 @@ function stripTab(ed: EditorPane, t: Theme, d: Doc, i: number, l: TabLabel, stak
         cx.notify();
       })
       // Unsaved: the bar's yellow dithered square; nothing when clean.
-      .child(
-        div()
-          .id(`editor-tab-mark-${i}`)
-          .relative()
-          .size(7)
-          .flex_none()
-          .border(1)
-          .border_color(d.dirty ? t.ansi3 : bad ? t.ansi1 : on ? t.muted : edge(t))
-          .when(d.dirty, (el) => el.child(dither(t.ansi3, 1))),
-      )
+      .child(boxed(t, div().id(`editor-tab-mark-${i}`).relative().size(7).flex_none(), d.dirty ? t.ansi3 : bad ? t.ansi1 : on ? t.muted : null).when(d.dirty, (el) => el.child(fill(t.ansi3, 1))))
       .child(typeMark(ed, t, d, `editor-tab-icon-${i}`, on || lifted))
       .child(div().relative().flex_none().max_w(MAX_TAB_NAME).truncate().child(l.name))
       .when(Boolean(hint), (el) => ((hint !== null && hint !== "") ? el.child(div().relative().flex_none().max_w(120).truncate().text_color(t.dim).child(hint)) : el))

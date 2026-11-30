@@ -12,7 +12,8 @@ import { div } from "gpui-kit";
 import type { Theme } from "herdr";
 import { highlight, languageOf } from "herdr";
 import type { Card, CardPart } from "./pane-kit.ts";
-import { BAR, codeAndSource, dither, FIND, GUTTER_INSET, HINTS, serverId, serverName, severityColors, stop, zoom } from "./pane-kit.ts";
+import { BAR, codeAndSource, FIND, GUTTER_INSET, HINTS, serverId, serverName, severityColors, stop, zoom } from "./pane-kit.ts";
+import { fill } from "@fireflies/look";
 import { cardOverflows, cardShown, followLink, hoverLevel, waitWords } from "./card.ts";
 import { logStep } from "./lsp-client.ts";
 import { stripH } from "./pane-bar.ts";
@@ -110,7 +111,7 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
         .text_size(10)
         .text_color(t.dim)
         .child(div().flex_none().child("LINKS"))
-        .child(div().relative().flex_1().h(1).opacity(0.6).child(dither(t.muted, 1)))
+        .child(div().relative().flex_1().h(1).opacity(0.6).child(fill(t.muted, 1)))
         .when(c.links.length > list.length, (el) => el.child(div().flex_none().child(`${list.length} of ${c.links.length}`))),
     )
     .children(
@@ -241,7 +242,7 @@ const parts = Arr.map(c.parts, (p, i) => {
           .py(8)
           .gap(8)
           .items_center()
-          .child(div().relative().size(6).flex_none().child(dither(t.ansi3, 1)))
+          .child(div().relative().size(6).flex_none().child(fill(t.ansi3, 1)))
           .child(div().flex_1().min_w(0).text_color(t.dim).child(waitWords(ed))),
       ),
     )
@@ -273,7 +274,7 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
           .relative()
           .border_b(1)
           .border_color(edge(t))
-          .child(div().absolute().left(0).right(0).top(0).h(3).child(dither(sevColor[d.severity], 1)))
+          .child(div().absolute().left(0).right(0).top(0).h(3).child(fill(sevColor[d.severity], 1)))
           .child(div().px(12).pt(9).pb(4).text_size(11.5).text_color(t.foreground).font_family(code).child(d.message))
           .when(d.related.length > 0, (el) =>
             el.children(
