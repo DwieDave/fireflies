@@ -60,6 +60,8 @@ export interface Tab {
   of: string | null;
   /** The engine its page runs on (engine.ts): kept across restarts. */
   engine: Engine;
+  /** Chromium is starting for its view (chromium.starting until chromium.started): the placeholder says so. */
+  starting: boolean;
 }
 
 /** A pane's tabs: the list in strip order, the shown one, the next tab's number. */
@@ -83,7 +85,7 @@ export interface TabOptions {
 /** A tab on `url` (null: blank). */
 export function makeTab(id: string, url: string | null | undefined, zoom: number, { title = null, live = true, opener = null, engine = "webkit" }: TabOptions = {}): Tab {
   return { id, start: url ?? null, page: { href: url ?? null, title, loading: false, progress: 0, canGoBack: false, canGoForward: false },
-    error: null, failed: null, video: false, zoom, live, opener, of: null, engine };
+    error: null, failed: null, video: false, zoom, live, opener, of: null, engine, starting: false };
 }
 
 /** One tab on `url`, in `engine`. */

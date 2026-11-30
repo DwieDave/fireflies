@@ -2463,6 +2463,11 @@ The main ones:
   media element's own; `nosource`, a source with nothing playable in it; `drm`, a refused
   DRM request: all `sure`; `probe`, it asked for H.264 or AAC, heard no, then a play
   started and nothing played for 8 s: likely). The browser follows `chromium_video`.
+  Chromium starts with the run's first Chromium view, on a later turn than the frame that asked
+  for it (so the mod's children under the view show first): that view gets `chromium.starting`,
+  then `chromium.started { ok, error }` and is made when its mod draws again. With `web_engine`
+  `"chromium"` it starts by itself a few seconds after the app. A new Chromium page stays
+  see-through until it has painted (the mod's children show under it), then fades in.
   Its pages run in CEF's sandbox only when Chromium is inside the app; the downloaded one runs
   without it (docs/security.md). `nativeViewCapabilities().chromium.sandbox` says which once it
   runs (`{ on, why }`, null before), as does the app's log; `FIREFLIES_CHROMIUM_NO_SANDBOX=1`
