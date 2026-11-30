@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import type { Theme } from "herdr";
 import { settings, window as appWindow } from "herdr";
 import { FIND, focusOn } from "./pane-kit.ts";
-import { fill } from "@fireflies/look";
+import { boxed, glyph, rule } from "@fireflies/look";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
@@ -162,21 +162,13 @@ export function findLine(ed: EditorPane, t: Theme): Element {
     .map((el) => tabActions(el, (e, cx) => findKey(ed, e, cx)))
     .child(findRow(ed, t, line, font))
     .when(ed.mode === "replace", (el) => el.child(replaceRow(ed, t, font)))
-    .child(div().absolute().left(0).right(0).bottom(0).h(2).child(fill(edge(t), 1)));
+    .child(rule(t, "bottom"));
 }
 
 /** A chip on the find line; one with the keyboard wears the dialogs' ring: a band, an accent edge. */
-function findChip(ed: EditorPane, t: Theme, id: string, label: string, on: boolean, go: (cx: Context) => void): Element {
+function findChip(ed: EditorPane, t: Theme, id: string, label: Element | string, on: boolean, go: (cx: Context) => void): Element {
   return (
-    div()
-      .id(id)
-      .flex_none()
-      .h(18)
-      .px(6)
-      .flex()
-      .items_center()
-      .border(1)
-      .border_color(on || ed.findAt === id ? t.accent : edge(t))
+    boxed(t, div().id(id).flex_none().h(18).px(6).flex().items_center(), on || ed.findAt === id ? t.accent : null)
       .text_color(on ? t.accent : ed.findAt === id ? t.foreground : t.muted)
       .when(ed.findAt === id, (el) => el.bg(edge(t)))
       .hover((s) => s.text_color(t.foreground))
@@ -233,8 +225,8 @@ function findRow(ed: EditorPane, t: Theme, line: boolean, font: string): Element
               search(ed, cx);
             }),
           )
-          .child(findChip(ed, t, "prev", "‹", false, (cx) => step(ed, -1, cx)))
-          .child(findChip(ed, t, "next", "›", false, (cx) => step(ed, 1, cx))),
+          .child(findChip(ed, t, "prev", glyph("‹", "chevron-up", 12), false, (cx) => step(ed, -1, cx)))
+          .child(findChip(ed, t, "next", glyph("›", "chevron-down", 12), false, (cx) => step(ed, 1, cx))),
       )
       .child(div().flex_1())
       .when(ed.size.width > 560, (el) =>

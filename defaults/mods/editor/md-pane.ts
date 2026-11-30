@@ -16,7 +16,7 @@ import type { Theme } from "herdr";
 import { settings, theme } from "herdr";
 import type { Doc } from "./pane-kit.ts";
 import { GUTTER_INSET, HINTS, selectionColor, zoom } from "./pane-kit.ts";
-import { fill } from "@fireflies/look";
+import { boxed, dithered, fill, frameBox, hairline, icon } from "@fireflies/look";
 import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
@@ -67,7 +67,12 @@ export function renderedHost(ed: EditorPane): RenderedHost {
     selection: selectionColor(theme()),
     zoom,
     dither: (color) => fill(color, 1),
-    moon: (t) => svg("mods/nocturne/art/moon-8.svg").w(44).h(44).text_color(t.muted),
+    // Nocturne's moon on an empty page; a plain layout has no picture there.
+    moon: (t) => {
+      const moon = icon("moon-8", null);
+
+      return moon !== null ? svg(moon).w(44).h(44).text_color(t.muted) : div();
+    },
     onKey: (e, cx) => blockKey(ed, e, cx),
     link: (url, cx) => previewLink(ed, url, cx),
     notify: (cx) => cx?.notify(),
@@ -280,15 +285,7 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
   const group = (name: string): Element => div().text_size(10.5).text_color(t.dim).mt(4).child(name);
   const place = mdMenuPlace(ed, d);
 
-  return v_flex()
-    .id("editor-md-menu")
-    .absolute()
-    .left(place.x)
-    .top(place.y)
-    .w(MENU_W)
-    .bg(t.background)
-    .border(1)
-    .border_color(edge(t))
+  return frameBox(t, v_flex().id("editor-md-menu").absolute().left(place.x).top(place.y).w(MENU_W).bg(t.background))
     .shadow_lg()
     .child(
       h_flex()
@@ -298,7 +295,7 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
         .gap(10)
         .items_center()
         .child(div().text_color(t.accent).child(`${ed.vimOn() ? "space ." : "cmd-."}  ${ed.scratch ? "format" : "markdown"}`))
-        .child(div().relative().flex_1().min_w(40).h(1).opacity(0.6).child(fill(t.muted, 1)))
+        .child(hairline(t).min_w(40))
         .child(div().text_color(t.dim).child("esc")),
     )
     .child(
@@ -382,7 +379,7 @@ function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): El
     .px(4)
     .ml(-4)
     .cursor_pointer()
-    .hover((s) => s.bg(edge(t)))
+    .hover((s) => s.bg(dithered() ? edge(t) : t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
       cx.stop_propagation();
@@ -402,15 +399,7 @@ function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): El
 /** A heading level's digit (0: back to text); a click makes the caret's line that level. */
 function levelChip(ed: EditorPane, t: Theme, n: string): Element {
   return (
-    div()
-      .id(`md-menu-level-${n}`)
-      .w(16)
-      .h(16)
-      .flex()
-      .items_center()
-      .justify_center()
-      .border(1)
-      .border_color(edge(t))
+    boxed(t, div().id(`md-menu-level-${n}`).w(16).h(16).flex().items_center().justify_center())
       .text_color(t.accent)
       .cursor_pointer()
       .hover((s) => s.border_color(t.accent))

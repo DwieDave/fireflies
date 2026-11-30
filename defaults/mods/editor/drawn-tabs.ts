@@ -15,8 +15,7 @@ import type { Theme } from "herdr";
 import { run } from "herdr";
 import type { Doc, ViewerPropsNow } from "./pane-kit.ts";
 import { focusOn, HINTS, whereArgs } from "./pane-kit.ts";
-import { fill } from "@fireflies/look";
-import { edge } from "@fireflies/tones";
+import { rule } from "@fireflies/look";
 import { Array as Arr, String as Str } from "effect";
 
 /** A change to the viewer's props. */
@@ -192,7 +191,7 @@ export function lookHints(ed: EditorPane, t: Theme): Element {
     .gap(14)
     .items_center()
     .overflow_hidden()
-    .child(div().absolute().left(0).right(0).top(0).h(2).child(fill(edge(t), 1)))
+    .child(rule(t, "top"))
     .children(
       Arr.map(list, ([k, what, act], i) =>
         h_flex()
