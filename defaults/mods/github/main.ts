@@ -59,14 +59,15 @@ import { readAgo } from "./model.ts";
 import { slug } from "./remotes.ts";
 import { type Doc, type Entry, lookup } from "./cache.ts";
 import * as store from "./store.ts";
-import { type Axis, type Hint, type Note, hints, empty, unzoom, unzoomSize, noteOf } from "./kit.ts";
+import { type Axis, type Hint, type Note, hints, empty, unzoom, unzoomSize, noteOf, dithered } from "./kit.ts";
+import { canvas, frameBox } from "@fireflies/look";
 import { bindTab, tabActions } from "@fireflies/form-keys";
 import type { Host, Picker, ReadOptions, ResizeOptions, RunFilter } from "./host.ts";
 import Prs from "./prs.ts";
 import Actions from "./actions.ts";
 import Projects from "./projects.ts";
 import type { Confirm, TabId } from "./window-chrome.ts";
-import { TabIdSchema, header, helpPanel, pickerPanel, confirmBar } from "./window-chrome.ts";
+import { TabIdSchema, header, headHeight, helpPanel, pickerPanel, confirmBar } from "./window-chrome.ts";
 import { windowKey, pickerKey } from "./window-keys.ts";
 import { refresh, warm, persist, SAVE_EVERY } from "./window-reads.ts";
 import { STATE, WINDOW_KEY, besidePane, keptFor, saveCopy } from "./place.ts";
@@ -613,7 +614,8 @@ export default class GitHub extends View implements Host {
     else if (this.state === "loading") body = empty(t, "Finding the repo on GitHub…", this.folder ?? "", { moon: 3 });
     else if (this.state === "norepo") body = empty(t, "No GitHub repo here", `${this.folder ?? "This space has no folder"}: the window shows the GitHub repo of the shown space's folder.`, { moon: 0 });
     else if (this.state === "error") body = empty(t, "gh didn't answer", this.error, { moon: 1 });
-    else body = this.shown().render(t, { width: this.size.width - 16, height: this.size.height - 70 });
+    // The top bar's height (nocturne's 36) and the key bar and the body's padding (34).
+    else body = this.shown().render(t, { width: this.size.width - 16, height: this.size.height - 34 - headHeight(this) });
 
     const note = this.note;
 
@@ -629,9 +631,9 @@ export default class GitHub extends View implements Host {
       : this.stale !== "" ? div().text_color(t.muted).truncate().max_w(420).child(this.stale) : null;
 
     const handle = this.handle, resizing = this.resizing, picker = this.picker, confirm = this.confirm;
-    // A window draws its frame; a pane has the pane's (place.ts).
+    // A window draws its frame (nocturne's muted edge, upstream's popover); a pane has the pane's (place.ts).
     const root = v_flex().id("github").size_full().bg(t.background);
-    const view = this.overlay === null ? root : root.border(1).border_color(t.muted);
+    const view = this.overlay === null ? root : dithered() ? root.border(1).border_color(t.muted) : frameBox(t, root);
     // A form open: ctrl-tab moves through it from any stop, not the app's tabs.
     const formOpen = this.shown().form !== null;
 
@@ -662,7 +664,7 @@ export default class GitHub extends View implements Host {
         if (!h) endResize(cx);
       })
       .child(header(this, t))
-      .child(div().id("gh-body").relative().flex_1().min_h(0).p(8)
+      .child(canvas(t, div().id("gh-body").relative().flex_1().min_h(0).p(8))
         .on_bounds_change((b) => {
           this.bodyBox = { x: b.x, y: b.y, w: b.width, h: b.height };
         })

@@ -59,6 +59,8 @@ export const handle = (): Handle => {
 export interface GhHost {
   shared: Record<string, unknown>;
   props: any;
+  /** The shown layout's tree (layout()); null: none (the look library reads nocturne's). Its name is shared("layout"). */
+  layout: unknown;
   panes: any[];
   spaces: any[];
   focused: any;
@@ -139,7 +141,7 @@ const truthy = (on: unknown): boolean => on === true || (on !== false && on !== 
 export function standIn(options: StandInOptions = {}) {
   const notify = notifyTest();
   const h: GhHost = {
-    shared: {}, props: null, panes: [], spaces: [], focused: null, zoom: 1, platform: "linux", appHome: options.appHome ?? "/tmp/herdr-test",
+    shared: {}, props: null, layout: null, panes: [], spaces: [], focused: null, zoom: 1, platform: "linux", appHome: options.appHome ?? "/tmp/herdr-test",
     reply: () => NONE, queue: [], files: new Map(), execs: [], commands: [], writes: [], opened: [], closed: [], stores: new Map(), refused: [],
     overlayN: 0, clipboard: "", urls: [], drawn: [], listKeys: [], focusedInput: null, rendering: false, inRenderer: false, notes: notify.posted,
   };
@@ -149,7 +151,7 @@ export function standIn(options: StandInOptions = {}) {
     agents: () => [], appHome: () => h.appHome, home: () => "/home/me",
     closeOverlay: (id: string) => { h.closed.push(id); return null; },
     openOverlay: (spec: any) => { h.opened.push(spec); return `o${++h.overlayN}`; },
-    focused: () => h.focused, keys: () => [], layout: () => null, notify: () => null, panes: () => h.panes, props: () => h.props,
+    focused: () => h.focused, keys: () => [], layout: () => h.layout, notify: () => null, panes: () => h.panes, props: () => h.props,
     run: (name: string, args: any) => { h.commands.push([name, args]); return null; },
     settings: () => ({ zoom: h.zoom, font_family: "Mono", ui_font_family: "Departure Mono" }),
     shared: (k: string) => h.shared[k] ?? null,

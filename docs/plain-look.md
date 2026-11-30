@@ -27,7 +27,10 @@ core change):
   `rounded(n)` costs nothing there); otherwise they round as asked.
 
 `@fireflies/look` reads both from `layout()` once per layout (cached by
-`shared("layout")`, the layout's name) and every primitive branches on it.
+`shared("layout")`, the layout's name), and that name once per call into the
+mod (a render, a key, a timer: the look is kept until the engine runs its
+queued microtasks after the call), however many rows a draw asks; every
+primitive branches on it.
 The theme's colors are items 1 and 2's (tones.ts' `edge(t)`, `t.muted`):
 they follow any theme in either look.
 

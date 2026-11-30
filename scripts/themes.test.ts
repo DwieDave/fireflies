@@ -200,6 +200,9 @@ test("the look follows a switch of layout (by name); a layout that can't be read
   expect(look.dithered()).toBe(false);
   shown = shippedLayout("nocturne");
   name = "nocturne";
+  // The look is read once per call into the mod: the next call (a turn of the engine) has the new one.
+  expect(look.dithered()).toBe(false);
+  await Promise.resolve();
   expect(look.dithered()).toBe(true);
   const broken = await lookWith(() => { throw new Error("no layout"); });
   expect(broken.dithered()).toBe(true);
