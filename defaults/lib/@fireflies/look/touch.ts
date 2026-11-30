@@ -306,7 +306,15 @@ export function footSheet(t: Theme, d: Density, id: string, kids: readonly Eleme
 
 /** A row's press (a finger's): a tap, a hold (after HOLD_MS, still and down), a sideways swipe; the view's pressRoot ends it. */
 export function pressable(el: Element, presses: Presses<Context>, id: string, on: PressHandlers<Context>): Element {
-  return el.on_mouse_down("left", (e, cx) => {
+  // GPUI's gesture arena: a finger's move comes as scroll phases (Presses.wheel); a sideways one slides the row.
+  const arena = (on.swipe ?? null) === null ? el : el.on_scroll_wheel((e, cx) => {
+    if (!presses.wheel(id, e.touch_phase, e.position, e.delta, on, cx)) return;
+
+    cx.stop_propagation();
+    cx.notify();
+  });
+
+  return arena.on_mouse_down("left", (e, cx) => {
     cx.stop_propagation();
     presses.start(id, e.position, on);
 
