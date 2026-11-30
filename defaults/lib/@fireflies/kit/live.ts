@@ -20,9 +20,9 @@ export const ExecLive = Layer.succeed(Exec, execService((command, args, options)
 export const HcLive = Layer.succeed(Hc, hcService((args) => herdr.hc(args)));
 
 export const FilesLive = Layer.succeed(Files, filesService(
-  (path) => herdr.readTextFile(path),
+  (path, options) => herdr.readTextFile(path, options),
   (path, text, expected) => herdr.writeTextFile(path, text, expected),
-  { exists: (dir) => fs.exists(dir), names: (dir) => fs.readdir(dir) },
+  { exists: (dir) => fs.exists(dir), names: (dir) => fs.readdir(dir), watch: (dir) => herdr.watchFolder(dir) },
 ));
 
 export const SharedLive = Layer.succeed(Shared, Shared.of({
