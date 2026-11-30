@@ -9,7 +9,8 @@
 // folder. mock.module is process-wide: this file runs alone.
 import { Effect } from "effect";
 import { Exec, ExecError } from "@fireflies/kit";
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { editorHerdr, editorServices, filesView, hostContext, newHost, resetHost, settle as turnsOver } from "./editor-host.ts";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, rmSync, readdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 
@@ -36,20 +37,16 @@ const click = (el: any) => el.calls.on_click[0][0]({}, cx());
 const theme: any = new Proxy({}, { get: () => "#808080" });
 
 // ---- herdr
-const files: Record<string, string> = {};
-const writes: [string, string][] = [];
-let propsNow: any = { path: "/p/notes.md", slot: "s1" };
-let writeGate: Promise<void> | null = null; // a write held open (a slow disk)
 // A real folder for the documents' pictures and the app's cache.
 const ROOT = mkdtempSync(`${tmpdir()}/md-images-`);
 const FIXTURE = `${import.meta.dir}/fixtures/editor/moth.png`;
 /** The clipboard: its text (what the app hands mods), a picture on it, a copied file. */
 let clip: { text?: string; image?: boolean; file?: string } = {};
 let picked: string | null = null;
-const ran: [string, string[]][] = [];
+const ran: [string, readonly string[]][] = [];
 /** herdr's exec, faked for what images.ts and markdown.ts run: the clipboard (osascript), the
  *  file into its place (sh paste-image), the cache copy (sh md-image), mkdir. Real files. */
-async function fakeExec(cmd: string, args: string[]) {
+function fakeExec(cmd: string, args: readonly string[]) {
   ran.push([cmd, args]);
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
   if (cmd === "mkdir") { mkdirSync(args[1], { recursive: true }); return ok(); }
@@ -75,23 +72,10 @@ async function fakeExec(cmd: string, args: string[]) {
   }
   return { code: 1, stdout: "", stderr: `unexpected ${cmd}` };
 }
-const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1, editor: { vim: false } }), window: () => ({ platform: "macos" }), appHome: () => `${ROOT}/app`, home: () => "/home/a",
-  pickFile: async () => picked,
-  props: () => propsNow, theme: () => theme, run: () => null,
-  keys: () => [], panes: () => [], shared: () => null, setShared: () => {},
-  readTextFile: async (p: string) => files[p] ?? null,
-  writeTextFile: async (p: string, t: string, was: string | null) => {
-    if ((files[p] ?? null) !== was) throw new Error("the file changed outside");
-    if (writeGate) await writeGate;
-    files[p] = t; writes.push([p, t]); return null;
-  },
-  watchFolder: () => new Promise(() => {}), nextCommand: () => new Promise(() => {}),
-  exec: (cmd: string, args: string[]) => fakeExec(cmd, args), languageOf: (p: string) => (/\.md$/.test(p) ? "markdown" : null),
-  highlight: () => [], lspStart: () => new Promise(() => {}), lspNotify: () => {}, lspRequest: () => Promise.resolve(null),
-  lspNextMessage: () => new Promise(() => {}), lspRelease: () => null, setUnsaved: () => {}, notify: () => {},
-};
-mock.module("herdr", () => herdr);
+const host = newHost();
+host.settings = { zoom: 1, editor: { vim: false } };
+host.appHome = `${ROOT}/app`;
+mock.module("herdr", () => editorHerdr(host, theme));
 mock.module("gpui-kit", () => ({ View: class {}, div: () => new El(), svg: () => new El(), image: (p: string) => { const e: any = new El(); e.kids.push(`image:${p}`); return e; }, PathBuilder: { fill: () => new El() }, Background: { checkerboard: () => ({}) } }));
 class Input { v = ""; on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} set_selected_range() {} }
 
@@ -202,44 +186,61 @@ let store: Record<string, string> = {};
 (globalThis as any).localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } };
 
 const { default: EditorPane } = await import("../defaults/mods/editor/main.ts");
+const { runtime: editorRuntime, useServices } = await import("../defaults/mods/editor/fx.ts");
+useServices(editorServices(host, await import("../defaults/mods/editor/lsp.ts")).layer);
+/** A test's body, on the editor's runtime (bun waits for it). */
+const run = <A, E>(e: Effect.Effect<A, E, any>): Promise<A> => editorRuntime.managed().runPromise(e);
+const files = filesView(host);
+const { cx: hostCx, drain, reset } = hostContext({
+  read_from_clipboard: () => clip.text ?? undefined,
+  focus_handle: () => ({ focus() {}, is_focused: () => false }),
+});
+const cx = (): any => hostCx;
+
+/** Every pane a test opened: closed at its end. */
+const open: any[] = [];
+afterEach(() => run(Effect.gen(function* () {
+  for (const p of open.splice(0)) p.close();
+  yield* turnsOver;
+})));
 const { KINDS } = await import("../defaults/mods/editor/rendered-units.ts");
 const images = await import("../defaults/mods/editor/images.ts");
 const live = await import("../defaults/mods/editor/live.ts");
 
-let later: [number, (cx: any) => void][] = [];
-function cx(): any {
-  return {
-    stop_propagation() {}, notify() {},
-    timer: { after: (ms: number, fn: any) => later.push([ms, fn]), every() {} },
-    spawn: (fn: any) => { fn(cx()); }, focus_handle: () => ({ focus() {}, is_focused: () => false }),
-    read_from_clipboard: () => clip.text ?? undefined, write_to_clipboard() {},
-  };
-}
-function tick() { const due = later; later = []; for (const [, fn] of due) fn(cx()); settle(); }
-const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); settle(); };
 const key = (k: string, mods: any = {}, ch: string | null = null) => ({ key: k, key_char: ch ?? (k.length === 1 ? k : null), keystroke: k, modifiers: { shift: false, control: false, alt: false, platform: false, function: false, ...mods } });
 
 
-const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
-const settleAll = async () => { for (let i = 0; i < 6; i++) { await flush(); await wait(2); } settle(); };
 
-beforeEach(() => { eds = []; later = []; effects = []; writes.length = 0; store = {}; writeGate = null; clip = {}; picked = null; ran.length = 0; for (const k of Object.keys(files)) delete files[k]; });
+/** The pane's runs turned over, its timers fired, the change events they queued run: a few rounds (a copy, then a redraw). */
+const settleAll = Effect.gen(function* () {
+  for (let i = 0; i < 3; i++) { yield* drain; settle(); }
+});
+
+beforeEach(() => {
+  eds = []; reset(); resetHost(host); effects = []; store = {}; clip = {}; picked = null; ran.length = 0;
+  host.settings = { zoom: 1, editor: { vim: false } };
+  host.exec = (cmd, args) => fakeExec(cmd, args);
+  host.pickFile = () => picked;
+});
 
 const DOC = ["# Moths", "", "They come after ten.", "", "- one", "- two"].join("\n");
 
-async function pane(path = `${ROOT}/docs/notes.md`, text = DOC, { vim = false, view = "rendered" } = {}): Promise<any> {
+const pane = (path = `${ROOT}/docs/notes.md`, text = DOC, { vim = false, view = "rendered" } = {}) => Effect.gen(function* () {
   files[path] = text;
-  propsNow = { path, slot: "s1" };
+  host.props = { path, slot: "s1" };
   store = { preview: view };
   const p: any = new EditorPane();
+  open.push(p);
   p.init({}, cx());
-  await flush();
+  yield* turnsOver;
+  settle();
   p.paneVim = vim;
   p.vimSettled(vim);
   p.size = { width: 900, height: 700 };
-  tick();
+  yield* drain;
+  settle();
   return p;
-}
+});
 const main = (p: any): Ed => p.cur.editor;
 const R = (p: any) => p.cur.rendered;
 const block = (p: any): Ed => R(p).block;
@@ -309,11 +310,11 @@ test("the clipboard per system: macOS osascript, Linux wl-paste / xclip, Windows
 
 // ---- drawing
 
-test("an image block draws its picture from one cached copy: fits the column, keeps its shape; asked once, not per key", async () => {
+test("an image block draws its picture from one cached copy: fits the column, keeps its shape; asked once, not per key", () => run(Effect.gen(function* () {
   mkdirSync(`${ROOT}/docs/assets`, { recursive: true });
   copyFileSync(FIXTURE, `${ROOT}/docs/assets/moth.png`);
-  const p = await pane(`${ROOT}/docs/notes.md`, "# Moths\n\n![moth](assets/moth.png)\n\nText.");
-  await settleAll();
+  const p = yield* pane(`${ROOT}/docs/notes.md`, "# Moths\n\n![moth](assets/moth.png)\n\nText.");
+  yield* settleAll;
   const v = p.renderedView(theme);
   const pic = all(v).find((e: any) => e.kids?.some((k: any) => typeof k === "string" && k.startsWith("image:cache/editor/")));
   expect(pic).toBeTruthy();
@@ -322,31 +323,31 @@ test("an image block draws its picture from one cached copy: fits the column, ke
   // Typing elsewhere, many frames: the picture is copied for drawing once.
   clickLine(p, 4);
   for (const ch of "more words") { block(p).press(ch === " " ? "space" : ch, {}, ch); p.renderedView(theme); }
-  await settleAll();
+  yield* settleAll;
   expect(ran.filter(([c, a]) => c === "sh" && a[2] === "md-image").length).toBe(1);
-});
+})));
 
-test("a broken path is a block that says so; a picture on the web is drawn by the Markdown view", async () => {
-  const p = await pane(`${ROOT}/docs/broken.md`, "![gone](assets/nowhere.png)\n\n![web](https://example.com/m.png)\n\nText.");
+test("a broken path is a block that says so; a picture on the web is drawn by the Markdown view", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/broken.md`, "![gone](assets/nowhere.png)\n\n![web](https://example.com/m.png)\n\nText.");
   clickLine(p, 4);
-  await settleAll();
+  yield* settleAll;
   const words = texts(p.renderedView(theme)).join(" | ");
   expect(words).toContain("picture not found");
   expect(words).toContain("assets/nowhere.png");
   expect(words).toContain("![web](https://example.com/m.png)");
-});
+})));
 
 // ---- pasting
 
-test("a screenshot pasted into the rendered view: saved once beside the file, an image block after the caret's block, drawn; undo takes the block back, the file stays", async () => {
+test("a screenshot pasted into the rendered view: saved once beside the file, an image block after the caret's block, drawn; undo takes the block back, the file stays", () => run(Effect.gen(function* () {
   const path = `${ROOT}/docs/paste.md`;
-  const p = await pane(path, DOC);
+  const p = yield* pane(path, DOC);
   clickLine(p, 2);
   clip = { image: true };
   // cmd-v: the clipboard has no text, so the block's own paste finds none and says so (paste_other).
   expect(block(p).press("v", { platform: true })).toBeFalsy();
   block(p).handlers.paste_other({}, cx());
-  await settleAll();
+  yield* settleAll;
   const saved = assets(`${ROOT}/docs/assets`).filter((f) => f.startsWith("paste-"));
   expect(saved.length).toBe(1);
   expect(saved[0]).toMatch(/^paste-\d{8}-\d{6}\.png$/);
@@ -357,7 +358,7 @@ test("a screenshot pasted into the rendered view: saved once beside the file, an
   expect(R(p).unit.kind).toBe("image");
   // Away from it, it's drawn.
   clickLine(p, 0);
-  await settleAll();
+  yield* settleAll;
   expect(texts(p.renderedView(theme)).some((w) => w.startsWith("image:cache/editor/"))).toBe(true);
   // Undo: the block goes, the file stays (a picture saved isn't taken back with the text).
   main(p).undo(); settle();
@@ -366,23 +367,23 @@ test("a screenshot pasted into the rendered view: saved once beside the file, an
   // The Markdown written is what's read back.
   main(p).redo(); settle();
   expect(live.units(main(p).value()).find((u: any) => u.kind === "image").images[0].src).toBe(`assets/${saved[0]}`);
-});
+})));
 
-test("a copied image file (Finder: its name is the clipboard's text): cmd-v copies it beside the file, the original stays", async () => {
+test("a copied image file (Finder: its name is the clipboard's text): cmd-v copies it beside the file, the original stays", () => run(Effect.gen(function* () {
   const path = `${ROOT}/docs/finder.md`;
-  const p = await pane(path, DOC);
+  const p = yield* pane(path, DOC);
   clickLine(p, 0);
   clip = { text: "moth.png", file: FIXTURE };
   expect(block(p).press("v", { platform: true })).toBe(true);
-  await settleAll();
+  yield* settleAll;
   const saved = assets(`${ROOT}/docs/assets`).filter((f) => f.startsWith("finder-"));
   expect(saved).toEqual([expect.stringMatching(/^finder-\d{8}-\d{6}\.png$/)]);
   expect(main(p).value()).toContain(`# Moths\n\n![moth](assets/${saved[0]})\n\nThey come`);
   expect(existsSync(FIXTURE)).toBe(true);
-});
+})));
 
-test("text pastes as before: cmd-v with text is the editor's; a name that isn't a copied file is pasted as typed", async () => {
-  const p = await pane(`${ROOT}/docs/text.md`, DOC);
+test("text pastes as before: cmd-v with text is the editor's; a name that isn't a copied file is pasted as typed", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/text.md`, DOC);
   clickLine(p, 2);
   clip = { text: "plain words" };
   expect(block(p).press("v", { platform: true })).toBeFalsy();
@@ -390,58 +391,58 @@ test("text pastes as before: cmd-v with text is the editor's; a name that isn't 
   // A file name, but no file on the clipboard: the name goes in as text.
   clip = { text: "diagram.png" };
   expect(block(p).press("v", { platform: true })).toBe(true);
-  await settleAll();
+  yield* settleAll;
   expect(main(p).value()).toContain("They come after ten.diagram.png");
-});
+})));
 
-test("vim: p in normal mode pastes the clipboard's picture; with none, p is vim's own", async () => {
-  const p = await pane(`${ROOT}/docs/vim.md`, DOC, { vim: true });
+test("vim: p in normal mode pastes the clipboard's picture; with none, p is vim's own", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/vim.md`, DOC, { vim: true });
   block(p).press("j"); block(p).press("j");
   clip = { image: true };
   expect(block(p).press("p")).toBe(true);
-  await settleAll();
+  yield* settleAll;
   expect(main(p).value()).toMatch(/They come after ten\.\n\n!\[\]\(assets\/vim-\d{8}-\d{6}\.png\)\n\n- one/);
   // No picture, no text: vim's register (a yanked line) is put.
-  const q = await pane(`${ROOT}/docs/vim2.md`, DOC, { vim: true });
+  const q = yield* pane(`${ROOT}/docs/vim2.md`, DOC, { vim: true });
   clip = {};
   for (const k of "yyj") block(q).press(k);
   block(q).press("p");
-  await settleAll();
+  yield* settleAll;
   expect(main(q).value()).toBe("# Moths\n\n# Moths\nThey come after ten.\n\n- one\n- two");
-});
+})));
 
-test("the text view of a Markdown file takes a pasted picture too; a scratchpad's go to <note>-assets/", async () => {
-  const p = await pane(`${ROOT}/docs/textview.md`, DOC, { view: "text" });
+test("the text view of a Markdown file takes a pasted picture too; a scratchpad's go to <note>-assets/", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/textview.md`, DOC, { view: "text" });
   main(p).set_cursor(4, 3); // in the list's first item: the picture goes after that item
   clip = { image: true };
   main(p).handlers.paste_other({}, cx());
-  await settleAll();
+  yield* settleAll;
   expect(main(p).value()).toMatch(/- one\n\n!\[\]\(assets\/textview-\d{8}-\d{6}\.png\)\n\n- two$/);
   // In a paragraph's first line: after the whole paragraph, not between its lines.
-  const q = await pane(`${ROOT}/docs/textview2.md`, "one line\nand its next\n\nend", { view: "text" });
+  const q = yield* pane(`${ROOT}/docs/textview2.md`, "one line\nand its next\n\nend", { view: "text" });
   main(q).set_cursor(0, 2);
   main(q).handlers.paste_other({}, cx());
-  await settleAll();
+  yield* settleAll;
   expect(main(q).value()).toMatch(/^one line\nand its next\n\n!\[\]\(assets\/textview2-\d{8}-\d{6}\.png\)\n\nend$/);
   const note = `${ROOT}/app/scratchpad/app-0a1b2c3d.md`;
   mkdirSync(`${ROOT}/app/scratchpad`, { recursive: true });
-  const s = await pane(note, "notes");
+  const s = yield* pane(note, "notes");
   clickLine(s, 0);
   block(s).handlers.paste_other({}, cx());
-  await settleAll();
+  yield* settleAll;
   const saved = assets(`${ROOT}/app/scratchpad/app-0a1b2c3d-assets`);
   expect(saved).toEqual([expect.stringMatching(/^app-0a1b2c3d-\d{8}-\d{6}\.png$/)]);
   expect(main(s).value()).toBe(`notes\n\n![](app-0a1b2c3d-assets/${saved[0]})`);
-});
+})));
 
-test("the image kind and the commands' list: a picked file becomes an image block with a relative path", async () => {
-  const p = await pane(`${ROOT}/docs/pick.md`, DOC);
+test("the image kind and the commands' list: a picked file becomes an image block with a relative path", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/pick.md`, DOC);
   clickLine(p, 2);
   block(p).press("enter");
   expect(KINDS.map(([n]: string[]) => n)).toContain("image");
   picked = FIXTURE;
   click(byId(p.renderedView(theme), "rendered-kind-image"));
-  await settleAll();
+  yield* settleAll;
   const rel = images.relative(`${ROOT}/docs`, FIXTURE);
   expect(main(p).value()).toContain(`They come after ten.\n\n![moth](${rel})\n`);
   // cmd-. then p asks for a file the same way; v pastes the clipboard's picture.
@@ -451,15 +452,15 @@ test("the image kind and the commands' list: a picked file becomes an image bloc
   expect(texts(p.mdMenuView(theme))).toContain("Paste an image");
   block(p).press("v");
   clip = {};
-  await settleAll();
+  yield* settleAll;
   expect(texts(p.bar(theme)).join(" ")).toContain("the clipboard holds no picture");
-});
+})));
 
-test("nothing pasted when the clipboard holds no picture: no file, no folder", async () => {
-  const p = await pane(`${ROOT}/docs/none.md`, DOC);
+test("nothing pasted when the clipboard holds no picture: no file, no folder", () => run(Effect.gen(function* () {
+  const p = yield* pane(`${ROOT}/docs/none.md`, DOC);
   clickLine(p, 2);
   block(p).handlers.paste_other({}, cx());
-  await settleAll();
+  yield* settleAll;
   expect(main(p).value()).toBe(DOC);
   expect(assets(`${ROOT}/docs/assets`).filter((f) => f.startsWith("none-"))).toEqual([]);
-});
+})));
