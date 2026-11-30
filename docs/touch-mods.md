@@ -368,6 +368,38 @@ finger-driven tablet, the one-column layout to a phone).
     the filter in the bar isn't focused at open (the screen's keyboard
     would cover the list); each key a row: its words, its section when not
     global, the keys at the end in the accent.
+65. markdown: no action bar (nothing to type); ⋯ holds raw or rendered,
+    edit, the folder in files, copy the path and read again; ‹ shows in the
+    head only after a link to another .md was followed; the home
+    indicator's strip stays clear under the text.
+66. markdown: the text at 15 px (raw 13); the desktop's 780 px line stays the
+    cap (a phone on its side); a task's box is pressed in a 44 px square
+    (@fireflies/markdown's `hit` option), drawn at its 12 px.
+67. markdown: the keyboard's link picking (tab, enter) and `] [` headings
+    are a finger's: tap the link, scroll; no link bar on a phone.
+68. finder: ‹ in the head closes the picker (esc); the modes are chips
+    (tab); grep's regex and fuzzy lines are in ⋯ (the files mode has no ⋯);
+    no preview beside the list (too narrow).
+69. finder: a tap on a row opens it as enter does (no hold, no swipe);
+    grep's file heads are 44 tall, its lines 56 with their number at the
+    end; the query field is alone in the bar (the keyboard's return opens
+    the picked row, as the desktop's enter).
+70. preview: only the pane draws the phone's sheet; a viewer embedded in
+    another mod (the files pane's split, the editor's drawn tabs) keeps its
+    look there.
+71. preview: the bar holds the kind's steps (fit and 100% with the scale
+    between, fit solid while zoomed; ‹ page p/N page ›) and the folder's
+    files (‹ i/N ›); the rest of the desktop's bar and keys is in ⋯ (open in
+    its app, which opens on the computer; edit as text, the folder in files,
+    copy, turn right and left, the background, a PDF's first and last page, a
+    patch's next and previous file, open in Databases, read again).
+72. preview: a picture zooms by pinch and pans by a drag where the arena
+    gives them; a double tap fits or shows 100% (the desktop's double
+    click); tables and patches scroll by finger; a database's tables are
+    chips under the head.
+73. preview: a kind the Mac draws in its own view (a PDF there, fonts, audio,
+    video) says "Shown on the desktop" on a phone; its keys stay the
+    desktop's until the iOS app has views of its own.
 
 ## The checklist, per mod
 
@@ -382,10 +414,10 @@ the tests included. Each firefly ticks its rows in its report.
 | done (touch-github) | github | yes: a PR's checks | done |
 | done (touch-databases) | databases | yes: rows as cards, the query bar at the foot | done |
 | done (touch-decks) | procs, scripts, usage | no (usage only in the flow) | done |
-| viewers (2) | markdown, preview, finder | no | 3 h |
+| done (touch-viewers) | markdown, preview, finder | no | done |
 | done (touch-editor) | editor | no | done |
 | done (touch-agents) | notifications, agent-graph | alerts: yes (a-reach.html) | done |
-| dialogs (2) | menu, confirm, prompt, toast, help | no | done |
+| done (touch-dialogs) | menu, confirm, prompt, toast, help | no | done |
 | none | the rest | | desktop only |
 
 #### github (13469 lines; R3 H21 K1): done
@@ -449,16 +481,25 @@ the tests included. Each firefly ticks its rows in its report.
   ✓ done (touch-decks): usage/phone.ts (`PLACES` by KEYS),
   scripts/usage-touch.test.ts; `forms` in mod.json.
 
-#### markdown (1038; K1), preview (119 + @fireflies/viewer), finder (1210; H3 K1)
+#### markdown (1038; K1), preview (119 + @fireflies/viewer), finder (1210; H3 K1): done
 
 - markdown: rendered text; links; task boxes tick on click; ‹ back through
   .md links. Phone: the text at the phone's width, ‹ in the head, ⋯: edit
   (editor), copy path; a tap on a box ticks it.
+  ✓ done (touch-viewers): markdown/phone.ts (`PLACES` by KEYS),
+  scripts/markdown-touch.test.ts; `forms` in mod.json. Decisions 38 to 40.
 - preview: pictures, PDFs (native view: the desktop's; iOS has its own),
   tables, patches, fonts, clips. Phone: pinch zoom where the arena gives it;
   native kinds desktop-only until the iOS app's native views exist.
+  ✓ done (touch-viewers): @fireflies/viewer's viewer-phone.ts (`placeOf`
+  by keys.ts' keyList, every way of showing a file),
+  scripts/preview-touch.test.ts over scripts/preview-host.ts; `forms` in
+  mod.json. Decisions 43 to 46.
 - finder: files / grep palette, keys up/down/enter. Phone: the query field at
   the foot (the concept's URL-bar rule), results as rows, tap opens.
+  ✓ done (touch-viewers): finder/phone.ts (`PLACES` by the keys onKey
+  takes), scripts/finder-touch.test.ts; `forms` in mod.json. Decisions 41
+  and 42.
 
 #### editor (16585 lines; R3 H34 K6): done
 

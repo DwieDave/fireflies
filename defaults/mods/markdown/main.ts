@@ -35,7 +35,7 @@ import { v_flex } from "gpui-base";
 import * as herdr from "herdr";
 import type { PaneInfo, Theme } from "herdr";
 import { openInEditor } from "@fireflies/editor-route";
-import { props, theme, settings, run, panes, shared, setShared, home, window as appWindow } from "herdr";
+import { props, theme, run, panes, shared, setShared, home, window as appWindow } from "herdr";
 import { Array as Arr, Clock, Effect, Match, Option, Schema, Stream, String as Str } from "effect";
 import { Commands, Files, execOk, mapOf, readShared, redraw, sharedKey, writeShared } from "@fireflies/kit";
 import type { FileError } from "@fireflies/kit";
@@ -48,7 +48,10 @@ import { keysKey } from "@fireflies/keyhelp";
 import type { KeyRow } from "@fireflies/keyhelp";
 import { fileChanges, newestId, follow as followFiles } from "@fireflies/markdown/follow";
 import * as Bars from "./bars.ts";
+import { WIDTH, unzoom } from "./bars.ts";
 import { runtime } from "./fx.ts";
+import { phone } from "@fireflies/look";
+import { phoneMarkdown } from "./phone.ts";
 import type { MarkdownFx, MarkdownServices } from "./fx.ts";
 
 const MOD = "markdown";
@@ -65,7 +68,6 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 
 // Links to these open in the preview (preview/kinds.ts KINDS).
 const PREVIEW = /\.(png|jpe?g|gif|webp|bmp|tiff?|ico|svg|avif|hei[cf]|pdf|csv|tsv|sqlite3?|db3?|diff|patch|ttf|otf|ttc|woff2?|mp4|m4v|mov|mp3|m4a|aac|wav|aiff?|flac|caf)$/i;
-const WIDTH = 780;
 
 // A file on another machine (or in a folder too big to watch) can't be watched: read it this often.
 const POLL = "4 seconds";
@@ -128,15 +130,6 @@ interface ImageSpot {
   readonly abs: string | null;
   readonly name: string | null | undefined;
 }
-
-/** The zoom the window draws at (1 when it isn't a positive number). */
-const zoom = (): number => {
-  const z = settings().zoom;
-
-  return z > 0 ? z : 1;
-};
-
-const unzoom = (v: number): number => v / zoom();
 
 /** A key's name: the typed character for printable keys ("G", "?", "]"), else GPUI's key. */
 function keyOf(e: KeyEvent): string {
@@ -732,6 +725,9 @@ export default class Markdown extends View {
 
     // A newer rename or move from the files pane: answered after this render.
     if (newestId(fileChanges(shared)) > this.seenChange) this.fx?.run(Effect.sync(() => this.followChanges()), { key: "follow" });
+
+    // A phone draws its own sheet from the same state (phone.ts).
+    if (phone()) return phoneMarkdown(this);
 
     const view = v_flex().id("markdown").relative().size_full().bg(t.background).text_color(t.foreground);
 

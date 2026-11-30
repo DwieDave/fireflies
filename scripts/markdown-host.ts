@@ -13,6 +13,10 @@
 
 import { Effect, Layer, Queue } from "effect";
 import type { ExecResult } from "herdr";
+import { mock } from "bun:test";
+import { DESKTOP } from "@fireflies/kit";
+import type { DeviceInfo } from "@fireflies/kit";
+import { make } from "./draw-record.ts";
 import { Commands } from "@fireflies/kit";
 import { execTest, filesTest } from "@fireflies/kit/testing";
 import type { FilesElsewhere } from "@fireflies/kit/testing";
@@ -29,16 +33,20 @@ export interface MdHost {
   /** Every run(name, args), and every toast. */
   readonly commands: [string, any][];
   readonly toasts: { title: string; body?: string; level?: string }[];
+  /** The shown layout's root (the look reads its scrim and corners; null: nocturne's) and the device. */
+  layout: unknown;
+  device: DeviceInfo;
 }
 
 /** A host with nothing in it, on a Mac, zoom 1. */
 export const newHost = (): MdHost => ({
   props: null, shared: {}, panes: [], platform: "macos", exec: () => ({ code: 1, stdout: "", stderr: "" }), execs: [], commands: [], toasts: [],
+  layout: null, device: DESKTOP,
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
 export function resetHost(host: MdHost): void {
-  Object.assign(host, { props: null, shared: {}, panes: [], platform: "macos", exec: () => ({ code: 1, stdout: "", stderr: "" }) });
+  Object.assign(host, { props: null, shared: {}, panes: [], platform: "macos", exec: () => ({ code: 1, stdout: "", stderr: "" }), layout: null, device: DESKTOP });
 
   for (const list of [host.execs, host.commands, host.toasts]) list.length = 0;
 }
@@ -53,7 +61,8 @@ export function markdownHerdr(host: MdHost, theme: unknown): Record<string, (...
     theme: () => theme,
     settings: () => ({ zoom: 1, font_family: "", ui_font_family: "Departure Mono" }),
     window: () => ({ platform: host.platform }),
-    layout: () => null,
+    layout: () => host.layout,
+    device: () => host.device,
     keys: () => [],
     home: () => "/home/me",
     appHome: () => "/app",
@@ -146,4 +155,14 @@ export function hostContext(extra: Record<string, unknown> = {}) {
   const reset = () => { timers.length = 0; };
 
   return { cx, advance, reset, waiting, focus };
+}
+
+/** gpui-kit and gpui-base as recorders (draw-record.ts): a draw test compares what a render asks for. */
+export function recordingGpui(): void {
+  mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), img: make("img"), image: make("image"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
+  mock.module("gpui-base", () => ({
+    h_flex: make("h_flex"), v_flex: make("v_flex"), v_virtual_list: make("v_virtual_list"), Scrollbar: { vertical: make("scrollbar") }, VirtualListScrollHandle: { new: () => ({}) },
+    Editor: { new: make("editor") }, EditorState: { new: () => ({}) }, TextView: { markdown: make("markdown") },
+  }));
+  (globalThis as any).window = { paint_path: make("paint_path") };
 }

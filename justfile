@@ -345,6 +345,12 @@ test:
     bun test scripts/notifications-touch.test.ts
     # the agent graph on a phone: the sheet at 393x852 in both looks (the sessions as chips, the graph fitted to the width, a tap opens a node's details as a sheet, a hold its menu, ⋯ the session's acts), every key given a place, the desktop's trees as recorded before (scripts/agent-graph-touch.desktop.json). Its own process: it stands in for herdr, gpui-kit and gpui-base.
     bun test scripts/agent-graph-touch.test.ts
+    # The Markdown viewer on a phone: the desktop's trees pinned, the sheet in both looks, a task's finger square, links and ‹, ⋯, every key's place (its own process: stands in for herdr and gpui).
+    bun test scripts/markdown-touch.test.ts
+    # The finder on a phone: the desktop's trees pinned (every row drawn), the sheet in both looks, a tap opens, the chips, ⋯ grep's switches, every key's place (its own process: stands in for herdr and gpui).
+    bun test scripts/finder-touch.test.ts
+    # The preview on a phone: the desktop's trees pinned (every way of showing a file), the sheet in both looks, the bar's fit / 100% / pages / folder, ⋯, the Mac's own views said, every key's place (its own process: stands in for herdr and gpui).
+    bun test scripts/preview-touch.test.ts
     # The Databases window on a phone (docs/touch-mods.md): the desktop's trees pinned in both looks, the sheet at 393x852 (head, chips, rows as cards, the query bar), taps, holds and sheets, every key's action given a place.
     bun test scripts/databases-touch.test.ts
     # The context menu on a phone (docs/touch-mods.md): the desktop's trees pinned in both looks (scripts/dialogs-states.ts), a hold's menu at the foot at 393x852, its entries tapped and its veil pressed, every key given a place. Its own process: scripts/dialogs-host.ts stands in for herdr.

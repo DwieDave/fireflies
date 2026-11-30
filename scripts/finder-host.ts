@@ -18,6 +18,10 @@ import { Effect, Layer, Option, Queue, Stream } from "effect";
 import { Commands, Exec, Files } from "@fireflies/kit";
 import type { FileError } from "@fireflies/kit";
 import { workspaceTest } from "@fireflies/kit/testing";
+import { mock } from "bun:test";
+import { DESKTOP } from "@fireflies/kit";
+import type { DeviceInfo } from "@fireflies/kit";
+import { make } from "./draw-record.ts";
 // Types only: search.ts reads herdr, so the test imports it after its stand-in (finderServices takes it).
 import type { FilesAnswer, GrepAnswer } from "../defaults/mods/finder/search.ts";
 import type * as SearchModule from "../defaults/mods/finder/search.ts";
@@ -50,17 +54,21 @@ export interface FinderHost {
   readonly commands: [string, unknown][];
   /** How often each herdr function was asked (a render's highlight count). */
   readonly calls: Record<string, number>;
+  /** The shown layout's root (the look reads its scrim and corners; null: nocturne's) and the device. */
+  layout: unknown;
+  device: DeviceInfo;
 }
 
 /** A host with nothing in it: no spaces, at home in /home/me, zoom 0.9, every folder there. */
 export const newHost = (): FinderHost => ({
   props: null, shared: {}, spaces: [], panes: [], focused: null, home: "/home/me", zoom: 0.9, keys: [], there: null,
   answers: new Map(), searched: [], roots: [], execs: [], files: new Map(), opened: [], closed: [], commands: [], calls: {},
+  layout: null, device: DESKTOP,
 });
 
 /** Empties what a test filled (the host object stays: the stand-ins hold it). */
 export function resetHost(host: FinderHost): void {
-  Object.assign(host, { props: null, shared: {}, spaces: [], panes: [], focused: null, keys: [], there: null, zoom: 0.9 });
+  Object.assign(host, { props: null, shared: {}, spaces: [], panes: [], focused: null, keys: [], there: null, zoom: 0.9, layout: null, device: DESKTOP });
 
   for (const list of [host.searched, host.roots, host.execs, host.opened, host.closed, host.commands]) list.length = 0;
 
@@ -82,7 +90,8 @@ export function finderHerdr(host: FinderHost, theme: unknown): Record<string, (.
     theme: () => theme,
     settings: () => ({ zoom: host.zoom, font_family: "", ui_font_family: "Departure Mono" }),
     window: () => ({ platform: "macos" }),
-    layout: () => null,
+    layout: () => host.layout,
+    device: () => host.device,
     keys: () => host.keys,
     home: () => host.home,
     appHome: () => "/app-home",
@@ -215,4 +224,18 @@ export function hostContext(extra: Record<string, unknown> = {}) {
   const reset = () => { timers.length = 0; };
 
   return { cx, advance, reset };
+}
+
+/** gpui-kit and gpui-base as recorders (draw-record.ts): a draw test compares what a render asks for. A
+ *  virtual list draws every row (its `rows` call holds them) and `input` stands for every text box. */
+export function recordingGpui(input: unknown): void {
+  mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
+  mock.module("gpui-base", () => ({
+    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, Scrollbar: { vertical: make("scrollbar") },
+    v_virtual_list: (id: string, n: number, sizes: unknown, key: (i: number) => string, draw: (range: { start: number; end: number }) => unknown[]) =>
+      make("v_virtual_list")(id, n, sizes, key).rows(draw({ start: 0, end: n })),
+    VirtualListScrollHandle: { new: () => ({ scroll_to_item() {}, release() {} }) },
+    InputState: { new: () => input },
+  }));
+  (globalThis as any).window = { paint_path: make("paint_path") };
 }
