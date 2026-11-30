@@ -25,7 +25,7 @@ import { mock, setSystemTime } from "bun:test";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { ExecResult } from "herdr";
 import { Commands, Exec, Redraw, Shared } from "@fireflies/kit";
-import type { Note } from "@fireflies/kit";
+import type { Note, ViewFx } from "@fireflies/kit";
 import { filesTest, notifyTest } from "@fireflies/kit/testing";
 
 /** A program's answer: at once, or an effect (one that sleeps takes the window's time; one held on a Deferred). */
@@ -379,10 +379,58 @@ export function standIn(options: StandInOptions = {}) {
   const run = <A, E>(effect: Effect.Effect<A, E, any>): Promise<A> =>
     Effect.runPromise(Effect.provide(Effect.provideService(effect, Redraw, Redraw.of({ now: Effect.void })), services) as Effect.Effect<A, E>);
 
+  /**
+   * The window as its tabs and forms see it (github/host.ts `Host`), for a tab
+   * a test makes on its own: its runs go to a copy of `runtime` (github/fx.ts)
+   * attached to init's cx, a run's failure is kept in `thrown`, the rest is
+   * recorded (`asked`, `opened`, `refreshed`, `diffs`, `shown`). `refresh`
+   * reads `tabObj` again when the test set one. `over` replaces any field.
+   */
+  const tabHost = (runtime: { attach: (cx: any, report: (said: string) => void) => ViewFx<any> }, over: Record<string, unknown> = {}): any => {
+    const app: any = {
+      repo: { owner: "me", name: "app", full: "me/app", host: "github.com", root: "/src/app", on: null, base: "main", branch: "main", url: "https://github.com/me/app" },
+      closed: false, note: null, picker: null, next: Infinity, tab: "prs",
+      thrown: null, asked: null, opened: null, refreshed: 0, diffs: [] as number[], shown: [] as unknown[], tabObj: null,
+      focusSelf() { h.focusedInput = null; },
+      now: () => Date.now(),
+      run: (effect: Effect.Effect<unknown, unknown, any>, opts?: any) => app.fx.run(effect, opts),
+      act: (effect: Effect.Effect<unknown, unknown, any>, said: string) => app.fx.run(Effect.andThen(effect, Effect.sync(() => { app.note = { text: said }; }))),
+      openUrl(url: string) { app.opened = url; h.urls.push(url); },
+      openDiff(n: number) { app.diffs.push(n); },
+      showRun(runId: number, jobId: number | null) { app.shown.push({ runId, jobId }); },
+      showRuns(filter: unknown) { app.shown.push(filter); },
+      ask(text: string, go: Function) { app.asked = { text, go }; },
+      kick() {},
+      refresh() {
+        app.refreshed++;
+
+        if (app.tabObj !== null) app.run(app.tabObj.read({ all: true, fresh: true }));
+      },
+      dragged: () => false,
+      pressAt: (e: { readonly position: unknown }) => e.position,
+      resize() {},
+      ...over,
+    };
+
+    app.fx = runtime.attach(cx, (said) => { app.thrown = said; });
+
+    return app;
+  };
+
+  /** Until `app`'s copy runs nothing and no timer is due within a second (a focus's frame, a step aside). */
+  const settled = (app: { readonly fx: ViewFx<any> }): Effect.Effect<void> => Effect.gen(function* () {
+    for (let i = 0; i < 50; i++) {
+      yield* until(() => app.fx.running() === 0);
+      yield* flush;
+
+      if (app.fx.running() === 0) return;
+    }
+  });
+
   /** A copy's close, to its end (the app's promise, at the edge). */
   const closing = (view: { close(): Promise<void> }): Effect.Effect<void, Error> => Effect.tryPromise({ try: () => view.close(), catch: (e) => new Error(String(e)) });
 
-  return { h, theme, el, cx, call, drawing, forget, now: () => now, advance, until, flush, services, run, closing };
+  return { h, theme, el, cx, call, drawing, forget, now: () => now, advance, until, flush, services, run, closing, tabHost, settled };
 }
 
 /** What `drawn` gave `child` as text. */
