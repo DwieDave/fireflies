@@ -923,6 +923,26 @@ done meaning the same (its whole `mod/` in its Effect pass, green).
 
 About 2,500 findings is a firefly's share: wave 1's six are near it.
 
+**Wave 2: diff, done (2026-11-30).** The stub (main.ts) in the Effect
+pass (`effect_sources` names `defaults/mods/diff`): its 15 findings fixed,
+its guard.ts gone. Its props through a Schema that keeps git's own fields to
+hand on (`StructWithRest`), the windows it notes (`git.window`,
+`github.window`) through `Shared` and the readers' shapes, the panes through
+`Workspace`. The hand-over and the command loop are runs on the mod's
+runtime, ended by `close()`; the overlays and `pane.split` (its `props` is an
+object, which `Commands.run` doesn't take) are herdr's calls inside
+`Effect.sync`. Its tests run on scripts/diff-host.ts (the kit's test layers,
+one herdr stand-in, recorders); nocturne's tree is the one integrate drew
+(scripts/fixtures/diff/nocturne.json). What a read of it showed, and what
+closed each:
+
+| weakness | where | now |
+|---|---|---|
+| Its pane was found by comparing props as JSON text: the same props with their keys in another order (a saved tab) didn't match, and the stub stayed in place of git | `handOver` | compared as values (`Equal.equals`, key order aside; test) |
+| The command loop was a `cx.spawn` that never ended, and the stub had no `close()` | `init` | a run on the copy's runtime; `close()` ends it (test) |
+| The windows it notes for the toggles were written unchecked, the beat from `Date.now()` | `handOver` | `sharedKey`s on the readers' shapes, the beat from the runtime's Clock |
+| The hand-over waited on a `cx.timer.after(0)` | `init` | a run that yields once first (after `init`, as before) |
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's
