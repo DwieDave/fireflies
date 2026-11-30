@@ -1329,6 +1329,22 @@ the highlighted line shows where it will land.
   `.copy-path` (a scratchpad's more menu; the shown file's path to the clipboard), `.next-tab`, `.prev-tab`,
   `.close-tab`, and `editor.open:{"path","line"?,"col"?,"view"?}` (a file as a
   tab of the focused editor; a relative path is its file's folder's).
+  On a phone (`phone()`, editor/phone.ts; docs/touch-mods.md; `"forms":
+  ["desktop", "phone"]`) the same pane is a sheet for reading and small edits:
+  the head names the file (unsaved, its folder, the language and line:col, the
+  problems' counts; ‹ closes find; ⋯ the commands: the problems, the tab's
+  menu, the Markdown views, find and replace, a line, what's under the caret,
+  definition, references, format, redo, wrap, vim, read again (asks over
+  edits), the system's app for a drawn tab, copy the path), two or more tabs
+  are chips (a tap on the shown one opens its menu at the foot, without the
+  panes' entries), the code is 12.5 px, and the bar holds find, format (a
+  Markdown file's commands as a menu), undo and save (solid while unsaved;
+  none for a scratchpad), find's field and buttons while it's open, go to a
+  line's, a drawn tab's as text and close, a conflict's two answers. The
+  problems are a held menu (a tap goes there and opens the card), the hover
+  card and the close question sheets at the foot. Vim and every key stay for
+  a hardware keyboard. editor/phone-acts.ts places every command a key
+  reaches (`PLACES`); scripts/editor-touch.test.ts walks them.
 - **Paths for every mod** (Nocturne's, nocturne/files.ts; they work
   whichever mod runs them, the files pane's menu among them):
   `nocturne.copy-path:{"path"}` puts the path on the clipboard as given (a

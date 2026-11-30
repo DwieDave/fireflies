@@ -270,6 +270,35 @@ finger-driven tablet, the one-column layout to a phone).
     yes in red ("yes, do it"); the rest a solid "yes".
 37. github: a pull request row's trail is its size (+a −d); its square is the
     rollup's tone, hollow while queued.
+38. editor: the tabs are chips only with two or more (one file: the head
+    names it); a tap on the shown chip opens its menu at the foot (the look's
+    chips take taps, not holds), without pop out and pop in.
+39. editor: the bar is find · format (a Markdown file outside its preview) ·
+    undo · save (solid while unsaved, live when clean; a scratchpad has none:
+    it saves itself); redo is in ⋯ (undo is the frequent one).
+40. editor: the problems' counts sit in the head's second line with the
+    language and line:col; the list is ⋯'s first entry, a held menu whose tap
+    goes there and opens the problem's card. No drawer on a phone; next and
+    previous problem are that list.
+41. editor: the hover card is a sheet at the foot, opened from ⋯ ("what's
+    under the caret") or a problem: the desktop's content scrolling inside
+    (55% of the height at most), − less / + more for TypeScript's depth,
+    definition, close. No pointer card (nothing hovers).
+42. editor: read again over unsaved changes asks in a sheet (the desktop's
+    cmd-r drops them unasked; a finger's slip shouldn't).
+43. editor: a Markdown file keeps its four views in ⋯; split puts the preview
+    under the text (the desktop's narrow rule); the rendered view is the
+    desktop's drawing at the phone's width.
+44. editor: pop out, pop in, the drop zone, tab drags, the preview pane, the
+    files pane, the picker and grep are panes and the desktop's: left out.
+45. editor: vim, the leader's keys and the ex line stay for a hardware
+    keyboard (drawn when a keyboard opens them); the keys overview opens only
+    by a keyboard's chord.
+46. editor: a drawn tab (a picture, a PDF, a table) is the viewer's drawing;
+    as text and close in its bar, the system's app and the path in ⋯.
+47. editor: a conflict's answers (reload theirs in red, keep mine) head the
+    bar while it lasts, not a sheet: the desktop's line doesn't stop the
+    typing either.
 
 ## The checklist, per mod
 
@@ -285,7 +314,7 @@ the tests included. Each firefly ticks its rows in its report.
 | done (touch-databases) | databases | yes: rows as cards, the query bar at the foot | done |
 | done (touch-decks) | procs, scripts, usage | no (usage only in the flow) | done |
 | viewers (2) | markdown, preview, finder | no | 3 h |
-| editor (2) | editor | no | 4 h |
+| done (touch-editor) | editor | no | done |
 | agents (2) | notifications, agent-graph | alerts: yes (a-reach.html) | 3 h |
 | dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
 | none | the rest | | desktop only |
@@ -362,7 +391,7 @@ the tests included. Each firefly ticks its rows in its report.
 - finder: files / grep palette, keys up/down/enter. Phone: the query field at
   the foot (the concept's URL-bar rule), results as rows, tap opens.
 
-#### editor (16585 lines; R3 H34 K6)
+#### editor (16585 lines; R3 H34 K6): done
 
 - Draws: file tabs, the code editor, find, problems, Markdown preview, the
   scratchpad.
@@ -371,6 +400,10 @@ the tests included. Each firefly ticks its rows in its report.
 - Phone: read and small edits: tabs as chips, the code at 12.5 px, find in
   the bar, save in the bar (solid when unsaved), ⋯: the commands; vim keys
   stay for a hardware keyboard. Large: a firefly of its own.
+- ✓ done (touch-editor): editor/phone.ts, phone-acts.ts (`PLACES` by
+  command: keys.json's mod:editor, the leader, a drawn tab's keys, the tab
+  menu, the Markdown commands, the scratchpad's more, the close question),
+  phone-sheets.ts, scripts/editor-touch.test.ts; `forms` in mod.json.
 
 #### notifications (3890; R2 H6 K2), agent-graph (2854; R2 H14 K1)
 
