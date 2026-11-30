@@ -20,24 +20,29 @@
 // ({ packages: { <system>: { x: { type } } } }) and the inventory one newer
 // Nix prints ({ inventory: { packages: { output: { children } } }, version: 2 }).
 
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect";
 import type { Script } from "./detect.ts";
-import type { JsonRecord } from "./guards.ts";
-import { fields, isRecord } from "./guards.ts";
-import { isString, object } from "./guard.ts";
 
 export const FLAKE_SHOW = ["flake", "show", "--json", "--no-write-lock-file"];
+
+/** Any JSON object: its fields are data (systems, packages, names). */
+export const JsonObjectSchema = Schema.Record(Schema.String, Schema.Json);
+
+export type JsonObject = typeof JsonObjectSchema.Type;
+
+const isObject = Schema.is(JsonObjectSchema);
 
 /** A script's id: its group and name. It goes on its terminal as a label, so
  *  it's plain text; ids from before kept a NUL between them (oldId). */
 export const scriptId = (group: string, name: string) => `${group}#${name}`;
 
-export const oldId = (id: string) => id.replaceAll("\u0000", "#");
+export const oldId = (id: string) => Str.replaceAll("\x00", "#")(id);
 
 /** A password prompt the person cancels (ctrl-c) makes the run exit with this; it reads "cancelled". */
 export const CANCELLED = 130;
 
 /** Shell-quotes one word: 'it''s' style, so nothing in it is ever code. */
-export const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+export const sq = (s: string) => `'${Str.replaceAll("'", `'\\''`)(s)}'`;
 
 const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : sq(s));
 
@@ -58,10 +63,12 @@ const CPUS: ReadonlyMap<string, string> = new Map([
 
 const KERNELS: ReadonlyMap<string, string> = new Map([["darwin", "darwin"], ["linux", "linux"]]);
 
+const lower = (s: string | null) => Str.toLowerCase(s ?? "");
+
 /** Nix's system name for `uname -s` / `uname -m`: aarch64-darwin, x86_64-linux, … */
 export function nixSystem(os: string | null, arch: string | null) {
-  const cpu = CPUS.get((arch ?? "").toLowerCase());
-  const kernel = KERNELS.get((os ?? "").toLowerCase());
+  const cpu = CPUS.get(lower(arch));
+  const kernel = KERNELS.get(lower(os));
 
   return cpu !== undefined && kernel !== undefined ? `${cpu}-${kernel}` : null;
 }
@@ -80,54 +87,41 @@ export type FlakeTree = ReadonlyMap<string, FlakeNode>;
 const leaf = (what: string | null): FlakeLeaf => ({ leaf: true, what });
 
 // The classic shape: { packages: { <system>: { x: { type } } } }.
-const isTyped = object({ type: isString });
+const isTyped = Schema.is(Schema.Struct({ type: Schema.String }));
 
 // The inventory one: { inventory: { packages: { output: { children } } }, version: 2 }.
-const isInventory = object({ inventory: isRecord });
+const isInventory = Schema.is(Schema.Struct({ inventory: JsonObjectSchema }));
 
-const isOutput = object({ output: isRecord });
+const isOutput = Schema.is(Schema.Struct({ output: JsonObjectSchema }));
 
-const isParent = object({ children: isRecord });
+const isParent = Schema.is(Schema.Struct({ children: JsonObjectSchema }));
 
-const isWhat = object({ what: isString });
+const isWhat = Schema.is(Schema.Struct({ what: Schema.String }));
+
+/** Each field of `o` as a node, by `f`. */
+const tree = (o: JsonObject, f: (node: Schema.Json) => FlakeNode): FlakeTree => new Map(Arr.map(Rec.toEntries(o), ([name, node]) => [name, f(node)] as const));
 
 /** One classic node: a leaf has a `type`, another object is a subtree, anything else a leaf. */
-function classic(node: JsonRecord | undefined): FlakeNode {
-  if (node === undefined) return leaf(null);
+function classic(node: Schema.Json): FlakeNode {
+  if (!isObject(node)) return leaf(null);
 
   if (isTyped(node)) return leaf(node.type);
 
-  const subs = fields(node, isRecord);
-
-  return new Map(Object.keys(node).map((name) => [name, classic(subs.get(name))]));
+  return tree(node, classic);
 }
 
 /** One inventory node: its `children` a subtree, else a leaf (`what` it is). */
-function inventory(node: JsonRecord | undefined): FlakeNode {
-  if (node !== undefined && isParent(node)) {
-    const subs = fields(node.children, isRecord);
+function inventory(node: Schema.Json): FlakeNode {
+  if (isParent(node)) return tree(node.children, inventory);
 
-    return new Map(Object.keys(node.children).map((name) => [name, inventory(subs.get(name))]));
-  }
-
-  return leaf(node !== undefined && isWhat(node) ? node.what : null);
+  return leaf(isWhat(node) ? node.what : null);
 }
 
 /** The flake's outputs (`nix flake show --json`, either shape) as plain trees: output → name → subtree | leaf. */
-export function flakeOutputs(json: JsonRecord): FlakeTree {
-  if (isInventory(json)) {
-    const outputs = fields(json.inventory, isOutput);
+export function flakeOutputs(json: JsonObject): FlakeTree {
+  if (isInventory(json)) return tree(json.inventory, (o) => (isOutput(o) ? inventory(o.output) : new Map()));
 
-    return new Map(Object.keys(json.inventory).map((name) => {
-      const o = outputs.get(name);
-
-      return [name, o === undefined ? new Map() : inventory(o.output)];
-    }));
-  }
-
-  const subs = fields(json, isRecord);
-
-  return new Map(Object.keys(json).map((name) => [name, classic(subs.get(name))]));
+  return tree(json, classic);
 }
 
 /** The node under `name`, when `node` is a subtree that has one. */
@@ -135,54 +129,62 @@ const under = (node: FlakeNode | undefined, name: string | null): FlakeNode | un
   node === undefined || name === null || "leaf" in node ? undefined : node.get(name);
 
 /** The names of a subtree's leaves (none for a leaf or nothing). */
-const names = (node: FlakeNode | undefined) => (node === undefined || "leaf" in node ? [] : [...node].flatMap(([k, v]) => ("leaf" in v ? [k] : [])));
+const names = (node: FlakeNode | undefined): readonly string[] => (node === undefined || "leaf" in node ? [] : Arr.flatMap(Arr.fromIterable(node), ([k, v]) => ("leaf" in v ? [k] : [])));
 
 const ref = (attr: string) => q(`.#${attr}`);
 
 /** A script nix.ts makes, before its runner and id. */
 type Unnamed = Omit<Script, "runner" | "id">;
 
+/** One output's scripts, `make` for each of its leaves. */
+const each = (node: FlakeNode | undefined, make: (n: string) => Unnamed): readonly Unnamed[] => Arr.map(names(node), make);
+
+/** A kind of system configuration: its output, group, tool, whether its switch needs root, home-manager's naming. */
+interface Systems {
+  readonly output: string;
+  readonly group: string;
+  readonly tool: string;
+  readonly admin: "sudo" | null;
+  readonly home: boolean;
+}
+
+/** Whether configuration `n` is this machine's (its host; user@host or user for home-manager). */
+const isHere = (sys: Sys, n: string, home: boolean) => sys.host !== null && sys.host !== "" && (home ? n === `${sys.user ?? ""}@${sys.host}` || n === sys.user : n === sys.host);
+
+/** Each configuration's switch and build, this machine's first, marked. */
+function systems(out: FlakeTree, sys: Sys, s: Systems): readonly Unnamed[] {
+  const here = (n: string) => isHere(sys, n, s.home);
+  const all = Arr.sort(names(out.get(s.output)), Order.mapInput(Order.Boolean, (n: string) => !here(n)));
+
+  return Arr.flatMap(all, (n) => {
+    // A switch builds as the person first, then only activates with root (switchPlan).
+    const plain = { group: s.group, name: `switch ${n}`, cmd: `${s.tool} switch --flake ${ref(n)}` };
+    const sw: Unnamed = s.admin === null ? plain : { ...plain, admin: s.admin, plan: `${s.tool}:${n}` };
+    const build: Unnamed = { group: s.group, name: `build ${n}`, cmd: `${s.tool} build --flake ${ref(n)}` };
+
+    return here(n) ? [{ ...sw, here: true }, { ...build, here: true }] : [sw, build];
+  });
+}
+
 /** The flake's scripts (see the top). `sys`: { host, user, os, arch } from the probe. */
-export function nixScripts(json: JsonRecord, sys: Sys = NO_SYS): Script[] {
+export function nixScripts(json: JsonObject, sys: Sys = NO_SYS): Script[] {
   const out = flakeOutputs(json);
   const system = nixSystem(sys.os, sys.arch);
-  const mac = (sys.os ?? "").toLowerCase() === "darwin";
-  const linux = (sys.os ?? "").toLowerCase() === "linux";
-  const g = "flake.nix", r = "nix";
-  const list: Unnamed[] = [];
+  const g = "flake.nix";
   const per = (o: string) => under(out.get(o), system);
+  const verb = (word: string, tool: string) => (n: string): Unnamed => ({ group: g, name: n === "default" ? word : `${word} ${n}`, cmd: n === "default" ? tool : `${tool} ${ref(n)}` });
 
-  for (const n of names(per("packages"))) list.push({ group: g, name: n === "default" ? "build" : `build ${n}`, cmd: n === "default" ? "nix build" : `nix build ${ref(n)}` });
+  const list: readonly Unnamed[] = [
+    ...each(per("packages"), verb("build", "nix build")),
+    ...each(per("apps"), verb("run", "nix run")),
+    ...each(per("devShells"), verb("develop", "nix develop")),
+    ...each(per("checks"), (n) => ({ group: g, name: `check ${n}`, cmd: `nix build ${ref(`checks.${system ?? ""}.${n}`)}` })),
+    ...(lower(sys.os) === "darwin" ? systems(out, sys, { output: "darwinConfigurations", group: "nix-darwin", tool: "darwin-rebuild", admin: "sudo", home: false }) : []),
+    ...(lower(sys.os) === "linux" ? systems(out, sys, { output: "nixosConfigurations", group: "nixos", tool: "nixos-rebuild", admin: "sudo", home: false }) : []),
+    ...systems(out, sys, { output: "homeConfigurations", group: "home-manager", tool: "home-manager", admin: null, home: true }),
+  ];
 
-  for (const n of names(per("apps"))) list.push({ group: g, name: n === "default" ? "run" : `run ${n}`, cmd: n === "default" ? "nix run" : `nix run ${ref(n)}` });
-
-  for (const n of names(per("devShells"))) list.push({ group: g, name: n === "default" ? "develop" : `develop ${n}`, cmd: n === "default" ? "nix develop" : `nix develop ${ref(n)}` });
-
-  for (const n of names(per("checks"))) list.push({ group: g, name: `check ${n}`, cmd: `nix build ${ref(`checks.${system ?? ""}.${n}`)}` });
-
-  const here = (n: string, home: boolean) => sys.host !== null && sys.host !== "" && (home ? n === `${sys.user ?? ""}@${sys.host}` || n === sys.user : n === sys.host);
-
-  const systems = (output: string, group: string, tool: string, admin: "sudo" | null, home: boolean) => {
-    const all = names(out.get(output)).sort((a, b) => Number(here(b, home)) - Number(here(a, home)));
-
-    for (const n of all) {
-      const mine = here(n, home);
-      // A switch builds as the person first, then only activates with root (switchPlan).
-      const plain = { group, name: `switch ${n}`, cmd: `${tool} switch --flake ${ref(n)}` };
-      const sw: Unnamed = admin === null ? plain : { ...plain, admin, plan: `${tool}:${n}` };
-      const build: Unnamed = { group, name: `build ${n}`, cmd: `${tool} build --flake ${ref(n)}` };
-
-      list.push(mine ? { ...sw, here: true } : sw, mine ? { ...build, here: true } : build);
-    }
-  };
-
-  if (mac) systems("darwinConfigurations", "nix-darwin", "darwin-rebuild", "sudo", false);
-
-  if (linux) systems("nixosConfigurations", "nixos", "nixos-rebuild", "sudo", false);
-
-  systems("homeConfigurations", "home-manager", "home-manager", null, true);
-
-  return list.map((s) => ({ runner: r, ...s, id: scriptId(s.group, s.name) }));
+  return Arr.map(list, (s) => ({ runner: "nix", ...s, id: scriptId(s.group, s.name) }));
 }
 
 /** What every flake can do, before (or without) an evaluation. */
@@ -192,7 +194,7 @@ export function nixStatic(): Script[] {
     { runner: "nix", group: "flake.nix", name: "flake update", cmd: "nix flake update" },
   ];
 
-  return both.map((s) => ({ ...s, id: scriptId(s.group, s.name) }));
+  return Arr.map(both, (s) => ({ ...s, id: scriptId(s.group, s.name) }));
 }
 
 /** sudo's prompt in a switch's terminal: the tab strip watches for it
@@ -217,27 +219,27 @@ export const NIXOS_ACTIVATE = `nix-env -p ${PROFILE} --set "$1" && "$1/bin/switc
  *  at the prompt or later, ends it as CANCELLED. sudo reads the password
  *  from the terminal itself: nothing else ever sees it. */
 export function activateStep(script: string) {
-  return [
+  return Arr.join([
     `trap 'echo; echo cancelled; exit ${CANCELLED}' INT`,
     `sudo -p ${sq(SUDO_PROMPT)} -- sh -c ${sq(script)} _ "$ARG" "$(id -un)"`,
-  ].join("; ");
+  ], "; ");
 }
 
 /** One attribute name in a nix attribute path: bare when plain, else in
  *  double quotes ("my.host" stays one name, not two). */
-export const attrName = (n: string) => (/^[A-Za-z_][\w'-]*$/.test(n) ? n : `"${n.replace(/["\\$]/g, "\\$&")}"`);
+export const attrName = (n: string) => (/^[A-Za-z_][\w'-]*$/.test(n) ? n : `"${Str.replace(/["\\$]/g, "\\$&")(n)}"`);
 
 /** Builds `attr` of the flake here as the person (its log streams to the
  *  terminal) and leaves the store path in $ARG; a failed build ends the run
  *  with the build's code, before anything asks for a password. */
 export function buildStep(attr: string) {
-  return [
+  return Arr.join([
     `echo "building the system configuration..."`,
     `ARG=$(${NIX} build --no-link --print-out-paths -- ${ref(attr)}) || exit $?`,
     `ARG=$(printf '%s\\n' "$ARG" | tail -n 1)`,
     `[ -d "$ARG" ] || { echo "the build gave no system to activate"; exit 1; }`,
     `echo "built $ARG"`,
-  ].join("; ");
+  ], "; ");
 }
 
 /** A switch, in two steps: build as the person (evaluating a flake the
@@ -247,8 +249,9 @@ export function buildStep(attr: string) {
  *  Core's permissions (App Management) to nix-darwin's activation.
  *  `plan`: "darwin-rebuild:<name>" or "nixos-rebuild:<name>". */
 export function switchPlan(plan: string) {
-  const at = plan.indexOf(":");
-  const tool = plan.slice(0, at), name = plan.slice(at + 1);
+  const at = Option.getOrElse(Str.indexOf(":")(plan), () => -1);
+  const tool = Str.slice(0, at)(plan);
+  const name = Str.slice(at + 1)(plan);
 
   if (tool === "darwin-rebuild") return `${buildStep(`darwinConfigurations.${attrName(name)}.system`)}; ${activateStep(DARWIN_ACTIVATE)}`;
 
@@ -260,11 +263,12 @@ export function switchPlan(plan: string) {
 /** The line a script runs as: its command; a switch's two steps; or with sudo
  *  in front ("osascript", from runs before, is sudo too). */
 export function shellLine(cmd: string, admin?: string | null, plan?: string | null) {
-  const planned = plan && admin ? switchPlan(plan) : null;
+  const asRoot = admin !== undefined && admin !== null && admin !== "";
+  const planned = asRoot && plan !== undefined && plan !== null && plan !== "" ? switchPlan(plan) : null;
 
   if (planned !== null) return planned;
 
-  return admin ? `sudo ${cmd}` : cmd;
+  return asRoot ? `sudo ${cmd}` : cmd;
 }
 
 // nix-darwin's activation touches /Applications/Nix Apps/*.app to check it
@@ -282,4 +286,4 @@ export const APP_MANAGEMENT = {
 
 /** A nix-darwin switch that failed because Herdr Core lacks App Management. */
 export const needsAppManagement = (r: { readonly plan: string | null }, text: string | null) =>
-  (r.plan ?? "").startsWith("darwin-rebuild:") && (text ?? "").includes(APP_MANAGEMENT.match);
+  Str.startsWith("darwin-rebuild:")(r.plan ?? "") && Str.includes(APP_MANAGEMENT.match)(text ?? "");

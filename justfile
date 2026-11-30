@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/editor/cmd-click.ts defaults/mods/editor/keep-place.ts defaults/mods/editor/main.ts defaults/mods/editor/md-inline.ts defaults/mods/editor/md-text.ts defaults/mods/editor/pane-commands.ts defaults/mods/editor/pane-frame.ts defaults/mods/editor/pane-kit.ts defaults/mods/editor/tab-fields.ts defaults/mods/editor/vim-buffer.ts defaults/mods/editor/vim-ex.ts defaults/mods/editor/vim-motions.ts defaults/mods/editor/vim-normal.ts defaults/mods/editor/vim-objects.ts defaults/mods/editor/vim-ops.ts defaults/mods/editor/vim-parse.ts defaults/mods/editor/vim-visual.ts defaults/mods/editor/vim.ts defaults/mods/editor/cardlinks.ts defaults/mods/editor/logic.ts defaults/mods/editor/lsp-replies.ts defaults/mods/editor/mdedit.ts defaults/mods/editor/strings.ts defaults/mods/editor/tabs.ts defaults/mods/editor/live.ts defaults/mods/editor/rendered-column.ts defaults/mods/editor/rendered-keys.ts defaults/mods/editor/rendered-units.ts defaults/mods/editor/rendered.ts defaults/mods/editor/fx.ts defaults/mods/editor/images.ts defaults/mods/editor/lsp.ts defaults/mods/editor/card-view.ts defaults/mods/editor/drawn-tabs.ts defaults/mods/editor/find.ts defaults/mods/editor/pane-bar.ts defaults/mods/editor/pane-lines.ts defaults/mods/editor/pane-start.ts defaults/mods/editor/scratch-bar.ts defaults/mods/editor/tab-menu.ts"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor/cmd-click.ts defaults/mods/editor/keep-place.ts defaults/mods/editor/main.ts defaults/mods/editor/md-inline.ts defaults/mods/editor/md-text.ts defaults/mods/editor/pane-commands.ts defaults/mods/editor/pane-frame.ts defaults/mods/editor/pane-kit.ts defaults/mods/editor/tab-fields.ts defaults/mods/editor/vim-buffer.ts defaults/mods/editor/vim-ex.ts defaults/mods/editor/vim-motions.ts defaults/mods/editor/vim-normal.ts defaults/mods/editor/vim-objects.ts defaults/mods/editor/vim-ops.ts defaults/mods/editor/vim-parse.ts defaults/mods/editor/vim-visual.ts defaults/mods/editor/vim.ts defaults/mods/editor/cardlinks.ts defaults/mods/editor/logic.ts defaults/mods/editor/lsp-replies.ts defaults/mods/editor/mdedit.ts defaults/mods/editor/strings.ts defaults/mods/editor/tabs.ts defaults/mods/editor/live.ts defaults/mods/editor/rendered-column.ts defaults/mods/editor/rendered-keys.ts defaults/mods/editor/rendered-units.ts defaults/mods/editor/rendered.ts defaults/mods/editor/fx.ts defaults/mods/editor/images.ts defaults/mods/editor/lsp.ts defaults/mods/editor/card-view.ts defaults/mods/editor/drawn-tabs.ts defaults/mods/editor/find.ts defaults/mods/editor/pane-bar.ts defaults/mods/editor/pane-lines.ts defaults/mods/editor/pane-start.ts defaults/mods/editor/scratch-bar.ts defaults/mods/editor/tab-menu.ts"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -88,6 +88,7 @@ test:
     bun test scripts/git-look.test.ts
     # The GitHub window's lists keep their cursor in view (runs, steps, log, PRs, checks, the picker) at zoom 0.9 and 1, and the job graph's default height, with herdr and gpui stand-ins.
     bun test scripts/github-scroll.test.ts
+    bun test scripts/github-look.test.ts    # the look by layout: nocturne pinned to integrate's trees, plain cards (its own process: stands in for gpui)
     # The Actions log's groups fold as on GitHub (enter / space / z and a click on a title open and fold them, GitHub's line numbers), with herdr and gpui stand-ins.
     bun test scripts/github-log-fold.test.ts
     # The GitHub window as a normal pane: no frame or ✕, esc stays, narrow tabs, moved window -> pane -> window, two copies, a restart's props.
@@ -118,6 +119,10 @@ test:
     bun test scripts/nocturne-tab-done.test.ts
     # The fireflies' machine filter: no row with one machine, chips filter sky, jar and rail, tags only in all, the kept choice, one listing a draw.
     bun test scripts/nocturne-machines.test.ts
+    # One sidebar draw's cost: one listing, each shared key decoded once, flat from 14 agents to 28 (draw.ts; scripts/nocturne-host.ts).
+    bun test scripts/nocturne-draw-cost.test.ts
+    # Nocturne's chrome a plain layout loads (dialogs, menus, a toast, the palette, the keys dialog): no checker, upstream's popover; nocturne's keeps its own.
+    bun test scripts/nocturne-look.test.ts
     # A middle click on a pane's header bar or parked chip closes it as its close button does (asks kept); not from a button.
     bun test scripts/nocturne-middle-close.test.ts
     # The shipped palette: every app command and global or terminal key is an entry or stays out with a reason.
@@ -174,6 +179,10 @@ test:
     bun test scripts/file-tree-preview.test.ts
     # Where the files pane opens a file: a picture in its own preview pane, else its editor's tab; a text file turning that preview pane into the editor (file-tree routing.ts, preview main.ts), with stand-ins.
     bun test scripts/file-tree-open.test.ts
+    # The files pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 23 states (hashes in scripts/file-tree-look.nocturne.json); main's plain.
+    bun test scripts/file-tree-look.test.ts
+    # The web pane in both looks (docs/plain-look.md): nocturne's element trees as before the plain look, in 17 states (hashes in scripts/browser-look.nocturne.json); main's plain.
+    bun test scripts/browser-look.test.ts
     # The viewer is a library (@fireflies/viewer): no mod carries a copy of its files.
     bun test scripts/preview-shared.test.ts
     # The viewer's reads under the engine's turn budget: the first bytes a kind needs, a long head a slice a turn, a cut-off read says so (mocks herdr: alone).
@@ -206,7 +215,7 @@ test:
     bun test scripts/nocturne-pane-pins.test.ts
     # Whole tabs: pinned to the jar's shelf as one tile (record, tidy, order, walk, keys, menus) and moved to another space (the tab menu's Move to space, the strip's s, the palette).
     bun test scripts/nocturne-tab-pins.test.ts
-    # The picture in picture player's bar in sections (a dithered seam between), wide and narrow, and its ⋯ menu's sections.
+    # The picture in picture player: its bar in sections, wide and narrow, its ⋯ menu and keys, the view's events and key commands, its timers and close; nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/pip.test.ts
     # The diff stub hands its old ways over to git's Review tab (an overlay, a pane, enter), nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/diff.test.ts
@@ -221,7 +230,7 @@ test:
     # Usage requests per hour: one reading per machine, the paces, the 429 back-off (a simulated hour, fake endpoint).
     bun test scripts/usage-poll.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
-    bun test scripts/effect-kit.test.ts
+    bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
     bun test scripts/effect-bundle.test.ts
     # TypeScript mods: guard.ts and keyhelp.d.ts are one file each in every mod that has them; guard.ts proves or refuses data.
@@ -260,6 +269,10 @@ test:
     bun test scripts/scripts-pane.test.ts
     # A switch's password window the whole way (deck -> job -> watch -> window -> enter / cancel), with the app's real terminal record; a wrong password, two at once, again.
     bun test scripts/scripts-sudo.test.ts
+    # The script runner's deck by layout: nocturne drawn as integrate drew it (eight states), main's plain look.
+    bun test scripts/scripts-look.test.ts
+    # The script runner on its runtime: the probe and its failure, a flake kept / failed / missing, an output that can't be read, the ask's clock, focus, key commands, the opener's toast, close.
+    bun test scripts/scripts-fx.test.ts
     # The sky's usage section: a window without a length (Codex) is taken as the usual one, so its path still shows the clock.
     bun test scripts/nocturne-usage.test.ts
     # An agent's one mark in its tab and pane header, the sidebar's winged one (winged.ts): colour, motion only while working, size, no second mark.

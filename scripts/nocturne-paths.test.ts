@@ -98,6 +98,6 @@ test("other commands are not these", () => {
 });
 
 test("the sidebar's command loop hands them over", async () => {
-  const sky = await readFile(new URL("../defaults/mods/nocturne/sky.ts", import.meta.url), "utf8");
-  expect(sky).toMatch(/else if \(pathCommand\(c, later\)\)/);
+  const sky = await readFile(new URL("../defaults/mods/nocturne/sky-commands.ts", import.meta.url), "utf8");
+  expect(sky).toMatch(/else if \(pathCommand\(c, cx\)\)/);
 });

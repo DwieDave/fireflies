@@ -16,15 +16,19 @@ import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { keys, run, theme, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
+import { keys, run, theme, props, closeOverlay, openOverlay, window as win } from "herdr";
 import type { Theme } from "herdr";
-import { arrayOf, isString, nullable, object, parseJson, readShared, sharedKey } from "./guard.ts";
 import { dither, eyebrow } from "./kit.ts";
 import type { Binding } from "./keymap.ts";
 import { entries, keyOf, sections } from "./palette-entries.ts";
 import type { Listed } from "./palette-entries.ts";
 import { readLaunchers } from "./launchers.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option, String as Str, Schema } from "effect";
+import { sharedKey, decodeJsonOption } from "@fireflies/kit";
+import { readNow } from "./draw.ts";
+import { act } from "./fx.ts";
+import { PLAIN, boxed, dithered, frameBox, kbd, lit, rule } from "@fireflies/look";
 
 // Fixed heights, so the list keeps one height while you move.
 const SHOWN = 12;
@@ -40,10 +44,10 @@ const ICONS: ReadonlyMap<string, string> = new Map([
   ["Recent", "clock"], ["Editor", "file-text"], ["Web", "monitor"], ["Markdown", "file-text"], ["Preview", "image"], ["Agents", "layers"], ["Usage", "clock"], ["Files", "folder"], ["Git", "git-compare"], ["GitHub", "mods/nocturne/art/github.svg"], ["Find", "search"], ["Open", "layers"], ["Tab", "square"], ["Pane", "panel-right"], ["Space", "folder"], ["Layout", "sidebar"], ["Terminal", "terminal"], ["Agent", "layers"], ["Window", "square"], ["App", "settings"],
 ]);
 
-const chrome = (n: string): string => (n.includes("/") ? n : `mods/workspace-chrome/${n}.svg`);
+const chrome = (n: string): string => (Str.includes("/")(n) ? n : `mods/workspace-chrome/${n}.svg`);
 
 /** The layout key the shared `layout` record names (layout.clone's name). */
-const LAYOUT = sharedKey("layout", nullable(isString));
+const LAYOUT = sharedKey("layout", Schema.NullOr(Schema.String));
 
 /** A fuzzy match: its score and the matched letters' places. */
 interface Match {
@@ -55,7 +59,7 @@ interface Match {
  *  Tried from each word start too, so "file" finds the word in "Find a file…"
  *  rather than the f of Find. */
 function fuzzy(q: string, text: string): Match | null {
-  const t = text.toLowerCase();
+  const t = Str.toLowerCase(text);
   let best = fuzzyFrom(q, t, text.length, 0);
 
   for (let i = 1; i < t.length; i++) {
@@ -63,7 +67,7 @@ function fuzzy(q: string, text: string): Match | null {
 
     const r = fuzzyFrom(q, t, text.length, i);
 
-    if (r && (!best || r.score > best.score)) best = r;
+    if (r != null && (best == null || r.score > best.score)) best = r;
   }
 
   return best;
@@ -76,13 +80,13 @@ function fuzzyFrom(q: string, t: string, length: number, from: number): Match | 
   const hits: number[] = [];
 
   for (const ch of q) {
-    const i = t.indexOf(ch, at);
+    const i = Option.getOrElse(Option.map(Str.indexOf(ch)(Str.slice(at)(t)), (k) => k + at), () => -1);
 
     if (i < 0) return null;
 
     const start = i === 0 || /[\s:.\-_/]/.test(t[i - 1] ?? "");
 
-    streak = i === at && hits.length ? streak + 1 : 0;
+    streak = i === at && hits.length !== 0 ? streak + 1 : 0;
     score += 1 + (start ? 6 : 0) + streak * 3 - Math.min(i - at, 6) * 0.3;
     hits.push(i);
     at = i + 1;
@@ -91,9 +95,12 @@ function fuzzyFrom(q: string, t: string, length: number, from: number): Match | 
   return { score: score - length * 0.02, hits };
 }
 
+/** The recents as kept in the palette's storage. */
+const encodeRecent = Schema.encodeOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+
 function loadRecent(): string[] {
   try {
-    return [...(parseJson(localStorage.getItem("recent") ?? "[]", arrayOf(isString)) ?? [])];
+    return [...(Option.getOrUndefined(decodeJsonOption(Schema.Array(Schema.String))(localStorage.getItem("recent") ?? "[]")) ?? [])];
   } catch {
     return [];
   }
@@ -115,7 +122,9 @@ interface Top {
 }
 
 /** The palette's props: a search to start from (a mod that opens it), its overlay. */
-const isPaletteProps = object({}, { query: isString, overlay: isString });
+const PalettePropsSchema = Schema.Struct({ query: Schema.optionalKey(Schema.String), overlay: Schema.optionalKey(Schema.String) });
+
+const isPaletteProps = Schema.is(PalettePropsSchema);
 
 /** Where the rows go (Palette.measure): their tops, each group's count, whether the strip scrolls. */
 interface Measured {
@@ -140,11 +149,11 @@ export default class Palette {
     const input = InputState.new({ placeholder: "type a command" });
 
     // Optional mods' entries (launchers.ts), read again as the palette opens.
-    readLaunchers().catch(() => undefined);
+    act(readLaunchers);
     this.query = query;
     this.input = input;
 
-    if (query) input.set_value(query);
+    if (query !== "") input.set_value(query);
 
     input.on("change", (_e, later) => {
       this.query = input.value();
@@ -163,23 +172,23 @@ export default class Palette {
   close(): void {
     const p = props();
 
-    if (isPaletteProps(p) && p.overlay) closeOverlay(p.overlay);
+    if (isPaletteProps(p) && p.overlay != null && p.overlay !== "") closeOverlay(p.overlay);
   }
 
   go(e: Listed | undefined): void {
-    if (!e) return;
+    if (e == null) return;
 
-    this.recent = [e.id, ...this.recent.filter((r) => r !== e.id)].slice(0, 20);
+    this.recent = [e.id, ...Arr.filter(this.recent, (r) => r !== e.id)].slice(0, 20);
 
     try {
-      localStorage.setItem("recent", JSON.stringify(this.recent));
+      Option.map(encodeRecent(this.recent), (json) => localStorage.setItem("recent", json));
     } catch {
       /* recents are a nicety */
     }
 
     this.close();
 
-    if (e.go) {
+    if (e.go != null) {
       e.go();
 
       return;
@@ -191,26 +200,26 @@ export default class Palette {
         command: { name: "mod.clone", args: {} },
       } });
     } else {
-      run(e.name, e.name === "layout.clone" ? { name: readShared(shared, LAYOUT, null) ?? "main" } : e.args);
+      run(e.name, e.name === "layout.clone" ? { name: readNow(LAYOUT, null) ?? "main" } : e.args);
     }
   }
 
   /** The rows to show: grouped when empty, ranked while typing. */
   rows(): PaletteRow[] {
     const all = entries();
-    const q = this.query.trim().toLowerCase().replace(/\s+/g, "");
+    const q = Str.replace(/\s+/g, "")(Str.toLowerCase(Str.trim(this.query)));
 
-    if (!q) {
-      const recent = this.recent.flatMap((id) => {
-        const e = all.find((x) => x.id === id);
+    if (q === "") {
+      const recent = Arr.flatMap(this.recent, (id) => {
+        const e = Option.getOrUndefined(Arr.findFirst(all, (x) => x.id === id));
 
-        return e ? [e] : [];
+        return e != null ? [e] : [];
       }).slice(0, 5);
 
-      const rest = GROUPS.slice(1).flatMap((g) => all.filter((e) => e.group === g && !recent.includes(e)));
-      const others = all.filter((e) => !GROUPS.includes(e.group) && !recent.includes(e));
+      const rest = Arr.flatMap(GROUPS.slice(1), (g) => Arr.filter(all, (e) => e.group === g && !recent.includes(e)));
+      const others = Arr.filter(all, (e) => !GROUPS.includes(e.group) && !recent.includes(e));
 
-      return [...recent.map((e) => ({ e, head: "Recent" })), ...[...rest, ...others].map((e) => ({ e, head: e.group }))];
+      return [...Arr.map(recent, (e) => ({ e, head: "Recent" })), ...Arr.map([...rest, ...others], (e) => ({ e, head: e.group }))];
     }
 
     const rank = (e: Listed) => {
@@ -219,13 +228,12 @@ export default class Palette {
       return i < 0 ? 99 : i;
     };
 
-    return all
-      .flatMap((e) => {
+    return Arr.flatMap(all, (e) => {
         const title = fuzzy(q, e.title);
         const more = fuzzy(q, `${e.group} ${e.title} ${e.name} ${e.words}`);
         const best = title ?? (more && { score: more.score - 4, hits: [] });
 
-        return best ? [{ e, score: best.score, hits: best.hits }] : [];
+        return best != null ? [{ e, score: best.score, hits: best.hits }] : [];
       })
       .sort((a, b) => b.score - a.score || rank(a.e) - rank(b.e));
   }
@@ -234,16 +242,16 @@ export default class Palette {
   title(t: Theme, text: string, hits: readonly number[] | undefined, on: boolean): Element {
     const base = on ? t.foreground : t.muted;
 
-    if (!hits?.length) return div().truncate().text_color(base).child(text);
+    if (hits?.length == null || hits?.length === 0) return div().truncate().text_color(base).child(text);
 
     const parts: (readonly [string, boolean])[] = [];
     let cur = "";
     let lit = false;
 
-    [...text].forEach((ch, i) => {
+    Arr.forEach([...text], (ch, i) => {
       const h = hits.includes(i);
 
-      if (h !== lit && cur) {
+      if (h !== lit && cur !== "") {
         parts.push([cur, lit]);
         cur = "";
       }
@@ -252,9 +260,9 @@ export default class Palette {
       cur += ch;
     });
 
-    if (cur) parts.push([cur, lit]);
+    if (cur !== "") parts.push([cur, lit]);
 
-    return h_flex().min_w(0).children(parts.map(([s, h]) => div().text_color(h ? t.accent : base).child(s.replace(/ /g, " "))));
+    return h_flex().min_w(0).children(Arr.map(parts, ([s, h]) => div().text_color(h ? t.accent : base).child(Str.replace(/ /g, " ")(s))));
   }
 
   /** Where a search that found no command may belong: files, text in files, places. */
@@ -262,7 +270,7 @@ export default class Palette {
     const k = (name: string) => {
       const key = keyOf({ name, args: {} }, bound, mac, order);
 
-      return key ? ` (${key})` : "";
+      return key != null && key !== "" ? ` (${key})` : "";
     };
 
     return `Files: Find a file…${k("nocturne.picker")}. Text: Grep the project…${k("nocturne.grep")}. Spaces and tabs: Go to space or tab…${k("mod.open:picker")}.`;
@@ -270,9 +278,8 @@ export default class Palette {
 
   /** A key as a small square cap, one per stroke. */
   keycap(t: Theme, k: string, on: boolean): Element {
-    return h_flex().flex_none().gap(3).children(k.split(" ").map((stroke, i) =>
-      div().id(`kc-${i}`).h(18).px(5).flex().items_center().text_size(10)
-        .border(1).border_color(on ? t.accent : edge(t)).text_color(on ? t.accent : t.dim).child(stroke)));
+    return h_flex().flex_none().gap(3).children(Arr.map(Str.split(k, " "), (stroke, i) =>
+      boxed(t, div().id(`kc-${i}`).h(18).px(5).flex().items_center().text_size(10), on ? t.accent : null).text_color(on ? t.accent : t.dim).child(stroke)));
   }
 
   /** A group's head: its mark, the eyebrow, a dithered hairline, how many it holds. */
@@ -280,7 +287,7 @@ export default class Palette {
     return h_flex().px(16).pb(6).gap(8).items_end()
       .child(svg(chrome(ICONS.get(name) ?? "square")).size(11).flex_none().text_color(t.muted))
       .child(div().flex_none().child(eyebrow(t, name)))
-      .child(div().flex_1().h(1).mb(5).relative().opacity(0.6).child(dither(t.muted, 1)))
+      .child(dithered() ? div().flex_1().h(1).mb(5).relative().opacity(0.6).child(dither(t.muted, 1)) : div().flex_1().h(1).mb(5).bg(t.border))
       .child(div().flex_none().text_size(10).text_color(t.dim).child(String(count)));
   }
 
@@ -315,8 +322,8 @@ export default class Palette {
     const counts = new Map<string, number>();
     let y = 0;
 
-    rows.forEach((r, i) => {
-      const head = !this.query && (i === 0 || r.head !== rows[i - 1]?.head);
+    Arr.forEach(rows, (r, i) => {
+      const head = this.query === "" && (i === 0 || r.head !== rows[i - 1]?.head);
 
       tops.push({ head, title: y, row: y + (head ? HEAD_H : 0) });
       y += (head ? HEAD_H : 0) + ROW_H;
@@ -328,7 +335,7 @@ export default class Palette {
 
     const sel = tops[this.at];
 
-    if (sel) {
+    if (sel != null) {
       const from = sel.head ? sel.title : sel.row;
 
       if (from < this.scroll) this.scroll = from;
@@ -361,10 +368,10 @@ export default class Palette {
     const visible = (start: number, end: number) => !fixed || (end > this.scroll && start < this.scroll + LIST_H);
     const list: Element[] = [];
 
-    rows.forEach((r, i) => {
+    Arr.forEach(rows, (r, i) => {
       const top = tops[i];
 
-      if (!top) return;
+      if (top == null) return;
 
       const { head, title, row } = top;
 
@@ -385,32 +392,34 @@ export default class Palette {
           }
         })
         .on_click(() => this.go(r.e))
-        .when(on, (el) => el
-          .child(dither(edge(t), 1))
-          .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)))
+        .when(on, (el) => lit(t, el, true))
         .child(svg(chrome(icon)).size(13).flex_none().relative().text_color(on ? t.accent : t.muted))
         .child(div().relative().flex_1().min_w(0).child(this.title(t, r.e.title, r.hits, on)))
-        .when(Boolean(this.query), (el) => el.child(div().relative().flex_none().text_size(10).text_color(t.dim).child(r.e.group.toLowerCase())))
-        .when(Boolean(k), (el) => (k ? el.child(div().relative().child(this.keycap(t, k, on))) : el)));
+        .when(Boolean(this.query), (el) => el.child(div().relative().flex_none().text_size(10).text_color(t.dim).child(Str.toLowerCase(r.e.group))))
+        .when(Boolean(k), (el) => (k != null && k !== "" ? el.child(div().relative().child(this.keycap(t, k, on))) : el)));
     });
 
-    const hint = (key: string, what: string) => h_flex().flex_none().gap(4).child(div().text_color(t.accent).child(key)).child(div().text_color(t.dim).child(what));
+    const hint = (key: string, what: string) => h_flex().flex_none().gap(4).child(dithered() ? div().text_color(t.accent).child(key) : kbd(t, key)).child(div().text_color(t.dim).child(what));
     const handle = this.handle;
     const input = this.input;
-    const rule: Color = edge(t);
+    const frameTone: Color = edge(t);
 
-    return v_flex().id("nocturne-palette").when(Boolean(handle), (el) => (handle ? el.track_focus(handle) : el)).w_full().min_h(0)
-      .bg(t.background).border(1).border_color(rule)
+    const box = v_flex().id("nocturne-palette").when(Boolean(handle), (el) => (handle != null ? el.track_focus(handle) : el)).w_full().min_h(0);
+
+    // Nocturne's square frame on the background, or upstream's rounded popover.
+    return (dithered() ? box.bg(t.background).border(1).border_color(frameTone) : frameBox(t, box))
       .on_key_down((e, cx) => this.key(e, cx, rows.length))
       // The search line on the horizon: the prompt sits on a dithered block, like a cursor.
       .child(h_flex().relative().h(48).flex_none().px(16).gap(12).items_center()
-        .child(div().relative().size(20).flex_none().flex().items_center().justify_center()
-          .child(dither(t.accent, 1).opacity(0.35))
-          .child(div().relative().text_size(13).text_color(t.foreground).child(">")))
-        .when(Boolean(input), (el) => (input ? el.child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)) : el))
-        .child(div().flex_none().text_size(10).text_color(t.dim).child(this.query ? `${rows.length} found` : `${rows.length} commands`))
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).child(dither(edge(t), 1))))
-      .child(rows.length
+        .child(dithered()
+          ? div().relative().size(20).flex_none().flex().items_center().justify_center()
+            .child(dither(t.accent, 1).opacity(0.35))
+            .child(div().relative().text_size(13).text_color(t.foreground).child(">"))
+          : svg(`${PLAIN}/search.svg`).size(15).flex_none().text_color(t.dim))
+        .when(Boolean(input), (el) => (input != null ? el.child(Input.new(input).flex_1().h_full().text_size(13).text_color(t.foreground)) : el))
+        .child(div().flex_none().text_size(10).text_color(t.dim).child(this.query !== "" ? `${rows.length} found` : `${rows.length} commands`))
+        .child(rule(t, "bottom")))
+      .child(rows.length !== 0
         ? div().id("palette-rows").relative().pt(4)
           .when(fixed, (el) => el.h(LIST_H + 4).overflow_hidden())
           .on_scroll_wheel((e, cx) => {
@@ -428,7 +437,7 @@ export default class Palette {
           .child(div().text_color(t.muted).child(`Nothing matches "${this.query}".`))
           .child(div().text_color(t.dim).child(this.elsewhere(bound, mac, order))))
       .child(h_flex().relative().h(26).mt(4).flex_none().px(16).gap(14).items_center().text_size(10)
-        .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
+        .child(rule(t, "top"))
         .child(hint("↑↓ ctrl-n/p", "move")).child(hint("enter", "run")).child(hint("esc", "close"))
         .child(div().flex_1())
         .child(div().text_color(t.dim).child("type to filter")));

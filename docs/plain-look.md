@@ -27,7 +27,10 @@ core change):
   `rounded(n)` costs nothing there); otherwise they round as asked.
 
 `@fireflies/look` reads both from `layout()` once per layout (cached by
-`shared("layout")`, the layout's name) and every primitive branches on it.
+`shared("layout")`, the layout's name), and that name once per call into the
+mod (a render, a key, a timer: the look is kept until the engine runs its
+queued microtasks after the call), however many rows a draw asks; every
+primitive branches on it.
 The theme's colors are items 1 and 2's (tones.ts' `edge(t)`, `t.muted`):
 they follow any theme in either look.
 
@@ -185,7 +188,7 @@ the focused terminal's, else a terminal's in the shown tab, else the space's
 | scripts | fixed: `here.ts` (scripts-pane.test.ts proves both ways) | none |
 | git, github, databases | already: their own `here()` when `folder` is missing | none (keep it through the conversion) |
 | procs | needs none: the machine's processes; its tab defaults to "procs" | none |
-| file-tree | lists the home folder (main.ts `reroot(…, pr.path \|\| pr.folder \|\| home())`) | fall back to the shown space's folder, as scripts |
+| file-tree | fixed (2026-11-30): the kit's `hereOf`, else home (file-tree.test.ts "opened without a folder") | none |
 | finder | fixed: the kit's `here` (finder-folder.test.ts proves it) | none |
 | notifications | fixed: mod.json's overlay gives `role: overview`; the palette's Window row opens it | none |
 | editor, markdown, preview | need a file (`path`): "no file given" | nothing: they open from a file (the files pane, a link) |
@@ -234,13 +237,25 @@ checks each row off in its report.
 
 #### nocturne (14953 lines of its own, 101 functions)
 
+Done (fx-nocturne, 2026-11-30), the rows ticked: what a plain layout loads
+nocturne for (a dialog, a menu, a toast, the palette, the keys dialog), plus
+`kit.ts:eyebrow` (now the look's `heading`) and every `fill()` (kit.ts's
+`dither` is the look's `fill`). The rest are open: they draw only in
+nocturne's own layout (the sky, rail, meadow and jar, the tab strip, the pane
+header and parked chips, "+ new", the new-space picker, the welcome, keys,
+update and what's-new screens, which only nocturne's layout names as its
+dialog_mods), so a plain layout never shows them. Nocturne's element trees
+are integrate's, byte for byte (the report's look harness); the plain side is
+scripts/nocturne-look.test.ts.
+
+
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `dialog.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:cap` | title ×1 | `titleBar()` / `heading()` |
-| `dialog.ts:frame` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:render` | lit ×1, box ×1 | `lit()`, `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:titleRow` | rule ×1, fill ×1 | `rule()`, `fill()` |
+| ✓ `dialog.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:cap` | title ×1 | `titleBar()` / `heading()` ✓ |
+| ✓ `dialog.ts:frame` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:render` | lit ×1, box ×1 | `lit()`, `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:titleRow` | rule ×1, fill ×1 | `rule()`, `fill()` ✓ |
 | `glow.ts:drawGlow` | fill ×1, art ×3 | `fill()`, `icon(art, plain)` / `dot()` |
 | `header.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
 | `header.ts:headerControls` | art ×1 | `icon(art, plain)` / `dot()` |
@@ -252,7 +267,7 @@ checks each row off in its report.
 | `inline.ts:field` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `inline.ts:working` | art ×1 | `icon(art, plain)` / `dot()` |
 | `kit.ts:(top)` | art ×1, metric ×1 | `icon(art, plain)` / `dot()`, `textWidth()` / `pick()` |
-| `kit.ts:eyebrow` | title ×1 | `titleBar()` / `heading()` |
+| ✓ `kit.ts:eyebrow` | title ×1 | `titleBar()` / `heading()` ✓ |
 | `kit.ts:navRing` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `kit.ts:navRow` | lit ×1, fill ×1 | `lit()`, `fill()` |
 | `kit.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
@@ -261,8 +276,8 @@ checks each row off in its report.
 | `meadow.ts:glass` | fill ×4 | `fill()` |
 | `meadow.ts:jarGlow` | art ×1 | `icon(art, plain)` / `dot()` |
 | `meadow.ts:railGlass` | fill ×4 | `fill()` |
-| `menu.ts:menuItems` | art ×2 | `icon(art, plain)` / `dot()` |
-| `menu.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| ✓ `menu.ts:menuItems` | art ×2 | `icon(art, plain)` / `dot()` ✓ |
+| ✓ `menu.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
 | `newbutton.ts:render` | fill ×1 | `fill()` |
 | `newmenu.ts:foot` | rule ×1, fill ×1 | `rule()`, `fill()` |
 | `newmenu.ts:head` | rule ×1, fill ×1, box ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
@@ -283,15 +298,15 @@ checks each row off in its report.
 | `palette-entries.ts:titleOf` | title ×1 | `titleBar()` / `heading()` |
 | `palette-entries.ts:windowEntries` | art ×1 | `icon(art, plain)` / `dot()` |
 | `palette.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `palette.ts:groupHead` | fill ×1 | `fill()` |
-| `palette.ts:keycap` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `palette.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
+| ✓ `palette.ts:groupHead` | fill ×1 | `fill()` ✓ |
+| ✓ `palette.ts:keycap` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `palette.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` ✓ |
 | `panels.ts:panels` | art ×5 | `icon(art, plain)` / `dot()` |
 | `parked.ts:render` | fill ×1 | `fill()` |
 | `peek.ts:buttons` | glyph ×1 | `glyph(text, plain)` |
 | `peek.ts:frame` | rule ×1, fill ×1 | `rule()`, `fill()` |
 | `peek.ts:views` | fill ×1 | `fill()` |
-| `popup.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
+| ✓ `popup.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` ✓ |
 | `procs.ts:procsControl` | art ×1 | `icon(art, plain)` / `dot()` |
 | `rail.ts:openKey` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `rail.ts:railFly` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
@@ -327,7 +342,7 @@ checks each row off in its report.
 | `tabs.ts:seamFade` | fill ×2 | `fill()` |
 | `tabs.ts:tabItem` | fill ×1 | `fill()` |
 | `tabs.ts:toolFrame` | fill ×1 | `fill()` |
-| `toast.ts:render` | rule ×1, fill ×1, box ×1, art ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` |
+| ✓ `toast.ts:render` | rule ×1, fill ×1, box ×1, art ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` ✓ |
 | `usage.ts:hourglass` | art ×2 | `icon(art, plain)` / `dot()` |
 | `usage.ts:moon` | art ×1 | `icon(art, plain)` / `dot()` |
 | `usage.ts:path` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
@@ -521,7 +536,28 @@ Nothing of its own to draw: the pane is @fireflies/viewer's (defaults/lib), whos
 | file: function | draws | becomes |
 | --- | --- | --- |
 
-#### file-tree (4795 lines of its own, 18 functions)
+#### file-tree (4795 lines of its own, 18 functions): done
+
+Done on 2026-11-30: the checkers through `fill()` (paint.ts lost its own
+`dither()`), the bars' edges through `rule()`, the keyboard's row through
+`lit()` (in plain a marked one in the accent's tint), the drop target's and
+the filter's frames and the tab ring through `boxed()`, the hint line's keys
+as `kbd()` chips, the branch a `tag()`, the menu `menuBox()` (nocturne's
+frame of accent sides with the name cut in stays its own), the empty page's
+moon `icon("moon-8", null)`, hovers in the theme's hover tone. In a plain
+layout the pane draws no FILES of its own (main's pane header names it, as
+`titleShown(inPane)`), sizes through `pick()` (11 → 12), the menu's key
+column measured with `textWidth()`. Nocturne's element tree is unchanged in
+23 states (recorded at ffbd5bc2, before the look: scripts/file-tree-look.test.ts
+and its .nocturne.json); the same test proves main's. The detector's `frame`
+rows in main.ts (`isFocusedPane`, `leave`, `panel`), opening.ts
+`closePane` and search.ts `openWeb` are the docked panel (the word), and
+state.ts `isEdit`'s art is nocturne-edit (the program): nothing drawn there.
+fit.ts `lensStep` and logic.ts `keyColumn` / `marks` stay on nocturne's 7 px
+a character: they choose labels and a column the plain font fits in as well
+(Geist at 12 px is about as wide), and their tests pin the nocturne numbers.
+The back and forward controls stay `‹` `›` in both looks (the plain icons
+have no left-and-right pair). The shots are owed while scratch apps are off.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
@@ -609,7 +645,21 @@ Window row. The shots are owed while scratch apps are off.
 | `overview.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `overview.ts:screenTail` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 
-#### browser (2966 lines of its own, 9 functions)
+#### browser (2966 lines of its own, 9 functions): done
+
+Done on 2026-11-30: dither.ts is `fill()` now; the bar's foot and the
+strip's horizon are `rule()`; every tab-ring, the address field's edit frame
+and the Chromium chip through `boxed()` (rounded in plain); hovers in the
+theme's hover tone and rounded in plain (`pick`); the tab menu's chosen row
+`lit()` and, in plain, the menu `frameBox()` (it is a window of its own:
+upstream's popover; nocturne keeps its edge-toned frame); the drag's lift
+plate `boxed()` on the popover tone; a blank page's moon `icon("moon-8",
+null)`. The progress line and the shown tab's line stay fills (flat in
+plain). `strip.ts:stake` (the drop marker) is accent bars, the same in
+both looks, as the app's own strip draws it. Nocturne's element tree is
+unchanged in 17 states (recorded before the look: scripts/browser-look.test.ts
+and its .nocturne.json); the same test proves main's. The shots are owed while
+scratch apps are off (and a native web view never shows in one).
 
 | file: function | draws | becomes |
 | --- | --- | --- |
@@ -694,7 +744,9 @@ are off.
 
 #### scripts (2771 lines of its own, 3 functions): done
 
-The reference. The three rows the scan still finds are converted: the glyphs
+The reference. Its Effect conversion (fx-wave2, 2026-11-30) left nocturne as it
+was, proven by draw tests against integrate's trees in eight states
+(scripts-look.test.ts). The three rows the scan still finds are converted: the glyphs
 go through `glyph()`, `runChip` keeps its border with `radius(5)`, `state.ts`
 names the art folder the primitives take over.
 
@@ -704,17 +756,22 @@ names the art folder the primitives take over.
 | `rows-view.ts:runChip` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `state.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
 
-#### pip (846 lines of its own, 7 functions)
+#### pip (846 lines of its own, 7 functions): done
+
+In fx-wave2. Open, by design: « » ❚❚ ▶ have no line icon in the plain set
+(@fireflies/look's `PlainIcon`), so they stay glyphs there; the window's own
+edge stays a square 1 px `t.border` line in both looks (the video is a native
+view, which a rounded frame can't clip).
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `look.ts:seamTone` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:label` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:more` | glyph ×1 | `glyph(text, plain)` |
-| `main.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderKeys` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderMenu` | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `main.ts:seam` | fill ×1 | `fill()` |
+| `look.ts:seamTone` ✓ | glyph ×2 | a color, not chrome (the seams' tone, both looks) |
+| `main.ts:label` ✓ (now controls.ts) | glyph ×2 | a line icon per control where the set has one (`arrow-left`, `panel-left`, `pin`, `maximize-2`, `keyboard`, `x`) |
+| `main.ts:more` ✓ | glyph ×1 | `glyph("⋯", "ellipsis")` |
+| `main.ts:render` ✓ | box ×1 | stays (see above) |
+| `main.ts:renderKeys` ✓ | box ×1 | `frameBox()` |
+| `main.ts:renderMenu` ✓ | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `frameBox()` in nocturne / `menuBox()` in plain |
+| `main.ts:seam` ✓ | fill ×1 | `fill()` |
 
 #### diff (118 lines of its own, 1 functions): done
 
@@ -731,6 +788,14 @@ In fx-wave2: its own `dither()` gone; in plain the rows sit 4 px in from the pop
 | file: function | draws | becomes |
 | --- | --- | --- |
 | `main.ts:render` ✓ | lit ×1, rule ×1, fill ×2, box ×1 | `lit()`, `rule()` (the head's foot), `frameBox()`, `kbd()`; the text sizes by `pick()` |
+
+#### win98: none applies
+
+A layout of its own (layouts/win98.json, themes/win98.json, this mod in roles:
+taskbar, desktop, pane title bars, menus, dialogs, the games): its chrome is
+Windows 98's (bevels, title bars, its own fonts), drawn only in that layout,
+never in main or nocturne, so there is no plain look to draw (fx-wave2,
+2026-11-30). It doesn't use @fireflies/look and shouldn't.
 
 #### usage (568 lines of its own, 9 functions)
 

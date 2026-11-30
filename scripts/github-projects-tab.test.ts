@@ -41,6 +41,8 @@ fx.useServices(services);
 const { default: Projects } = await import("../defaults/mods/github/projects.ts");
 const { merge, parse, entryFor } = await import("../defaults/mods/github/cache.ts");
 const { cardMenu } = await import("../defaults/mods/github/card-menu.ts");
+const { cardH } = await import("../defaults/mods/github/projects-draw.ts");
+const { placeMenu } = await import("@fireflies/menu-place");
 
 /** The window as the tab sees it, on a fork of herdr-app. */
 const makeApp = () => tabHost(fx.runtime, {
@@ -86,7 +88,7 @@ test("h j k l walk the board", () => run(Effect.gen(function* () {
 test("m carries a card across and drops it: shown at once, sent, kept", () => run(Effect.gen(function* () {
   const { tab, app } = yield* open();
   press(tab, "l", "l", "j"); // #212 in Ready
-  press(tab, "m", "l", "k"); // carry it to the top of In progress
+  press(tab, "space", "l", "k"); // carry it to the top of In progress
   expect(column(tab, "In progress")).toEqual([226, 219]); // not moved until dropped (the read)
   expect(tab.grid(tab.lay())[3].map((i: any) => i.content.number)).toEqual([212, 226, 219]); // but drawn there while carried
   expect(() => drawn(tab)).not.toThrow();
@@ -116,7 +118,7 @@ test("a refused move rolls back and says why", () => run(Effect.gen(function* ()
 
 test("esc puts a carried card back; nothing is sent", () => run(Effect.gen(function* () {
   const { tab, app } = yield* open();
-  press(tab, "l", "l", "m", "l", "l", "escape");
+  press(tab, "l", "l", "space", "l", "l", "escape");
   expect(tab.carrying).toBeNull();
   expect(column(tab, "Ready")[0]).toBe(240);
   yield* settled(app);
@@ -125,7 +127,7 @@ test("esc puts a carried card back; nothing is sent", () => run(Effect.gen(funct
 
 test("reordering inside a column sends only the position", () => run(Effect.gen(function* () {
   const { tab, app } = yield* open();
-  press(tab, "l", "l", "m", "j", "enter"); // #240 below #212
+  press(tab, "l", "l", "space", "j", "enter"); // #240 below #212
   expect(column(tab, "Ready").slice(0, 2)).toEqual([212, 240]);
   yield* settled(app);
   expect(gh.mutations.length).toBe(1);
@@ -340,6 +342,61 @@ test("what's cached comes back on the next opening, edits on their way don't", (
   expect(() => drawn(again)).not.toThrow();
 })));
 
+test("m opens the selected card's menu beside it (under it, at its left edge); scrolled out of sight or not drawn: the middle", () => run(Effect.gen(function* () {
+  // Developer's window: zoom 0.9, the body drawn at (40, 70) in the window (main.ts pressAt).
+  h.zoom = 0.9;
+  const { tab, app } = yield* open();
+  app.pressAt = (e: any) => ({ x: (e.position.x - 40) / 0.9, y: (e.position.y - 70) / 0.9 });
+  press(tab, "l", "l"); // Ready: #240, then #212
+  // The columns as laid out: each reports where it's drawn (window px); Ready at (100, 30) in the body, 300 x 600.
+  const d = drawn(tab);
+  const bounds = new Map<number, Function>();
+  for (let i = 0, col = -1; i < d.length; i++) {
+    const [m, a] = d[i] ?? ["", []];
+    if (m === "id" && /^pcolumn-\d+$/.test(a[0])) col = Number(a[0].slice(8));
+    if (m === "on_bounds_change" && col >= 0) bounds.set(col, a[0]);
+  }
+  expect([...bounds.keys()]).toContain(2);
+  bounds.get(2)?.({ x: 40 + 0.9 * 100, y: 70 + 0.9 * 30, width: 0.9 * 300, height: 0.9 * 600 });
+  const h240 = cardH(tab, tab.current(), tab.chars, tab.fields);
+  press(tab, "m");
+  expect(app.picker.title).toContain("#240");
+  // Inside the column's border, under its head (22) and the list's padding (2).
+  const near = app.picker.near;
+  expect(near.x).toBeCloseTo(101);
+  expect(near.y).toBeCloseTo(30 + 1 + 22 + 2);
+  expect(near.w).toBeCloseTo(298);
+  expect(near.h).toBeCloseTo(h240);
+  // menu-place puts it under the card, at its left edge, in the body.
+  expect(placeMenu({ width: 380, height: 200 }, { width: 1200, height: 700 }, near)).toEqual({ x: 101, y: Math.round(55 + h240) });
+  expect(app.picker.rows.map((r: any) => r.sub)).toEqual(["enter", "e", "space", "o", "x"]);
+  // Its rows do what their keys do.
+  app.picker = null;
+  // The next card: below the first.
+  press(tab, "j");
+  expect(tab.current().content.number).toBe(212);
+  press(tab, "m");
+  expect(app.picker.near.y).toBeCloseTo(55 + h240);
+  // m opens the menu, it doesn't pick the card up (space does).
+  expect(tab.carrying).toBeNull();
+  // Scrolled far down: the card isn't in sight, the menu stands in the middle.
+  app.picker = null;
+  tab.handles[2].y = -0.9 * 2000;
+  press(tab, "m");
+  expect(app.picker.near).toBeNull();
+  tab.handles[2].y = 0;
+  // A column not drawn yet: the middle.
+  app.picker = null;
+  tab.colBox.clear();
+  press(tab, "m");
+  expect(app.picker.near).toBeNull();
+  // A right-click still opens it at the press.
+  app.picker = null;
+  call((c) => cardMenu(tab, tab.lay(), 2, tab.current().id, { position: { x: 400, y: 300 } }, c));
+  expect(app.picker.near).toEqual({ x: 400 / 0.9 - 40 / 0.9, y: 300 / 0.9 - 70 / 0.9 });
+  h.zoom = 1;
+})));
+
 test("a right-click on a card selects it and opens its actions at the press; a row does what its key does", () => run(Effect.gen(function* () {
   const { tab, app } = yield* open();
   const lay = tab.lay();
@@ -348,7 +405,7 @@ test("a right-click on a card selects it and opens its actions at the press; a r
   expect(tab.sel).toBe(item.id);
   expect(app.picker.near).toEqual({ x: 40, y: 60 });
   const subs = app.picker.rows.map((r: any) => r.sub);
-  expect(subs).toEqual(item.content.kind === "draft" ? ["enter", "e", "m", "i", "o", "x"] : ["enter", "e", "m", "o", "x"]);
+  expect(subs).toEqual(item.content.kind === "draft" ? ["enter", "e", "space", "i", "o", "x"] : ["enter", "e", "space", "o", "x"]);
   call((c) => app.picker.rows.find((r: any) => r.sub === "x").go(c));
   expect(app.asked.text).toContain("Archive");
   // A right-click on a lane's title or a pad opens nothing.

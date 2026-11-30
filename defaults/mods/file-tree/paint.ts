@@ -1,13 +1,14 @@
-// The files pane's small drawing pieces: the night dither, the filter line's
-// focus ring, a git letter's colour, a file's type mark (file-icons.ts).
+// The files pane's small drawing pieces: the filter line's focus ring, a git
+// letter's colour, a file's type mark (file-icons.ts), a hover's tone; the
+// fills, rules and boxes come from @fireflies/look (docs/plain-look.md).
 
-import { div, svg, PathBuilder, Background } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import type { Color, Context, Element, MouseButtonEvent } from "gpui-kit";
 import type { Theme } from "herdr";
-import { settings, window as appWindow } from "herdr";
+import { settings } from "herdr";
 import { fileIcon, iconColor, iconSvg, ICON_SIZE } from "@fireflies/viewer/file-icons";
+import { boxed, edge, pick } from "@fireflies/look";
 import { MOD } from "./state.ts";
-import { flat } from "@fireflies/layout-look";
 
 /** A git status letter's color (none for the folder's dot or a cut). */
 export function markColor(t: Theme, mark: string): Color | null {
@@ -22,23 +23,13 @@ export function markColor(t: Theme, mark: string): Color | null {
 
 export const zoom = (): number => settings().zoom || 1;
 
-export const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-
-/** A 50% checker dither filling the parent (same as ../nocturne/kit.ts). */
-export function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
-
-  if (plain !== null) return plain;
-
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom() * dpr)))).absolute().top(0).left(0).size_full();
-}
+/** A row's or a chip's tone under the pointer: the edge tone through a third (nocturne), the theme's hover. */
+export const hoverTone = (t: Theme, alpha = "55"): Color => pick<Color>(`${edge(t)}${alpha}`, t.hover);
 
 export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propagation();
 
-/** The ring the filter line's stop wears under tab: a 1 px accent edge over it. */
-export const ring = (t: Theme): Element => div().absolute().inset_0().border(1).border_color(t.accent);
+/** The ring the filter line's stop wears under tab: a 1 px accent edge over it (rounded in a plain layout). */
+export const ring = (t: Theme): Element => boxed(t, div().absolute().inset_0(), t.accent);
 
 /** A file's type mark (file-icons.ts) in place of the one generic file mark:
  *  a row of the tree or the search's hits, an entry of a folder's look. */

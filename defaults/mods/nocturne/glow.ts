@@ -27,10 +27,9 @@ import type { Context, Element } from "gpui-kit";
 import type { Props, TransitionPolicy } from "gpui-shell";
 import { theme } from "herdr";
 import type { Theme } from "herdr";
-import { isBoolean, isNumber, literal, nullable, object } from "./guard.ts";
-import type { Guarded } from "./guard.ts";
-import { isList } from "./guards.ts";
 import { ART, dither } from "./kit.ts";
+import { Array as Arr, Schema } from "effect";
+import { nowMs } from "./fx.ts";
 
 // The halo's half-width (fireglow-halo.svg is 48 px), the lit night's two
 // steps (half-width, opacity). Readable first: the halo's dots stay darker
@@ -43,14 +42,13 @@ const TRAIL: TransitionPolicy = { duration: 180, easing: "ease-out" };
 const FADE = 360;
 
 /** The heart's shape: a + at rest, an x on a blink. */
-const isHeart = literal("+", "x");
+const HeartSchema = Schema.Literals(["+", "x"]);
 
-/** A frame of the signal: [from ms, heart, its opacity, the halo's, the ring's size (px, 0: none) and opacity]. */
-export type Frame = readonly [number, Guarded<typeof isHeart>, number, number, number, number];
+/** A frame of the signal: [from ms, heart, its opacity, the halo's, the ring's size (px, 0: none) and opacity],
+ *  as the sky hands it on in the glow's props. */
+const FrameSchema = Schema.Tuple([Schema.Finite, HeartSchema, Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]);
 
-/** A frame, as the sky hands it on in the glow's props. */
-const isFrame = (value: unknown): value is Frame =>
-  isList(value) && value.length === 6 && isNumber(value[0]) && isHeart(value[1]) && isNumber(value[2]) && isNumber(value[3]) && isNumber(value[4]) && isNumber(value[5]);
+export type Frame = typeof FrameSchema.Type;
 
 // The signal's period and its frames. Two blinks, each a bright x with the
 // ring opening out in four steps.
@@ -113,11 +111,11 @@ export interface GlowPlace {
  *  drawn; null: it left), or null when nothing changes. `was`: what it has
  *  now ({ on, x, y, calm }). Leaving keeps it where it was, fading there. */
 export function nextGlow(was: GlowPlace | null | undefined, local: { readonly x: number; readonly y: number } | null | undefined, zoom: number, calm: boolean): GlowPlace | null {
-  if (!local) return was?.on ? { on: false, x: was.x, y: was.y, calm: Boolean(calm) } : null;
+  if (local == null) return was?.on === true ? { on: false, x: was.x, y: was.y, calm: Boolean(calm) } : null;
 
   const at = { on: true, ...placeGlow(local, zoom), calm: Boolean(calm) };
 
-  if (was?.on && at.x === was.x && at.y === was.y && at.calm === Boolean(was.calm)) return null;
+  if (was?.on === true && at.x === was.x && at.y === was.y && at.calm === Boolean(was.calm)) return null;
 
   return at;
 }
@@ -126,12 +124,11 @@ export function nextGlow(was: GlowPlace | null | undefined, local: { readonly x:
 export const GONE_AFTER = FADE + 40;
 
 /** The glow's props (the sky's set_props): see drawGlow. */
-const isGlowProps = object({}, {
-  on: isBoolean, x: nullable(isNumber), y: nullable(isNumber), calm: isBoolean, gone: isBoolean, folded: isBoolean,
-  h: isNumber, lift: isNumber, ox: isNumber, oy: isNumber, frame: isFrame,
-});
+const GlowPropsSchema = Schema.Struct({ on: Schema.optionalKey(Schema.Boolean), x: Schema.optionalKey(Schema.NullOr(Schema.Finite)), y: Schema.optionalKey(Schema.NullOr(Schema.Finite)), calm: Schema.optionalKey(Schema.Boolean), gone: Schema.optionalKey(Schema.Boolean), folded: Schema.optionalKey(Schema.Boolean), h: Schema.optionalKey(Schema.Finite), lift: Schema.optionalKey(Schema.Finite), ox: Schema.optionalKey(Schema.Finite), oy: Schema.optionalKey(Schema.Finite), frame: Schema.optionalKey(FrameSchema) });
 
-export type GlowProps = Guarded<typeof isGlowProps>;
+const isGlowProps = Schema.is(GlowPropsSchema);
+
+export type GlowProps = typeof GlowPropsSchema.Type;
 
 /** The glow, drawn: what the nested view renders for its props
  *  { on, x, y, calm, gone, folded, h, lift, ox?, oy?, frame? } (frame: the
@@ -141,26 +138,26 @@ export type GlowProps = Guarded<typeof isGlowProps>;
  *  isn't the sky).
  *  Gone, or never shown: nothing, so no timer runs while it can't be seen. */
 export function drawGlow(t: Theme, p: GlowProps): Element {
-  if (p.gone || (!p.on && p.x == null)) return div();
+  if (p.gone === true || (p.on !== true && p.x == null)) return div();
 
   const x = p.x ?? 0;
   const y = p.y ?? 0;
-  const still = p.calm || !p.on;
+  const still = p.calm || p.on !== true;
   const light = t.ansi11;
-  const follow = (el: Element) => (p.calm ? el : el.transition("left", TRAIL).transition("top", TRAIL));
+  const follow = (el: Element) => (p.calm === true ? el : el.transition("left", TRAIL).transition("top", TRAIL));
   // The night lit: copies of the backdrop in the light's color, each moved
   // against its window so it stays on the backdrop, the trail too.
   const h = p.h ?? 800;
   const lift = p.lift ?? 0;
 
-  const lit = LIT.map(([s, o], k) => {
+  const lit = Arr.map(LIT, ([s, o], k) => {
     const ox = x - s;
     const oy = y - s;
     const art = (name: string, i: number) => follow(svg(`${ART}/${name}.svg`).id(`fireglow-lit-${k}-${i}`).absolute().left(-ox).w(480));
 
     return div().absolute().left(R - s).top(R - s).size(2 * s).overflow_hidden().opacity(o)
       .child(art("stars", 0).top(-oy).h(900).text_color(light))
-      .when(!p.folded, (el) => el.child(art("haze", 1).top(h - lift - 1400 - oy).h(1400).text_color(light).opacity(0.5)))
+      .when(p.folded !== true, (el) => el.child(art("haze", 1).top(h - lift - 1400 - oy).h(1400).text_color(light).opacity(0.5)))
       .child(art("hills-fill", 2).top(h - lift - 144 - oy).h(144).text_color(t.background))
       .child(art("hills-rim", 3).top(h - lift - 144 - oy).h(144).text_color(light));
   });
@@ -181,11 +178,11 @@ export function drawGlow(t: Theme, p: GlowProps): Element {
 
   // Drawn in a box inside the sky (the rail's space list), it's moved by that box's place in it.
   const box = follow(div().id("fireglow").absolute().left(x - R - (p.ox ?? 0)).top(y - R - (p.oy ?? 0)).size(2 * R));
-  const el = p.on ? box.opacity(1) : box.opacity(0).transition("opacity", { duration: FADE, easing: "ease-out" });
+  const el = p.on === true ? box.opacity(1) : box.opacity(0).transition("opacity", { duration: FADE, easing: "ease-out" });
   // The heart on a plate of the night, so the halo's dots don't run into its x (as the sky's fireflies sit on theirs).
   const plate = div().absolute().left(R - 7).top(R - 7).size(14).bg(t.background);
 
-  return el.children(lit).child(halo).when(Boolean(square), (e) => (square ? e.child(square) : e)).child(plate).child(heart);
+  return el.children(lit).child(halo).when(Boolean(square), (e) => (square != null ? e.child(square) : e)).child(plate).child(heart);
 }
 
 /** The glow's props as handed over: proven, else none. */
@@ -208,11 +205,11 @@ export class Fireglow extends View {
 
   override render(cx: Context): Element {
     const p = this.p;
-    const lively = p.on && !p.calm && !p.gone;
+    const lively = p.on && p.calm !== true && p.gone !== true;
 
-    if (!lively) return drawGlow(theme(), p);
+    if (lively !== true) return drawGlow(theme(), p);
 
-    const { frame, wait } = pulseFrame(Date.now());
+    const { frame, wait } = pulseFrame(nowMs());
     // One timer at a time: the next frame's, from the latest render.
     const tick = ++this.tick;
 

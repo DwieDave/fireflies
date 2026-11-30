@@ -15,15 +15,16 @@ import type { NavActs } from "./nav.ts";
 import { openSpacePicker } from "./newspace.ts";
 import { isActVerb, paneOf } from "./sky-plan.ts";
 import type Sky from "./sky.ts";
+import { Array as Arr, Option } from "effect";
 
 /** A cursor on a live control: where it was, else its neighbor (a space closed), else the shown space. */
 export function placeCursor(sky: Sky): boolean {
-  if (sky.navList.some((x) => x.id === sky.cursor)) return false;
+  if (Arr.some(sky.navList, (x) => x.id === sky.cursor)) return false;
 
-  const shown = spaces().find((s) => s.active);
+  const shown = Option.getOrUndefined(Arr.findFirst(spaces(), (s) => s.active));
 
   sky.cursor = sky.cursor == null
-    ? (sky.navList.find((x) => x.id === `space:${shown?.id ?? ""}`)?.id ?? keep(sky.navList, null))
+    ? (Option.getOrUndefined(Arr.findFirst(sky.navList, (x) => x.id === `space:${shown?.id ?? ""}`))?.id ?? keep(sky.navList, null))
     : keep(sky.navList, sky.cursor, sky.navAt);
 
   return true;
@@ -39,14 +40,14 @@ export function toggleKeys(sky: Sky): void {
 
   const b = sky.block;
 
-  if (b) run("layout.focus", { id: b });
+  if (b != null && b !== "") run("layout.focus", { id: b });
 }
 
 /** Back to the pane the keyboard came from (pane.focus clears the block). */
 export function back(): void {
   const pane = focused()?.pane;
 
-  if (pane) run("pane.focus", { pane });
+  if (pane != null && pane !== "") run("pane.focus", { pane });
   else run("pane.go", { direction: "right" });
 }
 
@@ -60,16 +61,16 @@ export function sidebarKey(sky: Sky, e: KeyEvent, cx: Context): void {
   }
 
   // A field inside (a name, a folder) has the keyboard: its keys are its own.
-  if (sky.naming || sky.spaces.mode) return;
+  if (sky.naming != null && sky.naming !== "" || sky.spaces.mode != null) return;
 
   const verb = keyVerb(e, SIDEBAR_KEYS);
 
-  if (!verb) return;
+  if (verb == null) return;
 
   cx.stop_propagation();
 
   const items = sky.navList;
-  const item = items.find((x) => x.id === sky.cursor);
+  const item = Option.getOrUndefined(Arr.findFirst(items, (x) => x.id === sky.cursor));
 
   switch (verb) {
     case "down":
@@ -103,10 +104,10 @@ export function sidebarKey(sky: Sky, e: KeyEvent, cx: Context): void {
       break;
     default:
       // A menu or picker the key opens hangs from the cursor's thing (kit.ts keyedSpec).
-      if (item && isActVerb(verb)) byKey(() => item[verb]?.(cx));
+      if (item != null && isActVerb(verb)) byKey(() => item[verb]?.(cx));
   }
 
-  sky.navAt = Math.max(0, items.findIndex((x) => x.id === sky.cursor));
+  sky.navAt = Math.max(0, Option.getOrElse(Arr.findFirstIndex(items, (x) => x.id === sky.cursor), () => -1));
   cx.notify();
 }
 
@@ -147,7 +148,7 @@ export function pinActs(it: JarItem): NavActs {
     go: () => goToPin(it),
     menu: () => {
       if (it.kind === "tab") tabTileMenu(it.tabInfo.id, true);
-      else if (p) paneMenu(p, true);
+      else if (p != null) paneMenu(p, true);
     },
     pin: () => unpin(it),
     "pin-up": () => movePin(it.key, -1),

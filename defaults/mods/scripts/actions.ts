@@ -3,7 +3,9 @@
 // in groups.
 
 import type { Context } from "gpui-kit";
-import { hc } from "herdr";
+import { Array as Arr, Effect, String as Str } from "effect";
+import { Hc, redraw } from "@fireflies/kit";
+import { nowMs } from "./fx.ts";
 import { needsAppManagement } from "./nix.ts";
 import type { Run } from "./runs.ts";
 import { watch, stop, dismiss, restart } from "./runs.ts";
@@ -40,15 +42,16 @@ export function runAct(v: ScriptsDeck, what: Act, r: Run, cx: Context) {
 export function asked(v: ScriptsDeck, what: Asked, r: Run) {
   const a = v.asking;
 
-  return a !== null && a.what === what && a.address === r.address && Date.now() < a.until;
+  return a !== null && a.what === what && a.address === r.address && nowMs() < a.until;
 }
 
 /** Asks before ending a running one: its chip says "stop?" / "again?" for ASK_MS. */
 export function ask(v: ScriptsDeck, what: Asked, r: Run, cx: Context) {
-  v.asking = { what, address: r.address, until: Date.now() + ASK_MS };
-  cx.timer.after(ASK_MS + 50, (cx) => {
-    if (v.asking && Date.now() >= v.asking.until) { v.asking = null; cx.notify(); }
-  });
+  v.asking = { what, address: r.address, until: nowMs() + ASK_MS };
+  // The question goes when its time is up, on the copy's clock.
+  v.fx?.run(Effect.andThen(Effect.sleep(ASK_MS + 50), Effect.sync(() => {
+    if (v.asking !== null && nowMs() >= v.asking.until) v.asking = null;
+  })));
   cx.notify();
 }
 
@@ -56,26 +59,29 @@ export function ask(v: ScriptsDeck, what: Asked, r: Run, cx: Context) {
 export function showOutput(v: ScriptsDeck, r: Run, cx: Context) {
   v.output = { r, lines: null, back: 0, grant: false, shown: null, placed: false };
   cx.notify();
-  cx.spawn(async (cx) => {
-    const res = await hc(["read", r.address, "--lines", "300"]).catch(() => null);
+  // The output shown last wins (another run's output asked for meanwhile).
+  v.fx?.run(Effect.gen(function* () {
+    // A run the core no longer has: its output is gone; hc that can't run says why.
+    const read = yield* Hc.use((h) => h.run(["read", r.address, "--lines", "300"])).pipe(Effect.match({
+      onFailure: (e) => ({ text: null, gone: `(its output can't be read: ${e.message})` }),
+      onSuccess: (x) => ({ text: x.code === 0 ? x.stdout : null, gone: "(its output is gone)" }),
+    }));
 
     const now = v.output;
 
     if (now === null || now.r.address !== r.address) return;
 
-    const text = res?.code === 0 ? res.stdout : null;
-
-    now.lines = text === null ? ["(its output is gone)"] : text.replace(/\s+$/, "").split("\n");
-    now.grant = needsAppManagement(r, text);
-    cx.notify();
-  });
+    now.lines = read.text === null ? [read.gone] : Str.split("\n")(Str.trimEnd(read.text));
+    now.grant = needsAppManagement(r, read.text);
+    yield* redraw;
+  }), { key: "output" });
 }
 
 /** Enter (shift: and watch) on the cursor's item. */
 export function enterRow(v: ScriptsDeck, shift: boolean, cx: Context) {
   const cur = v.items[v.cursor];
 
-  if (!cur || v.gone) return;
+  if (cur === undefined || v.gone) return;
 
   if (cur.kind === "run") return v.act("watch", cur.r, cx);
 
@@ -86,9 +92,9 @@ export function enterRow(v: ScriptsDeck, shift: boolean, cx: Context) {
 /** Esc, one step at a time: the filter's text, the filter, an ended run's
  *  output, then the deck. */
 export function escapeKey(v: ScriptsDeck, cx: Context) {
-  if (v.typing && v.query) filtered(v, "");
+  if (v.typing && v.query !== "") filtered(v, "");
   else if (v.typing) v.typing = false;
-  else if (v.output) v.output = null;
+  else if (v.output !== null) v.output = null;
   else return v.dismissDeck();
 
   cx.notify();
@@ -110,7 +116,7 @@ export function scrollOutput(o: Output, d: number) {
 
 /** Where each group starts in `items`: the runs, then each manifest's scripts. */
 export function groups(items: readonly Item[]) {
-  return items.flatMap((it, i) => {
+  return Arr.flatMap(items, (it, i) => {
     const prev = items[i - 1];
 
     return prev === undefined || it.kind !== prev.kind || (it.kind === "script" && prev.kind === "script" && it.row.head !== prev.row.head) ? [i] : [];

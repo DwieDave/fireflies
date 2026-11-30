@@ -9,6 +9,7 @@
 import { div } from "gpui-kit";
 import type { Context, Element, KeyEvent, MouseButtonEvent } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { Array as Arr, Option, String as Str } from "effect";
 import type { Theme } from "herdr";
 import type { Anchor, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
@@ -47,18 +48,21 @@ export function runEntries(r: Run): readonly Entry[] {
   ];
 }
 
+/** The deck's width: a pane's as drawn, else the window's. */
+const deckWidth = (v: ScriptsDeck) => (v.width > 0 ? v.width : DECK_W);
+
 /** Run `i`'s row in the deck (deck px), less how far the runs are scrolled. */
 export function runRect(v: ScriptsDeck, i: number): Rect {
   const scrolled = -v.runsScroll.offset().y;
 
-  return { x: 0, y: headHeight(v) + SECTION + i * ROW - unzoom(scrolled), w: v.width || DECK_W, h: ROW };
+  return { x: 0, y: headHeight(v) + SECTION + i * ROW - unzoom(scrolled), w: deckWidth(v), h: ROW };
 }
 
 /** Opens run `i`'s menu at `at` (deck px; a key's: its row). */
 export function openRunMenu(v: ScriptsDeck, i: number, at: Anchor = runRect(v, i)): void {
   const r = allRuns()[i];
 
-  if (!r) return;
+  if (r === undefined) return;
 
   v.cursor = i;
   v.runMenu = { address: r.address, at, n: 0 };
@@ -69,37 +73,37 @@ export function rightPress(v: ScriptsDeck, i: number, e: MouseButtonEvent): void
   const l = e.local_position;
   const row = runRect(v, i);
 
-  openRunMenu(v, i, l ? { x: unzoom(l.x), y: row.y + unzoom(l.y) } : row);
+  openRunMenu(v, i, l === undefined || l === null ? row : { x: unzoom(l.x), y: row.y + unzoom(l.y) });
 }
 
 /** The menu's run, while it's still listed. */
-const runOf = (m: RunMenu): Run | null => allRuns().find((r) => r.address === m.address) ?? null;
+const runOf = (m: RunMenu): Run | null => Option.getOrNull(Arr.findFirst(allRuns(), (r) => r.address === m.address));
 
 /** Runs entry `n`; the menu closes. */
 function pick(v: ScriptsDeck, m: RunMenu, n: number, cx: Context): void {
   const r = runOf(m);
-  const e = r ? runEntries(r)[n] : undefined;
+  const e = r === null ? undefined : runEntries(r)[n];
 
   v.runMenu = null;
 
-  if (r && e) v.act(e.act, r, cx);
+  if (r !== null && e !== undefined) v.act(e.act, r, cx);
 }
 
 /** A key while the menu is open (it takes every key). */
 export function runMenuKey(v: ScriptsDeck, m: RunMenu, e: KeyEvent, cx: Context): void {
   const r = runOf(m);
-  const k = e.key.toLowerCase();
-  const key = e.modifiers.shift && /^[a-z]$/.test(k) ? k.toUpperCase() : k;
-  const list = r ? runEntries(r) : [];
+  const k = Str.toLowerCase(e.key);
+  const key = e.modifiers.shift && /^[a-z]$/.test(k) ? Str.toUpperCase(k) : k;
+  const list = r === null ? [] : runEntries(r);
 
-  if (!r || k === "escape" || k === "q" || k === "m") v.runMenu = null;
+  if (r === null || k === "escape" || k === "q" || k === "m") v.runMenu = null;
   else if (k === "j" || k === "down") m.n = Math.min(list.length - 1, m.n + 1);
   else if (k === "k" || k === "up") m.n = Math.max(0, m.n - 1);
   else if (k === "enter") pick(v, m, m.n, cx);
   else {
-    const n = list.findIndex((x) => x.key === key);
+    const n = Arr.findFirstIndex(list, (x) => x.key === key);
 
-    if (n >= 0) pick(v, m, n, cx);
+    if (Option.isSome(n)) pick(v, m, n.value, cx);
   }
 
   cx.stop_propagation();
@@ -108,19 +112,19 @@ export function runMenuKey(v: ScriptsDeck, m: RunMenu, e: KeyEvent, cx: Context)
 
 /** The open menu's layer, or nothing. */
 export function runMenuLayer(v: ScriptsDeck, t: Theme): Element[] {
-  const menu = v.runMenu ? runMenuView(v, t, v.runMenu) : null;
+  const menu = v.runMenu === null ? null : runMenuView(v, t, v.runMenu);
 
-  return menu ? [menu] : [];
+  return menu === null ? [] : [menu];
 }
 
 /** The menu over the deck: a layer that closes it on a press beside it, the box at its place. */
 export function runMenuView(v: ScriptsDeck, t: Theme, m: RunMenu): Element | null {
   const r = runOf(m);
 
-  if (!r) return null;
+  if (r === null) return null;
 
   const list = runEntries(r);
-  const at = placeMenu({ width: MENU_W, height: list.length * MENU_ROW + 12 }, { width: v.width || DECK_W, height: deckHeight(v) }, m.at);
+  const at = placeMenu({ width: MENU_W, height: list.length * MENU_ROW + 12 }, { width: deckWidth(v), height: deckHeight(v) }, m.at);
 
   const close = (cx: Context): void => {
     cx.stop_propagation();
@@ -128,7 +132,7 @@ export function runMenuView(v: ScriptsDeck, t: Theme, m: RunMenu): Element | nul
     cx.notify();
   };
 
-  const rows = list.map((x, n) => band(h_flex().id(`rm-${n}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11).cursor_pointer()
+  const rows = Arr.map(list, (x, n) => band(h_flex().id(`rm-${n}`).relative().h(MENU_ROW).px(10).gap(10).items_center().text_size(11).cursor_pointer()
     .text_color(n === m.n ? t.foreground : t.muted)
     .on_mouse_move((_e, cx) => {
       if (m.n !== n) {

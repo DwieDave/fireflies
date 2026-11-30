@@ -644,6 +644,8 @@ What a read of them showed, and what closed each:
 | A failed write of the kept direnv environment was an unhandled promise rejection (`env.then((e) => cache.write(…), …)` and `void cache.write(…)` in the refresh) | envrc `projectEnv` | `keep`: a failed write is ignored on purpose (it only costs the next start a load), inside the load's fiber |
 | direnv's JSON and the disk's copy were walked by hand (`getOwnPropertyDescriptor`), with a guard from the importing mod's own `guards.ts` (`isList`) | envrc | `Schema.Record(String, NullOr(String))`, `KeptJsonSchema`; no import from a mod |
 | A load's failure was a thrown `Error` carried through a shared promise | envrc | a typed `ExitError` (direnv's last words) / `DecodeError` / `ExecError` through a `Deferred` every waiting editor shares; the refresh is a detached fiber, not a promise nobody holds |
+| The kept environments were a promise object each caller built over `readTextFile` with `.catch(() => null)` | envrc `EnvCache` | `KeptEnvs` effects (2026-11-30): `keptEnvsIn(path)` on the kit's `Files`, a file of another shape or folder read as none, a write against a file changed since its read a `StaleFile`; `projectEnvIn`'s requirements follow the cache's (the promise `EnvCache` stays for `projectEnv` until the editor moves) |
+| The scratchpad's autosave was promises over a timer the caller made from a cx | scratch `Autosave` | `AutosaveFx` (2026-11-30): `write` an effect, `touch` / `flush` effects on the caller's runtime, the wait a fiber sleeping on its clock that the next change interrupts (the promise `Autosave` stays beside it until the editor moves) |
 | Two windows recording notes at once: the second's index write was refused as stale and swallowed with everything else (`catch {}`), so its note went missing from index.json | scratch `locate` | the write is retried against a fresh read (twice) on `StaleFile` only; any other failure is still a nicety the note opens without (test: "another window writing the index meanwhile") |
 | index.json and the `editor.open` record decoded by guards; the open record written unchecked | scratch, editor-route | Schemas (`IndexEntrySchema`, `OpenRequestSchema`, `EditorPropsSchema`); the kit's `writeShared` encodes through the key's schema, so a record its readers would refuse (a `NaN` count) isn't written |
 | A negative `line` reached `editor.open` (`if (line)`) | editor-route `openInEditor` | only a positive line is sent (none: the file's top) |
@@ -893,6 +895,36 @@ the kit's test layers). What a read of it showed, and what closed each:
 | A pane's slot from `Date.now()` and `Math.random()`; a history entry's age read the clock itself | opening.ts, menus.ts | the runtime's Clock and Random; one clock read per menu |
 | JSON written with `JSON.stringify` (a label, a request body, the tabs, an export) | kube.ts, hrana.ts, queries.ts, export.ts, grid.ts | through Schema (`encodeEffect` where it runs in an effect) |
 
+**Wave 1: file-tree, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/file-tree`): its 1,000 findings fixed,
+its guard.ts gone, every shape a Schema (props, filters, the cut, the
+preview split's shares, the changes record, the titles and paths through the
+kit's `mapOf` / `listOf`). Its listings, git's marks, the file operations,
+the trash probe and nvim's `--remote` run through `Exec`; the folder watch
+is the kit's `Files.watch` stream; the app's file index is the mod's own
+`TreeApp` (fx.ts, `Effect.tryPromise` at the edge); "is Databases installed"
+is @fireflies/viewer's `databasesInstalled` on the mod's `Files`. Each copy
+attaches in `init`: the reads, the watch (one key: rooted elsewhere, the new
+watch replaces the old), the search (one key: latest wins), the poll, the
+command loop and every UI wait (focus's retries, the selection's rest, a
+line's 8 s, the copied note, a drag's unfold and edge scroll) are runs on it,
+ended by `close`. Opened without a folder it lists the shown space's (the
+kit's `hereOf`). Its tests run on scripts/file-tree-host.ts (the mod copied
+and loaded synchronously, its services through fx.ts `useServices`, timers on
+the test's clock, commands on a Queue; no async bodies). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+| --- | --- | --- |
+| Nothing ended with the pane: the 15 / 30 s poll (`cx.timer.every`), the folder watch, the command loop and every read went on after it closed (it had no `close`) | main.ts, tree.ts | runs on the copy's runtime; `close()` interrupts them all (file-tree.test.ts: after close, a change and a minute of the clock run nothing) |
+| Rerooted, the old folder's watch went on until its next change, then read the tree again for nothing | tree.ts | the watch is one keyed run: the new root's replaces it at once |
+| git that couldn't run (`.catch(() => null)` on four reads) looked the same as "not a repository" | tree.ts | `ExecError` caught by tag where git is optional (no marks, the tree as listed); a folder that can't be listed says its own line ("Cannot list this folder", or sh's) |
+| A trash probe that couldn't run was kept as "no trash" for the pane's life: every later delete said permanently | file-ops.ts | not kept: the next delete asks again (file-tree.test.ts "a trash probe that couldn't run…") |
+| The search's index calls were counted by hand (`seq`) and its re-ask while indexing was a timer that could outlive the query | search.ts | one keyed run (latest wins, the earlier one interrupted), the re-ask a sleep inside it |
+| Each line said, each copy and each focus try queued a timer of its own, checked by a stamp when it fired | main.ts, opening.ts, search.ts, look.ts, drag.ts | keyed runs: the next replaces the one before (the selection's rest, the line's clear, the copied note, the unfold, the edge scroll) |
+| "Is Databases installed" was a promise over the app's own Files, outside the mod's services | main.ts | `databasesInstalled` on the mod's `Files` (a test gives the file) |
+| `Date.now()` (clicks, gg, a line's stamp, the changes record, the preview pane's ask), `Math.random()` (a web pane's slot), `JSON.stringify` (nocturne.reveal's and browser.open's argument) | input.ts, main.ts, routing.ts, file-ops.ts, search.ts, opening.ts, logic.ts | the runtime's Clock and Random (fx.ts `nowMs`, `newSlot`); the arguments through Schema |
+| Opened with no folder (`mod.open`, `pane.split {mod}`) it listed home | main.ts | the shown space's folder and machine (`hereOf`), else home |
 **Wave 1: finder, done (2026-11-30).** The whole mod in the Effect pass
 (`effect_sources` names `defaults/mods/finder`): its 129 findings fixed, its
 guard.ts gone. `test` and git run through `Exec`, the preview's reads
@@ -952,6 +984,38 @@ showed, and what closed each:
 | gg's second press timed with `Date.now()` | `key` | the runtime's `Clock` |
 | The viewer's test evaluated its files' text with the imports dropped, with stand-ins for every import | scripts/markdown.test.ts | markdown-view.test.ts imports it for real on one stand-in |
 
+**Wave 1: browser, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/browser`): its 523 findings fixed (by
+hand and by a codemod over the lint's own spans, its boolean rewrites checked
+one by one), its guard.ts gone: props, the tab menu, the saved tabs (read entry
+by entry, `listOf`), the commands' JSON (`open:`, `show:`, `tab_act:`,
+`reopen:`) and every web view event (one `Schema.Union` on the event's name)
+are Schemas; the shared records are the kit's `sharedKey`s (`mapOf` for the
+titles, icons, shown tabs and inspectors; the shelf's pins `listOf` a
+`StructWithRest`, so a record keeps the fields of its own nocturne or another
+mod gave it). The web views' event stream is the mod's `WebViews` service
+(fx.ts, `Effect.tryPromise` at the edge); the favicon cache is read with the
+kit's `Files.list` and a favicon fetched by curl through `Exec` (the engine's
+fetch gives text, and the icon is a binary written into the cache folder: not
+`fetchClient`). Each copy (a web pane, its inspector pane, a tab's menu)
+attaches in `init`: the events loop, the command loop, the shown tabs' poll,
+the favicons and every wait (the bar's focus retries, a new page taking the
+keyboard, the player's move, the inspector's pane being found) are runs on it,
+ended by `close`. Its tests run on scripts/browser-host.ts (a copy of the mod
+per web pane, each with its own services through its fx.ts; one clock;
+commands on a Queue; no async bodies). What a read of it showed, and what
+closed each:
+
+| weakness | where | now |
+| --- | --- | --- |
+| Nothing ended with the pane: its events loop, command loop and the 500 ms poll of the shown tabs (`cx.spawn`, `cx.timer.every`) went on after `close` (which only dropped its records); an inspector's loops too | startup.ts, inspector.ts, main.ts | runs on the copy's runtime; `close()` interrupts them all (browser.test.ts: a command after close reaches nothing) |
+| The favicon cache was listed by running `ls` with `.catch(() => null)`: a folder it couldn't read looked empty, said nothing | publish.ts | `Files.list` (no program); a `FileError` is said once (the toast), and the fetches still go: they wait on a `Deferred` released whatever ends the listing (test) |
+| A fetch that couldn't run (`.catch(() => null)`) and one that failed looked alike | publish.ts | `ExecError` caught by tag where the web mark is the answer, named beside it |
+| pip.popIn's `then` read through a property descriptor so the guard's object wasn't a thenable | page-events.ts | decoded as `after` (`Schema.encodeKeys`), the event union proven where it comes in |
+| A pinned tab wrote the shelf's records back through a guard; a Schema struct would drop another mod's own fields | tabs.ts | `StructWithRest` over JSON: a record's own fields kept (test) |
+| Commands' arguments and the saved tabs built with `JSON.stringify`; the slot from `Math.random()`, a pin's time from `Date.now()` | tab-menu.ts, media.ts, tabs.ts, main.ts | encoded through their Schemas; the runtime's Random and Clock (fx.ts `newSlot`, `nowMs`) |
+| Every wait a `cx.timer.after` that could fire into a closed pane | address.ts, page-events.ts, tab-menu.ts, startup.ts, inspector.ts | `view.later`: a run on the copy's clock, ended by `close` |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings
@@ -967,7 +1031,7 @@ global-random 1), 79 of them in its copies.
 | timers and watches | `cx.timer.every` 500 ms (feeds' tick), 4 s (window beat), 2 s (edited files); feed.ts's own back-off (doubling to 30 s, a slow read waits twice its time) | one `fx.run` per loop with `Schedule.spaced`; feed.ts's back-off as a `Schedule` (`exponential` capped, `modifyDelay` for the slow read); `fx.close()` ends them with the window |
 | HTTP | none (kubectl and argocd speak to the clusters) | |
 | swallowed | 7 `catch(() => null)` (readTextFile of its settings and of the databases mod, `hc` starting a forward, the clients script, `argocd app diff`): a forward that didn't start, or a settings file it couldn't read, says nothing | each a tagged error shown on its row or the window's note |
-| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | by its command (`commands()` lists `databases.connect`), as docs on optional mods ask, not by a file |
+| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | its `mod.json` read through the kit's `Files` (`<appHome()>/mods/databases/mod.json`, as @fireflies/viewer's `databasesInstalled` does; a `FileError` counts as not installed). Not by its command: `commands()` lists the app's commands only, never a mod's own (herdr.d.ts), so `databases.connect` can't be looked up; the hand-off itself still runs the command |
 
 Its copies of shared files, and what replaces each (all from wave 0):
 
@@ -1031,6 +1095,119 @@ a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
 | What a row ran went straight to herdr's `run`: no test saw which command left, only the scopes' table | main.ts `pick` | `Commands.run`; the tests check the command and its arguments per key, enter and click |
 | The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
 | A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
+
+**Wave 1: nocturne, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/nocturne`): its 2,822 findings fixed,
+guard.ts and guards.ts gone (schemas.ts holds its shapes: the terminal
+listing, labels, stored commands, a mod's titles), every shared key through
+the kit's `sharedKey`, `listOf` and `mapOf`, no async code left. Each copy
+attaches to the mod's runtime in main.ts (fx.ts `attach`) and hands its
+role the handle (`init(props, cx, fx)`): the sidebar's command loop
+(sky-commands.ts), its settle tick and clock, the strip's git poll, script
+jobs, run tracking and sudo prompt watch, the header's poll, the spaces'
+repo scan, the welcome's machines and the keys screen's commands are runs on
+it, ended by `close()`. An act that must finish after the copy that asked
+closes (a label written from a menu, the jar's order, a toast's action, the
+launchers' read) runs on the mod's runtime (`act`). Every render is one
+draw (draw.ts `freshDraw` in main.ts): the terminal listing read and
+decoded once, each shared key decoded at most once, so no decode sits in a
+per-row path; scripts/nocturne-draw-cost.test.ts counts one draw's reads and
+decodes with 14 agents and with 28 and holds them equal. Nocturne's look is
+unchanged: its element tree, recorded in 24 states (sidebar, rail, strip,
+headers, every menu, toasts, the palette and its full entry list, the
+dialogs and screens), is byte-identical to integrate's. What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| The sidebar's command loop, settle tick and clock, the strip's five timers, the header's poll, the spaces' repo scan and the screens' loops were `cx.spawn` / `cx.timer.every`, running on after the copy closed | sky.ts, tabs.ts, header.ts, spaces.ts, screens.ts | runs on the copy's runtime (main.ts attaches one per copy), ended by `close()` |
+| Every read of outside data a hand-made guard (guard.ts, guards.ts) | every file | Schema (schemas.ts; the kit's `sharedKey`, `listOf`, `mapOf`, `decodeJsonOption`) |
+| Decoding every read through Schema would have put a decode in every row and sort comparison (the 2026-11-16 budget failure) | the sky, the strip, headers | draw.ts: the listing decoded in one call, each shared key once per draw; a test counts them |
+| A launcher's mod.json in another shape dropped the launcher without a word; a mods folder that couldn't be listed emptied the list | launchers.ts | said once per mod (a toast saying where it differed); an unreadable folder leaves the list as it was |
+| Label writes (pin, name, jar order, stamps), `hc read` / `hc get`, git status, `machine ls`, the reveal and the reduced-motion ask swallowed every failure (`.catch(() => {})`) | kit.ts, meadow.ts, scripts.ts, prompt.ts, screens.ts, files.ts, flight.ts | a user's act says its failure in a toast (`act`); a poll that asks again catches `ExecError` by tag, its reason beside it |
+| Jobs, run tracking, the sudo watch, the port count and gridify kept "busy" booleans that stayed true if a promise never settled | jobs.ts, scripts.ts, prompt.ts, procs.ts, gridify.ts | a `Semaphore` (`withPermitsIfAvailable`), released however the run ends |
+| An app call that throws (`editor.open`, the clipboard, the app's folder, the folder picker, the agents a machine knows) inside `try {} catch {}` | scratchpad.ts, newspace.ts, newmenu.ts | `HostError` (fx.ts `host`, `pickFolder`, `knownAgents`), caught by tag and said |
+| `Date.now()`, `Math.random()` and `new Date` in about 70 places | every file | `nowMs` and `randomId` on the runtime's Clock and Random; the sky's clock through `localTime` |
+| Values compared and quoted as `JSON.stringify` text (the strip's cursor, the launchers, the space rows, a key's label, `browser.show`, `databases.connect`) | tabs.ts, launchers.ts, spaces.ts, keymap.ts, kit.ts, databases.ts | Schema equivalence and encode |
+| The 2026-11-16 mechanical rewrite turned `naming && input` into `naming != null && …` (a boolean is never null): the name field would have shown under every firefly | meadow.ts | fixed before it shipped; every comparison of a boolean or non-nullable value with null checked (type-aware, none else) |
+
+Left: most of nocturne's tests keep their own herdr stand-ins (the draw-cost
+test is on scripts/nocturne-host.ts, the one to move them to); the plain look
+(docs/plain-look.md, nocturne's rows) is its own step.
+
+**Wave 2: win98, left as it is (2026-11-30).** Fireflies 98 is a stock
+JavaScript mod (about 3.7k lines of .js run in the engine: the taskbar, the
+dialogs, Mines, Solitaire, Clippy), and docs/mods-typescript.md keeps the stock
+JavaScript mods as they are; Developer's ask was the TypeScript mods. Its only
+.ts files are art/generate.ts, sheet.ts and sounds.ts: Bun scripts that draw
+its icons and synthesize its sounds with ImageMagick and FFmpeg, run by hand,
+never in the engine, and left out of tsconfig and both lints on purpose (the
+kit's services, over herdr, don't reach them). Not in `effect_sources`. What
+the Effect pass would say of the folder today: about 470 findings, 430 of
+them in the .js (strict-boolean-expressions 328, prefer-effect-array 47); its
+async work is the taskbar's (`exec` for the app's age and the programs found,
+the command loop), the Run dialog's `hc machine ls` (`JSON.parse`) and the
+games' clocks. Converting it to TypeScript and Effect is its own job, for
+Developer to ask for.
+
+**Wave 2: pip, done (2026-11-30).** The player in the Effect pass: its 133
+findings fixed, its guard.ts gone, split by concern (main.ts the view, its
+⋯ menu and keys popup; controls.ts the bar's controls and fitting; state.ts
+the Schemas and shared keys; player.ts and fx.ts the native view as a
+service and the runtime; acts.ts what a copy does). Its props, the shared
+keys it shares with browser (`pip.snap`, `pip.pane`, `pip.player`), the
+view's events and its `state` answer through Schemas; the panes and focus
+through `Workspace`, flat commands through `Commands`; the native view through
+`Player` (`next` over `nextNativeViewEvent`, a `PlayerGone` when it can't be
+heard; `call` over `nativeViewCall`, a `PlayerRefused` with the app's words).
+Each copy attaches in `init`: the event loop, the command loop, the first
+sync, the pane's give-up and the chip's watch are runs on it, ended by
+`close()`. Its tests (scripts/pip.test.ts on scripts/pip-host.ts) send the
+view's events and the key commands through queues, move the copy's clock,
+and compare nocturne's draws to the ones integrate drew (eight states:
+scripts/fixtures/pip/nocturne.json). What a read of it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| The event loop and the command loop were `cx.spawn`s nothing ended; `close()` only cleared `pip.player` | main.ts `init`, `close` | runs on the copy's runtime; `close()` ends them (test) |
+| A chip's watch was a `cx.timer.every(250)` running for as long as the app did | main.ts | a run on the copy's clock, ended with it |
+| `close()` was `async` for no wait | main.ts | returns the runtime's close |
+| The view's `state` answer was read with a guard over `unknown` inside a `try` that swallowed every failure as "no session" | main.ts `state` | `PipStateSchema`; a refusal (`PlayerRefused`) is "no session" by its tag |
+| A rejected wait for the view's events ended the loop in a bare `catch {}` | main.ts | `PlayerGone`, handled by tag |
+| Its own copy of nocturne's `dither()` | main.ts | the look library's `fill` and `lit` |
+| Nothing tested the events, the key commands, the timers or close: the tests built players with `Object.create` and called methods | scripts/pip.test.ts | copies made through `init` on the stand-in: events and commands through queues, the clock moved by the test, close checked (21 tests, the old ones kept) |
+
+**Wave 2: scripts, done (2026-11-30).** The script runner in the Effect
+pass: its 388 findings fixed, its guard.ts, guards.ts and here.ts gone. What
+it decodes is Schema: its props, its shared keys (`scripts.deck`,
+`scripts.prompts`, `scripts.recent`, `scripts.found` entry by entry,
+`scripts.flake`, `scripts.handover`), the terminals and the strip's records
+(`TerminalSchema`, which keeps every field and label the strip wrote), the job
+queue (`listOf`), the manifests' JSON (`looseJson(schema)`) and `nix flake
+show`'s two shapes. The probe and `nix flake show` run through `Exec`, `hc
+read` and the password bar's ctrl-c through `Hc`, the App Management opener
+through `Exec`, the folder for a deck opened without one is the kit's
+`here`. Each copy attaches in `init` (fx.ts): the folder's read, the command
+loop, the beat, the focus retries, an ask's expiry and the step-aside after a
+move are runs on it, ended by `close()`. The job queue is still written at once
+(not as an effect of the deck's): a job has to be there before the deck closes.
+Its tests (scripts-*.test.ts) run on scripts/scripts-host.ts with no async
+code (nocturne's jobs.ts and prompt.ts, which the runs tests drive, are
+waited on with `Effect.tryPromise` at that edge); nocturne's draws are
+integrate's in eight states (scripts/fixtures/scripts/nocturne.json). What a
+read of it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| An ended run's output that hc couldn't read showed "(its output is gone)", the reason dropped (`.catch(() => null)`) | actions.ts `showOutput` | "(its output can't be read: …)" with hc's words; a run the core no longer has is still "gone" (test) |
+| The App Management opener and the password bar's ctrl-c swallowed a failure (`.catch(() => null)`) | bars.ts | runs on the copy's runtime: a failure is a toast titled Scripts (test) |
+| The command loop, the 1 s beat and the focus retries were `cx.spawn` / `cx.timer`, and `close()` (async) ended none of them | main.ts | runs on the copy's runtime; `close()` ends them (test) |
+| One script kept in another shape dropped the folder's whole remembered list | state.ts `FOUND` | `listOf`: that script alone is left out |
+| Manifests' JSON and `nix flake show` walked by hand (`getOwnPropertyDescriptor`), `JSON.parse` in a `try` that swallowed everything | guards.ts, detect.ts, nix.ts | Schemas (`Record(String, Json)`, `looseJson(schema)` giving an `Option`) |
+| Its own copy of "the folder for a pane opened without one" | here.ts | the kit's `here` |
+| A pane's slot from `Date.now()` and `Math.random()`; the beat, the handover and an ask read the wall clock | place.ts, main.ts, actions.ts | the runtime's Clock and Random (`nowMs`, `randomId`) |
+| A zoom that isn't positive could size the deck by it (`settings().zoom \|\| 1`) | place.ts `unzoom` | a zoom that isn't positive is 1 |
+| Terminal escapes stripped character by character | state.ts `plain` | one pattern |
 
 ## What "done" means for a converted mod
 

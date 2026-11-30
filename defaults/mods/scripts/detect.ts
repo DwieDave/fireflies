@@ -24,38 +24,34 @@
 // A script: { id, runner, group, name, cmd, hint? }. `cmd` is one shell line
 // for `hc run`; `id` stays the same between looks (recents go by it).
 
-import type { Guard } from "./guard.ts";
-import { isString, literal, object } from "./guard.ts";
-import type { JsonRecord } from "./guards.ts";
-import { fields, isRecord } from "./guards.ts";
-import type { Sys } from "./nix.ts";
-import { NO_SYS, nixStatic, scriptId } from "./nix.ts";
-
-/** Runs as root, asking for the password in its terminal ("osascript" from runs before: sudo too). */
-export type Admin = "sudo" | "osascript";
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect";
+import { decodeJsonOption } from "@fireflies/kit";
+import type { Codec } from "@fireflies/kit";
+import type { JsonObject, Sys } from "./nix.ts";
+import { JsonObjectSchema, NO_SYS, nixStatic, scriptId } from "./nix.ts";
 
 /** One thing a folder can run (see the top); what the deck lists, keeps in
- *  shared("scripts.found") and starts. */
-export interface Script {
-  readonly id: string;
-  readonly runner: string;
-  readonly group: string;
-  readonly name: string;
-  readonly cmd: string;
-  /** What it runs, shown beside its name (package.json's line, a recipe's parameters). */
-  readonly hint?: string;
-  readonly admin?: Admin;
-  /** A nix switch: "darwin-rebuild:<name>" / "nixos-rebuild:<name>" (nix.ts switchPlan). */
-  readonly plan?: string;
-  /** This machine's own configuration. */
-  readonly here?: boolean;
-}
+ *  shared("scripts.found") and starts. `hint`: what it runs, shown beside its
+ *  name; `admin`: it runs as root, asking for the password in its terminal
+ *  ("osascript" from runs before: sudo too); `plan`: a nix switch
+ *  ("darwin-rebuild:<name>" / "nixos-rebuild:<name>", nix.ts switchPlan);
+ *  `here`: this machine's own configuration. */
+export const ScriptSchema = Schema.Struct({
+  id: Schema.String,
+  runner: Schema.String,
+  group: Schema.String,
+  name: Schema.String,
+  cmd: Schema.String,
+  hint: Schema.optionalKey(Schema.String),
+  admin: Schema.optionalKey(Schema.Literals(["sudo", "osascript"])),
+  plan: Schema.optionalKey(Schema.String),
+  here: Schema.optionalKey(Schema.Boolean),
+});
 
-/** A script as another copy of the deck (or an older one) kept it. */
-export const isScript: Guard<Script> = object(
-  { id: isString, runner: isString, group: isString, name: isString, cmd: isString },
-  { hint: isString, admin: literal("sudo", "osascript"), plan: isString, here: literal(true, false) },
-);
+export type Script = typeof ScriptSchema.Type;
+
+/** Runs as root, asking for the password in its terminal. */
+export type Admin = NonNullable<Script["admin"]>;
 
 /** A script before its id. */
 type Unnamed = Omit<Script, "id">;
@@ -69,20 +65,20 @@ export const MANIFESTS = [
 
 export type Manifest = (typeof MANIFESTS)[number];
 
-const isManifest = literal(...MANIFESTS);
+const isManifest = Schema.is(Schema.Literals(MANIFESTS));
 
 /** The probe: a POSIX sh script run in the folder. Its output is sections,
- *  each opened by a line "\u001e<name>" (a record separator). */
-export const PROBE = [
+ *  each opened by a line "\x1e<name>" (a record separator). */
+export const PROBE = Arr.join([
   `printf '\\036ls\\n'; ls -1A 2>/dev/null`,
   // Who and where: this host's name (a Mac's LocalHostName), the user, the OS and CPU.
   `printf '\\036sys\\n'; (scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || hostname); id -un; uname -s; uname -m`,
   `printf '\\036exec\\n'; for d in scripts bin; do [ -d "$d" ] && find "$d" -maxdepth 1 \\( -type f -o -type l \\) -perm -u+x 2>/dev/null; done`,
   `printf '\\036examples\\n'; [ -d examples ] && ls -1 examples 2>/dev/null`,
   `printf '\\036cmd\\n'; [ -d cmd ] && for d in cmd/*/; do [ -d "$d" ] && echo "$d"; done`,
-  `for f in ${MANIFESTS.join(" ")}; do [ -f "$f" ] && { printf '\\036file %s\\n' "$f"; head -c 262144 "$f"; echo; }; done`,
+  `for f in ${Arr.join(MANIFESTS, " ")}; do [ -f "$f" ] && { printf '\\036file %s\\n' "$f"; head -c 262144 "$f"; echo; }; done`,
   "true",
-].join("; ");
+], "; ");
 
 /** What the probe found: the folder's names, executable files under
  *  scripts/ and bin/, examples/, cmd/'s folders, each manifest's text, the machine. */
@@ -95,54 +91,51 @@ export interface Probe {
   readonly sys: Sys;
 }
 
+/** A section's lines, trimmed, the empty ones left out. */
+const linesOf = (body: string): string[] => Arr.filter(Arr.map(Str.split("\n")(body), Str.trim), Str.isNonEmpty);
+
 /** Splits the probe's output into its sections (Probe). */
 export function parseProbe(out: string): Probe {
   let ls: ReadonlySet<string> = new Set<string>();
-  let exec: string[] = [], examples: string[] = [], cmd: string[] = [];
+  let exec: readonly string[] = [];
+  let examples: readonly string[] = [];
+  let cmd: readonly string[] = [];
   let sys = NO_SYS;
   const files = new Map<Manifest, string>();
 
-  for (const part of out.split("\u001e").slice(1)) {
-    const nl = part.indexOf("\n");
-    const head = nl < 0 ? part : part.slice(0, nl);
-    const body = nl < 0 ? "" : part.slice(nl + 1);
-    const lines = () => body.split("\n").map((l) => l.trim()).filter(Boolean);
-    const file = head.startsWith("file ") ? head.slice(5) : null;
+  for (const part of Arr.drop(Str.split("\x1e")(out), 1)) {
+    const nl = Option.getOrElse(Str.indexOf("\n")(part), () => -1);
+    const head = nl < 0 ? part : Str.slice(0, nl)(part);
+    const body = nl < 0 ? "" : Str.slice(nl + 1)(part);
+    const file = Str.startsWith("file ")(head) ? Str.slice(5)(head) : null;
 
-    if (head === "ls") ls = new Set(lines());
-    else if (head === "exec") exec = lines();
-    else if (head === "examples") examples = lines();
+    if (head === "ls") ls = new Set(linesOf(body));
+    else if (head === "exec") exec = linesOf(body);
+    else if (head === "examples") examples = linesOf(body);
     else if (head === "sys") {
-      const [host, user, os, arch] = lines();
+      const [host, user, os, arch] = linesOf(body);
 
       sys = { host: host ?? null, user: user ?? null, os: os ?? null, arch: arch ?? null };
-    } else if (head === "cmd") cmd = lines().map((l) => l.replace(/\/+$/, ""));
+    } else if (head === "cmd") cmd = Arr.map(linesOf(body), Str.replace(/\/+$/, ""));
     else if (file !== null && isManifest(file)) files.set(file, body);
   }
 
   return { ls, exec, examples, cmd, files, sys };
 }
 
-const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+const q = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${Str.replaceAll("'", `'\\''`)(s)}'`);
 
-const first = <M extends Manifest>(files: ReadonlyMap<Manifest, string>, names: readonly M[]) => names.find((n) => files.has(n));
+const first = <M extends Manifest>(files: ReadonlyMap<Manifest, string>, names: readonly M[]): M | undefined => Option.getOrUndefined(Arr.findFirst(names, (n) => files.has(n)));
 
-/** JSON with // and /* comments and trailing commas (deno.jsonc) that `guard`
- *  proves, or null. */
-export function looseJson<T>(text: string, guard: Guard<T>): T | null {
-  const proven = (json: string) => {
-    const value: unknown = JSON.parse(json);
+/** // and /* comments and trailing commas taken out of JSON (deno.jsonc), strings left as they are. */
+const bareJson = (text: string): string =>
+  Str.replace(/,(\s*[}\]])/g, "$1")(Str.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "$1")(text));
 
-    return guard(value) ? value : null;
-  };
+/** JSON with // and /* comments and trailing commas (deno.jsonc) in `schema`'s shape, or none. */
+export function looseJson<A, I>(schema: Codec<A, I>): (text: string) => Option.Option<A> {
+  const read = decodeJsonOption(schema);
 
-  try { return proven(text); } catch { /* try without comments */ }
-
-  try {
-    const bare = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_m, s: string | undefined) => s ?? "").replace(/,(\s*[}\]])/g, "$1");
-
-    return proven(bare);
-  } catch { return null; }
+  return (text) => Option.orElse(read(text), () => read(bareJson(text)));
 }
 
 /** A little TOML: each table's keys and their raw values. Enough for names and keys, not values. */
@@ -160,26 +153,26 @@ export function tomlTables(text: string): Toml {
   const arrays = new Map<string, Map<string, string>[]>();
   let cur = top;
 
-  for (const raw of text.split("\n")) {
-    const line = raw.replace(/^\s+/, "");
+  for (const raw of Str.split("\n")(text)) {
+    const line = Str.trimStart(raw);
 
-    if (!line || line.startsWith("#")) continue;
+    if (line === "" || Str.startsWith("#")(line)) continue;
 
-    let m = /^\[\[\s*([^\]]+?)\s*\]\]/.exec(line);
+    const array = /^\[\[\s*([^\]]+?)\s*\]\]/.exec(line)?.[1];
 
-    if (m?.[1] !== undefined) {
-      const list = arrays.get(m[1]) ?? [];
+    if (array !== undefined) {
+      const list = arrays.get(array) ?? [];
 
       cur = new Map();
       list.push(cur);
-      arrays.set(m[1], list);
+      arrays.set(array, list);
       continue;
     }
 
-    m = /^\[\s*([^\]]+?)\s*\]/.exec(line);
+    const name = /^\[\s*([^\]]+?)\s*\]/.exec(line)?.[1];
 
-    if (m?.[1] !== undefined) {
-      const k = m[1].replace(/\s*\.\s*/g, ".").replace(/"/g, "");
+    if (name !== undefined) {
+      const k = Str.replaceAll('"', "")(Str.replace(/\s*\.\s*/g, ".")(name));
       const table = tables.get(k) ?? new Map<string, string>();
 
       tables.set(k, table);
@@ -187,37 +180,54 @@ export function tomlTables(text: string): Toml {
       continue;
     }
 
-    m = /^("(?:[^"\\]|\\.)*"|'[^']*'|[\w.-]+)\s*=\s*(.*)$/.exec(line);
+    const m = /^("(?:[^"\\]|\\.)*"|'[^']*'|[\w.-]+)\s*=\s*(.*)$/.exec(line);
 
-    if (m?.[1] !== undefined && m[2] !== undefined) cur.set(m[1].replace(/^["']|["']$/g, ""), m[2].trim());
+    if (m?.[1] !== undefined && m[2] !== undefined) cur.set(Str.replace(/^["']|["']$/g, "")(m[1]), Str.trim(m[2]));
   }
 
   return { tables, arrays };
 }
 
-const unquote = (v: string | undefined) => (v ?? "").trim().replace(/^["']|["']$/g, "");
+const unquote = (v: string | undefined) => Str.replace(/^["']|["']$/g, "")(Str.trim(v ?? ""));
+
+/** A hint: the first 120 characters. */
+const hintOf = Str.slice(0, 120);
+
+/** An object's fields that are text, by name. */
+const texts = (o: JsonObject): ReadonlyMap<string, string> => new Map(Arr.flatMap(Rec.toEntries(o), ([k, v]) => (Schema.is(Schema.String)(v) ? [[k, v] as const] : [])));
 
 /** package.json's fields read here. */
-const isPackage = object({}, { scripts: isRecord, packageManager: isString });
+const PackageSchema = Schema.Struct({ scripts: Schema.optionalKey(JsonObjectSchema), packageManager: Schema.optionalKey(Schema.String) });
+
+const readPackage = looseJson(PackageSchema);
+
+/** The package manager a folder's lockfile names, else package.json's `packageManager`, else npm. */
+function managerOf(ls: ReadonlySet<string>, declared: string | undefined): string {
+  if (ls.has("bun.lock") || ls.has("bun.lockb")) return "bun";
+
+  if (ls.has("pnpm-lock.yaml")) return "pnpm";
+
+  if (ls.has("yarn.lock")) return "yarn";
+
+  if (ls.has("package-lock.json")) return "npm";
+
+  return /^(bun|pnpm|yarn|npm)@/.exec(declared ?? "")?.[1] ?? "npm";
+}
 
 function packageScripts(files: ReadonlyMap<Manifest, string>, ls: ReadonlySet<string>): Unnamed[] {
-  const pkg = looseJson(files.get("package.json") ?? "", isPackage);
-  const lines = pkg?.scripts === undefined ? new Map<string, string>() : fields(pkg.scripts, isString);
-  const scripts = pkg?.scripts === undefined ? [] : Object.keys(pkg.scripts);
+  const pkg = Option.getOrUndefined(readPackage(files.get("package.json") ?? ""));
+  const scripts = pkg?.scripts === undefined ? [] : Rec.keys(pkg.scripts);
 
-  if (!scripts.length) return [];
+  if (scripts.length === 0 || pkg?.scripts === undefined) return [];
 
-  const pm = ls.has("bun.lock") || ls.has("bun.lockb") ? "bun"
-    : ls.has("pnpm-lock.yaml") ? "pnpm"
-    : ls.has("yarn.lock") ? "yarn"
-    : ls.has("package-lock.json") ? "npm"
-    : (/^(bun|pnpm|yarn|npm)@/.exec(pkg?.packageManager ?? "")?.[1] ?? "npm");
+  const lines = texts(pkg.scripts);
+  const pm = managerOf(ls, pkg.packageManager);
 
   // npm's own lifecycle hooks of another script (prebuild for build) run by themselves.
-  const hook = (n: string) => /^(pre|post)/.test(n) && scripts.includes(n.replace(/^(pre|post)/, ""));
+  const hook = (n: string) => /^(pre|post)/.test(n) && Arr.contains(scripts, Str.replace(/^(pre|post)/, "")(n));
 
-  return scripts.flatMap((n) => (hook(n) ? [] : [{
-    runner: pm, group: "package.json", name: n, cmd: `${pm} run ${q(n)}`, hint: (lines.get(n) ?? "").slice(0, 120),
+  return Arr.flatMap(scripts, (n) => (hook(n) ? [] : [{
+    runner: pm, group: "package.json", name: n, cmd: `${pm} run ${q(n)}`, hint: hintOf(lines.get(n) ?? ""),
   }]));
 }
 
@@ -227,24 +237,27 @@ export interface Recipe {
   readonly params: string;
 }
 
+const NOT_RECIPES = /^(alias|set|export|import|mod)$/;
+
 /** just recipes: `name params:` at the start of a line; `_name` and [private] stay out. */
 export function justRecipes(text: string): Recipe[] {
   const out: Recipe[] = [];
   let privateNext = false;
 
-  for (const line of text.split("\n")) {
-    if (/^\[[^\]]*\bprivate\b[^\]]*\]/.test(line)) { privateNext = true; continue; }
+  for (const line of Str.split("\n")(text)) {
+    if (/^\[[^\]]*\bprivate\b[^\]]*\]/.test(line)) {
+      privateNext = true;
+      continue;
+    }
 
-    if (line.startsWith("[")) continue;
+    if (Str.startsWith("[")(line)) continue;
 
     const m = /^@?([A-Za-z_][\w-]*)((?:\s+[^:]*?)?)\s*:(?!=)/.exec(line);
     const name = m?.[1];
 
-    if (name !== undefined && !/^(alias|set|export|import|mod)$/.test(name)) {
-      if (!privateNext && !name.startsWith("_")) out.push({ name, params: (m?.[2] ?? "").trim() });
-    }
+    if (name !== undefined && !NOT_RECIPES.test(name) && !privateNext && !Str.startsWith("_")(name)) out.push({ name, params: Str.trim(m?.[2] ?? "") });
 
-    if (line.trim() && !line.startsWith("#") && !/^\s/.test(line)) privateNext = false;
+    if (Str.trim(line) !== "" && !Str.startsWith("#")(line) && !/^\s/.test(line)) privateNext = false;
   }
 
   return out;
@@ -254,30 +267,37 @@ export function justRecipes(text: string): Recipe[] {
 export function makeTargets(text: string): string[] {
   const out = new Set<string>();
 
-  for (const line of text.split("\n")) {
-    const m = /^([A-Za-z0-9][\w./-]*(?:\s+[A-Za-z0-9][\w./-]*)*)\s*:(?![:=])/.exec(line);
+  for (const line of Str.split("\n")(text)) {
+    const targets = /^([A-Za-z0-9][\w./-]*(?:\s+[A-Za-z0-9][\w./-]*)*)\s*:(?![:=])/.exec(line)?.[1];
 
-    if (m?.[1] === undefined) continue;
+    if (targets === undefined) continue;
 
-    for (const t of m[1].split(/\s+/)) if (!t.includes("%") && !t.startsWith(".")) out.add(t);
+    for (const t of Str.split(/\s+/)(targets)) if (!Str.includes("%")(t) && !Str.startsWith(".")(t)) out.add(t);
   }
 
-  return [...out];
+  return Arr.fromIterable(out);
 }
 
 /** Taskfile tasks: the keys one level under the top-level `tasks:`. */
 export function taskfileTasks(text: string): string[] {
   const out: string[] = [];
-  let inTasks = false, indent: number | null = null;
+  let inTasks = false;
+  let indent: number | null = null;
 
-  for (const line of text.split("\n")) {
-    if (!line.trim() || line.trim().startsWith("#")) continue;
+  for (const line of Str.split("\n")(text)) {
+    const trimmed = Str.trim(line);
 
-    if (/^\S/.test(line)) { inTasks = /^tasks\s*:/.test(line); indent = null; continue; }
+    if (trimmed === "" || Str.startsWith("#")(trimmed)) continue;
+
+    if (/^\S/.test(line)) {
+      inTasks = /^tasks\s*:/.test(line);
+      indent = null;
+      continue;
+    }
 
     if (!inTasks) continue;
 
-    const lead = line.length - line.trimStart().length;
+    const lead = line.length - Str.trimStart(line).length;
 
     indent ??= lead;
 
@@ -294,9 +314,9 @@ export function miseTasks(text: string): string[] {
   const t = tomlTables(text);
   const names = new Set(t.tables.get("tasks")?.keys() ?? []);
 
-  for (const k of t.tables.keys()) if (k.startsWith("tasks.")) names.add(k.slice(6));
+  for (const k of t.tables.keys()) if (Str.startsWith("tasks.")(k)) names.add(Str.slice(6)(k));
 
-  return [...names];
+  return Arr.fromIterable(names);
 }
 
 function cargo(files: ReadonlyMap<Manifest, string>, probe: Probe): Unnamed[] {
@@ -305,7 +325,8 @@ function cargo(files: ReadonlyMap<Manifest, string>, probe: Probe): Unnamed[] {
   if (text === undefined) return [];
 
   const t = tomlTables(text);
-  const g = "Cargo.toml", r = "cargo";
+  const g = "Cargo.toml";
+  const r = "cargo";
   const out: Unnamed[] = [];
 
   if (t.tables.has("package") || t.tables.has("workspace")) {
@@ -315,24 +336,34 @@ function cargo(files: ReadonlyMap<Manifest, string>, probe: Probe): Unnamed[] {
   for (const b of t.arrays.get("bin") ?? []) {
     const n = unquote(b.get("name"));
 
-    if (n) out.push({ runner: r, group: g, name: `run ${n}`, cmd: `cargo run --bin ${q(n)}` });
+    if (n !== "") out.push({ runner: r, group: g, name: `run ${n}`, cmd: `cargo run --bin ${q(n)}` });
   }
 
-  const examples = new Set((t.arrays.get("example") ?? []).flatMap((e) => {
+  const examples = new Set(Arr.flatMap(t.arrays.get("example") ?? [], (e) => {
     const n = unquote(e.get("name"));
 
-    return n ? [n] : [];
+    return n === "" ? [] : [n];
   }));
 
   for (const f of probe.examples) {
     const m = /^([\w-]+)(\.rs)?$/.exec(f);
 
-    if (m?.[1] !== undefined && (m[2] !== undefined || !f.includes("."))) examples.add(m[1]);
+    if (m?.[1] !== undefined && (m[2] !== undefined || !Str.includes(".")(f))) examples.add(m[1]);
   }
 
   for (const n of examples) out.push({ runner: r, group: g, name: `example ${n}`, cmd: `cargo run --example ${q(n)}` });
 
   return out;
+}
+
+/** The runner of pyproject's [project.scripts]: uv with uv.lock or without poetry or pdm, else theirs. */
+function pyRunner(ls: ReadonlySet<string>, t: Toml): string {
+  const poetry = ls.has("poetry.lock") || t.tables.has("tool.poetry");
+  const pdm = ls.has("pdm.lock") || t.tables.has("tool.pdm");
+
+  if (ls.has("uv.lock") || !(poetry || pdm)) return "uv";
+
+  return poetry ? "poetry" : "pdm";
 }
 
 function python(files: ReadonlyMap<Manifest, string>, ls: ReadonlySet<string>): Unnamed[] {
@@ -341,116 +372,109 @@ function python(files: ReadonlyMap<Manifest, string>, ls: ReadonlySet<string>): 
   if (text === undefined) return [];
 
   const t = tomlTables(text);
-  const out: Unnamed[] = [];
 
-  const add = (table: string, runner: string) => {
-    for (const [n, v] of t.tables.get(table) ?? []) out.push({ runner, group: "pyproject.toml", name: n, cmd: `${runner} run ${q(n)}`, hint: unquote(v).slice(0, 120) });
-  };
+  const add = (table: string, runner: string): Unnamed[] =>
+    Arr.map(Arr.fromIterable(t.tables.get(table) ?? []), ([n, v]) => ({ runner, group: "pyproject.toml", name: n, cmd: `${runner} run ${q(n)}`, hint: hintOf(unquote(v)) }));
 
-  const poetry = ls.has("poetry.lock") || t.tables.has("tool.poetry");
-  const pdm = ls.has("pdm.lock") || t.tables.has("tool.pdm");
+  const all = [...add("project.scripts", pyRunner(ls, t)), ...add("tool.poetry.scripts", "poetry"), ...add("tool.pdm.scripts", "pdm")];
 
-  add("project.scripts", ls.has("uv.lock") || !(poetry || pdm) ? "uv" : poetry ? "poetry" : "pdm");
-  add("tool.poetry.scripts", "poetry");
-  add("tool.pdm.scripts", "pdm");
-
-  const seen = new Set<string>();
-
-  return out.filter((s) => !seen.has(s.cmd) && seen.add(s.cmd));
+  return Arr.dedupeWith(all, (a, b) => a.cmd === b.cmd);
 }
 
 /** deno.json's and composer.json's field read here. */
-const isTasks = object({}, { tasks: isRecord });
+const readTasks = looseJson(Schema.Struct({ tasks: JsonObjectSchema }));
 
-const isComposer = object({}, { scripts: isRecord });
+const readComposer = looseJson(Schema.Struct({ scripts: JsonObjectSchema }));
 
 /** deno tasks: each by name, its line as the hint when it's a plain string. */
-function deno(group: Manifest, tasks: JsonRecord): Unnamed[] {
-  const lines = fields(tasks, isString);
+function deno(group: Manifest, tasks: JsonObject): Unnamed[] {
+  const lines = texts(tasks);
 
-  return Object.keys(tasks).map((n) => {
+  return Arr.map(Rec.keys(tasks), (n) => {
     const task = { runner: "deno", group, name: n, cmd: `deno task ${q(n)}` };
     const line = lines.get(n);
 
-    return line === undefined ? task : { ...task, hint: line.slice(0, 120) };
+    return line === undefined ? task : { ...task, hint: hintOf(line) };
   });
 }
 
-/** Every script the probe found, in group order. */
-export function detect(probe: Probe): Script[] {
-  const { files, ls } = probe;
+/** The groups that are a manifest's names: just, make, deno, Taskfile, mise. */
+function named(files: ReadonlyMap<Manifest, string>): Unnamed[] {
   const out: Unnamed[] = [];
-  const push = (list: readonly Unnamed[]) => out.push(...list);
-
-  push(packageScripts(files, ls));
-
   const jf = first(files, ["justfile", "Justfile", ".justfile"]);
 
   if (jf !== undefined) {
-    push(justRecipes(files.get(jf) ?? "").map((r) => {
+    out.push(...Arr.map(justRecipes(files.get(jf) ?? ""), (r) => {
       const recipe = { runner: "just", group: "justfile", name: r.name, cmd: `just ${q(r.name)}` };
 
-      return r.params ? { ...recipe, hint: r.params } : recipe;
+      return r.params === "" ? recipe : { ...recipe, hint: r.params };
     }));
   }
 
   const mf = first(files, ["GNUmakefile", "makefile", "Makefile"]);
 
-  if (mf !== undefined) push(makeTargets(files.get(mf) ?? "").map((n) => ({ runner: "make", group: "Makefile", name: n, cmd: `make ${q(n)}` })));
+  if (mf !== undefined) out.push(...Arr.map(makeTargets(files.get(mf) ?? ""), (n) => ({ runner: "make", group: "Makefile", name: n, cmd: `make ${q(n)}` })));
 
-  push(cargo(files, probe));
+  return out;
+}
 
+/** The groups of the less common manifests: deno, Taskfile, mise, composer, go. */
+function others(files: ReadonlyMap<Manifest, string>, probe: Probe): Unnamed[] {
+  const out: Unnamed[] = [];
   const df = first(files, ["deno.json", "deno.jsonc"]);
-  const tasks = df === undefined ? null : looseJson(files.get(df) ?? "", isTasks)?.tasks;
+  const tasks = df === undefined ? Option.none() : Option.map(readTasks(files.get(df) ?? ""), (x) => x.tasks);
 
-  if (df !== undefined && tasks !== undefined && tasks !== null) push(deno(df, tasks));
+  if (df !== undefined && Option.isSome(tasks)) out.push(...deno(df, tasks.value));
 
-  push(python(files, ls));
+  out.push(...python(files, probe.ls));
 
   const tf = first(files, ["Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml"]);
 
-  if (tf !== undefined) push(taskfileTasks(files.get(tf) ?? "").map((n) => ({ runner: "task", group: tf, name: n, cmd: `task ${q(n)}` })));
+  if (tf !== undefined) out.push(...Arr.map(taskfileTasks(files.get(tf) ?? ""), (n) => ({ runner: "task", group: tf, name: n, cmd: `task ${q(n)}` })));
 
   const mi = first(files, ["mise.toml", ".mise.toml"]);
 
-  if (mi !== undefined) push(miseTasks(files.get(mi) ?? "").map((n) => ({ runner: "mise", group: mi, name: n, cmd: `mise run ${q(n)}` })));
+  if (mi !== undefined) out.push(...Arr.map(miseTasks(files.get(mi) ?? ""), (n) => ({ runner: "mise", group: mi, name: n, cmd: `mise run ${q(n)}` })));
 
-  const composer = looseJson(files.get("composer.json") ?? "", isComposer)?.scripts;
+  const composer = Option.map(readComposer(files.get("composer.json") ?? ""), (x) => x.scripts);
 
-  if (composer !== undefined) {
-    push(Object.keys(composer).flatMap((n) => (/^(pre|post)-/.test(n) ? [] : [{ runner: "composer", group: "composer.json", name: n, cmd: `composer run-script ${q(n)}` }])));
+  if (Option.isSome(composer)) {
+    out.push(...Arr.flatMap(Rec.keys(composer.value), (n) => (/^(pre|post)-/.test(n) ? [] : [{ runner: "composer", group: "composer.json", name: n, cmd: `composer run-script ${q(n)}` }])));
   }
 
   if (files.has("go.mod")) {
-    push([["run", "go run ."], ["test", "go test ./..."], ["build", "go build ./..."]].map(([n = "", c = ""]) => ({ runner: "go", group: "go.mod", name: n, cmd: c })));
-    push(probe.cmd.flatMap((d) => {
-      const n = d.replace(/^cmd\//, "");
+    out.push({ runner: "go", group: "go.mod", name: "run", cmd: "go run ." }, { runner: "go", group: "go.mod", name: "test", cmd: "go test ./..." }, { runner: "go", group: "go.mod", name: "build", cmd: "go build ./..." });
+    out.push(...Arr.flatMap(probe.cmd, (d) => {
+      const n = Str.replace(/^cmd\//, "")(d);
 
-      return n ? [{ runner: "go", group: "go.mod", name: `run ${n}`, cmd: `go run ./cmd/${q(n)}` }] : [];
+      return n === "" ? [] : [{ runner: "go", group: "go.mod", name: `run ${n}`, cmd: `go run ./cmd/${q(n)}` }];
     }));
   }
 
-  if (ls.has("flake.nix")) push(nixStatic());
+  return out;
+}
 
-  for (const f of probe.exec) {
-    const path = f.replace(/^\.\//, "");
-    const dir = path.split("/")[0] ?? "";
+/** The executable files under scripts/ and bin/. */
+const files = (probe: Probe): Unnamed[] => Arr.map(probe.exec, (f) => {
+  const path = Str.replace(/^\.\//, "")(f);
+  const dir = Str.split("/")(path)[0] ?? "";
 
-    push([{ runner: "file", group: `${dir}/`, name: path.slice(dir.length + 1), cmd: `./${q(path)}` }]);
-  }
+  return { runner: "file", group: `${dir}/`, name: Str.slice(dir.length + 1)(path), cmd: `./${q(path)}` };
+});
+
+/** Every script the probe found, in group order. */
+export function detect(probe: Probe): Script[] {
+  const out: Unnamed[] = [
+    ...packageScripts(probe.files, probe.ls),
+    ...named(probe.files),
+    ...cargo(probe.files, probe),
+    ...others(probe.files, probe),
+    ...(probe.ls.has("flake.nix") ? nixStatic() : []),
+    ...files(probe),
+  ];
 
   // A recipe written once per platform ([unix] / [windows]) is one script.
-  const seen = new Set<string>();
-
-  return out.flatMap((s) => {
-    const id = scriptId(s.group, s.name);
-
-    if (seen.has(id)) return [];
-
-    seen.add(id);
-
-    return [{ ...s, id }];
-  });
+  return Arr.dedupeWith(Arr.map(out, (s) => ({ ...s, id: scriptId(s.group, s.name) })), (a, b) => a.id === b.id);
 }
 
 /** How well a query matches: its score, and the matched positions. */
@@ -459,26 +483,30 @@ export interface Match {
   readonly hits: readonly number[];
 }
 
-/** Fuzzy score of `qs` in `text` (the palette's), with the matched positions; null: no match. */
-export function fuzzy(qs: string, text: string): Match | null {
-  const t = text.toLowerCase(), s = qs.toLowerCase();
-  let score = 0, at = 0, streak = 0;
+/** Fuzzy score of `qs` in `text` (the palette's), with the matched positions; none: no match. */
+export function fuzzy(qs: string, text: string): Option.Option<Match> {
+  const t = Str.toLowerCase(text);
+  let score = 0;
+  let at = 0;
+  let streak = 0;
   const hits: number[] = [];
 
-  for (const ch of s) {
-    const i = t.indexOf(ch, at);
+  for (const ch of Str.toLowerCase(qs)) {
+    const found = Option.map(Str.indexOf(ch)(Str.slice(at)(t)), (j) => j + at);
 
-    if (i < 0) return null;
+    if (Option.isNone(found)) return Option.none();
+
+    const i = found.value;
 
     const start = i === 0 || /[\s:/._-]/.test(t[i - 1] ?? "");
 
-    streak = i === at && hits.length ? streak + 1 : 0;
+    streak = i === at && hits.length > 0 ? streak + 1 : 0;
     score += 1 + (start ? 6 : 0) + streak * 3 - Math.min(i - at, 6) * 0.3;
     hits.push(i);
     at = i + 1;
   }
 
-  return { score: score - text.length * 0.02, hits };
+  return Option.some({ score: score - text.length * 0.02, hits });
 }
 
 /** A row of the picker: the script, its group's head (or "recent"; none while
@@ -489,36 +517,34 @@ export interface Row {
   readonly hits: readonly number[];
 }
 
+/** A match and its score, while ranking. */
+interface Scored extends Row {
+  readonly score: number;
+}
+
 /** What the picker lists: with no query, recents (up to 5) then every group in
  *  order; with one, the best matches first (name over runner and command), recents
  *  breaking ties. `runner` narrows to one runner. */
 export function rank(scripts: readonly Script[], query: string, recent: readonly string[] = [], runner: string | null = null): Row[] {
-  const pool = runner !== null ? scripts.filter((s) => s.runner === runner) : scripts;
-  const qs = query.trim();
+  const pool = runner === null ? scripts : Arr.filter(scripts, (s) => s.runner === runner);
+  const qs = Str.trim(query);
 
-  if (!qs) {
-    const rec = recent.flatMap((id) => {
-      const s = pool.find((x) => x.id === id);
+  if (qs === "") {
+    const rec = Arr.take(Arr.flatMap(recent, (id) => Option.toArray(Arr.findFirst(pool, (x) => x.id === id))), 5);
+    const ids = new Set(Arr.map(rec, (s) => s.id));
 
-      return s === undefined ? [] : [s];
-    }).slice(0, 5);
-
-    const ids = new Set(rec.map((s) => s.id));
-
-    return [...rec.map((s) => ({ s, head: "recent", hits: [] })), ...pool.flatMap((s) => (ids.has(s.id) ? [] : [{ s, head: s.group, hits: [] }]))];
+    return [...Arr.map(rec, (s) => ({ s, head: "recent", hits: [] })), ...Arr.flatMap(pool, (s) => (ids.has(s.id) ? [] : [{ s, head: s.group, hits: [] }]))];
   }
 
-  const order = (s: Script) => {
-    const i = recent.indexOf(s.id);
+  const order = (s: Script) => Option.getOrElse(Arr.findFirstIndex(recent, (x) => x === s.id), () => 99);
 
-    return i < 0 ? 99 : i;
-  };
+  const scored = Arr.flatMap(pool, (s): Scored[] => {
+    const best = Option.orElse(fuzzy(qs, s.name), () => Option.map(fuzzy(qs, `${s.runner} ${s.group} ${s.name} ${s.cmd}`), (m) => ({ score: m.score - 4, hits: [] })));
 
-  return pool.flatMap((s) => {
-    const name = fuzzy(qs, s.name);
-    const more = fuzzy(qs, `${s.runner} ${s.group} ${s.name} ${s.cmd}`);
-    const best = name ?? (more && { score: more.score - 4, hits: [] });
+    return Option.match(best, { onNone: () => [], onSome: (m) => [{ s, head: null, score: m.score, hits: m.hits }] });
+  });
 
-    return best ? [{ s, head: null, score: best.score, hits: best.hits }] : [];
-  }).sort((a, b) => b.score - a.score || order(a.s) - order(b.s)).map(({ s, head, hits }) => ({ s, head, hits }));
+  const byScore = Order.combine(Order.mapInput(Order.flip(Order.Number), (x: Scored) => x.score), Order.mapInput(Order.Number, (x: Scored) => order(x.s)));
+
+  return Arr.map(Arr.sort(scored, byScore), ({ s, head, hits }) => ({ s, head, hits }));
 }

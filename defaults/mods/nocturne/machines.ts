@@ -11,15 +11,17 @@
 import { div } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { setShared, shared, window as appWindow } from "herdr";
+import { window as appWindow } from "herdr";
 import * as herdrAll from "herdr";
 import type { AgentInfo, SpaceInfo, Theme } from "herdr";
-import { isString, nullable, object, readShared, sharedKey, writeShared } from "./guard.ts";
 import { dither, navRing } from "./kit.ts";
 import type { Nav } from "./nav.ts";
+import { sharedKey } from "@fireflies/kit";
+import { Schema, Array as Arr, String as Str } from "effect";
+import { readNow, writeNow } from "./draw.ts";
 
 /** The chosen machine: { machine } (null: this one); absent: all of them. */
-export const MACHINE_KEY = sharedKey("nocturne.machine", nullable(object({ machine: nullable(isString) })));
+export const MACHINE_KEY = sharedKey("nocturne.machine", Schema.NullOr(Schema.Struct({ machine: Schema.NullOr(Schema.String) })));
 
 /** A machine's name (null: this one). */
 export type Machine = string | null;
@@ -40,7 +42,7 @@ export interface MachineView {
 export function machineNames(listed: readonly { readonly name: Machine }[], agentMachines: Iterable<Machine>): Machine[] {
   const names: Machine[] = [null];
 
-  for (const m of [...listed.map((x) => x.name), ...agentMachines]) if (!names.includes(m)) names.push(m);
+  for (const m of [...Arr.map(listed, (x) => x.name), ...agentMachines]) if (!names.includes(m)) names.push(m);
 
   return names;
 }
@@ -51,15 +53,15 @@ export const localName = (): string => (appWindow().platform === "macos" ? "this
 /** Each machine's tag: this one "~" (home), the others the shortest start of
  *  their name (up to 3 letters, upper case) no other machine's shares. */
 export function machineTags(names: readonly Machine[]): Map<Machine, string> {
-  const others = names.filter((n): n is string => n !== null);
+  const others = Arr.filter(names, (n): n is string => n !== null);
   const tags = new Map<Machine, string>([[null, "~"]]);
 
   for (const n of others) {
     let len = 1;
 
-    while (len < 3 && others.some((o) => o !== n && o.slice(0, len).toLowerCase() === n.slice(0, len).toLowerCase())) len++;
+    while (len < 3 && Arr.some(others, (o) => o !== n && Str.toLowerCase(Str.slice(0, len)(o)) === Str.toLowerCase(Str.slice(0, len)(n)))) len++;
 
-    tags.set(n, n.slice(0, len).toUpperCase());
+    tags.set(n, Str.toUpperCase(Str.slice(0, len)(n)));
   }
 
   return tags;
@@ -67,22 +69,22 @@ export function machineTags(names: readonly Machine[]): Map<Machine, string> {
 
 /** The stored choice if that machine is offered, else undefined (all). */
 export function chosenMachine(names: readonly Machine[]): Machine | undefined {
-  const kept = readShared(shared, MACHINE_KEY, null);
+  const kept = readNow(MACHINE_KEY, null);
 
-  return kept && names.includes(kept.machine) ? kept.machine : undefined;
+  return kept !== null && names.includes(kept.machine) ? kept.machine : undefined;
 }
 
 /** Chooses a machine (undefined: all). */
 export function chooseMachine(machine: Machine | undefined): void {
-  writeShared(setShared, MACHINE_KEY, machine === undefined ? null : { machine });
+  writeNow(MACHINE_KEY, machine === undefined ? null : { machine });
 }
 
 /** The filter as this draw sees it, from the draw's spaces and agents (no other request than machines()). */
 export function machineView(sp: readonly SpaceInfo[], list: readonly AgentInfo[]): MachineView {
-  const bySpace = new Map(sp.map((s): readonly [string, Machine] => [s.id, s.machine ?? null]));
+  const bySpace = new Map(Arr.map(sp, (s): readonly [string, Machine] => [s.id, s.machine ?? null]));
   const of = (a: Pick<AgentInfo, "space">): Machine => bySpace.get(a.space) ?? null;
   // A Herdr without machines() (as sky-plan.ts asks of nativeView) has only this one.
-  const names = machineNames("machines" in herdrAll ? herdrAll.machines() : [], list.map(of));
+  const names = machineNames("machines" in herdrAll ? herdrAll.machines() : [], Arr.map(list, of));
   const chosen = names.length > 1 ? chosenMachine(names) : undefined;
   const tags = names.length > 1 && chosen === undefined ? machineTags(names) : null;
 
@@ -100,12 +102,12 @@ export function shownAgents(sp: readonly SpaceInfo[], sorted: { readonly pinned:
 export function withMachineBar(el: Element, t: Theme, v: MachineView, nav: Nav, redraw: () => void): Element {
   const bar = machineBar(t, v, nav, redraw);
 
-  return bar ? el.child(bar) : el;
+  return bar !== null ? el.child(bar) : el;
 }
 
 /** Agents on the chosen machine (all of them while none is chosen). */
 export const onMachine = <A extends Pick<AgentInfo, "space">>(v: MachineView, list: readonly A[]): A[] =>
-  (v.chosen === undefined ? [...list] : list.filter((a) => v.of(a) === v.chosen));
+  (v.chosen === undefined ? [...list] : Arr.filter(list, (a) => v.of(a) === v.chosen));
 
 /** A firefly's machine tag: its letters in a small square, dim. */
 export function machineTag(t: Theme, tag: string): Element {
@@ -141,5 +143,5 @@ export function machineBar(t: Theme, v: MachineView, nav: Nav, redraw: () => voi
 
   return h_flex().id("machines").px(10).pt(4).flex_none().w_full().overflow_hidden().gap(2).items_center()
     .child(chip("all", "all", undefined))
-    .children(v.names.map((m) => chip(m ?? "~", m ?? localName(), m)));
+    .children(Arr.map(v.names, (m) => chip(m ?? "~", m ?? localName(), m)));
 }

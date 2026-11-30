@@ -7,30 +7,26 @@
 // app's terminals() really gives a script run (status null: no agent reports
 // one), and a "typed" password is only ever on that fake terminal. No sudo runs.
 // mock.module is process-wide: this file runs in its own `bun test`.
-import { test, expect, mock, beforeEach } from "bun:test";
+import { test, expect, beforeEach } from "bun:test";
+import { Effect } from "effect";
+import type { ScriptsApp } from "../defaults/mods/scripts/fx.ts";
 import { find, texts, cx as mkcx } from "./dialog-stubs.ts";
+import { newHost, scriptsServices, standIn, turns } from "./scripts-host.ts";
 
 const SECRET = "hunter2-not-a-real-password";
 
-const st: any = {};
-mock.module("herdr", () => ({
-  props: () => st.props, theme: () => new Proxy({}, { get: () => "#808080" }), settings: () => ({ zoom: 0.9 }), window: () => ({ platform: "macos" }),
-  shared: (k: string) => st.shared[k] ?? null, setShared: (k: string, v: unknown) => { st.shared[k] = v; return null; },
-  run: (name: string, args?: any) => { st.runs.push([name, args]); return null; },
-  openOverlay: (spec: any) => { st.opened.push(spec); return `ov${st.opened.length}`; },
-  closeOverlay: (id: string) => { st.closed.push(id); return null; },
-  notify: (n: unknown) => { st.notes.push(n); return "n1"; },
-  terminals: () => st.terms, panes: () => st.panes, focused: () => null, keys: () => [], spaces: () => [], agents: () => [],
-  hc: async (a: string[]) => { st.calls.push(a); await Bun.sleep(1); return core(a); },
-  home: () => "/h", appHome: () => "/tmp/none", exec: async () => ({ code: 1, stdout: "", stderr: "" }),
-  nextCommand: () => new Promise(() => {}), readTextFile: async () => null, writeTextFile: async () => null, layout: () => null,
-}));
+const host = newHost();
+
+standIn(host, {}, { gpui: false });
+
+/** The fake core's screens and what was typed into them. */
+const fake: { screens: Record<string, string>; typed: [string, string][] } = { screens: {}, typed: [] };
 
 // ---- the fake core: `hc run` makes a terminal, `hc read` shows its screen,
 // `hc keys` presses keys in it, `hc kill` / `hc rm` end it.
 
 let next = 0;
-function core(a: string[]) {
+function core(a: readonly string[]) {
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
 
   if (a[0] === "run") {
@@ -42,7 +38,7 @@ function core(a: string[]) {
     const line = a[a.indexOf("--") + 1];
     // As the app's terminals() lists it: core's `hc get` fields, then status as a
     // plain word (null: no agent), program, report and the float marks.
-    st.terms.push({
+    host.terminals.push({
       address, argv: ["sh", "-c", line], cols: 200, rows: 120, created_ms: Date.now(), cwd: a[a.indexOf("--cwd") + 1] ?? null,
       die_with_parent: false, exit_code: null, finished_ms: null, identity: "ghostty", keep: false, labels, name: null, notify: false,
       parent: null, pid: 4242, reason: null, reported: false, rm: false, screen: "exact", signal: null, state: "live",
@@ -50,56 +46,72 @@ function core(a: string[]) {
       program: { key: "program", name: "sh", icon: null, tint: false, tile: null, color: null, shell: false, agent: false },
       report: null, floating: false, floating_view: null, float_views: null,
     });
-    st.screens[address] = "building\n";
+    fake.screens[address] = "building\n";
 
     return ok(JSON.stringify({ address, agent: "sh", state: "live", turn: 0 }));
   }
 
-  if (a[0] === "read") return ok(st.screens[a[1]] ?? "");
+  if (a[0] === "read") return ok(fake.screens[a[1]] ?? "");
 
   if (a[0] === "keys") {
-    if (a.includes("ctrl+c")) st.screens[a[1]] = `${st.screens[a[1]]}^C\n`;
+    if (a.includes("ctrl+c")) fake.screens[a[1]] = `${fake.screens[a[1]]}^C\n`;
 
     return ok();
   }
 
-  if (a[0] === "kill" || a[0] === "rm") { st.terms = st.terms.filter((t: any) => t.address !== a[1]); return ok(); }
+  if (a[0] === "kill" || a[0] === "rm") { host.terminals = host.terminals.filter((t: any) => t.address !== a[1]); return ok(); }
 
   return { code: 1, stdout: "", stderr: `unknown ${a[0]}` };
 }
 
 /** What the person does in the small window: types into the run's own terminal (the app's terminal block). */
 function type(address: string, text: string) {
-  st.typed.push([address, text]);
+  fake.typed.push([address, text]);
 
-  if (text.endsWith("\n")) st.screens[address] = `${st.screens[address]}\nsetting up /etc...\n`;
+  if (text.endsWith("\n")) fake.screens[address] = `${fake.screens[address]}\nsetting up /etc...\n`;
 }
 
 beforeEach(() => {
-  Object.assign(st, { props: {}, shared: {}, runs: [], opened: [], closed: [], notes: [], terms: [], panes: [], calls: [], screens: {}, typed: [] });
+  host.props = {};
+  host.store.clear();
+  host.runs.length = 0;
+  host.opened.length = 0;
+  host.closed.length = 0;
+  host.notes.length = 0;
+  host.terminals = [];
+  host.panes = [];
+  host.hcs.length = 0;
+  host.hc = core;
+  fake.screens = {};
+  fake.typed = [];
 });
 
-const { start, restart, runs, runArgs } = await import("../defaults/mods/scripts/runs.ts");
-const { nixScripts, SUDO_PROMPT } = await import("../defaults/mods/scripts/nix.ts");
-const jobs = await import("../defaults/mods/nocturne/jobs.ts");
-const prompt = await import("../defaults/mods/nocturne/prompt.ts");
-const { default: Deck } = await import("../defaults/mods/scripts/main.ts");
+const { start, restart, runs, runArgs }: typeof import("../defaults/mods/scripts/runs.ts") = require("../defaults/mods/scripts/runs.ts");
+const { nixScripts, SUDO_PROMPT }: typeof import("../defaults/mods/scripts/nix.ts") = require("../defaults/mods/scripts/nix.ts");
+const jobs: typeof import("../defaults/mods/nocturne/jobs.ts") = require("../defaults/mods/nocturne/jobs.ts");
+const prompt: typeof import("../defaults/mods/nocturne/prompt.ts") = require("../defaults/mods/nocturne/prompt.ts");
+const { default: Deck, useServices }: typeof import("../defaults/mods/scripts/main.ts") = require("../defaults/mods/scripts/main.ts");
+
+useServices(scriptsServices(host).layer);
+
+/** One of the strip's steps (nocturne's jobs.ts and prompt.ts, effects), on this file's services. */
+const strip = <A, E>(step: Effect.Effect<A, E, ScriptsApp>) => Effect.provide(step, scriptsServices(host).layer);
 
 const P = SUDO_PROMPT;
 const MAC = { host: "homelab", user: "developer", os: "Darwin", arch: "arm64" };
 const switchHomelab = () => nixScripts({ darwinConfigurations: { homelab: { type: "unknown" } } }, MAC).find((s: any) => s.name === "switch homelab")!;
 
 /** The deck starts it; the strip runs the job. */
-async function startSwitch(folder = "/private/etc/nix-darwin") {
+const startSwitch = (folder = "/private/etc/nix-darwin") => Effect.gen(function* () {
   start(switchHomelab(), folder, null);
-  await jobs.runJobs();
+  yield* strip(jobs.runJobs);
 
-  return st.terms[st.terms.length - 1].address as string;
-}
+  return (host.terminals[host.terminals.length - 1] as any).address as string;
+});
 
 /** The small window's bar, as the app draws the scripts mod inside it. */
 function bar(spec: any, overlay: string) {
-  st.props = { ...spec.layout.children[0].content.props, overlay };
+  host.props = { ...spec.layout.children[0].content.props, overlay };
   const d: any = new Deck();
   const c = mkcx();
   d.init({}, c);
@@ -108,27 +120,27 @@ function bar(spec: any, overlay: string) {
 }
 
 /** Everything the mods wrote or sent: shared state, hc calls, toasts, overlays, commands. */
-const everything = () => JSON.stringify([st.shared, st.calls, st.notes, st.opened, st.runs]);
+const everything = () => JSON.stringify([Object.fromEntries(host.store), host.hcs, host.notes, host.opened, host.runs]);
 
 test("the copy of sudo's prompt matches the one the switch asks with", () => {
   expect(prompt.SUDO_PROMPT).toBe(SUDO_PROMPT);
 });
 
-test("a switch started from the deck: its prompt opens the password window over its terminal; enter takes it, the window goes", async () => {
-  const t = await startSwitch();
+test("a switch started from the deck: its prompt opens the password window over its terminal; enter takes it, the window goes", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* startSwitch();
   // The run carries what the watch looks for.
-  expect(st.terms[0].labels).toMatchObject({ "nocturne.script.plan": "darwin-rebuild:homelab", "nocturne.script.admin": "sudo", "nocturne.script.name": "switch homelab" });
+  expect((host.terminals as any[])[0].labels).toMatchObject({ "nocturne.script.plan": "darwin-rebuild:homelab", "nocturne.script.admin": "sudo", "nocturne.script.name": "switch homelab" });
 
   // Still building: nothing opens.
-  await prompt.watchPrompts();
-  expect(st.opened).toEqual([]);
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened).toEqual([]);
 
   // sudo asks.
-  st.screens[t] = `building\nbuilt /nix/store/x-darwin-system\n${P}`;
-  await prompt.watchPrompts();
-  expect(st.opened.length).toBe(1);
+  fake.screens[t] = `building\nbuilt /nix/store/x-darwin-system\n${P}`;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.length).toBe(1);
 
-  const spec = st.opened[0];
+  const spec = host.opened[0];
   expect(spec).toMatchObject({ kind: "dialog", modal: true, width: prompt.PROMPT_W, height: prompt.PROMPT_H });
   expect(spec.layout.children[0].content).toEqual({ mod: "scripts", props: { password: t, name: "switch homelab" } });
   // What's typed goes to the run's own terminal, nowhere else.
@@ -155,119 +167,124 @@ test("a switch started from the deck: its prompt opens the password window over 
 
   // Typed and enter: sudo takes it, the output moves on, the window closes.
   type(t, `${SECRET}\n`);
-  await prompt.watchPrompts();
-  expect(st.closed).toEqual(["ov1"]);
-  expect(st.shared[prompt.PROMPTS]).toEqual({});
-  expect(st.opened.length).toBe(1);
+  yield* strip(prompt.watchPrompts);
+  expect(host.closed).toEqual(["ov1"]);
+  expect((host.store.get(prompt.PROMPTS) as any)).toEqual({});
+  expect(host.opened.length).toBe(1);
 
   // The password was only ever on the terminal: no shared record, hc call, toast, prop or command holds it.
-  expect(st.typed).toEqual([[t, `${SECRET}\n`]]);
+  expect(fake.typed).toEqual([[t, `${SECRET}\n`]]);
   expect(everything()).not.toContain(SECRET);
-  expect(st.calls.filter((a: string[]) => a[0] === "send" || a[0] === "keys")).toEqual([]);
-});
+  expect(host.hcs.filter((a: readonly string[]) => a[0] === "send" || a[0] === "keys")).toEqual([]);
+})));
 
-test("the window opens whether the runner is open as a window, as a pane, or closed", async () => {
+test("the window opens whether the runner is open as a window, as a pane, or closed", () => Effect.runPromise(Effect.gen(function* () {
   for (const runner of ["window", "pane", "closed"]) {
-    Object.assign(st, { shared: {}, opened: [], closed: [], terms: [], screens: {}, panes: [] });
+    host.store.clear();
+    host.opened.length = 0;
+    host.closed.length = 0;
+    host.terminals = [];
+    host.panes = [];
+    fake.screens = {};
 
-    if (runner === "window") st.shared["scripts.deck"] = { id: "deck1", beat: Date.now() };
+    if (runner === "window") host.store.set("scripts.deck", { id: "deck1", beat: Date.now() });
 
-    if (runner === "pane") st.panes = [{ pane: "p2", mod: "scripts", props: { folder: "/private/etc/nix-darwin", slot: "s1" } }];
+    if (runner === "pane") host.panes = [{ pane: "p2", mod: "scripts", props: { folder: "/private/etc/nix-darwin", slot: "s1" } }];
 
-    const t = await startSwitch();
-    st.screens[t] = P;
-    await prompt.watchPrompts();
-    expect([runner, st.opened.length]).toEqual([runner, 1]);
-    expect(st.opened[0].layout.children[1].content).toEqual({ terminal: t });
+    const t = yield* startSwitch();
+    fake.screens[t] = P;
+    yield* strip(prompt.watchPrompts);
+    expect([runner, host.opened.length]).toEqual([runner, 1]);
+    expect(host.opened[0].layout.children[1].content).toEqual({ terminal: t });
   }
-});
+})));
 
-test("cancel presses ctrl-c in the run and closes the window; it stays closed while the run ends", async () => {
-  const t = await startSwitch();
-  st.screens[t] = P;
-  await prompt.watchPrompts();
+test("cancel presses ctrl-c in the run and closes the window; it stays closed while the run ends", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* startSwitch();
+  fake.screens[t] = P;
+  yield* strip(prompt.watchPrompts);
 
-  const { r, c } = bar(st.opened[0], "ov1");
+  const { r, c } = bar(host.opened[0], "ov1");
   find(r, "pw-cancel")!.calls.on_click[0]({}, c);
-  await Bun.sleep(5);
-  expect(st.calls).toContainEqual(["keys", t, "ctrl+c"]);
-  expect(st.closed).toEqual(["ov1"]);
-  expect(st.shared[prompt.PROMPTS]).toEqual({ [t]: { closed: true } });
+  yield* turns;
+  expect(host.hcs).toContainEqual(["keys", t, "ctrl+c"]);
+  expect(host.closed).toEqual(["ov1"]);
+  expect((host.store.get(prompt.PROMPTS) as any)).toEqual({ [t]: { closed: true } });
 
   // The prompt still on screen until ctrl-c lands: nothing opens again.
-  st.screens[t] = P;
-  await prompt.watchPrompts();
-  expect(st.opened.length).toBe(1);
+  fake.screens[t] = P;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.length).toBe(1);
 
   // The run ends: its record goes.
-  st.terms = [];
-  await prompt.watchPrompts();
-  expect(st.shared[prompt.PROMPTS]).toEqual({});
-});
+  (host.terminals as any[]) = [];
+  yield* strip(prompt.watchPrompts);
+  expect((host.store.get(prompt.PROMPTS) as any)).toEqual({});
+})));
 
-test("a wrong password: sudo asks again and the window stays (or comes back) until one is taken", async () => {
-  const t = await startSwitch();
-  st.screens[t] = P;
-  await prompt.watchPrompts();
+test("a wrong password: sudo asks again and the window stays (or comes back) until one is taken", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* startSwitch();
+  fake.screens[t] = P;
+  yield* strip(prompt.watchPrompts);
   type(t, "wrong\n");
-  st.screens[t] = `${P}\nSorry, try again.\n`;
-  await prompt.watchPrompts();
-  st.screens[t] = `${P}\nSorry, try again.\n${P}`;
-  await prompt.watchPrompts();
-  expect(st.opened.length).toBe(1);
-  expect(st.closed).toEqual([]);
+  fake.screens[t] = `${P}\nSorry, try again.\n`;
+  yield* strip(prompt.watchPrompts);
+  fake.screens[t] = `${P}\nSorry, try again.\n${P}`;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.length).toBe(1);
+  expect(host.closed).toEqual([]);
 
   // Had it closed between tries (output moved on, then sudo asked again), it comes back.
-  st.screens[t] = "checking...\n";
-  await prompt.watchPrompts();
-  expect(st.closed).toEqual(["ov1"]);
-  st.screens[t] = `checking...\n${P}`;
-  await prompt.watchPrompts();
-  expect(st.opened.length).toBe(2);
-  expect(st.opened[1].layout.children[1].content).toEqual({ terminal: t });
-});
+  fake.screens[t] = "checking...\n";
+  yield* strip(prompt.watchPrompts);
+  expect(host.closed).toEqual(["ov1"]);
+  fake.screens[t] = `checking...\n${P}`;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.length).toBe(2);
+  expect(host.opened[1].layout.children[1].content).toEqual({ terminal: t });
+})));
 
-test("two switches asking at once get a window each, over their own terminals", async () => {
-  const a = await startSwitch("/private/etc/nix-darwin");
-  const b = await startSwitch("/srv/homelab");
-  st.screens[a] = P;
-  st.screens[b] = P;
-  await prompt.watchPrompts();
-  expect(st.opened.map((s: any) => s.layout.children[1].content.terminal)).toEqual([a, b]);
-  expect(st.shared[prompt.PROMPTS]).toEqual({ [a]: { id: "ov1" }, [b]: { id: "ov2" } });
+test("two switches asking at once get a window each, over their own terminals", () => Effect.runPromise(Effect.gen(function* () {
+  const a = yield* startSwitch("/private/etc/nix-darwin");
+  const b = yield* startSwitch("/srv/homelab");
+  fake.screens[a] = P;
+  fake.screens[b] = P;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.map((s: any) => s.layout.children[1].content.terminal)).toEqual([a, b]);
+  expect((host.store.get(prompt.PROMPTS) as any)).toEqual({ [a]: { id: "ov1" }, [b]: { id: "ov2" } });
 
   type(b, `${SECRET}\n`);
-  await prompt.watchPrompts();
-  expect(st.closed).toEqual(["ov2"]);
-  expect(st.shared[prompt.PROMPTS]).toEqual({ [a]: { id: "ov1" } });
-});
+  yield* strip(prompt.watchPrompts);
+  expect(host.closed).toEqual(["ov2"]);
+  expect((host.store.get(prompt.PROMPTS) as any)).toEqual({ [a]: { id: "ov1" } });
+})));
 
-test("again: an ended switch started once more asks through the window again", async () => {
-  const t = await startSwitch();
-  const run = runs(st.terms).find((r: any) => r.address === t)!;
+test("again: an ended switch started once more asks through the window again", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* startSwitch();
+  const run = runs((host.terminals as any[])).find((r: any) => r.address === t)!;
   expect(run.plan).toBe("darwin-rebuild:homelab");
 
   restart({ ...run, live: false });
-  await jobs.runJobs();
-  const again = st.terms[st.terms.length - 1];
+  yield* strip(jobs.runJobs);
+  const again = (host.terminals as any[])[(host.terminals as any[]).length - 1];
   expect(again.address).not.toBe(t);
   expect(again.labels["nocturne.script.plan"]).toBe("darwin-rebuild:homelab");
   // The same `hc run` as the first start: sudo's prompt and the plan's labels.
-  const ran = st.calls.filter((a: string[]) => a[0] === "run");
+  const ran = host.hcs.filter((a: readonly string[]) => a[0] === "run");
   expect(ran.length).toBe(2);
   expect(ran[1]).toEqual(ran[0]);
   expect(ran[1]).toEqual(runArgs(switchHomelab(), "/private/etc/nix-darwin", null));
 
-  st.screens[again.address] = P;
-  await prompt.watchPrompts();
-  expect(st.opened.at(-1).layout.children[1].content).toEqual({ terminal: again.address });
-});
+  fake.screens[again.address] = P;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened.at(-1).layout.children[1].content).toEqual({ terminal: again.address });
+})));
 
-test("a run already floating (he's watching it) gets no window: he types there", async () => {
-  const t = await startSwitch();
-  st.terms[0].floating = true;
-  st.terms[0].floating_view = 0;
-  st.screens[t] = P;
-  await prompt.watchPrompts();
-  expect(st.opened).toEqual([]);
-});
+test("a run already floating (he's watching it) gets no window: he types there", () => Effect.runPromise(Effect.gen(function* () {
+  const t = yield* startSwitch();
+  (host.terminals as any[])[0].floating = true;
+  (host.terminals as any[])[0].floating_view = 0;
+  fake.screens[t] = P;
+  yield* strip(prompt.watchPrompts);
+  expect(host.opened).toEqual([]);
+})));

@@ -9,6 +9,7 @@ import { grid, step, pickUp, carry } from "./board-layout.ts";
 import { itemUrl } from "./board-cards.ts";
 import { menuKey, openConvert, openFields, openLimit, openProjects, openViews } from "./projects-menus.ts";
 import { archive, dropCard } from "./projects-edits.ts";
+import { keyedCardMenu } from "./card-menu.ts";
 import type { default as Projects } from "./projects.ts";
 
 const DIRS = new Map<string, Dir>([
@@ -41,14 +42,14 @@ export function key(proj: Projects, k: string, e: KeyEvent, cx: Context): boolea
   return boardKey(proj, b, lay, k, cx);
 }
 
-/** A card in hand: the arrows carry it, enter / space / m drop it, esc puts it back; nothing else meanwhile. */
+/** A card in hand: the arrows carry it, enter / space drop it, esc puts it back; nothing else meanwhile. */
 function carryKey(proj: Projects, lay: Layout, k: string, cx: Context): boolean {
   const dir = DIRS.get(k);
 
   if (dir !== undefined) {
     proj.carrying = carry(grid(lay), proj.carrying, dir, { folded: proj.foldedCols(lay), sorted: lay.sorted });
     proj.follow(lay, proj.at(lay));
-  } else if (k === "enter" || k === "space" || k === "m") dropCard(proj, cx);
+  } else if (k === "enter" || k === "space") dropCard(proj, cx);
   else if (k === "escape") proj.carrying = null;
 
   return true; // nothing else while a card is in hand
@@ -108,7 +109,8 @@ export function boardKey(proj: Projects, b: Board, lay: Layout, k: string, cx: C
   else if (k === "escape" && proj.detailOpen) {
     proj.detailOpen = false;
     proj.focus = "board";
-  } else if ((k === "space" || k === "m") && item !== null) proj.carrying = pickUp(grid(lay), a);
+  } else if (k === "space" && item !== null) proj.carrying = pickUp(grid(lay), a);
+  else if (k === "m" && item !== null) keyedCardMenu(proj, b, lay);
   else if (k === "e" && item !== null) openFields(proj, item, cx);
   else if (k === "a") {
     proj.typing = "draft";

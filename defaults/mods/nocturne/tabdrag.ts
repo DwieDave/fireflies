@@ -12,6 +12,7 @@ import type { Element } from "gpui-kit";
 import type { Theme } from "herdr";
 import { dither } from "./kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, Option } from "effect";
 
 /** How far (window px) a press moves before it's a drag rather than a click. */
 export const DRAG_START = 4;
@@ -35,9 +36,9 @@ export function gapAt(id: string | null, x: number, width: number): Gap {
  * before the next one are the same place.
  */
 export function dropIndex(order: readonly string[], dragged: string, gap: Gap | null | undefined): number | null {
-  if (!gap || !order.includes(dragged)) return null;
+  if (gap == null || !order.includes(dragged)) return null;
 
-  const rest = order.filter((x) => x !== dragged);
+  const rest = Arr.filter(order, (x) => x !== dragged);
   let at: number;
 
   if (gap.id == null) at = rest.length;
@@ -66,9 +67,9 @@ export interface StakeAt {
 export function stakeAt(order: readonly string[], shown: readonly string[], dragged: string, index: number | null): StakeAt | null {
   if (index == null) return null;
 
-  const rest = order.filter((x) => x !== dragged);
+  const rest = Arr.filter(order, (x) => x !== dragged);
   // The first shown tab at or after the landing place, else the end.
-  const next = rest.slice(index - 1).find((id) => shown.includes(id));
+  const next = Option.getOrUndefined(Arr.findFirst(rest.slice(index - 1), (id) => shown.includes(id)));
 
   return { before: next ?? null };
 }

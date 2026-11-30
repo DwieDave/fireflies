@@ -17,9 +17,10 @@
 //
 // The finding runs on the kit's services (`ownerOf`, `locateIn`: `Exec`,
 // `Files`); `owner` and `locate` run them over the functions a caller hands
-// in (herdr's, or a test's).
+// in (herdr's, or a test's). Saving as it's typed: `AutosaveFx` (effects on
+// the caller's runtime), `Autosave` (promises, for code not on Effect yet).
 
-import { Array as Arr, DateTime, Effect, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
+import { Array as Arr, Clock, DateTime, Deferred, Effect, Fiber, Option, Predicate, Record as Rec, Schema, String as Str } from "effect";
 import { Exec, Files, execService, filesService } from "@fireflies/kit";
 import type { exec as herdrExec, readTextFile as herdrRead, writeTextFile as herdrWrite } from "herdr";
 
@@ -337,6 +338,123 @@ export class Autosave {
       this.set(!ok ? "error" : this.cancel === null ? "saved" : "pending");
 
       return undefined;
+    });
+  }
+}
+
+/** What an AutosaveFx writes with: the save (an effect on the caller's services), the delay,
+ *  and who hears its state. */
+export interface AutosaveFxOptions<E, R> {
+  readonly write: Effect.Effect<void, E, R>;
+  readonly delay?: number;
+  readonly onState?: (state: AutosaveState) => void;
+}
+
+/**
+ * Saving as it's typed, on Effect (Autosave's behaviour): `touch` on every
+ * change (re)starts the wait, a fiber sleeping `delay` ms on the caller's
+ * clock that the next touch interrupts, then writes; `flush` writes now if
+ * anything waits and ends once what's typed is written (closing the pane).
+ * A change while a write is under way writes once more after it; a failed
+ * write is the "error" state (the next change tries again). Both run on the
+ * caller's runtime (`fx.run(saver.touch)`): the wait inherits its clock and
+ * services, and outlives the run that started it.
+ */
+export class AutosaveFx<E, R> {
+  state: AutosaveState = "saved";
+  /** When the last write ended (ms, the caller's clock). */
+  at: number | null = null;
+  private readonly options: AutosaveFxOptions<E, R>;
+  /** The wait under way. */
+  private wait: Fiber.Fiber<void> | null = null;
+  /** The write under way: done when it (and the one more a change asked for) ended. */
+  private running: Deferred.Deferred<void> | null = null;
+  /** A change came while writing: write once more after. */
+  private again = false;
+
+  constructor(options: AutosaveFxOptions<E, R>) {
+    this.options = options;
+  }
+
+  private set(state: AutosaveState): void {
+    if (this.state === state) return;
+
+    this.state = state;
+    this.options.onState?.(state);
+  }
+
+  /** The wait under way, interrupted (none: nothing). */
+  private readonly stopWait: Effect.Effect<boolean> = Effect.suspend(() => {
+    const wait = this.wait;
+
+    this.wait = null;
+
+    return wait === null ? Effect.succeed(false) : Effect.as(Fiber.interrupt(wait), true);
+  });
+
+  /** A change: (re)starts the wait. */
+  get touch(): Effect.Effect<void, never, R> {
+    return Effect.gen({ self: this }, function* () {
+      yield* this.stopWait;
+      this.set("pending");
+      this.wait = yield* Effect.forkDetach(Effect.andThen(Effect.sleep(this.options.delay ?? AUTOSAVE), Effect.suspend(() => {
+        this.wait = null;
+
+        return this.run;
+      })));
+    });
+  }
+
+  /** Writes now if anything waits; ends once what's typed is written. */
+  get flush(): Effect.Effect<void, never, R> {
+    return Effect.gen({ self: this }, function* () {
+      if (yield* this.stopWait) return yield* this.run;
+
+      const running = this.running;
+
+      if (running !== null) yield* Deferred.await(running);
+    });
+  }
+
+  /** The write, or (one under way) once more after it. */
+  private get run(): Effect.Effect<void, never, R> {
+    return Effect.suspend(() => {
+      const running = this.running;
+
+      if (running !== null) {
+        this.again = true;
+
+        return Deferred.await(running);
+      }
+
+      const done = Deferred.makeUnsafe<void>();
+
+      this.running = done;
+      this.set("saving");
+
+      return Effect.ensuring(this.writeOnce, Effect.andThen(Effect.sync(() => {
+        this.running = null;
+      }), Deferred.succeed(done, undefined)));
+    });
+  }
+
+  /** One write (and the one more a change during it asked for). */
+  private get writeOnce(): Effect.Effect<void, never, R> {
+    return Effect.gen({ self: this }, function* () {
+      for (;;) {
+        const ok = yield* Effect.isSuccess(this.options.write);
+
+        this.at = yield* Clock.currentTimeMillis;
+
+        if (!this.again) {
+          // Typed again while it wrote: that wait is still on, and the state says so.
+          this.set(!ok ? "error" : this.wait === null ? "saved" : "pending");
+
+          return;
+        }
+
+        this.again = false;
+      }
     });
   }
 }

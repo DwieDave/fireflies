@@ -7,7 +7,7 @@ import { doneBadge, flyMark, wingedMark } from "./winged.ts";
 import type { Beat } from "./winged.ts";
 import type { Color, Context, Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, hc, settings } from "herdr";
+import { run, settings } from "herdr";
 import type { AgentInfo, Theme } from "herdr";
 import { ART, WORD, cursorMark, dither, hash, givenName, navRing, cornerTicks, terminalsNow, GLOW_SQUARE, TICK_OUT } from "./kit.ts";
 import { stamps } from "./pins.ts";
@@ -21,23 +21,27 @@ import { machineTag } from "./machines.ts";
 import { shelfView } from "./shelf.ts";
 import type Sky from "./sky.ts";
 import { edge as edgeTone } from "@fireflies/tones";
+import { Array as Arr, String as Str, Effect } from "effect";
+import { act, nowMs } from "./fx.ts";
+import { Hc } from "@fireflies/kit";
+import { firstOf } from "./kit.ts";
 
 /** How the sidebar's wings beat (sky-plan.ts FLAP): by status, a landing one
  *  as a working one; 3 cells deep; resting ones and a calm sky hold them still. */
 function beatOf(a: AgentInfo, h: number, landing: Landing | undefined): Beat | null {
-  const beat = calm() ? undefined : landing ? FLAP.get("working") : FLAP.get(a.status);
+  const beat = calm() ? undefined : landing != null ? FLAP.get("working") : FLAP.get(a.status);
 
-  return beat ? { period: beat + (h % 60), fold: 3 } : null;
+  return beat != null && beat !== 0 ? { period: beat + (h % 60), fold: 3 } : null;
 }
 
 /** Notes agents that just went to rest; they're `landing` for LAND ms. */
 export function noteLandings(sky: Sky, t: Theme, list: readonly AgentInfo[], cx: Context): void {
-  const now = Date.now();
+  const now = nowMs();
 
   for (const a of list) {
     const was = sky.seen.get(a.address);
 
-    if (was && was !== "idle" && a.status === "idle") {
+    if (was != null && was !== "idle" && a.status === "idle") {
       sky.landing.set(a.address, { color: t[was], until: now + LAND });
       cx.timer.after(LAND + 50, (later) => later.notify());
     } else if (a.status !== "idle") sky.landing.delete(a.address);
@@ -61,7 +65,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
   const fade = (el: Element) => el.loop("opacity", { from: 1, to: 0, period: LAND * 2, easing: "ease-out" });
   // Every firefly glows in its own rhythm (flight.ts): working ones flash,
   // blocked ones fast and bright, done ones breathe dimly, resting ones blink faintly.
-  const halo = landing ? fade(glow.text_color(landing.color)) : flash(glow, a.status, h);
+  const halo = landing != null ? fade(glow.text_color(landing.color)) : flash(glow, a.status, h);
   const sweep = SWEEP.get(a.status);
 
   // The firefly's body is its agent's mark, on a dark plate so the halo's
@@ -72,7 +76,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
     // its mark at 12..28, the wings' roots on its shoulders.
     .child(div().absolute().top(10).left(8).child(wingedMark(a, color, 16, beatOf(a, h, landing))))
     .child(div().absolute().top(12).left(12).size(16).overflow_hidden()
-      .when(Boolean(landing), (el) => (landing ? el.child(fade(div().absolute().top(0).left(0).size(16).child(flyMark(a, landing.color)))) : el))
+      .when(Boolean(landing), (el) => (landing != null ? el.child(fade(div().absolute().top(0).left(0).size(16).child(flyMark(a, landing.color)))) : el))
       // Alive: a band of night-colored dither sweeps across the mark. Over
       // the plate it vanishes, so only the mark's own pixels darken, like a
       // scanline over a sprite. Working sweeps slowly, blocked fast.
@@ -97,15 +101,15 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
   // ones keep to one. The focused one stands in a moonlit path: a dithered band
   // behind its name that thins out in three steps, and only its name is bright;
   // its firefly's square wears the corner ticks, as its cell does on the rail.
-  const title = givenName(a.address) ?? (a.program.agent ? a.program.name : a.title || a.program.name || a.address);
+  const title = givenName(a.address) ?? (a.program.agent ? a.program.name : firstOf(a.title, a.program.name) ?? a.address);
   const naming = sky.naming === a.address;
   const resting = a.status === "idle" || lane < 32;
-  const elsewhere = a.space_name && a.space !== sky.shownSpace ? a.space_name : null;
+  const elsewhere = a.space_name !== "" && a.space !== sky.shownSpace ? a.space_name : null;
   const whereColor = a.focused || on ? t.foreground : a.status === "blocked" ? t.blocked : t.muted;
-  const sub = [elsewhere, a.status === "idle" ? null : WORD[a.status]].flatMap((x) => (x ? [x] : [])).join(" · ");
+  const sub = Arr.join(Arr.flatMap([elsewhere, a.status === "idle" ? null : WORD[a.status]], (x) => (x != null && x !== "" ? [x] : [])), " · ");
   // In "all" with more than one machine, its machine's tag before the name (machines.ts).
   const tag = sky.machines?.tag(a) ?? null;
-  const tagged = (el: Element) => (tag ? h_flex().min_w(0).gap(4).items_center().child(machineTag(t, tag)).child(el.min_w(0)) : el);
+  const tagged = (el: Element) => (tag !== null && tag !== "" ? h_flex().min_w(0).gap(4).items_center().child(machineTag(t, tag)).child(el.min_w(0)) : el);
 
   // A press, a right-click or a double-click (naming) anywhere on the lane:
   // its full width and half the gap to each neighbour (`reach`), not only
@@ -130,7 +134,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
   const body = h_flex().id(`fly-${a.address}`).absolute().top(0).left(x).h(lane).items_center()
     .when(naming, press)
     .child(fly)
-    .child(naming && input
+    .child(naming && input != null
       ? h_flex().ml(-2).w(w - x - 50).gap(4).items_center()
         .child(field(t, `name-${a.address}`, input, (cx) => {
           sky.naming = null;
@@ -139,7 +143,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
       : v_flex().ml(-2).max_w(w - x - 44).min_w(0).relative().pl(6).pr(4).py(1).gap(1)
         .child(resting
           ? h_flex().min_w(0).gap(6).items_baseline()
-            .child(tagged(div().flex_none().max_w(w - x - 54 - (tag ? 16 : 0)).truncate().text_size(11).text_color(whereColor).child(title)))
+            .child(tagged(div().flex_none().max_w(w - x - 54 - (tag !== null && tag !== "" ? 16 : 0)).truncate().text_size(11).text_color(whereColor).child(title)))
             .when(Boolean(elsewhere), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(elsewhere ?? "")))
           : tagged(div().truncate().text_size(11).text_color(whereColor).child(title)))
         .when(!resting && Boolean(sub), (el) => el.child(a.status === "done"
@@ -172,7 +176,7 @@ export function firefly(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
  * than the firefly's own blink; just after one flies in, it glints.
  */
 export function railGlass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = RAIL_NECK): Element {
-  const needs = jarred.some((a) => a.status === "blocked");
+  const needs = Arr.some(jarred, (a) => a.status === "blocked");
   const tone = needs ? t.blocked : t.muted;
   const strip = (el: Element) => el.absolute().child(dither(tone, 1));
   // A mason jar, symmetric around its middle, square pixels only: a screw
@@ -191,7 +195,7 @@ export function railGlass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = 
     .children(pair((side) => strip(side(div().top(BODY).bottom(0).w(2), 0)))) // the walls
     .child(strip(div().bottom(0).left(0).right(0).h(2))); // the base
 
-  const glinting = sky.glintUntil > Date.now();
+  const glinting = sky.glintUntil > nowMs();
 
   // The glass: the body and the neck, faintly moonlit (or red while one needs you).
   const fill = (c: Color, o: number) => [
@@ -217,7 +221,7 @@ export function railGlass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = 
  * in, it glints.
  */
 export function glass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = NECK): Element {
-  const needs = jarred.some((a) => a.status === "blocked");
+  const needs = Arr.some(jarred, (a) => a.status === "blocked");
   const tone = needs ? t.blocked : t.muted;
   const strip = (el: Element, c: Color = tone) => el.absolute().child(dither(c, 1));
   const solid = (el: Element, c: Color = tone) => el.absolute().bg(c);
@@ -231,7 +235,7 @@ export function glass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = NECK
 
   for (let k = 0; k < rows; k++) {
     const x = edge(k);
-    const prev = k ? edge(k - 1) : n;
+    const prev = k !== 0 ? edge(k - 1) : n;
 
     shoulders.push(...pair((side) => solid(side(div().top(LID + 4 + 2 * k).w(Math.max(1, prev - x + 1)).h(k === rows - 1 ? 2 : 1), x))));
     shoulders.push(...pair((side) => solid(side(div().top(LID + 4 + 2 * k).w(1).h(2), x))));
@@ -242,7 +246,7 @@ export function glass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = NECK
   // glass's thickness), round foot corners, a sheen down the left.
   const frame = div().absolute().top(0).left(0).size_full()
     .child(solid(div().top(0).left(n - 6).right(n - 6).h(2))) // the lid's rim
-    .children([3, 5, 7].map((y) => solid(div().top(y).left(n - 5).right(n - 5).h(1)).opacity(0.65))) // its thread
+    .children(Arr.map([3, 5, 7], (y) => solid(div().top(y).left(n - 5).right(n - 5).h(1)).opacity(0.65))) // its thread
     .children(pair((side) => solid(side(div().top(0).w(1).h(LID), n - 6)))) // the lid's sides
     .child(solid(div().top(LID - 1).left(n - 6).right(n - 6).h(1)))
     .children(pair((side) => solid(side(div().top(LID).w(1).h(4), n)))) // the neck
@@ -259,7 +263,7 @@ export function glass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], n = NECK
     .child(strip(div().top(LID + 6).left(Math.round(n / 3) + 2).w(4).h(2), t.foreground).opacity(0.45));
 
   const inner = div();
-  const glinting = sky.glintUntil > Date.now();
+  const glinting = sky.glintUntil > nowMs();
 
   const fill = (c: Color, o: number) => [
     div().absolute().top(JAR_BODY).left(2).right(2).bottom(3).opacity(o).child(dither(c, 1)),
@@ -285,7 +289,7 @@ export function jarGlass(sky: Sky, t: Theme, jarred: readonly AgentInfo[], h: nu
  *  behind its lane (awake ones have their own), on the dark plate. */
 export function jarGlow(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: number): Element {
   // Not while it flies in (its plate would wait there before it), nor while landing.
-  if (a.status !== "idle" || sky.landing.has(a.address) || sky.arriving?.has(a.address)) return div();
+  if (a.status !== "idle" || sky.landing.has(a.address) || sky.arriving?.has(a.address) === true) return div();
 
   const top = y + Math.round((lane - 40) / 2);
 
@@ -297,15 +301,15 @@ export function jarGlow(sky: Sky, t: Theme, a: AgentInfo, y: number, lane: numbe
 
 /** Notes fireflies that just flew into the jar: its glass glints for GLINT ms. */
 export function glint(sky: Sky, jarred: readonly (AgentInfo | JarItem)[], cx: Context): void {
-  const now = new Set(jarred.map((a) => heldKey(a)));
+  const now = new Set(Arr.map(jarred, (a) => heldKey(a)));
   const seen = sky.jarSeen;
-  const fresh = seen ? jarred.filter((a) => !seen.has(heldKey(a))) : [];
+  const fresh = seen != null ? Arr.filter(jarred, (a) => !seen.has(heldKey(a))) : [];
 
-  if (Date.now() >= sky.glintUntil) sky.arriving = null;
+  if (nowMs() >= sky.glintUntil) sky.arriving = null;
 
-  if (fresh.length) {
-    sky.glintUntil = Date.now() + GLINT;
-    sky.arriving = new Set([...(sky.arriving ?? []), ...fresh.map((a) => heldKey(a))]);
+  if (fresh.length !== 0) {
+    sky.glintUntil = nowMs() + GLINT;
+    sky.arriving = new Set([...(sky.arriving ?? []), ...Arr.map(fresh, (a) => heldKey(a))]);
     cx.timer.after(GLINT + 50, (later) => later.notify());
   }
 
@@ -314,18 +318,19 @@ export function glint(sky: Sky, jarred: readonly (AgentInfo | JarItem)[], cx: Co
 
 /** Pins made elsewhere get their place in the jar; an unpin's leftover time goes (pins.ts stamps). Once per value. */
 export function stamp(sky: Sky): void {
-  const now = Date.now();
+  const now = nowMs();
 
   for (const [k, v] of sky.stamped) if (now - v > 5000) sky.stamped.delete(k);
 
   // The draw's one listing (kit.ts oneListing), not a second one.
   for (const [terminal, kv] of stamps(terminalsNow(), now)) {
-    const key = `${terminal} ${kv.replace(/=.*/, "")}`;
+    const key = `${terminal} ${Str.replace(/=.*/, "")(kv)}`;
 
     if (sky.stamped.has(key)) continue;
 
     sky.stamped.set(key, now);
-    hc(["label", terminal, kv]).catch(() => {});
+    // A stamp hc refused or couldn't write is stamped again once this one is 5 s old (sky.stamped above).
+    act(Effect.catchTag(Hc.use((x) => x.run(["label", terminal, kv])), "ExecError", () => Effect.void));
   }
 }
 
@@ -341,20 +346,20 @@ export function meadowView(sky: Sky, t: Theme, list: readonly AgentInfo[], jarre
   const zoom = settings().zoom || 1;
   const w = sky.field.width / zoom;
   const hgt = sky.field.height / zoom;
-  const inJar = new Set(jarred.map((a) => a.address));
+  const inJar = new Set(Arr.map(jarred, (a) => a.address));
   const shelfW = w - 2 * JAR_INSET;
   const { placed, jarH, shelfY, more, moreY } = meadowPlan(list, jarred, kept.length, w, hgt);
 
-  const jarLanes = placed.filter(([a]) => inJar.has(a.address));
-  const reaches = laneReach(placed.map(([a, y, l]) => ({ y, h: l, jar: inJar.has(a.address) })));
+  const jarLanes = Arr.filter(placed, ([a]) => inJar.has(a.address));
+  const reaches = laneReach(Arr.map(placed, ([a, y, l]) => ({ y, h: l, jar: inJar.has(a.address) })));
 
   // Made top to bottom, as the keyboard walks them (sky.nav lists each as it's
   // made): the jar's fireflies, its shelf, then the meadow's.
   // The jar's lanes sit inside its walls, the same margin on both sides.
-  const flies = placed.map(([a, y, l], i) => (inJar.has(a.address) ? firefly(sky, t, a, y, l, w - 2 * JAR_INSET, reaches[i]).left(JAR_INSET) : null));
+  const flies = Arr.map(placed, ([a, y, l], i) => (inJar.has(a.address) ? firefly(sky, t, a, y, l, w - 2 * JAR_INSET, reaches[i]).left(JAR_INSET) : null));
   const shelf = kept.length > 0 ? shelfView(sky, t, kept, shelfW) : null;
 
-  placed.forEach(([a, y, l], i) => {
+  Arr.forEach(placed, ([a, y, l], i) => {
     if (!inJar.has(a.address)) flies[i] = firefly(sky, t, a, y, l, w, reaches[i]);
   });
 
@@ -363,9 +368,9 @@ export function meadowView(sky: Sky, t: Theme, list: readonly AgentInfo[], jarre
       sky.field = size;
       cx.notify();
     })
-    .when(jarH > 0, (el) => el.child(jarGlass(sky, t, jarred, jarH, w)).children(jarLanes.map(([a, y, l]) => jarGlow(sky, t, a, y, l))))
-    .children(flies.flatMap((f) => (f ? [f] : [])))
-    .when(Boolean(shelf), (el) => (shelf ? el.child(div().absolute().left(JAR_INSET).top(shelfY).w(shelfW).child(shelf)) : el))
+    .when(jarH > 0, (el) => el.child(jarGlass(sky, t, jarred, jarH, w)).children(Arr.map(jarLanes, ([a, y, l]) => jarGlow(sky, t, a, y, l))))
+    .children(Arr.flatMap(flies, (f) => (f != null ? [f] : [])))
+    .when(Boolean(shelf), (el) => (shelf != null ? el.child(div().absolute().left(JAR_INSET).top(shelfY).w(shelfW).child(shelf)) : el))
     .when(more > 0, (el) => el.child(div().id("more").absolute().left(50).top(moreY).h(MORE_H).flex().items_center()
       .map((m) => navRing(t, m, sky.nav("more", "flies", { go: () => run("agent.next") })))
       .text_size(11).text_color(t.muted).hover((s) => s.text_color(t.foreground))

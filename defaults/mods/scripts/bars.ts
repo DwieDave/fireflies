@@ -4,14 +4,15 @@
 import { div, svg } from "gpui-kit";
 import type { Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, hc, shared, setShared, window as appWindow } from "herdr";
+import { Array as Arr, Effect } from "effect";
+import { Exec, Hc, readShared, writeShared } from "@fireflies/kit";
+import { closeOverlay, shared, setShared, window as appWindow } from "herdr";
 import type { Theme } from "herdr";
-import { readSharedMap, writeSharedMap } from "./guard.ts";
 import { APP_MANAGEMENT } from "./nix.ts";
 import type { Run } from "./runs.ts";
 import { elapsed, tone } from "./runs.ts";
 import { keysHint, keysView } from "@fireflies/keyhelp";
-import { CHORD, deckProps, SECTION, plain, FOOT, PROMPTS, HEAD, short, INPUT } from "./state.ts";
+import { CHORD, deckProps, SECTION, plain, FOOT, PROMPTS, HEAD, short, INPUT, NBSP, keepSpaces } from "./state.ts";
 import type { PasswordBar, Output, Item } from "./state.ts";
 import { toneColor } from "./paint.ts";
 import { boxed, button, dithered, glyph, hairline, icon, pick, rule, titleBar } from "@fireflies/look";
@@ -22,11 +23,9 @@ import { deckKeys } from "./main.ts";
 import { inPane, move } from "./place.ts";
 
 
-/** Opens the App Management setting and shows Herdr Core in Finder, on the run's machine. */
-export function openGrant(r: Run) {
-  const on = { on: r.on };
-
-  exec("sh", ["-c", APP_MANAGEMENT.open], on).catch(() => null);
+/** Opens the App Management setting and shows Herdr Core in Finder, on the run's machine; one that can't open is said (a toast). */
+export function openGrant(v: ScriptsDeck, r: Run) {
+  v.fx?.run(Effect.asVoid(Exec.use((x) => x.run("sh", ["-c", APP_MANAGEMENT.open], { on: r.on }))), { redraw: false });
 }
 
 /** The bar along the bottom: what the cursor is on, quietly, and the keys
@@ -37,18 +36,18 @@ export function footBar(v: ScriptsDeck, t: Theme, cur: Item | undefined) {
     .child(rule(t, "top"));
 
   const left = (...kids: Element[]) => h_flex().flex_1().min_w(0).gap(6).items_center().children(kids);
-  const keys = (...caps: (Element | null)[]) => h_flex().flex_none().gap(10).items_center().children(caps.flatMap((c) => (c === null ? [] : [c])));
+  const keys = (...caps: (Element | null)[]) => h_flex().flex_none().gap(10).items_center().children(Arr.flatMap(caps, (c) => (c === null ? [] : [c])));
   // Every bar ends with the keys entry: ?, or cmd-k ? while the filter takes what's typed.
   const help = keysHint(t, "k-help", v.help, () => { v.help = !v.help; }, v.typing ? CHORD : "?");
 
   if (v.help) return bar.child(left(div().text_color(t.dim).child("every key"))).child(keys(keyHint(t, "k-esc", "esc", "back"), help));
 
-  if (v.output) {
+  if (v.output !== null) {
     const r = v.output.r;
 
     return bar
       .child(left(div().flex_none().text_color(t.accent).child("↳"),
-        badge(t, r.runner || "run", false),
+        badge(t, r.runner === "" ? "run" : r.runner, false),
         div().flex_none().text_color(toneColor(t, tone(r))).child(r.word),
         div().flex_none().text_color(t.dim).child(`after ${elapsed(r)}`)))
       .child(keys(v.output.grant ? keyHint(t, "k-grant", "o", "settings") : null, keyHint(t, "k-scroll", "j k", "scroll"), keyHint(t, "k-esc", "esc", "back"), help));
@@ -56,13 +55,13 @@ export function footBar(v: ScriptsDeck, t: Theme, cur: Item | undefined) {
 
   if (v.typing) {
     return bar
-      .child(left(div().flex_none().text_color(t.accent).child("/"), div().min_w(0).truncate().text_color(t.muted).child(v.query ? `filtering "${v.query}"` : "type to filter")))
-      .child(keys(keyHint(t, "k-enter", "enter", cur?.kind === "run" ? "watch" : "run"), keyHint(t, "k-esc", "esc", v.query ? "clear" : "list"), help));
+      .child(left(div().flex_none().text_color(t.accent).child("/"), div().min_w(0).truncate().text_color(t.muted).child(v.query === "" ? "type to filter" : `filtering "${v.query}"`)))
+      .child(keys(keyHint(t, "k-enter", "enter", cur?.kind === "run" ? "watch" : "run"), keyHint(t, "k-esc", "esc", v.query === "" ? "list" : "clear"), help));
   }
 
   // q closes the deck (a pane: the pane) wherever the filter isn't typing; the
   // bar names it where it has room (? lists it always).
-  if (!cur) return bar.child(left(div().truncate().text_color(t.dim).child(v.folder ? "" : "no folder here"))).child(keys(keyHint(t, "k-close", "q", "close"), help));
+  if (cur === undefined) return bar.child(left(div().truncate().text_color(t.dim).child(v.folder === null || v.folder === "" ? "no folder here" : ""))).child(keys(keyHint(t, "k-close", "q", "close"), help));
 
   if (cur.kind === "run") {
     const r = cur.r;
@@ -76,7 +75,7 @@ export function footBar(v: ScriptsDeck, t: Theme, cur: Item | undefined) {
 
   return bar
     .child(left(div().flex_none().text_color(t.accent).child("↳"), div().min_w(0).truncate().text_color(t.muted)
-      .child(cur.row.s.admin ? "asks for your password" : "in the background")))
+      .child(cur.row.s.admin === undefined ? "in the background" : "asks for your password")))
     .child(keys(keyHint(t, "k-run", "enter", "run"), keyHint(t, "k-watch", "⇧enter", "& watch"), help));
 }
 
@@ -90,12 +89,13 @@ export function helpView(v: ScriptsDeck, t: Theme, h: number) {
 
 /** The bar of a switch's password window (../nocturne/prompt.ts): its name,
  *  and cancel, which presses ctrl-c in the run (it ends "cancelled"). */
-export function passwordBar(t: Theme, bar: PasswordBar) {
+export function passwordBar(v: ScriptsDeck, t: Theme, bar: PasswordBar) {
   const { address, name } = bar;
 
   const cancel = () => {
-    writeSharedMap(setShared, PROMPTS, new Map([...readSharedMap(shared, PROMPTS), [address, { closed: true }]]));
-    hc(["keys", address, "ctrl+c"]).catch(() => null);
+    writeShared(setShared, PROMPTS, new Map([...readShared(shared, PROMPTS, new Map()), [address, { closed: true }]]));
+    // ctrl-c in the run (it ends "cancelled"); hc that can't send it is said (a toast).
+    v.fx?.run(Effect.asVoid(Hc.use((h) => h.run(["keys", address, "ctrl+c"]))), { redraw: false });
 
     const overlay = deckProps().overlay;
 
@@ -128,11 +128,12 @@ function passwordHint(t: Theme) {
 /** The output panel: the run's state, then its lines, the last ones at the bottom. */
 export function outputView(v: ScriptsDeck, t: Theme, h: number, o: Output) {
   const { r, lines, back, grant } = o;
-  const LINE = 15, HINT = 88;
+  const LINE = 15;
+  const HINT = 88;
   const shown = Math.max(1, Math.floor((h - SECTION - 12 - (grant ? HINT : 0)) / LINE));
   const all = lines ?? ["reading…"];
   const end = Math.max(0, all.length - back);
-  const view = all.slice(Math.max(0, end - shown), end);
+  const view = Arr.drop(Arr.take(all, end), Math.max(0, end - shown));
 
   o.shown = shown;
 
@@ -140,7 +141,7 @@ export function outputView(v: ScriptsDeck, t: Theme, h: number, o: Output) {
     .on_scroll_wheel((e, cx) => {
       const step = Math.round(-e.delta.y / LINE);
 
-      if (!step) return;
+      if (step === 0) return;
 
       o.back = Math.max(0, Math.min(all.length - shown, back - step));
       cx.notify();
@@ -149,22 +150,22 @@ export function outputView(v: ScriptsDeck, t: Theme, h: number, o: Output) {
       .child(actionChip(t, "out-back", "‹ back", null, (cx) => { v.output = null; cx.notify(); }))
       .child(div().flex_none().text_color(t.foreground).child(r.name))
       .child(hairline(t))
-      .child(div().flex_none().text_color(t.dim).child(back ? `${back} lines up` : "the end")))
-    .when(grant, (el) => el.child(grantHint(t, r, HINT)))
+      .child(div().flex_none().text_color(t.dim).child(back > 0 ? `${back} lines up` : "the end")))
+    .when(grant, (el) => el.child(grantHint(v, t, r, HINT)))
     .child(v_flex().flex_1().min_h(0).overflow_hidden().px(12).pt(6).pb(6).justify_end()
-      .children(view.map((l, i) => div().id(`ol-${i}`).h(LINE).flex_none().text_size(11).text_color(t.muted).truncate()
-        .child(plain(l).replace(/ /g, " ") || " "))));
+      .children(Arr.map(view, (l, i) => div().id(`ol-${i}`).h(LINE).flex_none().text_size(11).text_color(t.muted).truncate()
+        .child(outputLine(l)))));
 }
 
 /** Why a nix-darwin switch couldn't update its apps, and the way to fix it
  *  (nix.ts APP_MANAGEMENT): open the setting and show Herdr Core in Finder. */
-export function grantHint(t: Theme, r: Run, h: number) {
+export function grantHint(v: ScriptsDeck, t: Theme, r: Run, h: number) {
   return boxed(t, v_flex().id("grant").h(h).flex_none().mx(12).mt(6).px(10).py(6).gap(4), t.blocked)
     .child(h_flex().h(22).flex_none().gap(8).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.blocked).child("Couldn't update Nix Apps"))
       .child(button(t, div().id("grant-open").flex_none().h(22).px(8).flex().items_center().text_size(11))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); openGrant(r); })
+        .on_click((_e, cx) => { cx.stop_propagation(); openGrant(v, r); })
         .child("Open settings")))
     .child(div().text_size(11).line_height("15px").text_color(t.foreground).child(`${APP_MANAGEMENT.hint}.`));
 }
@@ -180,14 +181,14 @@ function moveChip(v: ScriptsDeck, t: Theme): Element {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => {
       cx.stop_propagation();
-      move(v, cx);
+      move(v);
       cx.notify();
     })
     .child(glyph(pane ? "⧉" : "◧", pane ? "app-window" : "panel-left"));
 }
 
 export function deckHead(v: ScriptsDeck, t: Theme): Element {
-  const where = div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).flex().justify_end().child(short(v.folder) + (v.on ? ` on ${v.on}` : ""));
+  const where = div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).flex().justify_end().child(short(v.folder) + (v.on !== null && v.on !== "" ? ` on ${v.on}` : ""));
 
   // A plain layout's window: the shared title bar (@fireflies/look, concept A).
   if (!dithered()) return titleBar(t, { id: "scripts-head", art: "play", plain: "play", title: "Scripts" }, [where, moveChip(v, t)]);
@@ -200,6 +201,24 @@ export function deckHead(v: ScriptsDeck, t: Theme): Element {
         .child(rule(t, "bottom"));
 }
 
+/** An output line as drawn: its escapes gone, its spaces kept, an empty one a space wide. */
+function outputLine(l: string): string {
+  const shown = keepSpaces(plain(l));
+
+  return shown === "" ? NBSP : shown;
+}
+
+/** What the filter line says at its end: what is being read (nix, the folder), else the count. */
+function countWords(v: ScriptsDeck, n: number): string {
+  if (v.nix === "evaluating") return "nix…";
+
+  if (v.looking && v.scripts !== null) return "looking…";
+
+  if (v.nix === "failed") return `nix eval failed · ${n}`;
+
+  return n > 0 ? `${n}` : "";
+}
+
 /** The filter line: / and what's typed (a caret while typing), what's being
  *  read (nix, the folder) or the count of `n` scripts. */
 export function filterLine(v: ScriptsDeck, t: Theme, n: number): Element {
@@ -207,10 +226,8 @@ export function filterLine(v: ScriptsDeck, t: Theme, n: number): Element {
         .on_mouse_down("left", (_e, cx) => { v.typing = true; cx.notify(); })
         .child(div().flex_none().text_size(12).text_color(v.typing ? t.accent : t.dim).child("/"))
         .child(h_flex().flex_1().min_w(0).h_full().items_center().text_size(12)
-          .when(Boolean(v.query), (el) => el.child(div().flex_none().text_color(t.foreground).child(v.query.replace(/ /g, " "))))
-          .when(v.typing, (el) => el.child(div().flex_none().w(1).h(14).bg(t.accent).loop("opacity", { from: 0, to: 1, period: 1000 })))
-          .when(!v.query && !v.typing, (el) => el.child(div().text_color(t.dim).child("filter"))))
-        .child(div().flex_none().text_size(10).text_color(t.dim).child(v.nix === "evaluating" ? "nix…" : v.looking && v.scripts ? "looking…"
-          : v.nix === "failed" ? `nix eval failed · ${n}` : n ? `${n}` : ""))
+          .when(v.query !== "", (el) => el.child(div().flex_none().text_color(t.foreground).child(keepSpaces(v.query))))          .when(v.typing, (el) => el.child(div().flex_none().w(1).h(14).bg(t.accent).loop("opacity", { from: 0, to: 1, period: 1000 })))
+          .when(v.query === "" && !v.typing, (el) => el.child(div().text_color(t.dim).child("filter"))))
+        .child(div().flex_none().text_size(10).text_color(t.dim).child(countWords(v, n)))
         .child(rule(t, "bottom", { height: 1, color: t.muted, opacity: 0.6 }));
 }

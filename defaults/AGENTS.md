@@ -147,11 +147,13 @@ a fork) and its owner's, `p` to pick one, `v` its board views (their filter,
 sort, column field and group-by swimlanes), `/` a filter in GitHub's syntax
 (`assignee:@me label:bug status:Ready is:open repo:name -label:x no:assignee`,
 field names like `priority:P1`, `sprint:@current`, `estimate:>2`, words).
-`h j k l` move, `m` or space carries a card (`hjkl`, `enter` drops, `esc` puts
+`h j k l` move, space carries a card (`hjkl`, `enter` or space drops, `esc` puts
 it back), `e` edits fields, `a` adds a draft, `i` makes a draft an issue,
 `x` archives, `enter` docks the card's detail, `o` opens it on GitHub, `-`
 folds a column, `z` a swimlane, `w` sets a column's limit; a right-click on a
-card selects it and opens those actions as a menu at the pointer. Edits show at once
+card selects it and opens those actions as a menu at the pointer, `m` opens it
+beside the selected card (under it, at its left edge; in the middle when the
+card is scrolled out of sight). Edits show at once
 and roll back if GitHub refuses them. GitHub's API keeps no column limits or
 hidden columns, so limits and folds are Fireflies', per project, in shared state
 `github.boards`. Reading needs gh's `read:project` scope and editing
@@ -800,7 +802,10 @@ the highlighted line shows where it will land.
   fullscreen button, YouTube's `f`, any `requestFullscreen`): it fills the
   screen in a macOS fullscreen space of its own, as in Safari, and Esc (or the
   page's own button) brings it back into its pane. Picture in picture (`p`, ⧉)
-  from a page in fullscreen brings it back first.
+  from a page in fullscreen brings it back first. In a plain layout (main,
+  herdr-app's default) the bar and the strip draw upstream's look: no checker,
+  1 px lines, rings and hovers rounded, the tab menu a popover, no moon on a
+  blank page; nocturne's look is as it was.
   **Web tabs**: one web pane holds several pages, each alive (its video, scroll
   and forms survive a switch); from two on, a strip over the bar shows them
   (number, title, ×, and + for a blank one). A middle click or Cmd-click on a
@@ -1317,7 +1322,14 @@ the highlighted line shows where it will land.
   already there); so do `files.open {path, in?, pane?, on?}` (`in: "tab"`: a tab
   of its own; `"system"`: the system's file manager) and the palette's "Files
   pane of this folder". It works as the panel (files open beside it) and closes
-  with `q` / `esc`. A file's row (the tree, the filter's hits, a folder's look)
+  with `q` / `esc`. Opened with no folder (`mod.open {name: "file-tree"}`,
+  `pane.split {mod: "file-tree"}`) it lists the shown space's folder and machine
+  by the kit's one rule (`hereOf`: the space's own folder, else the focused
+  terminal's, else a terminal's in the shown tab, else the space's), else home.
+  In a plain layout (main, herdr-app's default) it draws upstream's look: no
+  checker, the keyboard's row in the theme's selected tone, no FILES of its own
+  (main's pane header names it), the branch a tag, the hint line's keys as
+  chips, its menu a popover; nocturne's look is as it was. A file's row (the tree, the filter's hits, a folder's look)
   and the preview split's bar show its type mark, as the editor's tabs do;
   folders keep the folder mark. In every files pane a click on a file selects it (the
   keyboard goes there, the preview split follows) and opens nothing; a double
@@ -2872,7 +2884,8 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
   multi-line field types cmd-enter as a new line and fires `submit` with
   `secondary`: listen for that to submit from it.
 - `"launcher"` in `mod.json` puts a mod Nocturne doesn't ship (one installed from
-  its own repository) into "+ new" and the palette, nothing in Nocturne naming it:
+  its own repository) into "+ new" and the palette, nothing in Nocturne naming it
+  (a launcher in another shape is left out, and a toast says so once, with where it differs):
   `"launcher": { "title": "Kubernetes", "icon": "icon.svg", "words": "k8s pods",
   "window": true, "pane": true, "key": "k" }`. `key`: its tile's letter in
   "+ new" (one letter or digit; Nocturne's own tiles' letters, q and 1-9 stay
