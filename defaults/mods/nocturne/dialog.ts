@@ -28,6 +28,7 @@ import { Array as Arr, Option, String as Str, Schema } from "effect";
 import { StoredCommandSchema, commandOf, argsOf } from "./schemas.ts";
 import type { Command } from "./schemas.ts";
 import { replaceWith } from "@fireflies/kit";
+import { CARD_HEAD, button as lookButton, dithered, frameBox, kbd, pick } from "@fireflies/look";
 
 const stop = (_e: MouseButtonEvent, cx: Context) => cx.stop_propagation();
 const cap = (s: string | undefined) => replaceWith(/^./, (m) => Str.toUpperCase(m[0]))(s ?? "");
@@ -61,8 +62,15 @@ const closeMe = (): void => {
   if (id != null && id !== "") closeOverlay(id);
 };
 
-/** The title row: the words, "esc" at the right, the horizon under it. */
-function titleRow(t: Theme, title: string): Element {
+/** The title row: the words, "esc" at the right, the horizon under it; in a
+ *  plain layout upstream's header row (the words, an esc key, a 1 px line). */
+function titleRow(t: Theme, title: string, danger = false): Element {
+  if (!dithered()) {
+    return h_flex().h(CARD_HEAD + 4).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().flex_1().min_w(0).truncate().font_semibold().text_size(12.5).text_color(danger ? t.blocked : t.foreground).child(title))
+      .child(kbd(t, "esc"));
+  }
+
   return h_flex().relative().h(34).flex_none().px(14).items_center()
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(title))
     .child(div().text_size(11).text_color(t.dim).child("esc"))
@@ -72,6 +80,8 @@ function titleRow(t: Theme, title: string): Element {
 /** A square button: `strong` fills on hover in its color, the other is a quiet
  *  chip. `focused` (the keyboard's) looks hovered, edged in the accent. */
 function button(t: Theme, id: string, label: string, color: Color, strong: boolean, action: () => void, focused = false): Element {
+  if (!dithered()) return plainButton(t, id, label, color, strong, action, focused);
+
   return div().id(id).flex_none().h(24).px(10).flex().items_center().text_size(11)
     .border(1).border_color(focused ? (strong ? color : t.accent) : strong ? color : edge(t)).text_color(strong ? color : t.muted)
     .when(focused, (el) => (strong ? el.bg(color).text_color(t.background) : el.text_color(t.foreground).bg(edge(t))))
@@ -84,18 +94,42 @@ function button(t: Theme, id: string, label: string, color: Color, strong: boole
     .child(label);
 }
 
+/** `el` with its corners rounded `n` px in a plain layout (nocturne's stay square, untouched). */
+const roundIn = (el: Element, n: number): Element => (dithered() ? el : el.rounded(n));
+
+/** A dialog's button as upstream draws it: 28 px, rounded; `strong` filled in its
+ *  color, the other raised; the keyboard's ringed in the accent. */
+function plainButton(t: Theme, id: string, label: string, color: Color, strong: boolean, action: () => void, focused: boolean): Element {
+  const base = div().id(id).flex_none().h(28).px(12).flex().items_center().text_size(12);
+  const look = strong ? base.bg(color).text_color(t.background).rounded(6).border(1).border_color(color).hover((s) => s.opacity(0.9)) : lookButton(t, base);
+
+  return (focused ? look.border_color(t.accent) : look)
+    .on_mouse_down("left", stop)
+    .on_click((_e: ClickEvent, cx: Context) => {
+      cx.stop_propagation();
+      action();
+    })
+    .child(label);
+}
+
 const mac = () => appWindow().platform === "macos";
 
 /** The keys, named on the left of the button row (the dialog keeps its height). */
 function hintLine(t: Theme, hs: readonly FormHint[]): Element {
+  // A key: nocturne's accent letters, or upstream's key chip.
+  const key = (k: string) => (dithered() ? div().text_color(t.accent).child(k) : kbd(t, k));
+
   return h_flex().flex_1().min_w(0).gap(8).items_center().text_size(10).overflow_hidden()
-    .children(Arr.map(hs, ([k, w], i) => h_flex().id(`dh-${i}`).flex_none().gap(4).child(div().text_color(t.accent).child(k)).child(div().text_color(t.dim).child(w))));
+    .children(Arr.map(hs, ([k, w], i) => h_flex().id(`dh-${i}`).flex_none().gap(4).child(key(k)).child(div().text_color(t.dim).child(w))));
 }
 
 /** The hints with q beside esc, where q cancels too (not while the field types). */
 const withQ = (hs: readonly FormHint[]): FormHint[] => Arr.map(hs, ([k, w]) => [k === "esc" ? "esc q" : k, w]);
 
+/** The dialog's box: nocturne's square edge-toned frame, or upstream's rounded popover. */
 function frame(t: Theme, id: string): Element {
+  if (!dithered()) return frameBox(t, v_flex().id(id).w_full().min_h(0).text_color(t.foreground));
+
   return v_flex().id(id).w_full().min_h(0).bg(t.background).border(1).border_color(edge(t)).text_color(t.foreground);
 }
 
@@ -186,7 +220,7 @@ export class Prompt {
       .map((el) => tabActions(el, (e, cx) => this.key(e, cx)))
       .child(titleRow(t, cap(p.title)))
       .child(v_flex().px(14).pt(12).pb(12).gap(6)
-        .child(div().h(26).px(6).flex().items_center().border(1).border_color(this.at === "input" ? t.accent : edge(t)).bg(t.background)
+        .child(roundIn(div().h(pick(26, 30)).px(pick(6, 8)).flex().items_center().border(1).border_color(this.at === "input" ? t.accent : pick(edge(t), t.input)).bg(t.background), 6)
           .on_mouse_down("left", stop)
           .when(Boolean(input), (el) => (input != null ? el.child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground)) : el)))
         .when(Boolean(p.hint), (el) => el.child(div().text_size(11).text_color(t.dim).child(p.hint ?? "")))
@@ -249,12 +283,13 @@ export class Confirm {
     const t = theme();
     const p = dialogProps();
 
-    // Destructive: a red edge down the left, like the sidebar's inline confirms.
-    return tracked(frame(t, "nocturne-confirm").relative(), this.handle)
+    const box = tracked(frame(t, "nocturne-confirm").relative(), this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
-      .map((el) => tabActions(el, (e, cx) => this.key(e, cx)))
-      .child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.blocked))
-      .child(titleRow(t, p.title ?? "Are you sure?"))
+      .map((el) => tabActions(el, (e, cx) => this.key(e, cx)));
+
+    // Destructive: a red edge down the left, like the sidebar's inline confirms (plain: the title in red).
+    return (dithered() ? box.child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.blocked)) : box)
+      .child(titleRow(t, p.title ?? "Are you sure?", true))
       // As tall as its words (the dialog fits its content), scrolling past 240 px.
       .child(div().id("confirm-detail").max_h(240).px(14).pt(10).overflow_y_scrollbar()
         .text_size(11).line_height("17px").text_color(t.muted).child(p.detail ?? ""))

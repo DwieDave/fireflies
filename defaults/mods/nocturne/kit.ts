@@ -13,10 +13,13 @@ import { AT_LABEL, isPinned, sortAgents, paneRecords, storedRecords, panePinned,
 import type { JarItem, PaneRecord, SortedAgents, TabRecord } from "./pins.ts";
 // The toolbar's ground and the dither fill: toolground.ts (the same file in
 // ../nocturne and ../notifications).
-import { dither } from "@fireflies/toolground";
+import { fill as dither, heading } from "@fireflies/look";
 import { Array as Arr, Option, String as Str, Schema, Effect, Record as Rec } from "effect";
 
-export { dither, TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
+export { TOOL_LOOK, toolGround, mix, toolHover } from "@fireflies/toolground";
+
+// The dither fill: the look's (a 1-bit checker in nocturne, the color flat at half strength in a plain layout).
+export { fill as dither } from "@fireflies/look";
 
 import { edge } from "@fireflies/tones";
 import { readNow, writeNow, terminalsNow } from "./draw.ts";
@@ -425,8 +428,9 @@ export function pip(t: Theme, status: Status | null | undefined, size = 6): Elem
 }
 
 /** Uppercase eyebrow label. */
+/** A section's name: nocturne's caps in the muted tone, or upstream's words, dim (the look's heading). */
 export function eyebrow(t: Theme, text: string): Element {
-  return div().text_size(11).text_color(t.muted).child(Str.toUpperCase(text));
+  return heading(t, text);
 }
 
 /** A stable small number from a string, for per-agent drift. */

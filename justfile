@@ -121,6 +121,8 @@ test:
     bun test scripts/nocturne-machines.test.ts
     # One sidebar draw's cost: one listing, each shared key decoded once, flat from 14 agents to 28 (draw.ts; scripts/nocturne-host.ts).
     bun test scripts/nocturne-draw-cost.test.ts
+    # Nocturne's chrome a plain layout loads (dialogs, menus, a toast, the palette, the keys dialog): no checker, upstream's popover; nocturne's keeps its own.
+    bun test scripts/nocturne-look.test.ts
     # A middle click on a pane's header bar or parked chip closes it as its close button does (asks kept); not from a button.
     bun test scripts/nocturne-middle-close.test.ts
     # The shipped palette: every app command and global or terminal key is an entry or stays out with a reason.

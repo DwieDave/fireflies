@@ -237,13 +237,25 @@ checks each row off in its report.
 
 #### nocturne (14953 lines of its own, 101 functions)
 
+Done (fx-nocturne, 2026-11-30), the rows ticked: what a plain layout loads
+nocturne for (a dialog, a menu, a toast, the palette, the keys dialog), plus
+`kit.ts:eyebrow` (now the look's `heading`) and every `fill()` (kit.ts's
+`dither` is the look's `fill`). The rest are open: they draw only in
+nocturne's own layout (the sky, rail, meadow and jar, the tab strip, the pane
+header and parked chips, "+ new", the new-space picker, the welcome, keys,
+update and what's-new screens, which only nocturne's layout names as its
+dialog_mods), so a plain layout never shows them. Nocturne's element trees
+are integrate's, byte for byte (the report's look harness); the plain side is
+scripts/nocturne-look.test.ts.
+
+
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `dialog.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:cap` | title ×1 | `titleBar()` / `heading()` |
-| `dialog.ts:frame` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:render` | lit ×1, box ×1 | `lit()`, `boxed()` / `frameBox()` / `button()` |
-| `dialog.ts:titleRow` | rule ×1, fill ×1 | `rule()`, `fill()` |
+| ✓ `dialog.ts:button` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:cap` | title ×1 | `titleBar()` / `heading()` ✓ |
+| ✓ `dialog.ts:frame` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:render` | lit ×1, box ×1 | `lit()`, `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `dialog.ts:titleRow` | rule ×1, fill ×1 | `rule()`, `fill()` ✓ |
 | `glow.ts:drawGlow` | fill ×1, art ×3 | `fill()`, `icon(art, plain)` / `dot()` |
 | `header.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
 | `header.ts:headerControls` | art ×1 | `icon(art, plain)` / `dot()` |
@@ -255,7 +267,7 @@ checks each row off in its report.
 | `inline.ts:field` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `inline.ts:working` | art ×1 | `icon(art, plain)` / `dot()` |
 | `kit.ts:(top)` | art ×1, metric ×1 | `icon(art, plain)` / `dot()`, `textWidth()` / `pick()` |
-| `kit.ts:eyebrow` | title ×1 | `titleBar()` / `heading()` |
+| ✓ `kit.ts:eyebrow` | title ×1 | `titleBar()` / `heading()` ✓ |
 | `kit.ts:navRing` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `kit.ts:navRow` | lit ×1, fill ×1 | `lit()`, `fill()` |
 | `kit.ts:pip` | art ×1 | `icon(art, plain)` / `dot()` |
@@ -264,8 +276,8 @@ checks each row off in its report.
 | `meadow.ts:glass` | fill ×4 | `fill()` |
 | `meadow.ts:jarGlow` | art ×1 | `icon(art, plain)` / `dot()` |
 | `meadow.ts:railGlass` | fill ×4 | `fill()` |
-| `menu.ts:menuItems` | art ×2 | `icon(art, plain)` / `dot()` |
-| `menu.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
+| ✓ `menu.ts:menuItems` | art ×2 | `icon(art, plain)` / `dot()` ✓ |
+| ✓ `menu.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
 | `newbutton.ts:render` | fill ×1 | `fill()` |
 | `newmenu.ts:foot` | rule ×1, fill ×1 | `rule()`, `fill()` |
 | `newmenu.ts:head` | rule ×1, fill ×1, box ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
@@ -286,15 +298,15 @@ checks each row off in its report.
 | `palette-entries.ts:titleOf` | title ×1 | `titleBar()` / `heading()` |
 | `palette-entries.ts:windowEntries` | art ×1 | `icon(art, plain)` / `dot()` |
 | `palette.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
-| `palette.ts:groupHead` | fill ×1 | `fill()` |
-| `palette.ts:keycap` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `palette.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
+| ✓ `palette.ts:groupHead` | fill ×1 | `fill()` ✓ |
+| ✓ `palette.ts:keycap` | box ×1 | `boxed()` / `frameBox()` / `button()` ✓ |
+| ✓ `palette.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` ✓ |
 | `panels.ts:panels` | art ×5 | `icon(art, plain)` / `dot()` |
 | `parked.ts:render` | fill ×1 | `fill()` |
 | `peek.ts:buttons` | glyph ×1 | `glyph(text, plain)` |
 | `peek.ts:frame` | rule ×1, fill ×1 | `rule()`, `fill()` |
 | `peek.ts:views` | fill ×1 | `fill()` |
-| `popup.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
+| ✓ `popup.ts:render` | lit ×1, rule ×2, fill ×4, box ×1 | `lit()`, `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()` ✓ |
 | `procs.ts:procsControl` | art ×1 | `icon(art, plain)` / `dot()` |
 | `rail.ts:openKey` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `rail.ts:railFly` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
@@ -330,7 +342,7 @@ checks each row off in its report.
 | `tabs.ts:seamFade` | fill ×2 | `fill()` |
 | `tabs.ts:tabItem` | fill ×1 | `fill()` |
 | `tabs.ts:toolFrame` | fill ×1 | `fill()` |
-| `toast.ts:render` | rule ×1, fill ×1, box ×1, art ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` |
+| ✓ `toast.ts:render` | rule ×1, fill ×1, box ×1, art ×1 | `rule()`, `fill()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` ✓ |
 | `usage.ts:hourglass` | art ×2 | `icon(art, plain)` / `dot()` |
 | `usage.ts:moon` | art ×1 | `icon(art, plain)` / `dot()` |
 | `usage.ts:path` | fill ×1, art ×1 | `fill()`, `icon(art, plain)` / `dot()` |
