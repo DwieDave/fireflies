@@ -972,6 +972,21 @@ a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
 | The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
 | A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
 
+**Wave 2: win98, left as it is (2026-11-30).** Fireflies 98 is a stock
+JavaScript mod (about 3.7k lines of .js run in the engine: the taskbar, the
+dialogs, Mines, Solitaire, Clippy), and docs/mods-typescript.md keeps the stock
+JavaScript mods as they are; Developer's ask was the TypeScript mods. Its only
+.ts files are art/generate.ts, sheet.ts and sounds.ts: Bun scripts that draw
+its icons and synthesize its sounds with ImageMagick and FFmpeg, run by hand,
+never in the engine, and left out of tsconfig and both lints on purpose (the
+kit's services, over herdr, don't reach them). Not in `effect_sources`. What
+the Effect pass would say of the folder today: about 470 findings, 430 of
+them in the .js (strict-boolean-expressions 328, prefer-effect-array 47); its
+async work is the taskbar's (`exec` for the app's age and the programs found,
+the command loop), the Run dialog's `hc machine ls` (`JSON.parse`) and the
+games' clocks. Converting it to TypeScript and Effect is its own job, for
+Developer to ask for.
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's

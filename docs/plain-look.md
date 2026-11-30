@@ -717,6 +717,14 @@ In fx-wave2: its own `dither()` gone; in plain the rows sit 4 px in from the pop
 | --- | --- | --- |
 | `main.ts:render` ✓ | lit ×1, rule ×1, fill ×2, box ×1 | `lit()`, `rule()` (the head's foot), `frameBox()`, `kbd()`; the text sizes by `pick()` |
 
+#### win98: none applies
+
+A layout of its own (layouts/win98.json, themes/win98.json, this mod in roles:
+taskbar, desktop, pane title bars, menus, dialogs, the games): its chrome is
+Windows 98's (bevels, title bars, its own fonts), drawn only in that layout,
+never in main or nocturne, so there is no plain look to draw (fx-wave2,
+2026-11-30). It doesn't use @fireflies/look and shouldn't.
+
 #### usage (568 lines of its own, 9 functions)
 
 | file: function | draws | becomes |
