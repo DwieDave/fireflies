@@ -158,8 +158,9 @@ export default class Picker extends View {
         return;
       }
 
-      // `test` that can't run (as on Windows) can't tell: the folder counts as there.
-      const there = (f: string) => Effect.match(Exec.use((e) => e.run("test", ["-d", f])), { onFailure: () => null, onSuccess: (r) => r.code === 0 });
+      // Listed (the engine's fs, no program: the first draw runs none): there. A path it may not
+      // read, or a file, can't tell: it counts as there, and fff says what it finds.
+      const there = (f: string) => Effect.match(Files.use((files) => files.list(f)), { onFailure: () => null, onSuccess: Option.isSome });
       const root = yield* firstFolder(this.folders, there);
 
       this.root = root;
@@ -171,7 +172,7 @@ export default class Picker extends View {
       if (root === null) return;
 
       // The repository's top, so the whole project is searched; not a repository (or no git to ask): the folder itself.
-      const top = yield* Effect.option(Exec.use((e) => e.run("git", ["-C", root, "rev-parse", "--show-toplevel"])));
+      const top = yield* Effect.option(Exec.use((e) => e.run("git", ["rev-parse", "--show-toplevel"], { cwd: root })));
       const dir = Option.getOrElse(Option.map(Option.filter(top, (r) => r.code === 0), (r) => Str.trim(r.stdout)), () => "");
 
       if (dir !== "") this.root = dir;

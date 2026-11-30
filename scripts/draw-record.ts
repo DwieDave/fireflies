@@ -48,6 +48,19 @@ export function handler(el: unknown, name: string): (...args: any[]) => unknown 
   return found[1][0] as (...args: any[]) => unknown;
 }
 
+/** The arguments of every `name` call on `el`. */
+export const callOf = (el: unknown, name: string): unknown[][] => (isRec(el) ? el.calls.filter(([k]) => k === name).map(([, a]) => a) : []);
+
+/** `el`'s children, in order (child and children calls). */
+export const kids = (el: unknown): Rec[] => (isRec(el) ? el.calls.flatMap(([k, a]) => (k === "child" ? [a[0]] : k === "children" ? (a[0] as unknown[]) : [])).filter(isRec) : []);
+
+/** The id `el` was given, or null. */
+export const idOf = (el: unknown): string | null => {
+  const first = callOf(el, "id")[0]?.[0];
+
+  return typeof first === "string" ? first : null;
+};
+
 /** The first element in a recorded tree that was given `id`. */
 export function byId(v: unknown, id: string): Rec | undefined {
   if (Array.isArray(v)) {

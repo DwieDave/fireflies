@@ -217,6 +217,9 @@ export default class Projects {
   settleAt = 0;
   width = 1000;
 
+  /** Each shown column's bounds as drawn (window px): where a keyed card menu stands (card-menu.ts cardAnchor). */
+  readonly colBox = new Map<number, { readonly x: number; readonly y: number; readonly width: number; readonly height: number }>();
+
   /** The characters a card's line holds, and the fields cards show, as last drawn. */
   chars = 24;
   fields: readonly Field[] = [];
@@ -572,7 +575,7 @@ export default class Projects {
   static help(): KeyRow[] {
     return [
       ["h l ← →", "column"], ["j k ↓ ↑ g G home end", "card / first / last"], ["J K pgdn pgup", "scroll the card's detail"],
-      ["tab ⇧tab", "to the detail and back"], ["esc", "close the detail · clear the filter"], ["enter", "the card's detail (again: into it)"], ["space m", "carry it: hjkl moves, enter drops, esc puts back"],
+      ["tab ⇧tab", "to the detail and back"], ["esc", "close the detail · clear the filter"], ["enter", "the card's detail (again: into it)"], ["space m", "carry it: hjkl moves, enter drops, esc puts back"], [".", "the card's menu, beside it (a right-click: at the pointer)"],
       ["e", "edit its fields"], ["a", "add a draft to the column"], ["i", "make the draft an issue"], ["x", "archive (asks)"],
       ["/", "filter: assignee: label: status: is: repo: no: words"], ["v", "the project's views"], ["p", "projects (repo's, owner's)"],
       ["-", "fold the column"], ["z", "fold the swimlane"], ["w", "the column's limit"], ["L", "a link in the open card"], ["o", "on GitHub"], ["r", "refresh"],

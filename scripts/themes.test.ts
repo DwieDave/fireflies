@@ -212,8 +212,9 @@ test("every dither in a converted mod asks @fireflies/layout-look first", () => 
   // @fireflies/look's fill() is the switch itself: it branches on dithered() (look.test.ts proves both looks).
   const painters = [...sources, ...libs].filter((f) => f !== "procs/vitals-view.ts" && !f.startsWith("../lib/@fireflies/look/") && /Background\.checkerboard\(color\b/.test(readFileSync(join(MODS, f), "utf8")));
   // (a floor: the mods' own painters, and one per library; keyhelp was 14 copies once. Each mod
-  // converted to the look's fill() takes its own painter away: markdown's went in fx-editor.)
-  expect(painters.length).toBeGreaterThan(10);
+  // converted to the look's fill() takes its own painter away (markdown's in fx-editor, pip's
+  // and equalize-panes' in fx-wave2): the floor only proves the scan still finds the ones left.)
+  expect(painters.length).toBeGreaterThan(5);
   for (const f of painters) {
     const text = readFileSync(join(MODS, f), "utf8");
     expect([f, /import \{ flat \} from "@fireflies\/layout-look";/.test(text) && text.includes("const plain = flat(color, cell);")]).toEqual([f, true]);

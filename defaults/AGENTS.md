@@ -151,7 +151,9 @@ field names like `priority:P1`, `sprint:@current`, `estimate:>2`, words).
 it back), `e` edits fields, `a` adds a draft, `i` makes a draft an issue,
 `x` archives, `enter` docks the card's detail, `o` opens it on GitHub, `-`
 folds a column, `z` a swimlane, `w` sets a column's limit; a right-click on a
-card selects it and opens those actions as a menu at the pointer. Edits show at once
+card selects it and opens those actions as a menu at the pointer, `.` opens it
+beside the selected card (under it, at its left edge; in the middle when the
+card is scrolled out of sight). Edits show at once
 and roll back if GitHub refuses them. GitHub's API keeps no column limits or
 hidden columns, so limits and folds are Fireflies', per project, in shared state
 `github.boards`. Reading needs gh's `read:project` scope and editing
@@ -850,7 +852,8 @@ the highlighted line shows where it will land.
   The Markdown viewer (`markdown`) is a pane of its own for whoever
   opens it on purpose: `markdown.open {path, anchor?, in?, pane?, on?}` from a
   mod or an agent, the files pane's `p`, another machine's file.
-  The viewer re-reads the file when it changes on disk, keeping its scroll;
+  The viewer re-reads the file when it changes on disk, keeping its scroll
+  (another machine's file, or one in a folder too big to watch, every 4 s);
   web links in it follow `links`, relative `.md` links open in the same viewer
   (‹ back), `#anchors` scroll, local images are drawn. Besides GitHub's
   Markdown (tables, task lists, strikethrough, autolinks) it draws, as every
@@ -865,7 +868,8 @@ the highlighted line shows where it will land.
   Obsidian's others, `> [!note]- Title`, MkDocs' `!!! note "Title"`);
   footnotes (`[^1]` as numbered links, the notes gathered at the end, ↩ back);
   front matter as a YAML block. Ticking a task box writes `[x]` into the file
-  (local files). A formula or diagram that can't be drawn shows its source and
+  (local files; written only over what was read: changed meanwhile, the file
+  shows as it is now, the tick not made). A formula or diagram that can't be drawn shows its source and
   why. Its bar: raw / rendered,
   edit (the viewer closes and the editor opens in its place with the preview
   split on, or as a tab of the tab's editor; another machine's file: $EDITOR in

@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/file-tree defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne/fx.ts defaults/mods/nocturne/usage.ts defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -128,6 +128,8 @@ test:
     bun test scripts/finder-keys.test.ts
     # The picker's folder: one that was moved or deleted is passed over, and named when none is left.
     bun test scripts/finder-folder.test.ts
+    # The Markdown viewer on markdown-host.ts' stand-ins: reads, the folder's watch or a poll, a task's write, pictures, the opener, its commands and keys, close.
+    bun test scripts/markdown-view.test.ts
     # No mod's cleanup hook (an exported View's close()) closes its pane again.
     bun test scripts/mod-close-hook.test.ts
     # The keys bars end with their ? entry, with gpui stand-ins that record draw order.
@@ -206,7 +208,7 @@ test:
     bun test scripts/nocturne-pane-pins.test.ts
     # Whole tabs: pinned to the jar's shelf as one tile (record, tidy, order, walk, keys, menus) and moved to another space (the tab menu's Move to space, the strip's s, the palette).
     bun test scripts/nocturne-tab-pins.test.ts
-    # The picture in picture player's bar in sections (a dithered seam between), wide and narrow, and its ⋯ menu's sections.
+    # The picture in picture player: its bar in sections, wide and narrow, its ⋯ menu and keys, the view's events and key commands, its timers and close; nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/pip.test.ts
     # The diff stub hands its old ways over to git's Review tab (an overlay, a pane, enter), nocturne drawn as integrate drew it, main's plain look.
     bun test scripts/diff.test.ts

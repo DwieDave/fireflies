@@ -234,7 +234,7 @@ export function column(proj: Projects, t: Theme, b: Board, lay: Layout, ci: numb
   const edge = over ? t.blocked : active ? t.accent : edgeTone(t);
   const rows = columnRows(proj, lay, ci);
   const chars = proj.chars;
-  const heights = Arr.map(rows, (r) => ("lane" in r ? LANE_H : "pad" in r ? r.pad : cardH(proj, r.item, chars, fields)));
+  const heights = Arr.map(rows, (r) => rowHeight(proj, r, chars, fields));
   const count = c.limit === null || c.limit === 0 ? String(c.count) : `${c.count} / ${c.limit}`;
 
   const head = h_flex().id(`pch-${ci}`).relative().h(22).flex_none().px(8).gap(7).items_center().text_size(11)
@@ -271,6 +271,10 @@ export function column(proj: Projects, t: Theme, b: Board, lay: Layout, ci: numb
       .size_full().when(handle !== undefined, (el) => (handle === undefined ? el : el.track_scroll(handle))));
 
   return v_flex().id(`pcolumn-${ci}`).w(w).flex_none().h_full().min_h(0).border(1).border_color(edge)
+    // Where it's drawn: a menu "." opens stands beside the selected card (card-menu.ts cardAnchor).
+    .on_bounds_change((box) => {
+      proj.colBox.set(ci, box);
+    })
     .on_mouse_down("left", (_e, cx) => {
       proj.app.focusSelf();
       cx.stop_propagation();
@@ -310,6 +314,11 @@ export function clicked(proj: Projects, lay: Layout, ci: number, key: string, cx
 
   proj.app.focusSelf();
   cx.notify();
+}
+
+/** A column row's height as its list draws it: a lane's header, a pad, a card. */
+export function rowHeight(proj: Projects, r: ColumnRow, chars: number, fields: readonly Field[]): number {
+  return "lane" in r ? LANE_H : "pad" in r ? r.pad : cardH(proj, r.item, chars, fields);
 }
 
 export function laneRow(proj: Projects, t: Theme, r: { readonly lane: Lane; readonly n: number }, ci: number, i: number): Element {

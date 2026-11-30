@@ -951,6 +951,37 @@ closed each:
 | `findFiles` / `grep` called from the view (no seam: each test file replaced the herdr module its own way, and waited with `setTimeout`) | main.ts, the tests | `Search`, its refusal a tagged `SearchFailed` handled by tag (the note); one stand-in (finder-host.ts) and no promise in the tests |
 | `Date.now()` twice per search | `searchNow` | `Clock` |
 
+**Wave 1: markdown, done (2026-11-30).** The whole mod in the Effect pass
+(`effect_sources` names `defaults/mods/markdown`): its 143 findings fixed,
+its guard.ts gone. The file is read through `Files.read(path, { on })`, its
+folder followed with `Files.watch` (a poll every 4 s on another machine, or
+where the folder can't be watched), a ticked task written with `Files.write`
+over what was read, the pictures copied with @fireflies/markdown's
+`imageCopy` and the system's opener run through `Exec`. Each copy attaches
+to the mod's runtime (fx.ts, `useServices` for tests) in `init`; its reads
+(keyed: a newer one takes over), the watch or poll (keyed: a newer file's
+takes over), writes, copies and command loop are runs on it, ended by
+`close`. Failures with no line of their own (a refused write, an opener that
+can't open the file) are toasts. Its tests run on scripts/markdown-host.ts
+(the kit's `filesTest` with other machines and unwatchable folders, its
+`changed` for a folder's changes; a clock the test moves). What a read of it
+showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| A ticked task's write that failed for any reason (another program wrote the file, a full disk) reloaded silently | `tick` | `StaleFile`: the file as it is now, the tick not made; a `FileError`: the same, and the reason as a toast (test: the stale write) |
+| The system's opener for a link was `exec(…).catch(() => null)`: a file nothing opens did nothing, silently | `link` | `execOk` as a run: its last words as a toast (test) |
+| A folder that couldn't be watched (`watchFolder` refused) ended the watch: the page went stale for good | `watch` | `Files.watch`'s `FileError` falls back to the 4 s poll another machine's file has (test) |
+| The poll of another machine's file was a `cx.timer.every` set in `init`: nothing stopped it while the copy lived, and a local file opened from there by a link was polled and watched both | `init` | a keyed run per open (`watch`), interrupted by the next open and by `close` (test: "closing the viewer ends its runs") |
+| The watch loop and every read were `cx.spawn` promises guarded by a `gen` counter: an older read's work ran on | `load`, `watch` | keyed runs (`load`, `watch`): a newer one interrupts the older |
+| A read's failure (too big, not allowed) was a caught `Error` whatever it was | `load` | `Files.read`: none says "it isn't there", a `FileError` gives the app's reason on the page |
+| Pictures' copies through `cacheImage`, a promise per picture nobody held | `loadImages` | `imageCopy` runs on the copy (a picture that can't be copied shows as its link, said beside it) |
+| The commands loop (`cx.spawn` + `for (;;)`) never ended | `init` | a run on `Commands.next`, interrupted in `close()` |
+| A rename's follow-up was a `cx.timer.after(0)` from the render | `render` | a keyed run (`follow`) |
+| Props and the slot maps (`markdown.titles`, `markdown.paths`) read with guard.ts; `settings().zoom \|\| 1` let a negative zoom through | main.ts | `MarkdownPropsSchema`, the kit's `sharedKey` over `mapOf(Schema.String)` (entry by entry); a zoom that isn't positive is 1 |
+| gg's second press timed with `Date.now()` | `key` | the runtime's `Clock` |
+| The viewer's test evaluated its files' text with the imports dropped, with stand-ins for every import | scripts/markdown.test.ts | markdown-view.test.ts imports it for real on one stand-in |
+
 **fireflies-k8s (its own firefly, wave 2 timing: after wave 0's libraries
 exist, in its own repository).** Developer: "k8s too!". 33.9k lines in 79
 files under mod/; the Effect pass over it today: 2,049 findings
@@ -966,7 +997,7 @@ global-random 1), 79 of them in its copies.
 | timers and watches | `cx.timer.every` 500 ms (feeds' tick), 4 s (window beat), 2 s (edited files); feed.ts's own back-off (doubling to 30 s, a slow read waits twice its time) | one `fx.run` per loop with `Schedule.spaced`; feed.ts's back-off as a `Schedule` (`exponential` capped, `modifyDelay` for the slow read); `fx.close()` ends them with the window |
 | HTTP | none (kubectl and argocd speak to the clusters) | |
 | swallowed | 7 `catch(() => null)` (readTextFile of its settings and of the databases mod, `hc` starting a forward, the clients script, `argocd app diff`): a forward that didn't start, or a settings file it couldn't read, says nothing | each a tagged error shown on its row or the window's note |
-| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | by its command (`commands()` lists `databases.connect`), as docs on optional mods ask, not by a file |
+| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | its `mod.json` read through the kit's `Files` (`<appHome()>/mods/databases/mod.json`, as @fireflies/viewer's `databasesInstalled` does; a `FileError` counts as not installed). Not by its command: `commands()` lists the app's commands only, never a mod's own (herdr.d.ts), so `databases.connect` can't be looked up; the hand-off itself still runs the command |
 
 Its copies of shared files, and what replaces each (all from wave 0):
 
@@ -1030,6 +1061,48 @@ a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
 | What a row ran went straight to herdr's `run`: no test saw which command left, only the scopes' table | main.ts `pick` | `Commands.run`; the tests check the command and its arguments per key, enter and click |
 | The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
 | A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
+
+**Wave 2: win98, left as it is (2026-11-30).** Fireflies 98 is a stock
+JavaScript mod (about 3.7k lines of .js run in the engine: the taskbar, the
+dialogs, Mines, Solitaire, Clippy), and docs/mods-typescript.md keeps the stock
+JavaScript mods as they are; Developer's ask was the TypeScript mods. Its only
+.ts files are art/generate.ts, sheet.ts and sounds.ts: Bun scripts that draw
+its icons and synthesize its sounds with ImageMagick and FFmpeg, run by hand,
+never in the engine, and left out of tsconfig and both lints on purpose (the
+kit's services, over herdr, don't reach them). Not in `effect_sources`. What
+the Effect pass would say of the folder today: about 470 findings, 430 of
+them in the .js (strict-boolean-expressions 328, prefer-effect-array 47); its
+async work is the taskbar's (`exec` for the app's age and the programs found,
+the command loop), the Run dialog's `hc machine ls` (`JSON.parse`) and the
+games' clocks. Converting it to TypeScript and Effect is its own job, for
+Developer to ask for.
+
+**Wave 2: pip, done (2026-11-30).** The player in the Effect pass: its 133
+findings fixed, its guard.ts gone, split by concern (main.ts the view, its
+⋯ menu and keys popup; controls.ts the bar's controls and fitting; state.ts
+the Schemas and shared keys; player.ts and fx.ts the native view as a
+service and the runtime; acts.ts what a copy does). Its props, the shared
+keys it shares with browser (`pip.snap`, `pip.pane`, `pip.player`), the
+view's events and its `state` answer through Schemas; the panes and focus
+through `Workspace`, flat commands through `Commands`; the native view through
+`Player` (`next` over `nextNativeViewEvent`, a `PlayerGone` when it can't be
+heard; `call` over `nativeViewCall`, a `PlayerRefused` with the app's words).
+Each copy attaches in `init`: the event loop, the command loop, the first
+sync, the pane's give-up and the chip's watch are runs on it, ended by
+`close()`. Its tests (scripts/pip.test.ts on scripts/pip-host.ts) send the
+view's events and the key commands through queues, move the copy's clock,
+and compare nocturne's draws to the ones integrate drew (eight states:
+scripts/fixtures/pip/nocturne.json). What a read of it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| The event loop and the command loop were `cx.spawn`s nothing ended; `close()` only cleared `pip.player` | main.ts `init`, `close` | runs on the copy's runtime; `close()` ends them (test) |
+| A chip's watch was a `cx.timer.every(250)` running for as long as the app did | main.ts | a run on the copy's clock, ended with it |
+| `close()` was `async` for no wait | main.ts | returns the runtime's close |
+| The view's `state` answer was read with a guard over `unknown` inside a `try` that swallowed every failure as "no session" | main.ts `state` | `PipStateSchema`; a refusal (`PlayerRefused`) is "no session" by its tag |
+| A rejected wait for the view's events ended the loop in a bare `catch {}` | main.ts | `PlayerGone`, handled by tag |
+| Its own copy of nocturne's `dither()` | main.ts | the look library's `fill` and `lit` |
+| Nothing tested the events, the key commands, the timers or close: the tests built players with `Object.create` and called methods | scripts/pip.test.ts | copies made through `init` on the stand-in: events and commands through queues, the clock moved by the test, close checked (21 tests, the old ones kept) |
 
 ## What "done" means for a converted mod
 
