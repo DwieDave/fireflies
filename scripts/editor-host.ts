@@ -36,6 +36,8 @@ export interface EditorHost {
   /** settings.json: its zoom and its editor section. */
   settings: { zoom: number; editor: Record<string, unknown>; [k: string]: unknown };
   platform: string;
+  /** The shown layout's root (layout()): nocturne's dithered, square look by default; its name in shared("layout"). */
+  layout: unknown;
   home: string;
   appHome: string;
   /** keys.json as herdr.keys() lists it. */
@@ -82,7 +84,7 @@ const LANGS: readonly (readonly [RegExp, string])[] = [[/\.rs$/, "rust"], [/\.ts
 /** A host with one empty disk, zoom 0.9, on a Mac, servers and programs that never answer. */
 export const newHost = (): EditorHost => ({
   props: null, shared: {}, panes: [], spaces: [], focused: null, terminals: [], agents: [],
-  settings: { zoom: 0.9, editor: {} }, platform: "macos", home: "/home/a", appHome: "/tmp/app", keys: [],
+  settings: { zoom: 0.9, editor: {} }, platform: "macos", layout: { scrim: { dither: true }, corners: "square" }, home: "/home/a", appHome: "/tmp/app", keys: [],
   files: new Map(), machines: new Map(), unwatchable: new Set(),
   writeHold: Effect.void, exec: () => Effect.never, lspStart: () => Effect.never, lspAnswer: () => null, pickFile: () => null,
   languageOf: (p) => LANGS.find(([re]) => re.test(p))?.[1] ?? null, highlight: () => [],
@@ -95,7 +97,7 @@ export function resetHost(host: EditorHost): void {
 
   for (const k of Object.keys(host.shared)) delete host.shared[k];
 
-  for (const k of ["props", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "keys", "writeHold", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
+  for (const k of ["props", "panes", "spaces", "focused", "terminals", "agents", "settings", "platform", "layout", "keys", "writeHold", "exec", "lspStart", "lspAnswer", "pickFile", "languageOf", "highlight"] as const) (host as any)[k] = (fresh as any)[k];
 
   for (const m of [host.files, host.machines]) m.clear();
 
@@ -137,7 +139,7 @@ export function editorHerdr(host: EditorHost, theme: unknown): Record<string, an
 
   return {
     props: () => host.props, theme: () => theme, settings: () => host.settings, window: () => ({ platform: host.platform }),
-    home: () => host.home, appHome: () => host.appHome, keys: () => host.keys, layout: () => ({}), layouts: () => ["nocturne"],
+    home: () => host.home, appHome: () => host.appHome, keys: () => host.keys, layout: () => host.layout, layouts: () => ["nocturne", "main"],
     panes: () => host.panes, spaces: () => host.spaces, focused: () => host.focused, terminals: () => host.terminals, agents: () => host.agents,
     shared: (k: string) => host.shared[k] ?? null, setShared: (k: string, v: unknown) => { host.shared[k] = v; return null; },
     run: (name: string, args?: unknown) => {

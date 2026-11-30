@@ -207,6 +207,8 @@ test:
     bun test scripts/editor-scratchpad-edit.test.ts
     # Pictures in Markdown: image blocks drawn (broken and web ones too), a pasted screenshot or copied image file saved beside the file once and put in as a block, vim's p, undo, round trip (fake clipboard, a real PNG).
     bun test scripts/editor-images.test.ts
+    # The editor's look by layout: nocturne's element trees in 44 states as recorded before the plain look (editor-look.nocturne.json); main's without a 1 px checker.
+    bun test scripts/editor-look.test.ts
     # The scratchpad's note per repository and worktree (git faked), its index, autosave timing and the flush on close.
     bun test scripts/nocturne-scratchpad.test.ts
     # Opening the scratchpad from the palette, the + new menu's tile and its command: only the sidebar's copy awaits git; failures toast; copying its path.
