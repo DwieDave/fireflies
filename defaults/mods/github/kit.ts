@@ -96,6 +96,9 @@ export function pip(t: Theme, tone: Tone | null | undefined, size = 7): Element 
  *  look's boxed() with a color for each look. */
 export const ring = (t: Theme, el: Element, nocturne: Color, plain: Color | null = null): Element => boxed(t, el, dithered() ? nocturne : plain);
 
+/** A row's hover: nocturne's edge tone at a third, upstream's hover fill. */
+export const hoverTone = (t: Theme): Color => (dithered() ? `${edgeTone(t)}55` : t.hover);
+
 /** A section's label: nocturne's small caps, upstream's heading. */
 export function eyebrow(t: Theme, text: string): Element {
   if (!dithered()) return heading(t, text);

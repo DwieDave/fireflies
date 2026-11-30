@@ -9,7 +9,7 @@ import type { Theme } from "herdr";
 import { readAgo, ago } from "./model.ts";
 import { markdown } from "@fireflies/markdown";
 import { Array as Arr, Option, String as Str } from "effect";
-import { dither, pip, empty, lit, stop, unzoom, ansiColor, within, ring, dithered, icon } from "./kit.ts";
+import { dither, pip, empty, lit, stop, unzoom, ansiColor, within, ring, dithered, icon, hoverTone } from "./kit.ts";
 import { menuBox } from "@fireflies/look";
 import type { Board, Content, Field, FieldValue, Item } from "./board.ts";
 import type { At, Layout, Lane } from "./board-layout.ts";
@@ -323,7 +323,7 @@ export function rowHeight(proj: Projects, r: ColumnRow, chars: number, fields: r
 
 export function laneRow(proj: Projects, t: Theme, r: { readonly lane: Lane; readonly n: number }, ci: number, i: number): Element {
   return h_flex().id(`plane-${ci}-${i}`).relative().h(LANE_H).px(8).gap(6).items_center().text_size(10)
-    .hover((s) => s.bg(`${edgeTone(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .child(div().flex_none().text_color(r.lane.done === true ? t.dim : t.ansi6).child(`${r.lane.folded ? "+" : "−"} ${r.lane.name}`))
     .child(div().flex_none().text_color(t.dim).child(String(r.n)))
     .child(div().relative().flex_1().h(2).child(dither(edgeTone(t), 1)));
@@ -363,7 +363,7 @@ export function card(proj: Projects, t: Theme, item: Item, a: At, ci: number, ch
   const wings = icon("wings", null);
 
   return v_flex().id(`pcard-${item.id}`).relative().w_full().h(cardH(proj, item, chars, fields)).pl(10).pr(8).pt(6).gap(4).flex_none()
-    .hover((s) => s.bg(`${edgeTone(t)}55`))
+    .hover((s) => s.bg(hoverTone(t)))
     .when(sel && !lifted, (el) => lit(t, el, active))
     .when(lifted, (el) => ring(t, el, t.accent, t.accent).child(dither(`${t.accent}30`, 1)))
     .when(!sel && !lifted, (el) => el.child(div().absolute().left(8).right(8).top(0).h(1).child(dither(edgeTone(t), 1))))
