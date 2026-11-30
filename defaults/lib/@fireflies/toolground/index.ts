@@ -1,36 +1,22 @@
 // The toolbar's ground: the tools (nocturne's tab strip), the bell
 // (notifications) and "+ new" are blocks of their own, and the ground runs
 // under all of them to the strip's right edge, each block drawing its stretch.
-// With it the dither fill it is drawn with, so it needs nothing from a kit
-// (the kits import it and pass it on).
+// With it the dither fill it is drawn with (@fireflies/look's fill: a checker
+// in nocturne, flat in a plain layout, where the horizon is look's 1 px rule).
 //
 // A library (docs/effect-mods.md): the app serves this one copy to nocturne
 // and notifications by name (`import { toolGround } from "@fireflies/toolground"`).
 
 import { Option, String as Str } from "effect";
-import { div, PathBuilder, Background } from "gpui-kit";
+import { div } from "gpui-kit";
 import type { Color, Element } from "gpui-kit";
-import { settings, window as appWindow } from "herdr";
 import type { Theme } from "herdr";
 import { edge } from "@fireflies/tones";
-import { flat } from "@fireflies/layout-look";
+import { fill, rule } from "@fireflies/look";
 
-const RECT = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
-
-/** A layer filling its parent with a 50% checker dither, in `cell`-px squares.
- *  The checkerboard counts device pixels; herdr exposes no scale factor, so
- *  macOS is taken as Retina (2x). */
-export function dither(color: Color, cell = 1): Element {
-  const plain = flat(color, cell);
-
-  if (plain !== null) return plain;
-
-  const asked = settings().zoom;
-  const zoom = asked > 0 ? asked : 1;
-  const dpr = appWindow().platform === "macos" ? 2 : 1;
-
-  return window.paint_path(RECT(), Background.checkerboard(color, Math.max(1, Math.round(cell * zoom * dpr)))).absolute().top(0).left(0).size_full();
-}
+/** A layer filling its parent: look's fill (a 50% checker in `cell`-px squares in nocturne, the
+ *  color flat at half strength in a plain layout). */
+export const dither = (color: Color, cell = 1): Element => fill(color, cell);
 
 /** "ledge" (the tools on a raised, lit ledge of the horizon) or "plate" (the
  *  tools on a dithered plate the strip's height). */
@@ -47,12 +33,12 @@ export function toolGround(t: Theme, look: ToolLook = TOOL_LOOK): Element[] {
   if (look === "plate") {
     return [
       layer().top(0).bottom(0).opacity(0.55).child(dither(edge(t), 1)), // the plate
-      layer().bottom(0).h(2).child(dither(t.muted, 1)), // its foot: the horizon, lit
+      rule(t, "bottom", { color: t.muted }), // its foot: the horizon, lit (a 1 px border line in a plain layout)
     ];
   }
 
   return [
-    layer().bottom(0).h(4).child(dither(t.muted, 1)), // the ledge, dithered
+    rule(t, "bottom", { height: 4, color: t.muted }), // the ledge, dithered (a 1 px border line in a plain layout)
     layer().bottom(4).h(1).bg(t.muted).opacity(0.8), // its lit edge
   ];
 }

@@ -74,3 +74,18 @@ test("nocturne draws what integrate drew: keyhelp's bar and overview, the toolba
 
   for (const key of Object.keys(before)) expect([key, now[key]]).toEqual([key, before[key]]);
 });
+
+test("main: no checker but the viewer's coarse one (a picture's transparency), the horizon a 1 px line, no moon", () => {
+  use("main");
+  const now = drawn();
+
+  for (const key of ["hintBar", "keysView", "keysHint", "plate", "ledge", "empty"]) expect([key, JSON.stringify(now[key]).includes("paint_path")]).toEqual([key, false]);
+  // The checker at 1 and 2 px is flat; at 8 px it is a picture's transparency and stays.
+  expect(JSON.stringify(now.checker).split("paint_path").length - 1).toBe(1);
+  expect(JSON.stringify(now.dither).split("paint_path").length - 1).toBe(1);
+  // The plate's foot: look's rule, a 1 px line in the border tone.
+  expect(JSON.stringify(now.plate)).toContain(`["bg",["${theme.border}"]]`);
+  expect(JSON.stringify(now.empty)).not.toContain("moon-8");
+  expect(JSON.stringify(now.empty)).toContain("Reading…");
+  use("nocturne");
+});
