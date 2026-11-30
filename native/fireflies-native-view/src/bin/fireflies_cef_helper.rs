@@ -13,6 +13,13 @@ fn main() {
         if argv.get(1).map(String::as_str) == Some(cef_layout::BUNDLE_SWITCH) {
             std::process::exit(bundle(&argv[2..]));
         }
+        // The first load of a framework file the system hasn't seen costs
+        // seconds (its checks of a new 330 MB binary), later ones ms, in any
+        // process: the app has this throwaway process pay it (crate::chromium::preload).
+        if argv.get(1).map(String::as_str) == Some(cef_layout::PRELOAD_SWITCH) {
+            let Some(lib) = argv.get(2) else { std::process::exit(2) };
+            std::process::exit(if sandbox::preload(lib) { 0 } else { 1 });
+        }
         let exe = std::env::current_exe().expect("helper path");
         // The sandbox first, as CEF's own helpers do: from here on this
         // process reads only what Chromium's seatbelt profile allows (the
@@ -82,6 +89,13 @@ mod sandbox {
         // SAFETY: dlerror returns a C string or null.
         let e = unsafe { dlerror() };
         if e.is_null() { "unknown error".into() } else { unsafe { std::ffi::CStr::from_ptr(e) }.to_string_lossy().into_owned() }
+    }
+
+    /// Loads a library and nothing else (`--fireflies-preload`).
+    pub fn preload(lib: &str) -> bool {
+        let Ok(path) = CString::new(lib) else { return false };
+        // SAFETY: a path to a library; the process ends right after.
+        !unsafe { dlopen(path.as_ptr(), RTLD_LAZY | RTLD_LOCAL | RTLD_FIRST) }.is_null()
     }
 
     /// Applies the seatbelt profile Chromium sent (`--seatbelt-client=<fd>`).
