@@ -709,11 +709,13 @@ names the art folder the primitives take over.
 | `main.ts:renderMenu` | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
 | `main.ts:seam` | fill ×1 | `fill()` |
 
-#### diff (118 lines of its own, 1 functions)
+#### diff (118 lines of its own, 1 functions): done
+
+Its one view ("The diff lives in Git now") in fx-wave2: the moon is `icon("moon-8", null)` (none in plain), the open line `button()` with `kbd("enter")` in plain, nocturne's accent-framed line as it was; its text 11 → 12.5 by `pick()`. No title bar or box of its own to convert: the scan's "title" is its first line.
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `main.ts:render` | title ×1, box ×1, art ×1 | `titleBar()` / `heading()`, `boxed()` / `frameBox()` / `button()`, `icon(art, plain)` / `dot()` |
+| `main.ts:render` ✓ | title ×1, box ×1, art ×1 | the text by `pick()`, `button()` + `kbd()`, `icon(art, null)` |
 
 #### equalize-panes (231 lines of its own, 1 functions)
 
