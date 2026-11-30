@@ -69,7 +69,7 @@ export function scrollbar(v: ProcsDeck, t: Theme, tab: ListTab, total: number, v
 export function dragTo(v: ProcsDeck, e: MouseMoveEvent, cx: Context): void {
   const d = v.drag;
 
-  if (!d) return;
+  if (d === null) return;
 
   const to = scrollBy(d.from, unzoom(e.position.y - d.at) * d.ratio, d.room);
 

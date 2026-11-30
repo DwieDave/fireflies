@@ -3,6 +3,7 @@
 // Every one is listed in ? (state.ts deckKeys).
 
 import type { Context, KeyEvent, Modifiers } from "gpui-kit";
+import { Array as Arr, Option, String as Str } from "effect";
 import { keysKey } from "@fireflies/keyhelp";
 import type { Item } from "./state.ts";
 import { PROW, ROW, TABS } from "./state.ts";
@@ -18,7 +19,7 @@ type Took = "done" | "gone" | null;
 
 /** x: a process's or a port's end; a terminal, tab or space: what runs in it. */
 function endKey(v: ProcsDeck, item: Item | undefined, tree: boolean): void {
-  if (item && !("port" in item) && item.node.kind !== "proc") beginIn(v, item);
+  if (item !== undefined && !("port" in item) && item.node.kind !== "proc") beginIn(v, item);
   else begin(v, item, tree);
 }
 
@@ -29,22 +30,22 @@ function rowKey(v: ProcsDeck, k: string, m: Modifiers, items: readonly Item[], i
   if (k === "x") endKey(v, item, m.shift);
   else if (k === "k" && m.shift) begin(v, item, false, true);
   else if (k === "c") copyRow(v, item, cx);
-  else if (k === "p" && item) copyNumber(v, item, cx);
+  else if (k === "p" && item !== undefined) copyNumber(v, item, cx);
   else if (k === "m") openMenu(v, items, i, null);
   else if (k === "enter") activate(v, items, i);
   else if (k === "o" && v.tab === "ports") {
     openPortAt(v, item);
 
     return "gone";
-  } else if (k === "d" && item && "port" in item) {
+  } else if (k === "d" && item !== undefined && "port" in item) {
     openDatabase(v, item);
 
     return "gone";
-  } else if (k === "t" && item) {
+  } else if (k === "t" && item !== undefined) {
     goTo(v, item);
 
     return "gone";
-  } else if (k === "f" && item) openFolder(v, item, cx);
+  } else if (k === "f" && item !== undefined) openFolder(v, item);
   else return null;
 
   return "done";
@@ -62,12 +63,12 @@ function plainKey(v: ProcsDeck, k: string, ch: string, m: Modifiers, cx: Context
   else if (k === "h" || k === "left") foldRow(v, items, i, false);
   else if (k === "l" || k === "right") foldRow(v, items, i, true);
   else if (k === "space" || ch === " ") foldRow(v, items, i, null);
-  else if (k === "1") switchTab(v, "procs", cx);
-  else if (k === "2") switchTab(v, "ports", cx);
+  else if (k === "1") switchTab(v, "procs");
+  else if (k === "2") switchTab(v, "ports");
   else if (k === "a") toggleAll(v);
   else if (k === "s") sortKey(v, m.shift);
   else if (k === "v" && v.tab === "procs") toggleFlat(v);
-  else if (k === "r") v.refresh(cx);
+  else if (k === "r") v.refresh();
   else if (k === "q") {
     quit(v);
 
@@ -79,15 +80,18 @@ function plainKey(v: ProcsDeck, k: string, ch: string, m: Modifiers, cx: Context
   return "done";
 }
 
+/** The tab before the shown one (shift-tab). */
+const previousTab = (v: ProcsDeck) => TABS[(Option.getOrElse(Arr.findFirstIndex(TABS, (x) => x === v.tab), () => 0) + TABS.length - 1) % TABS.length];
+
 /** The keys that work whatever's typed: the arrows, a page, tab. */
-function moveKey(v: ProcsDeck, k: string, m: Modifiers, cx: Context): boolean {
+function moveKey(v: ProcsDeck, k: string, m: Modifiers): boolean {
   const items = v.list();
   const i = v.at(items);
   const page = Math.max(1, Math.floor(v.listH() / (v.tab === "ports" ? PROW : ROW)) - 1);
 
   if (k === "down" || k === "up") moveTo(v, items, i + (k === "down" ? 1 : -1));
   else if (k === "pagedown" || k === "pageup") moveTo(v, items, i + (k === "pagedown" ? page : -page));
-  else if (k === "tab") switchTab(v, m.shift ? TABS[(TABS.indexOf(v.tab) + TABS.length - 1) % TABS.length] : undefined, cx);
+  else if (k === "tab") switchTab(v, m.shift ? previousTab(v) : undefined);
   else return false;
 
   return true;
@@ -96,7 +100,7 @@ function moveKey(v: ProcsDeck, k: string, m: Modifiers, cx: Context): boolean {
 /** A key in the deck. */
 export function deckKey(v: ProcsDeck, e: KeyEvent, cx: Context): void {
   const m = e.modifiers;
-  const k = e.key.toLowerCase();
+  const k = Str.toLowerCase(e.key);
   const ch = e.key_char ?? "";
 
   const done = (): void => {
@@ -108,7 +112,7 @@ export function deckKey(v: ProcsDeck, e: KeyEvent, cx: Context): void {
   // ctrl-t: over the tab into a pane, or out of a pane over the tab (place.ts).
   if (m.control && !m.platform && !m.alt && k === "t") {
     cx.stop_propagation();
-    move(v, cx);
+    move(v);
 
     return;
   }
@@ -116,7 +120,7 @@ export function deckKey(v: ProcsDeck, e: KeyEvent, cx: Context): void {
   if (m.platform || m.control || m.alt) return;
 
   if (v.help) {
-    if (keysKey(e, true) || k === "enter") {
+    if (keysKey(e, true) !== null || k === "enter") {
       v.help = false;
       done();
     }
@@ -124,7 +128,7 @@ export function deckKey(v: ProcsDeck, e: KeyEvent, cx: Context): void {
     return;
   }
 
-  if (v.menu) {
+  if (v.menu !== null) {
     menuKey(v, v.menu, e, cx);
 
     return;
@@ -137,14 +141,14 @@ export function deckKey(v: ProcsDeck, e: KeyEvent, cx: Context): void {
     return;
   }
 
-  if (v.ask) {
-    askKey(v, v.ask, k, m, cx);
+  if (v.ask !== null) {
+    askKey(v, v.ask, k, m);
     done();
 
     return;
   }
 
-  if (moveKey(v, k, m, cx)) done();
+  if (moveKey(v, k, m)) done();
   else if (v.typing) {
     if (findKey(v, k, ch)) done();
   } else {

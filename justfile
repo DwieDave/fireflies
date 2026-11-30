@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/scripts"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/scripts defaults/mods/procs"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):

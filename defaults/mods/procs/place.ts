@@ -12,11 +12,11 @@
 // A move hands the tab, the cursors, the find and the scope over in a
 // one-shot note, shared(HANDOVER), the new copy takes within 5 s.
 
-import { panes, focused, run, openOverlay, closeOverlay, shared, setShared } from "herdr";
+import { Array as Arr, Effect, Option, Schema } from "effect";
+import { Commands, Workspace, readShared, sharedKey, writeShared } from "@fireflies/kit";
+import { run, openOverlay, closeOverlay, shared, setShared } from "herdr";
 import type { OverlaySpec, PaneInfo } from "herdr";
-import type { Context } from "gpui-kit";
-import type { Guarded } from "./guard.ts";
-import { isBoolean, isNumber, isString, literal, nullable, object, parseJson, readShared, sharedKey, writeShared } from "./guard.ts";
+import { nowMs, randomId, runtime } from "./fx.ts";
 import { DECK, H, W, deckProps } from "./state.ts";
 import type { default as ProcsDeck } from "./main.ts";
 
@@ -25,15 +25,24 @@ export const HANDOVER_FRESH = 5000;
 export const STEP_ASIDE = 300;
 
 /** What a copy shows that a move or a restart carries: the tab, each tab's cursor, the find, the scope. */
-const isShown = object({ tab: literal("procs", "ports"), procs: nullable(isString), ports: nullable(isString), query: isString, all: isBoolean });
+const ShownSchema = Schema.Struct({
+  tab: Schema.Literals(["procs", "ports"]),
+  procs: Schema.NullOr(Schema.String),
+  ports: Schema.NullOr(Schema.String),
+  query: Schema.String,
+  all: Schema.Boolean,
+});
 
-export type Shown = Guarded<typeof isShown>;
+export type Shown = typeof ShownSchema.Type;
+
+/** What a pane keeps in localStorage, as JSON text. */
+const ShownJson = Schema.fromJsonString(ShownSchema);
 
 /** The note a moving deck leaves for the one it opens. */
-export const HANDOVER = sharedKey("procs.handover", nullable(object({ at: isNumber, shown: isShown })));
+export const HANDOVER = sharedKey("procs.handover", Schema.NullOr(Schema.Struct({ at: Schema.Finite, shown: ShownSchema })));
 
 /** A pane's props as far as its slot. */
-const isSlotted = object({}, { slot: isString });
+const isSlotted = Schema.is(Schema.Struct({ slot: Schema.String }));
 
 /** The centered deck (nocturne's toggleProcs with centered; a copy: a mod can't import another's). */
 export function deckSpec(tab: Shown["tab"]): OverlaySpec {
@@ -41,25 +50,28 @@ export function deckSpec(tab: Shown["tab"]): OverlaySpec {
 }
 
 /** A new pane's slot. */
-export const newSlot = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+export const newSlot = () => randomId(4);
 
 /** This copy is a pane (or a tab's only pane): no overlay. */
 export const inPane = (): boolean => deckProps().overlay === undefined;
+
+/** The window's panes and focus, as the kit's Workspace reads them. */
+const panesNow = () => runtime.now(Workspace.use((w) => w.panes));
 
 /** This copy's pane, found by its slot. */
 export function ownPane(): PaneInfo | null {
   const slot = deckProps().slot;
 
-  if (!inPane() || !slot) return null;
+  if (!inPane() || slot === undefined || slot === "") return null;
 
-  return panes().find((p) => p.mod === "procs" && isSlotted(p.props) && p.props.slot === slot) ?? null;
+  return Option.getOrNull(Arr.findFirst(panesNow(), (p) => p.mod === "procs" && isSlotted(p.props) && p.props.slot === slot));
 }
 
 /** The deck's window, open (its fresh note): its overlay id. */
 export function openWindow(): string | null {
   const d = readShared(shared, DECK, null);
 
-  return d && Date.now() - d.beat < 6000 ? d.id : null;
+  return d !== null && nowMs() - d.beat < 6000 ? d.id : null;
 }
 
 /** procs.<command> reaches every copy: one acts. The window while one is open; else the pane
@@ -67,13 +79,15 @@ export function openWindow(): string | null {
 export function actsOnCommands(): boolean {
   const open = openWindow();
 
-  if (!inPane()) return !open || open === deckProps().overlay;
+  if (!inPane()) return open === null || open === deckProps().overlay;
 
-  if (open) return false;
+  if (open !== null) return false;
 
   const me = ownPane();
 
-  return me ? me.focused || focused()?.pane === me.pane : true;
+  if (me === null) return true;
+
+  return me.focused || Option.exists(runtime.now(Workspace.use((w) => w.focused)), (f) => f.pane === me.pane);
 }
 
 /** What a copy shows now. */
@@ -106,28 +120,21 @@ function store(): Store | null {
 
 /** A pane keeps what it shows (per slot), for the next start. */
 export function saveCopy(v: ProcsDeck): void {
-  if (!inPane() || !deckProps().slot) return;
+  const slot = deckProps().slot;
+
+  if (!inPane() || slot === undefined || slot === "") return;
+
+  const text = Schema.encodeOption(ShownJson)(shownOf(v));
 
   try {
-    store()?.setItem("shown", JSON.stringify(shownOf(v)));
+    if (Option.isSome(text)) store()?.setItem("shown", text.value);
   } catch {
-    // Not kept: the next start shows the processes.
+    // Not kept (storage full or refused): the next start shows the processes.
   }
 }
 
-/** At init: a move's fresh note, else (a pane) what this pane showed before a restart. */
-export function takeShown(v: ProcsDeck): void {
-  const note = readShared(shared, HANDOVER, null);
-
-  if (note && Date.now() - note.at < HANDOVER_FRESH) {
-    writeShared(setShared, HANDOVER, null);
-    putBack(v, note.shown);
-
-    return;
-  }
-
-  if (!inPane() || !deckProps().slot) return;
-
+/** What this pane kept before a restart, if anything. */
+function keptShown(): Option.Option<Shown> {
   let text: string | null = null;
 
   try {
@@ -136,53 +143,72 @@ export function takeShown(v: ProcsDeck): void {
     // None kept.
   }
 
-  const own = text ? parseJson(text, isShown) : undefined;
+  return text === null ? Option.none() : Schema.decodeOption(ShownJson)(text);
+}
 
-  if (own) putBack(v, own);
+/** At init: a move's fresh note, else (a pane) what this pane showed before a restart. */
+export function takeShown(v: ProcsDeck): void {
+  const note = readShared(shared, HANDOVER, null);
+
+  if (note !== null && nowMs() - note.at < HANDOVER_FRESH) {
+    writeShared(setShared, HANDOVER, null);
+    putBack(v, note.shown);
+
+    return;
+  }
+
+  const slot = deckProps().slot;
+
+  if (!inPane() || slot === undefined || slot === "") return;
+
+  Option.map(keptShown(), (own) => putBack(v, own));
 }
 
 function handOver(v: ProcsDeck): void {
-  writeShared(setShared, HANDOVER, { at: Date.now(), shown: shownOf(v) });
+  writeShared(setShared, HANDOVER, { at: nowMs(), shown: shownOf(v) });
 }
 
+/** After STEP_ASIDE (the new copy has opened): `then`, on the copy's clock. */
+const aside = (v: ProcsDeck, then: Effect.Effect<void, never, Commands>) => v.fx?.run(Effect.andThen(Effect.sleep(STEP_ASIDE), then), { redraw: false });
+
 /** ◧ / ctrl-t over the tab: the deck in a pane beside the focused pane; the overlay steps aside. */
-export function toPane(v: ProcsDeck, cx: Context): void {
+export function toPane(v: ProcsDeck): void {
   const id = deckProps().overlay;
 
-  if (!id) return;
+  if (id === undefined || id === "") return;
 
   handOver(v);
 
-  const f = focused();
+  const f = Option.getOrNull(runtime.now(Workspace.use((w) => w.focused)));
   const props = { slot: newSlot(), tab: v.tab };
 
-  run("pane.split", f?.pane ? { direction: "auto", pane: f.pane, mod: "procs", props } : { direction: "auto", mod: "procs", props });
-  cx.timer.after(STEP_ASIDE, () => closeOverlay(id));
+  run("pane.split", f !== null && f.pane !== null && f.pane !== "" ? { direction: "auto", pane: f.pane, mod: "procs", props } : { direction: "auto", mod: "procs", props });
+  aside(v, Effect.sync(() => { closeOverlay(id); }));
 }
 
 /** ⧉ / ctrl-t in a pane: the deck centered over the tab (an open one gives way); the pane closes. */
-export function toWindow(v: ProcsDeck, cx: Context): void {
+export function toWindow(v: ProcsDeck): void {
   if (!inPane()) return;
 
   handOver(v);
 
   const open = openWindow();
 
-  if (open) closeOverlay(open);
+  if (open !== null) closeOverlay(open);
 
   const id = openOverlay(deckSpec(v.tab));
 
-  writeShared(setShared, DECK, { id, tab: v.tab, beat: Date.now() });
+  writeShared(setShared, DECK, { id, tab: v.tab, beat: nowMs() });
 
   const me = ownPane();
 
-  cx.timer.after(STEP_ASIDE, () => run("pane.close", me ? { pane: me.pane } : {}));
+  aside(v, Commands.use((c) => c.run("pane.close", me === null ? {} : { pane: me.pane })));
 }
 
 /** ctrl-t: wherever the deck is, to the other place. */
-export function move(v: ProcsDeck, cx: Context): void {
-  if (inPane()) toWindow(v, cx);
-  else toPane(v, cx);
+export function move(v: ProcsDeck): void {
+  if (inPane()) toWindow(v);
+  else toPane(v);
 }
 
 /** q: the overlay closes; a pane closes too (esc, going to a terminal, opening a port leave a pane open). */
@@ -197,5 +223,5 @@ export function quit(v: ProcsDeck): void {
 
   const me = ownPane();
 
-  run("pane.close", me ? { pane: me.pane } : {});
+  run("pane.close", me === null ? {} : { pane: me.pane });
 }

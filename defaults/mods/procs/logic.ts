@@ -338,11 +338,13 @@ const BY_NAME = Order.combine(Order.mapInput(Order.String, ([name]: readonly [st
 /** Every process of Developer's as trees: each one whose parent isn't his (launchd's children, mostly) a root. */
 function allTree(procs: readonly Proc[], me: string, ix: Index): TreeNode[] {
   const mine = Arr.filter(procs, (p) => me === "" || p.user === me);
+
   const roots = Arr.filter(mine, (p) => {
     const up = ix.byPid.get(p.ppid);
 
     return up === undefined || up.pid === p.pid || (me !== "" && up.user !== me);
   });
+
   const keyed = Arr.map(roots, (p) => [Str.toLowerCase(p.name), p.pid] as const);
 
   return Arr.map(Arr.sort(keyed, BY_NAME), ([, pid]) => procNode(pid, ix));

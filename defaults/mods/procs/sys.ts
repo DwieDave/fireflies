@@ -18,11 +18,13 @@
 // A source that prints nothing (no GPU entry, Linux) reads as null: its
 // graph draws no point and says so instead of drawing zero.
 
+import { Array as Arr, Option, String as Str } from "effect";
+
 export const SEP = "@@nocturne-sys@@";
 
 const part = (cmd: string): string => `${cmd} 2>/dev/null; echo '${SEP}'`;
 
-export const SYS_PROBE = [
+export const SYS_PROBE = Arr.join([
   part("sysctl -n hw.ncpu hw.memsize hw.pagesize kern.memorystatus_vm_pressure_level"),
   part("vm_stat"),
   // -n: without it netstat looks up a hostname for every address, 5 s on a busy Mac.
@@ -30,7 +32,7 @@ export const SYS_PROBE = [
   part("df -k /"),
   part("ioreg -r -c IOAccelerator -d 1 | grep -o '\"Device Utilization %\"=[0-9]*'"),
   "LC_ALL=C iostat -n 8 -C -c 2 -w 1 2>/dev/null; true",
-].join("; ");
+], "; ");
 
 /** How many readings a graph keeps: 90 at a second, the last minute and a half. */
 export const KEEP = 90;
@@ -50,10 +52,10 @@ export interface Sysctl {
 
 /** sysctl's four numbers. */
 export function parseSysctl(text: string): Sysctl {
-  const n = text.trim().split(/\s+/).map(Number);
-  const pressure = n[3];
+  const n = Arr.map(Str.split(/\s+/)(Str.trim(text)), Number);
+  const positive = (v: number | undefined): number | null => (v !== undefined && Number.isFinite(v) && v > 0 ? v : null);
 
-  return { ncpu: n[0] || null, memsize: n[1] || null, pagesize: n[2] || null, pressure: pressure !== undefined && Number.isFinite(pressure) && pressure > 0 ? pressure : null };
+  return { ncpu: positive(n[0]), memsize: positive(n[1]), pagesize: positive(n[2]), pressure: positive(n[3]) };
 }
 
 /** vm_stat's counts, in pages. */
@@ -75,12 +77,12 @@ export function parseVmStat(text: string): VmStat | null {
   const v = (label: string): number => {
     const m = new RegExp(`^"?${label}"?:\\s+(\\d+)`, "m").exec(text);
 
-    return m ? Number(m[1]) : 0;
+    return m === null ? 0 : Number(m[1]);
   };
 
   const ps = /page size of (\d+) bytes/.exec(text);
 
-  return { pagesize: ps ? Number(ps[1]) : null, free: v("Pages free"), active: v("Pages active"), inactive: v("Pages inactive"),
+  return { pagesize: ps === null ? null : Number(ps[1]), free: v("Pages free"), active: v("Pages active"), inactive: v("Pages inactive"),
     wired: v("Pages wired down"), anonymous: v("Anonymous pages"), purgeable: v("Pages purgeable"), compressed: v("Pages occupied by compressor") };
 }
 
@@ -96,8 +98,8 @@ export function parseNetstat(text: string): Traffic | null {
   let tx = 0;
   let seen = false;
 
-  for (const line of text.split("\n")) {
-    const f = line.trim().split(/\s+/);
+  for (const line of Str.split("\n")(text)) {
+    const f = Str.split(/\s+/)(Str.trim(line));
 
     if (f.length < 10 || !/^<Link#\d+>$/.test(f[2] ?? "") || /^lo\d/.test(f[0] ?? "")) continue;
 
@@ -123,17 +125,17 @@ export interface Df {
 
 /** df -k /: { size, used, pct } in KiB. */
 export function parseDf(text: string): Df | null {
-  const line = text.trim().split("\n").slice(1).join(" ");
+  const line = Arr.join(Arr.drop(Str.split("\n")(Str.trim(text)), 1), " ");
   const m = /\s(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%/.exec(` ${line}`);
 
-  return m ? { size: Number(m[1]), used: Number(m[2]), pct: Number(m[4]) } : null;
+  return m === null ? null : { size: Number(m[1]), used: Number(m[2]), pct: Number(m[4]) };
 }
 
 /** ioreg's GPU busy percent (the busiest accelerator), or null. */
 export function parseGpu(text: string): number | null {
-  const all = [...text.matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1]));
+  const all = Arr.map(Arr.fromIterable(Str.matchAll(/"Device Utilization %"=(\d+)/g)(text)), (m) => Number(m[1]));
 
-  return all.length ? Math.max(...all) : null;
+  return all.length > 0 ? Math.max(...all) : null;
 }
 
 /** The CPU's last second: user, system and idle percent. */
@@ -151,19 +153,23 @@ export interface Iostat {
 
 /** iostat -C's last line: { cpu: { us, sy, id }, mbps } (disks summed). */
 export function parseIostat(text: string): Iostat | null {
-  const lines = text.trim().split("\n").filter((l) => /^\s*[\d.]/.test(l));
-  const head = text.split("\n").find((l) => /KB\/t/.test(l));
-  const last = lines.at(-1);
+  const lines = Arr.filter(Str.split("\n")(Str.trim(text)), (l) => /^\s*[\d.]/.test(l));
+  const head = Arr.findFirst(Str.split("\n")(text), (l) => /KB\/t/.test(l));
+  const last = Arr.last(lines);
 
-  if (last === undefined || !head) return null;
+  if (Option.isNone(last) || Option.isNone(head)) return null;
 
-  const disks = (head.match(/KB\/t/g) ?? []).length;
-  const f = last.trim().split(/\s+/).map(Number);
+  const disks = Arr.fromIterable(Str.matchAll(/KB\/t/g)(head.value)).length;
+  const f = Arr.map(Str.split(/\s+/)(Str.trim(last.value)), Number);
   let mbps = 0;
 
-  for (let d = 0; d < disks; d++) mbps += f[d * 3 + 2] || 0;
+  for (let d = 0; d < disks; d++) {
+    const v = f[d * 3 + 2];
 
-  const [us, sy, id] = f.slice(disks * 3, disks * 3 + 3);
+    mbps += v !== undefined && Number.isFinite(v) ? v : 0;
+  }
+
+  const [us, sy, id] = Arr.take(Arr.drop(f, disks * 3), 3);
 
   return { cpu: us !== undefined && sy !== undefined && id !== undefined && Number.isFinite(id) ? { us, sy, id } : null, mbps };
 }
@@ -180,8 +186,8 @@ export interface Reading {
 }
 
 /** The probe's output as one reading. */
-export function parseSys(text: string, at = Date.now()): Reading {
-  const [sc = "", vm = "", net = "", df = "", gpu = "", io = ""] = text.split(SEP);
+export function parseSys(text: string, at: number): Reading {
+  const [sc = "", vm = "", net = "", df = "", gpu = "", io = ""] = Str.split(SEP)(text);
 
   return { at, sysctl: parseSysctl(sc), vm: parseVmStat(vm), net: parseNetstat(net), df: parseDf(df), gpu: parseGpu(gpu), io: parseIostat(io) };
 }
@@ -227,32 +233,34 @@ export interface Measured {
  */
 export function measure(cur: Reading, prev: Reading | null = null): Measured {
   const io = cur.io;
-  const cpu = io?.cpu ? { pct: Math.max(0, Math.min(100, 100 - io.cpu.id)), us: io.cpu.us, sy: io.cpu.sy } : null;
+  const cpu = io !== null && io.cpu !== null ? { pct: Math.max(0, Math.min(100, 100 - io.cpu.id)), us: io.cpu.us, sy: io.cpu.sy } : null;
   const vm = cur.vm;
   const sc = cur.sysctl;
   let mem: Memory | null = null;
 
-  if (vm && sc.memsize) {
+  if (vm !== null && sc.memsize !== null) {
     const page = vm.pagesize ?? sc.pagesize ?? 4096;
     const used = Math.max(0, vm.anonymous - vm.purgeable + vm.wired + vm.compressed) * page;
 
     mem = { used, total: sc.memsize, pct: Math.min(100, (used / sc.memsize) * 100), pressure: pressureOf(sc.pressure) };
   }
 
-  const disk = io || cur.df ? { mbps: io ? io.mbps : null, full: cur.df?.pct ?? null } : null;
+  const disk = io !== null || cur.df !== null ? { mbps: io === null ? null : io.mbps, full: cur.df?.pct ?? null } : null;
   let net: Traffic | null = null;
 
-  if (cur.net && prev?.net && cur.at > prev.at) {
+  const before = prev?.net ?? null;
+
+  if (cur.net !== null && before !== null && prev !== null && cur.at > prev.at) {
     const dt = (cur.at - prev.at) / 1000;
 
-    net = { rx: Math.max(0, (cur.net.rx - prev.net.rx) / dt), tx: Math.max(0, (cur.net.tx - prev.net.tx) / dt) };
+    net = { rx: Math.max(0, (cur.net.rx - before.rx) / dt), tx: Math.max(0, (cur.net.tx - before.tx) / dt) };
   }
 
-  return { cpu, gpu: cur.gpu === null ? null : { pct: cur.gpu }, mem, disk, net, netSeen: Boolean(cur.net) };
+  return { cpu, gpu: cur.gpu === null ? null : { pct: cur.gpu }, mem, disk, net, netSeen: cur.net !== null };
 }
 
 /** Appends to a history, keeping the newest `keep`. */
-export const push = <T>(list: readonly T[] | undefined, v: T, keep = KEEP): T[] => [...(list ?? []), v].slice(-keep);
+export const push = <T>(list: readonly T[] | undefined, v: T, keep = KEEP): T[] => Arr.takeRight([...(list ?? []), v], keep);
 
 /** "1.2 MB/s", "80 KB/s", "0 B/s". */
 export function rate(bytes: number | null): string {
@@ -282,7 +290,7 @@ export interface Scale {
 
 /** Bar heights 0..1 for a history: percents over 100, rates over their own top (at least `floor`). */
 export function scale(values: readonly (number | null)[], { max = null, floor = 1 }: Scale = {}): (number | null)[] {
-  const top = max ?? Math.max(floor, ...values.flatMap((v) => (v === null ? [] : [v])));
+  const top = max ?? Math.max(floor, ...Arr.flatMap(values, (v) => (v === null ? [] : [v])));
 
-  return values.map((v) => (v === null ? null : Math.max(0, Math.min(1, v / top))));
+  return Arr.map(values, (v) => (v === null ? null : Math.max(0, Math.min(1, v / top))));
 }
