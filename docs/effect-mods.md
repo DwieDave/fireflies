@@ -908,7 +908,7 @@ global-random 1), 79 of them in its copies.
 | timers and watches | `cx.timer.every` 500 ms (feeds' tick), 4 s (window beat), 2 s (edited files); feed.ts's own back-off (doubling to 30 s, a slow read waits twice its time) | one `fx.run` per loop with `Schedule.spaced`; feed.ts's back-off as a `Schedule` (`exponential` capped, `modifyDelay` for the slow read); `fx.close()` ends them with the window |
 | HTTP | none (kubectl and argocd speak to the clusters) | |
 | swallowed | 7 `catch(() => null)` (readTextFile of its settings and of the databases mod, `hc` starting a forward, the clients script, `argocd app diff`): a forward that didn't start, or a settings file it couldn't read, says nothing | each a tagged error shown on its row or the window's note |
-| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | by its command (`commands()` lists `databases.connect`), as docs on optional mods ask, not by a file |
+| finds other mods | reads `<app home>/mods/databases/…` to know whether Databases is installed | its `mod.json` read through the kit's `Files` (`<appHome()>/mods/databases/mod.json`, as @fireflies/viewer's `databasesInstalled` does; a `FileError` counts as not installed). Not by its command: `commands()` lists the app's commands only, never a mod's own (herdr.d.ts), so `databases.connect` can't be looked up; the hand-off itself still runs the command |
 
 Its copies of shared files, and what replaces each (all from wave 0):
 
