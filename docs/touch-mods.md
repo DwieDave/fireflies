@@ -296,6 +296,23 @@ finger-driven tablet, the one-column layout to a phone).
     the overview (the desktop's esc only closes).
 44. notifications: the bell (its tooltip, the strip's cursor on it) stays
     the desktop's.
+45. agent-graph (no screen in the concept): the graph is fitted to the
+    phone's width, but no smaller than 75% (below it a node's second line
+    goes); a wider graph is dragged by a finger. ⋯ zooms in, out and fits
+    it again; no pinch (not known to reach a mod).
+46. agent-graph: a tap on a node opens its details as a whole sheet (‹ back
+    to the graph), not the desktop's lower half: an agent's or the session's
+    steps (still at the desktop's 11 px: the feed's rows are measured for
+    it), a run's or a phase's agents as rows (a tap opens one); the bar
+    holds follow, the terminal, ask and a run's fold. A second tap on a run
+    doesn't fold it (the bar and the hold menu do).
+47. agent-graph: the stats strip is one line under the chips (agents,
+    working, done, Σ time, tokens and cost); a tap opens every agent's share
+    as a sheet, with the tokens' split the strip's tooltip gives.
+48. agent-graph: ⋯ holds what the desktop's keys do with no node: the
+    session's own steps, the next working agent (w), every agent's share (s),
+    the terminal (f), zoom in / out / fit (+ - 0). The sessions are chips
+    only when there are two or more. No swipes.
 
 ## The checklist, per mod
 
@@ -312,7 +329,7 @@ the tests included. Each firefly ticks its rows in its report.
 | done (touch-decks) | procs, scripts, usage | no (usage only in the flow) | done |
 | viewers (2) | markdown, preview, finder | no | 3 h |
 | editor (2) | editor | no | 4 h |
-| agents (2) | notifications, agent-graph | alerts: yes (a-reach.html) | 3 h |
+| done (touch-agents) | notifications, agent-graph | alerts: yes (a-reach.html) | done |
 | dialogs (2) | menu, confirm, prompt, toast, help | no | 1 h |
 | none | the rest | | desktop only |
 
@@ -411,6 +428,9 @@ the tests included. Each firefly ticks its rows in its report.
 - agent-graph: the graph, a node's details, right-click a node's menu.
   Phone: the graph scaled to the width, tap a node: its details as a sheet,
   hold: its menu; chips pick the session.
+  ✓ done (touch-agents): agent-graph/phone.ts, phone-detail.ts,
+  phone-acts.ts (`PLACES` by KEYS), scripts/agent-graph-touch.test.ts;
+  `forms` in mod.json.
 
 #### menu, confirm, prompt, toast, help (each under 210 lines)
 

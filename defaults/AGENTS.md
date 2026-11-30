@@ -644,6 +644,19 @@ the highlighted line shows where it will land.
   When the shown space is on another machine, the peek's Keep button uses the
   nearest ancestor's space on the terminal's machine, or the first space there
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
+- **Agents graph** (the `agent-graph` mod, the tab strip's "agents" or "+ new"):
+  what a Claude Code session spawned (subagents, workflow runs, their phases)
+  as a graph from its files under ~/.claude; a click on a node shows its
+  steps below, a right-click (or `m`) its menu, `?` every key (main.ts).
+  On a phone (`phone()`, agent-graph/phone.ts; docs/touch-mods.md) it is a
+  sheet: the session in the head (⋯: the session's own steps, the next
+  working agent, every agent's share, the terminal, zoom in / out / fit), the
+  sessions as chips, every agent's totals in a line (a tap: each agent's
+  share), the graph fitted to the width (75% at the least, a finger drags
+  it); a tap on a node opens its steps or its run's agents as a sheet (‹ back,
+  follow / terminal / ask, a run's fold in the bar), a hold its menu at the
+  foot. agent-graph/phone-acts.ts places every key of `?`;
+  scripts/agent-graph-touch.test.ts walks them.
 - **Scripts** (Nocturne's script runner, the `scripts` mod): the
   tab strip's ▶ (its deck hangs under it, like "+ new"'s menu; a second click
   closes either, and it stays closed; the button is lit while its view is open;

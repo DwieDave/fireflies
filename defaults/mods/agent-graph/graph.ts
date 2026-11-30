@@ -313,6 +313,9 @@ export type OnPick = (n: GraphNode, cx: Context) => void;
 /** Hands a node right-clicked at `position` (window px) on, for its menu. */
 export type OnMenu = (n: GraphNode, position: Point, cx: Context) => void;
 
+/** A finger's press on a node (a phone's tap and hold, phone.ts), given in place of the click and the right-click. */
+export type NodePress = (n: GraphNode, el: Element) => Element;
+
 /** A phase's name: bright where the run is now, dim not started yet. */
 function phaseInk(t: Theme, n: PhaseNode): Color {
   if (n.now) return t.foreground;
@@ -331,20 +334,23 @@ function nodeMark(t: Theme, n: GraphNode, color: Color, d: Dims): Element {
 }
 
 /** One node at zoom d. */
-function node(t: Theme, n: GraphNode, selected: string | null, onPick: OnPick, onMenu: OnMenu, d: Dims): Element {
+function node(t: Theme, n: GraphNode, selected: string | null, onPick: OnPick, onMenu: OnMenu, d: Dims, press: NodePress | null): Element {
   const color = toneOf(t, n.status);
   const sel = selected === n.key;
 
   const lit = n.status === "working" ? color : null;
 
-  const box = boxed(t, div().id(`node-${n.key}`).absolute().left(n.x).top(n.y).w(d.NW).h(n.h).bg(pick(t.background, t.raised)), sel ? t.accent : lit)
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+  const base = boxed(t, div().id(`node-${n.key}`).absolute().left(n.x).top(n.y).w(d.NW).h(n.h).bg(pick(t.background, t.raised)), sel ? t.accent : lit)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+
+  const pressed = press !== null ? press(n, base) : base
     .on_click((_e, cx) => onPick(n, cx))
     .on_mouse_down("right", (e, cx) => {
       cx.stop_propagation();
       onMenu(n, e.position, cx);
-    })
-    .hover((s) => s.border_color(t.foreground));
+    });
+
+  const box = pressed.hover((s) => s.border_color(t.foreground));
 
   if (n.kind === "phase") {
     return box.child(h_flex().relative().size_full().px(Math.round(8 * d.z)).gap(6).items_center().text_size(d.small)
@@ -377,12 +383,12 @@ function node(t: Theme, n: GraphNode, selected: string | null, onPick: OnPick, o
 }
 
 /** The canvas at zoom d, moved by (panX, panY): lines, then nodes. Positions come back for navigation. */
-export function canvas(t: Theme, root: GraphNode, selected: string | null, onPick: OnPick, onMenu: OnMenu, panX: number, panY: number, d: Dims = dims()): Placed & { readonly el: Element } {
+export function canvas(t: Theme, root: GraphNode, selected: string | null, onPick: OnPick, onMenu: OnMenu, panX: number, panY: number, d: Dims = dims(), press: NodePress | null = null): Placed & { readonly el: Element } {
   const { nodes, width, height } = place(root, d);
 
   const el = div().id("graph-canvas").absolute().left(panX).top(panY).w(width).h(height)
     .children(Arr.flatMap(nodes, (n) => edges(t, n, d)))
-    .children(Arr.map(nodes, (n) => node(t, n, selected, onPick, onMenu, d)));
+    .children(Arr.map(nodes, (n) => node(t, n, selected, onPick, onMenu, d, press)));
 
   return { el, width, height, nodes };
 }

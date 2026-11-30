@@ -127,6 +127,17 @@ function transcriptOf(n: GraphNode, data: Snapshot): string | null {
   return n.kind === "agent" ? n.agent.file : null;
 }
 
+/** What the details' head says of `n`: its kind, status, model, run time, age and tokens. */
+export function saidOf(v: Agents, n: GraphNode, data: Snapshot): readonly string[] {
+  return Arr.filter([
+    n.kind === "main" ? "session" : n.kind, WORDS[n.status], Str.replace(/^claude-/, "")(v.detail?.model ?? ""),
+    n.kind === "agent" ? `${n.status === "working" ? "for" : "ran"} ${span(ranFor(n.agent, v.now))}` : "",
+    n.kind === "main" && data.mainStarted !== 0 ? `started ${ago(data.mainStarted, v.now)}` : "",
+    n.kind === "agent" && n.agent.changed !== 0 && n.status !== "working" ? ago(n.agent.changed, v.now) : "",
+    tokens(v, transcriptOf(n, data)) ?? "",
+  ], Str.isNonEmpty);
+}
+
 /** What the selected node is: a run's or phase's agents, else its transcript. */
 export function details(v: Agents, t: Theme, n: GraphNode | StatsPick, pane: ClaudePane, data: Snapshot): Element {
   if (n.kind === "stats") {
@@ -141,14 +152,7 @@ export function details(v: Agents, t: Theme, n: GraphNode | StatsPick, pane: Cla
   }
 
   const color = toneOf(t, n.status);
-
-  const said = Arr.filter([
-    n.kind === "main" ? "session" : n.kind, WORDS[n.status], Str.replace(/^claude-/, "")(v.detail?.model ?? ""),
-    n.kind === "agent" ? `${n.status === "working" ? "for" : "ran"} ${span(ranFor(n.agent, v.now))}` : "",
-    n.kind === "main" && data.mainStarted !== 0 ? `started ${ago(data.mainStarted, v.now)}` : "",
-    n.kind === "agent" && n.agent.changed !== 0 && n.status !== "working" ? ago(n.agent.changed, v.now) : "",
-    tokens(v, transcriptOf(n, data)) ?? "",
-  ], Str.isNonEmpty);
+  const said = saidOf(v, n, data);
 
   const head = h_flex().id("ag-detail-head").relative().h(30).flex_none().px(12).gap(8).items_center().text_size(11)
     .child(div().flex_none().w(8).h(8).relative().child(fill(color, 1)))
