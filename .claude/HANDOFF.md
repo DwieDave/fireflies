@@ -1,101 +1,44 @@
-# Handoff: the Effect batch of 2026-11-30
+# Handoff: after the Effect batch of 2026-11-30
 
-Written by the orchestrator at launch and kept current at every merge. Read
-CLAUDE.md first; this file is the state it does not hold. Delete it when the
-"Left" list below is empty.
+Read CLAUDE.md first; this file is the state it does not hold. The batch is
+done: every mod is on Effect (docs/effect-mods.md), with its plain look and
+placed context menus, merged into `integrate` at 4e4b1cd0, green on the whole
+bar (134 justfile test lines, log
+/Volumes/data/coding/fireflies-wt/integrate-test-1130-r.log) and shipped to
+main. No mod has a guard.ts, no mod or shared library has async code or a
+promise export left (the kit's edges and test helpers aside), and nothing
+under src/, native/, vendor/ or crates/ changed in the batch.
 
-Developer's words for this batch: "no usage threshhold. you can go nuts. but
-use opus 5.6 high still for the /orchestrate fireflies. Make sure to make the
-job resumeable in case anything runs out or crashes. In the end the worktrees
-should be combined and any conflicts resolved." (`claude-opus-5-6` is not a
-model the CLI accepts, tried 2026-11-30: the fireflies run on
-`claude-opus-5-5` at high effort, with code mode.)
+Decided by Developer during the batch: on GitHub's Projects board `m` opens
+the selected card's menu and space alone carries a card (a shipped key
+changed). Decided by the orchestrator, his to overrule: win98 stays as it is
+(a stock JavaScript mod; converting it is a separate job of about 470
+findings); browser was converted without waiting for the Chromium panes;
+nocturne's plain look covers what a plain layout loads (dialogs, menus,
+toasts, palette, keys dialog), not the parts only its own layout draws.
 
-## State after procs, 2026-11-30
+## Left
 
-integrate f741973c is green on the whole bar (133 lines; integrate-test-1130-p.log): every mod's
-code is on Effect, no mod has a guard.ts, the old promise EnvCache/projectEnv/Autosave are gone.
-One firefly works: fx-editor (t2d7): the editor's tests onto one stand-in, its plain look, docs.
-effect-kit (t2d5), fx-panes (t2d6), fx-nocturne (t2d8), fx-wave2 (t2d9) and fx-k8s (t2db) have
-finished their lists and are idle. Nothing is shipped: main is at ddfacf69.
-
-## The goal
-
-Every mod on Effect (docs/effect-mods.md, 'What "done" means'), with its plain
-look and placed context menus, all of it merged into `integrate`, green,
-shipped to main, and the worktrees removed. Then tick "Effectify the mods" in
-his scratchpad (~/.config/fireflies/app/scratchpad/fireflies-c6ebf457.md) and
-bring its table up to date.
-
-## The fireflies
-
-Launched 2026-11-30 from the orchestrator's terminal t2d4, as tabs in the
-space "fireflies". Each brief is `.claude/handoff/briefs/<name>.md` +
-`briefs/_common.md` + the rules block of `.claude/agent-brief.md`.
-
-| firefly | terminal | worktree (under /Volumes/data/coding/) | its list, in order | merged into integrate |
-| --- | --- | --- | --- | --- |
-| effect-kit | t2d5 | fireflies-wt/effect-kit | kit: Files on another machine, `Files.watch`; then github's test files, key-opened card menus, plain look; kit requests first, always | kit: remote Files, Files.watch, viewer export (6c8c431a); github tests (cfab883c); github's key-opened card menu on "." (4edc75b7; Developer picked m on 2026-11-30, the switch is queued); layout-look read once a render, github's plain look part 1 (a943dd3b). envrc's KeptEnvs and scratch's AutosaveFx (for fx-editor), m on the board (9ded164e). Left: the rest of github's look; the rest of github's look (2ab21df3), the debug logger (f9518f18), the old promise APIs removed (027ab9e0). Done; idle for kit requests |
-| fx-panes | t2d6 | fireflies-wt/fx-panes | file-tree (the async half), browser | done: file-tree (eeff5ad3, fixes e34a604b, 0efffeb0), browser (f3c953e5); the firefly has stopped |
-| fx-editor | t2d7 | fireflies-wt/fx-editor | finder (land), markdown, editor | finder, markdown (da8d5588), the editor's code and its move off the old promise APIs (5bf8e13e). Left: the editor's tests onto one stand-in, its plain look, docs |
-| fx-nocturne | t2d8 | fireflies-wt/fx-nocturne | nocturne's conversion, then its plain look | done: the conversion (1bb96c03), the plain look (b9bc2baa); the firefly has stopped |
-| fx-wave2 | t2d9 | fireflies-wt/fx-wave2 | diff, equalize-panes, win98, pip, scripts, procs | done: diff, equalize-panes, pip, scripts, procs (1813dc50); the firefly has stopped; win98 left as it is (stock JavaScript mod, decided 2026-11-30) |
-| fx-k8s | t2db | fireflies-k8s-wt/fx-k8s (repository /Volumes/data/coding/fireflies-k8s, branch feat/fx-k8s) | the Kubernetes mod | done: 71113b1, fast-forwarded into its local main on 2026-11-30, not pushed (built against integrate 75230270's kit) |
-
-Choices the orchestrator made for Developer, which he may overrule: browser
-is converted now instead of waiting for the Chromium panes; nocturne runs in
-parallel with the rest but is merged on its own, after a look at its draw
-tests; fx-k8s builds against the kit as integrate's binary writes it.
-
-## Resuming after a crash or a usage stop
-
-Nothing lives only in an agent's head: every firefly commits after each green
-step and keeps "Where I am" at the top of its report
-(`/Volumes/data/coding/fireflies-wt/<name>-report.md`; fx-k8s:
-`/Volumes/data/coding/fireflies-k8s-wt/fx-k8s-report.md`), and every brief
-tells its reader to check `git status`, its commits and that section first.
-
-1. Which are alive: `for t in t2d5 t2d6 t2d7 t2d8 t2d9 t2db; do fireflies get $t | jq -r '[.id, .state, (.status.state // "-")] | @tsv'; done`.
-2. Live and stopped (out of usage, an error, idle): `fireflies send <t> "Continue: read Where I am in your report and go on from there."`
-3. Gone: `.claude/handoff/launch.sh <name>` relaunches it in its worktree from
-   its brief and prints the new terminal id (fx-k8s:
-   `.claude/handoff/launch.sh fx-k8s /Volumes/data/coding/fireflies-k8s-wt/fx-k8s`).
-   Put the new id in the table above. A reply address in the old agents'
-   briefs is the old orchestrator's: tell each live one your `$HC_TERMINAL_ID`.
-4. A watcher per working firefly, as a background command:
-   `.claude/handoff/watch.sh <name> <t>`.
-5. What is merged is in the table's last column and in
-   `git -C /Volumes/data/coding/fireflies-wt/integrate log --merges --since=2026-11-30`;
-   what a branch still holds: `git log --oneline integrate..feat/<name>`.
-
-## The merge loop for this batch
-
-As CLAUDE.md, with these additions:
-
-- A firefly reports mod by mod and has merged `integrate` before each report,
-  so its merge into `integrate` should be clean. The files several append to
-  (the justfile's `effect_sources` and `bun test` lines,
-  tests/mods_over_limits.txt, the tables in docs/effect-mods.md and
-  docs/plain-look.md) merge as a union.
-- A "kit: …" line from a converter goes to effect-kit, quoted. When its fix
-  is merged and green, tell every converter that asked.
-- When effect-kit's `Files.watch` and remote Files are merged: tell fx-editor.
-- Never merge into `integrate` while a test run is going there. Merge the commit a report names, never the branch head: a firefly's head may already hold wip.
-- The test bar: `/Volumes/data/coding/fireflies-wt/briefs/test.sh <tag>` (a copy: `.claude/handoff/test.sh`). It sets a short TMPDIR: without one, from an agent's shell, two cargo tests fail on the temp folder (terminal other_drops_are_left_alone: not writable; control a_second_launch: socket path too long).
-- Two one-line lists conflict at nearly every merge: the justfile's `effect_sources` (`/Volumes/data/coding/fireflies-wt/briefs/union-sources.py justfile` resolves it; a copy: `.claude/handoff/union-sources.py`) and `ON_THE_KIT` in scripts/mods-typescript.test.ts (by hand: the union).
-- Flaky under load, green alone (seen 2026-11-30 with five fireflies testing): files::tests::renamed_/replaced_directory_and_descendants_keep_reporting_changes, and once nocturne-machines' draw count. Rerun alone before sending anything back.
-- Update the table's last column and commit this file with each merge.
-
-## Left when the last firefly has reported
-
-- Ship (CLAUDE.md, steps 4 and 5) and the push to Developer's phone.
-- fireflies-k8s: merge feat/fx-k8s into its main, in its own repository;
-  pushing it is Developer's yes.
-- Remove the worktrees whose branches are on main (CLAUDE.md, Cleanup), look
-  at untracked files first.
-- Nothing shipped on 2026-11-23 or in this batch was looked at on screen (no
-  scratch apps since 2026-11-18): the list of what only Developer's eyes can
-  check comes from the reports' "Not verified".
+- fireflies-k8s is converted in its own repository
+  (/Volumes/data/coding/fireflies-k8s, local main at 71113b1, 10 commits ahead
+  of origin, not pushed): the push is Developer's yes, then its pin in
+  nix-darwin. It needs a Fireflies at least as new as this batch.
+- Nothing shipped on 2026-11-23 or 2026-11-30 was looked at on screen (no
+  scratch apps since 2026-11-18). What only Developer's eyes can check is in
+  each report's "Not verified"
+  (/Volumes/data/coding/fireflies-wt/<name>-report.md for effect-kit, fx-panes,
+  fx-editor, fx-nocturne, fx-wave2; fireflies-k8s-wt/fx-k8s-report.md). First:
+  the nocturne sidebar with a dozen agents (the 2026-11-16 regression was a
+  draw past the 50 ms budget; a test now bounds the app calls of one draw, the
+  real engine's timing is unmeasured), then browser with real pages (a codemod
+  misread two conditions there; fixed and audited by its author).
+- The tools of the batch stay in `.claude/handoff/` for the next one:
+  `launch.sh` (a firefly from a committed brief), `watch.sh`, `test.sh` (the
+  whole bar with a short TMPDIR), `union-sources.py` (the justfile's
+  `effect_sources` conflict). Lessons: merge the commit a report names, never
+  a branch head; a converter's bar includes `cargo test --test mods_typescript`
+  and `--bin herdr-app render_tests`; two files::tests about renamed and
+  replaced directories are flaky under load.
 
 ## Carried over from the batch of 2026-11-16
 
