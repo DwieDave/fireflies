@@ -18,6 +18,7 @@ import type { KeyRow } from "@fireflies/keyhelp";
 import { ICON_SIZE } from "@fireflies/viewer/file-icons";
 import { kindOf } from "@fireflies/viewer/kinds";
 import { basename, dirname } from "./logic.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** Where a file goes among the tabs: its index, and whether it's a new tab. */
 export interface Placed {
@@ -61,7 +62,7 @@ export function restoreTabs(kept: KeptTabsNote | null | undefined, path: string 
   if (moved?.from === first && moved.to) first = moved.to;
 
   // The paths one by one: a name that isn't a file's is left out.
-  const list = (kept?.paths ?? []).filter((p): p is string => isString(p) && p !== "");
+  const list = Arr.filter((kept?.paths ?? []), (p): p is string => isString(p) && p !== "");
 
   if (!list.length) return { paths: [first], active: 0 };
 
@@ -104,36 +105,36 @@ export interface UnsavedDoc {
 /** The note closing the pane shows (setUnsaved), once for every file with
  *  unsaved changes: `docs` [{ path, dirty, deleted }]; null when none. */
 export function unsavedNote(docs: readonly UnsavedDoc[]): string | null {
-  const dirty = docs.filter((d) => d.dirty);
+  const dirty = Arr.filter(docs, (d) => d.dirty === true);
   const [only] = dirty;
 
   if (!only) return null;
 
   if (dirty.length === 1) return `${basename(only.path)}: ${only.deleted ? "deleted, unsaved" : "unsaved changes"}`;
 
-  const names = dirty.map((d) => basename(d.path));
+  const names = Arr.map(dirty, (d) => basename(d.path));
 
-  return `${dirty.length} files with unsaved changes: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ", …" : ""}`;
+  return `${dirty.length} files with unsaved changes: ${Arr.join(names.slice(0, 4), ", ")}${names.length > 4 ? ", …" : ""}`;
 }
 
 /** Each tab's label: the file's name, and for names two tabs share, the
  *  folder that tells them apart (its last part). -> [{ name, hint }] */
 export function tabLabels(paths: readonly string[]): TabLabel[] {
-  const names = paths.map((p) => basename(p) || "untitled");
+  const names = Arr.map(paths, (p) => basename(p) || "untitled");
 
-  return paths.map((p, i) => {
+  return Arr.map(paths, (p, i) => {
     const name = names[i] ?? "untitled";
-    const same = paths.filter((_q, j) => j !== i && names[j] === name);
+    const same = Arr.filter(paths, (_q, j) => j !== i && names[j] === name);
 
     if (!same.length) return { name, hint: null };
 
     // The shortest tail of the folder that no twin shares.
-    const parts = dirname(p).split("/").filter(Boolean);
+    const parts = Arr.filter(Str.split(dirname(p), "/"), Boolean);
 
     for (let n = 1; n <= parts.length; n++) {
-      const tail = parts.slice(-n).join("/");
+      const tail = Arr.join(parts.slice(-n), "/");
 
-      if (same.every((q) => dirname(q).split("/").filter(Boolean).slice(-n).join("/") !== tail)) return { name, hint: tail };
+      if (Arr.every(same, (q) => Arr.join(Arr.filter(Str.split(dirname(q), "/"), Boolean).slice(-n), "/") !== tail)) return { name, hint: tail };
     }
 
     return { name, hint: parts.slice(-1)[0] ?? "/" };
@@ -355,7 +356,7 @@ function typed(e: KeyEvent, space: boolean): string {
 
   if (isString(ch) && ch.length === 1 && (space || ch !== " ")) return ch;
 
-  return key.length === 1 ? (e.modifiers.shift ? key.toUpperCase() : key) : key;
+  return key.length === 1 ? (e.modifiers.shift ? Str.toUpperCase(key) : key) : key;
 }
 
 /** A key on a drawn tab, after `pending` (g, ] or [ waiting for the next):

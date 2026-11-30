@@ -10,6 +10,7 @@ import { definition } from "./lsp-client.ts";
 import { links } from "./md-inline.ts";
 import type { Context, MouseButtonEvent } from "gpui-kit";
 import { window } from "herdr";
+import { String as Str } from "effect";
 
 /** Whether a press is the go-to click: cmd on macOS, ctrl elsewhere, nothing else held. */
 export function isGoClick(e: MouseButtonEvent): boolean {
@@ -23,14 +24,14 @@ export function isGoClick(e: MouseButtonEvent): boolean {
  *  address, or a path (`/…`, `~/…`, `./…`, `../…`, or with a `/` and a file's extension,
  *  maybe `:line:col` after it); null on anything else (a word, a symbol). */
 export function linkAt(line: string, col: number): string | null {
-  for (const l of links(line)) if (col >= l.from && col <= l.to) return line.slice(l.url[0], l.url[1]);
+  for (const l of links(line)) if (col >= l.from && col <= l.to) return Str.slice(l.url[0], l.url[1])(line);
 
   const word = /[^\s"'`<>()[\]{},;]+/g;
 
   for (let m = word.exec(line); m; m = word.exec(line)) {
     if (col < m.index || col > m.index + m[0].length) continue;
 
-    const w = m[0].replace(/[.:]+$/, "");
+    const w = Str.replace(/[.:]+$/, "")(m[0]);
 
     if (/^[a-z][a-z0-9+.-]*:\/\/\S/i.test(w) || /^mailto:\S/i.test(w)) return w;
 
@@ -48,7 +49,7 @@ export function editorPress(ed: EditorPane, e: MouseButtonEvent, cx: Context): v
   if (!isGoClick(e)) return;
 
   const at = ed.editor.cursor();
-  const url = linkAt(ed.editor.value().split("\n")[at.line] ?? "", at.col);
+  const url = linkAt(Str.split(ed.editor.value(), "\n")[at.line] ?? "", at.col);
 
   cx.stop_propagation();
 

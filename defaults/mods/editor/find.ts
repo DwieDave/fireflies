@@ -14,6 +14,7 @@ import { dither, FIND, focusOn } from "./pane-kit.ts";
 import { closeCard, showCard } from "./card.ts";
 import { caretTo } from "./md-text.ts";
 import { edge } from "@fireflies/tones";
+import { String as Str } from "effect";
 
 // The find line's stops in tab order (form-keys.ts): the find field, Aa, ‹, ›
 // and, replacing, the "with" field, replace, all.
@@ -68,7 +69,7 @@ export function openFind(ed: EditorPane, replace: boolean): void {
 
   const sel = ed.editor.selection();
 
-  if (sel.text && !sel.text.includes("\n")) ed.findInput?.set_value(sel.text);
+  if (sel.text && !Str.includes("\n")(sel.text)) ed.findInput?.set_value(sel.text);
 
   ed.findInput?.focus();
 }

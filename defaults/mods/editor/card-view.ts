@@ -17,6 +17,7 @@ import { cardOverflows, cardShown, followLink, hoverLevel, waitWords } from "./c
 import { logStep } from "./lsp-client.ts";
 import { stripH } from "./pane-bar.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
 
 export const CARD_W = 520;
 
@@ -32,10 +33,10 @@ export function codeBlock(ed: EditorPane, t: Theme, part: Extract<CardPart, { co
     const made: ColorRun[][] = [];
     let at = 0;
 
-    for (const line of text.split("\n")) {
+    for (const line of Str.split(text, "\n")) {
       const end = at + line.length;
       const start = at;
-      const mine = spans.flatMap(([s, e, n]): [number, number, string][] => (e > start && s < end ? [[Math.max(s, start) - start, Math.min(e, end) - start, n]] : []));
+      const mine = Arr.flatMap(spans, ([s, e, n]): [number, number, string][] => (e > start && s < end ? [[Math.max(s, start) - start, Math.min(e, end) - start, n]] : []));
 
       made.push(colorRuns(line, mine, colors));
       at = end + 1;
@@ -51,19 +52,17 @@ export function codeBlock(ed: EditorPane, t: Theme, part: Extract<CardPart, { co
     .font_family(code)
     .text_size(12)
     .children(
-      lines.slice(0, 200).map((runs, i) =>
+      Arr.map(lines.slice(0, 200), (runs, i) =>
         h_flex()
           .id(`card-code-${i}`)
           .flex_wrap()
           .children(
-            runs.map(([piece, color], j) =>
+            Arr.map(runs, ([piece, color], j) =>
               div()
                 .id(`card-run-${i}-${j}`)
                 .text_color(color ?? t.foreground)
-                .child(piece),
-            ),
-          ),
-      ),
+                .child(piece),),
+          ),),
     );
 }
 
@@ -94,7 +93,7 @@ export function cardLinksView(ed: EditorPane, t: Theme, c: Card): Element {
         .when(c.links.length > list.length, (el) => el.child(div().flex_none().child(`${list.length} of ${c.links.length}`))),
     )
     .children(
-      list.map((l, i) => {
+      Arr.map(list, (l, i) => {
         const to = linkTarget(l.url, ed.path);
         const on = c.link === i;
         const color = to?.kind === "web" ? t.ansi4 : to?.kind === "file" ? t.ansi5 : t.dim;
@@ -181,7 +180,7 @@ export function cardView(ed: EditorPane, t: Theme, code: string): Element | null
 /** What the card holds: its problems, what it waits for or why there's nothing, and the
  *  server's answer (its parts: Markdown, code); scrolled by its own offset (keys, wheel). */
 function cardContent(ed: EditorPane, t: Theme, c: Card, code: string, lang: string): Element {
-const parts = c.parts.map((p, i) => {
+const parts = Arr.map(c.parts, (p, i) => {
   if ("code" in p) return codeBlock(ed, t, p, p.lang ? (languageOf(p.lang) ?? lang) : lang, code);
 
   p.md ??= cardMarkdown(p.text);
@@ -209,7 +208,7 @@ const parts = c.parts.map((p, i) => {
         cx.notify();
       }
     })
-    .children(c.problems.map((d, i) => problemRow(t, d, i, code)))
+    .children(Arr.map(c.problems, (d, i) => problemRow(t, d, i, code)))
     .when(c.pending && c.keyboard, (el) =>
       el.child(
         h_flex()
@@ -254,13 +253,12 @@ function problemRow(t: Theme, d: Problem, i: number, code: string): Element {
           .child(div().px(12).pt(9).pb(4).text_size(11.5).text_color(t.foreground).font_family(code).child(d.message))
           .when(d.related.length > 0, (el) =>
             el.children(
-              d.related.slice(0, 4).map((r, j) =>
+              Arr.map(d.related.slice(0, 4), (r, j) =>
                 div()
                   .id(`card-rel-${i}-${j}`)
                   .px(12)
                   .text_color(t.dim)
-                  .child(`${r.path ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),
-              ),
+                  .child(`${r.path ? basename(r.path) : ""}:${r.line + 1}  ${r.message}`),),
             ),
           )
           .child(

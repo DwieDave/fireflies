@@ -24,6 +24,7 @@ import { setWrap, toggleVim } from "./pane-vim.ts";
 import { scratchBar } from "./scratch-bar.ts";
 import { dragOver, dropTab, leaveStrip, openTabMenu } from "./tab-menu.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr } from "effect";
 
 export const TABS = 26;
 
@@ -381,7 +382,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
   const docs = ed.allDocs();
 
   // A scratchpad's tab says so, with its repository (its file is named for the app).
-  const labels = tabLabels(docs.map((d) => d.path)).map((l, i) => {
+  const labels = Arr.map(tabLabels(Arr.map(docs, (d) => d.path)), (l, i) => {
     const d = docs[i];
 
     return d?.scratch ? { ...l, name: "scratchpad", hint: noteName(d.path) } : l;
@@ -390,7 +391,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
   const z = zoom();
   const room = ed.size.width / z - 8;
   const active = ed.cur ? docs.indexOf(ed.cur) : -1;
-  const widths = labels.map((l) => tabWidth(l));
+  const widths = Arr.map(labels, (l) => tabWidth(l));
   const fit = visibleTabs(widths, active, room);
 
   // Where each drawn tab starts (px, unzoomed): the tab menu opens under it.
@@ -435,7 +436,7 @@ export function tabStrip(ed: EditorPane, t: Theme): Element {
     })
     .child(div().absolute().left(0).right(0).bottom(0).h(1).child(dither(edge(t), 1)))
     .when(fit.before > 0, (el) => el.child(moreTabs(ed, t, "editor-tabs-before", `‹ ${fit.before}`, -1)))
-    .children(docs.slice(fit.from, fit.to).map((d, j) => stripTab(ed, t, d, fit.from + j, labels[fit.from + j] ?? { name: basename(d.path), hint: null }, stakeBefore)))
+    .children(Arr.map(docs.slice(fit.from, fit.to), (d, j) => stripTab(ed, t, d, fit.from + j, labels[fit.from + j] ?? { name: basename(d.path), hint: null }, stakeBefore)))
     .child(end)
     .when(fit.after > 0, (el) => el.child(moreTabs(ed, t, "editor-tabs-after", `${fit.after} ›`, 1)));
 }

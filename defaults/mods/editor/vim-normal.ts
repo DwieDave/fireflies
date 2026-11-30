@@ -12,6 +12,7 @@ import { textObject } from "./vim-objects.ts";
 import { applyOperator, enterInsert, put, rangeOf, repeat } from "./vim-ops.ts";
 import type { Command } from "./vim-parse.ts";
 import { tokens } from "./vim-parse.ts";
+import { String as Str } from "effect";
 
 /** What a command came to: a change (true), none (false), only commands for the editor
  *  ("nochange"), a key vim doesn't know ("unknown"), or an object still to come. */
@@ -121,7 +122,7 @@ function insertCommand(vim: Vim, b: Buffer, p: Pos, key: string): Outcome | null
     case "I":
       b.cursor = b.firstNonBlank(p.line);
 
-      if (b.len(p.line) && b.line(p.line).trim() === "") b.cursor = { line: p.line, col: b.len(p.line) };
+      if (b.len(p.line) && Str.trim(b.line(p.line)) === "") b.cursor = { line: p.line, col: b.len(p.line) };
 
       enterInsert(vim, b);
 
@@ -243,7 +244,7 @@ function editCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResul
 
       if (ch.length !== 1 && ch !== "\n") return false;
 
-      b.replace(p, { line: p.line, col: p.col + n }, ch === "\n" ? "\n" : ch.repeat(n));
+      b.replace(p, { line: p.line, col: p.col + n }, ch === "\n" ? "\n" : Str.repeat(n)(ch));
       b.cursor = ch === "\n" ? { line: p.line + 1, col: 0 } : { line: p.line, col: p.col + n - 1 };
 
       return true;
@@ -263,7 +264,7 @@ function editCommand(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResul
         const end = b.len(p.line);
         const nextLine = b.line(p.line + 1);
         const lead = key === "J" ? (nextLine.match(/^\s*/)?.[0] ?? "").length : 0;
-        const sep = key === "J" && end > 0 && nextLine.trim() !== "" && !nextLine.trim().startsWith(")") ? " " : "";
+        const sep = key === "J" && end > 0 && Str.trim(nextLine) !== "" && !Str.startsWith(")")(Str.trim(nextLine)) ? " " : "";
         const trail = key === "J" ? (b.line(p.line).match(/\s*$/)?.[0] ?? "").length : 0;
 
         b.replace({ line: p.line, col: end - trail }, { line: p.line + 1, col: lead }, sep);
@@ -339,7 +340,7 @@ function stateCommand(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, p: Pos
 
       if (!/[a-z0-9"]/i.test(arg)) return false;
 
-      vim.recording = { reg: arg.toLowerCase(), keys: [], append: /[A-Z]/.test(arg) };
+      vim.recording = { reg: Str.toLowerCase(arg), keys: [], append: /[A-Z]/.test(arg) };
       out.message = `recording @${vim.recording.reg}`;
 
       return false;

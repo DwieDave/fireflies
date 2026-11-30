@@ -22,6 +22,7 @@ import { moreKey } from "./scratch-bar.ts";
 import { askKey } from "./pane-lines.ts";
 import { closeTab, ownPane, popIn, popOut, select, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { imagePasteKey } from "./preview-pane.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** cmd-. (ctrl-. off the Mac): the Markdown commands' list. */
 export function isMdMenuKey(e: KeyEvent): boolean {
@@ -33,7 +34,7 @@ export function isMdMenuKey(e: KeyEvent): boolean {
 
 /** A server's formatting answer: edits in LSP ranges. */
 export const isTextEdits = (value: unknown): value is readonly { readonly range: { readonly start: { readonly line: number; readonly character: number }; readonly end: { readonly line: number; readonly character: number } }; readonly newText: string }[] =>
-  isList(value) && value.every((e) => isTextEdit(e));
+  isList(value) && Arr.every(value, (e) => isTextEdit(e));
 
 export const isTextEdit = object({ range: object({ start: isLspPos, end: isLspPos }), newText: isString });
 
@@ -140,7 +141,7 @@ export function renderedEnter(ed: EditorPane, cx: Context): boolean {
 
   const text = d.editor.value();
   const line = rendered.range.to;
-  const end = { line, col: (text.split("\n")[line] ?? "").replace(/\r$/, "").length };
+  const end = { line, col: Str.replace(/\r$/, "")((Str.split(text, "\n")[line] ?? "")).length };
 
   beginInsert(v, text, end, ["A"]);
 
@@ -195,8 +196,8 @@ export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx
 
   const multi = "multi" in r ? r.multi : undefined;
 
-  if (multi) ed.editor.set_selections(multi.map((p) => ({ start: p, end: p })));
-  else if (r.selections) ed.editor.set_selections(r.selections.map((s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
+  if (multi) ed.editor.set_selections(Arr.map(multi, (p) => ({ start: p, end: p })));
+  else if (r.selections) ed.editor.set_selections(Arr.map(r.selections, (s) => (s.head === "start" ? { start: s.end, end: s.start } : { start: s.start, end: s.end })));
   // The key came from the editor that has the keyboard (the text, or the rendered view's block): it stays there.
   else if (r.cursor) caretTo(ed.editor, r.cursor.line, r.cursor.col);
 
@@ -208,11 +209,11 @@ export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx
 
   if ("pending" in r && r.pending !== undefined) ed.pending = r.pending;
 
-  if (r.message) ed.say(r.message, /^E\d/.test(r.message) || r.message.startsWith("not found"));
+  if (r.message) ed.say(r.message, /^E\d/.test(r.message) || Str.startsWith("not found")(r.message));
 
   if ("search" in r && r.search) {
     ed.searchMark = r.search;
-    ed.find = ed.editor.find(r.search.replace(/\\[<>]/g, ""), {});
+    ed.find = ed.editor.find(Str.replace(/\\[<>]/g, "")(r.search), {});
   }
 
   for (const c of r.commands) vimCommand(ed, c, cx);
@@ -220,8 +221,8 @@ export function vimApply(ed: EditorPane, r: FeedResult | Played, doc: VimDoc, cx
 
 export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
   const colon = c.indexOf(":");
-  const name = colon >= 0 ? c.slice(0, colon) : c;
-  const arg = colon >= 0 ? c.slice(colon + 1) : null;
+  const name = colon >= 0 ? Str.slice(0, colon)(c) : c;
+  const arg = colon >= 0 ? Str.slice(colon + 1)(c) : null;
 
   const closeHere = (confirmed: boolean): void => {
     const me = ownPane(ed);
@@ -230,7 +231,7 @@ export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
   };
 
   // :q closes the pane with every tab: none may hold unsaved changes (:q! drops them).
-  const edited = (): string[] => ed.allDocs().flatMap((d) => (d.dirty ? [basename(d.path)] : []));
+  const edited = (): string[] => Arr.flatMap(ed.allDocs(), (d) => (d.dirty ? [basename(d.path)] : []));
 
   if (fileVimCommand(ed, cx, name, arg, closeHere, edited)) return;
 
@@ -239,7 +240,7 @@ export function vimCommand(ed: EditorPane, c: string, cx: Context): void {
   if (otherVimCommand(ed, cx, name, arg)) return;
 
   // space . and a letter: a Markdown command (mdedit.ts).
-  if (name.startsWith("md-")) runMdCommand(ed, name.slice(3), cx);
+  if (Str.startsWith("md-")(name)) runMdCommand(ed, Str.slice(3)(name), cx);
 }
 
 /** Saving, quitting, reloading, :e. -> whether it was one of these. */
@@ -252,13 +253,13 @@ function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string |
     case "save-quit":
       void save(ed, cx).then(() => {
         if (!edited().length) closeHere(false);
-        else ed.say(`E37: unsaved changes in ${edited().join(", ")}`, true);
+        else ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")}`, true);
       });
 
       return true;
     case "quit":
       if (edited().length) {
-        ed.say(`E37: unsaved changes in ${edited().join(", ")} (:q! discards them)`, true);
+        ed.say(`E37: unsaved changes in ${Arr.join(edited(), ", ")} (:q! discards them)`, true);
 
         return true;
       }
@@ -294,7 +295,7 @@ function fileVimCommand(ed: EditorPane, cx: Context, name: string, arg: string |
     case "edit": {
       const file = arg ?? "";
 
-      ed.openFile(file.startsWith("/") ? file : file.startsWith("~/") ? `${home()}/${file.slice(2)}` : join(dirname(ed.path), file), cx);
+      ed.openFile(Str.startsWith("/")(file) ? file : Str.startsWith("~/")(file) ? `${home()}/${Str.slice(2)(file)}` : join(dirname(ed.path), file), cx);
 
       return true;
     }
@@ -367,7 +368,7 @@ function tabVimCommand(ed: EditorPane, cx: Context, name: string, arg: string | 
 
       return true;
     case "tabs":
-      ed.say(ed.docs.map((d, i) => `${i + 1}${d === ed.cur ? "%" : ""} ${basename(d.path)}${d.dirty ? " +" : ""}`).join("  "));
+      ed.say(Arr.join(Arr.map(ed.docs, (d, i) => `${i + 1}${d === ed.cur ? "%" : ""} ${basename(d.path)}${d.dirty ? " +" : ""}`), "  "));
 
       return true;
     default:
@@ -442,7 +443,7 @@ function otherVimCommand(ed: EditorPane, cx: Context, name: string, arg: string 
 
       return true;
     case "set": {
-      const opt = (arg ?? "").trim();
+      const opt = Str.trim((arg ?? ""));
 
       if (opt === "wrap" || opt === "nowrap") {
         setWrap(ed, opt === "wrap", cx);
@@ -529,7 +530,7 @@ export async function formatting(ed: EditorPane, cx: Context): Promise<void> {
   try {
     const edits = await lspRequest(id, "textDocument/formatting", { textDocument: { uri: uri(d.path) }, options: { tabSize: d.opts.tab_size, insertSpaces: d.opts.insert_spaces !== false } });
 
-    if (isTextEdits(edits) && edits.length) d.editor.edit(edits.map((e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
+    if (isTextEdits(edits) && edits.length) d.editor.edit(Arr.map(edits, (e) => ({ start: { line: e.range.start.line, col: e.range.start.character }, end: { line: e.range.end.line, col: e.range.end.character }, text: e.newText })));
 
     ed.say("formatted");
   } catch (cause) {

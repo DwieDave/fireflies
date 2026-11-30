@@ -20,6 +20,7 @@ import { setWrap, toggleVim } from "./pane-vim.ts";
 import { setView } from "./preview-pane.ts";
 import { openTabMenu } from "./tab-menu.ts";
 import { copyDocPath, toggleMore } from "./scratch-bar.ts";
+import { String as Str } from "effect";
 
 // The Markdown preview: how it shows, in the order the switch goes.
 export const VIEWS: readonly EditorView[] = ["rendered", "split", "preview", "text"];
@@ -109,7 +110,7 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
 
   if (c === "md-menu") return openMdMenu(ed, cx);
 
-  if (c.startsWith("md-")) return runMdCommand(ed, c.slice(3), cx);
+  if (Str.startsWith("md-")(c)) return runMdCommand(ed, Str.slice(3)(c), cx);
 
   if (c === "next-tab") return stepShownTab(ed, 1, cx);
 
@@ -130,8 +131,8 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   if (c === "tab-menu") return openTabMenu(ed, cx);
 
   // `editor.open:{"path","line"?,"col"?,"view"?}`: a file as a tab of the focused editor.
-  if (c.startsWith("open:")) {
-    const arg = parseJson(c.slice(5), isOpenArg);
+  if (Str.startsWith("open:")(c)) {
+    const arg = parseJson(Str.slice(5)(c), isOpenArg);
 
     if (!arg) return ed.say('open: needs {"path": …}', true);
 
@@ -139,6 +140,6 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
 
     if (!path) return;
 
-    return ed.openFile(path.startsWith("/") ? path : join(dirname(ed.path), path), cx, { line: arg.line ?? null, col: arg.col ?? null, view: arg.view ?? null });
+    return ed.openFile(Str.startsWith("/")(path) ? path : join(dirname(ed.path), path), cx, { line: arg.line ?? null, col: arg.col ?? null, view: arg.view ?? null });
   }
 }

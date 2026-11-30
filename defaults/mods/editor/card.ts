@@ -15,6 +15,7 @@ import { errorText, MOD, paneProps, PREVIEWED, serverId, serverName } from "./pa
 import { openLooked } from "./drawn-tabs.ts";
 import { logStep } from "./lsp-client.ts";
 import { ownPane } from "./pane-tabs.ts";
+import { Array as Arr, String as Str } from "effect";
 
 // A server that reported work within this long (ms) is still loading the
 // workspace: rust-analyzer goes quiet for a moment between its phases, and
@@ -199,7 +200,7 @@ export function answered(ed: EditorPane, card: Card, answer: HoverAnswer, cx: Co
 
   card.pending = false;
   card.waitingOn = false;
-  card.parts = answer.parts.map((p) => ({ ...p }));
+  card.parts = Arr.map(answer.parts, (p) => ({ ...p }));
   card.more = answer.more;
   // Its links (the docs' web pages, files): tab walks them, enter follows (cardKey).
   card.links = cardLinks(card.parts);
@@ -225,7 +226,7 @@ export function waitWords(ed: EditorPane): string {
 
   const work = busy(ed.progress) ? progressWord(ed.progress) : null;
 
-  if (work) return `${name}: ${work}${work.endsWith("…") ? "" : "."} The answer comes when it's done.`;
+  if (work) return `${name}: ${work}${Str.endsWith("…")(work) ? "" : "."} The answer comes when it's done.`;
 
   if (settling(ed)) return `${name} is loading the workspace. The answer comes when it's done.`;
 

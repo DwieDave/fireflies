@@ -20,6 +20,7 @@ import type { Theme } from "herdr";
 import { appHome, exec, languageOf, lspNotify, lspRelease, run, setShared, setUnsaved, shared, window as appWindow } from "herdr";
 import type { Doc } from "./pane-kit.ts";
 import { dither, focusOn, MOD, PREVIEWED, serverId, TITLES_KEY, zoom } from "./pane-kit.ts";
+import { Array as Arr, String as Str } from "effect";
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp|bmp|ico)$/i;
 
@@ -94,7 +95,7 @@ export function loadPreviewImages(ed: EditorPane, cx: Context, d: Doc = ed.shown
 export function copyImage(ed: EditorPane, src: string, cx: Context, d: Doc): void {
   if (!isLocalSource(src)) return;
 
-  const abs = join(dirname(d.path), decodeURI(src.split(/[?#]/)[0] ?? ""));
+  const abs = join(dirname(d.path), decodeURI(Str.split(src, /[?#]/)[0] ?? ""));
 
   if (d.images.has(abs)) return;
 
@@ -167,7 +168,7 @@ export function typeText(ed: EditorPane, text: string, cx: Context): void {
 
   d.editor.edit([{ start: s.start, end: s.end, text }]);
 
-  const lines = text.split("\n");
+  const lines = Str.split(text, "\n");
   const line = s.start.line + lines.length - 1;
   const col = (lines.length > 1 ? 0 : s.start.col) + (lines.at(-1) ?? "").length;
 
@@ -190,7 +191,7 @@ export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = fal
     return false;
   }
 
-  const tmp = `${appHome()}/cache/${MOD}/clip-${stamp()}-${Math.random().toString(36).slice(2, 6)}.png`;
+  const tmp = `${appHome()}/cache/${MOD}/clip-${stamp()}-${Str.slice(2, 6)(Math.random().toString(36))}.png`;
 
   await herdr.exec("mkdir", ["-p", dirname(tmp)]).catch(() => null);
 
@@ -204,19 +205,19 @@ export async function pasteImageBlock(ed: EditorPane, cx: Context, { quiet = fal
     return false;
   }
 
-  const ext = got.kind === "file" ? (got.path.split(".").pop() || "png").toLowerCase() : "png";
+  const ext = got.kind === "file" ? Str.toLowerCase((Str.split(got.path, ".").pop() || "png")) : "png";
   const place = assetPlace(d.path, { scratch: d.scratch, ext });
   // Into its place: the clipboard's PNG moved, a copied file copied (the original stays where it was).
   const r = await herdr.exec("sh", ["-c", 'mkdir -p "$1" && if [ "$4" = file ]; then cp "$2" "$3"; else mv "$2" "$3"; fi', "paste-image", place.dir, got.path, place.path, got.kind]).catch(() => null);
 
   if (r?.code !== 0) {
-    ed.say(`couldn't save the picture: ${(r?.stderr ?? "").trim() || "no answer"}`, true);
+    ed.say(`couldn't save the picture: ${Str.trim((r?.stderr ?? "")) || "no answer"}`, true);
     cx.notify();
 
     return true;
   }
 
-  const alt = got.kind === "file" ? basename(got.path).replace(/\.[^.]+$/, "") : "";
+  const alt = got.kind === "file" ? Str.replace(/\.[^.]+$/, "")(basename(got.path)) : "";
 
   insertImageBlock(ed, imageMarkdown(place.rel, alt), cx);
   ed.say(`pasted: ${place.rel}`);
@@ -242,7 +243,7 @@ export function pickImage(ed: EditorPane, cx: Context): void {
       return;
     }
 
-    insertImageBlock(ed, imageMarkdown(relative(dirname(d.path), file), basename(file).replace(/\.[^.]+$/, "")), cx);
+    insertImageBlock(ed, imageMarkdown(relative(dirname(d.path), file), Str.replace(/\.[^.]+$/, "")(basename(file))), cx);
     cx.notify();
   });
 }
@@ -282,7 +283,7 @@ export function loadImageSrcs(ed: EditorPane, srcs: readonly string[], cx: Conte
 export function imageOf(ed: EditorPane, src: string): Picture {
   if (!isLocalSource(src) || ed.on) return { abs: null, name: null };
 
-  const abs = join(dirname(ed.path), decodeURI(src.split(/[?#]/)[0] ?? ""));
+  const abs = join(dirname(ed.path), decodeURI(Str.split(src, /[?#]/)[0] ?? ""));
   const name = ed.images.get(abs);
 
   return { abs, name: name ? `cache/${MOD}/${name}` : name };
@@ -306,7 +307,7 @@ export function previewLink(ed: EditorPane, href: string, cx: Context): void {
     if (!ed.preview.scrollTo(anchor)) return;
 
     // The text goes there too: the heading's line.
-    const part = ed.preview.parts.find((p) => (p.kind === "md" && p.anchor === anchor) || p.anchors?.includes(anchor) || (p.kind === "footnotes" && p.notes.some((n) => n.anchor === anchor)));
+    const part = ed.preview.parts.find((p) => (p.kind === "md" && p.anchor === anchor) || p.anchors?.includes(anchor) || (p.kind === "footnotes" && Arr.some(p.notes, (n) => n.anchor === anchor)));
     const line = (part?.kind === "footnotes" ? part.notes.find((n) => n.anchor === anchor)?.from : undefined) ?? part?.from;
 
     if (line !== undefined && ed.view !== "preview") {
@@ -451,7 +452,7 @@ export function previewView(ed: EditorPane, t: Theme): Element {
 
 export async function closePane(ed: EditorPane): Promise<void> {
   // A scratchpad writes what waits before it goes.
-  await Promise.all(ed.allDocs().map((d) => d.autosave?.flush().catch(() => null)));
+  await Promise.all(Arr.map(ed.allDocs(), (d) => d.autosave?.flush().catch(() => null)));
 
   const ids = new Set<number>();
 
@@ -475,10 +476,10 @@ export async function closePane(ed: EditorPane): Promise<void> {
   if (slot) {
     const titles = readSharedMap(shared, TITLES_KEY);
 
-    if (titles.has(slot)) writeSharedMap(setShared, TITLES_KEY, new Map([...titles].filter(([k]) => k !== slot)));
+    if (titles.has(slot)) writeSharedMap(setShared, TITLES_KEY, new Map(Arr.filter([...titles], ([k]) => k !== slot)));
 
     const paths = editorPaths(shared);
 
-    if (paths.has(slot)) writeSharedMap(setShared, PATHS_KEY, new Map([...paths].filter(([k]) => k !== slot)));
+    if (paths.has(slot)) writeSharedMap(setShared, PATHS_KEY, new Map(Arr.filter([...paths], ([k]) => k !== slot)));
   }
 }

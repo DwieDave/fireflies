@@ -5,6 +5,7 @@
 import type { FindKind, Pos, Vim } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank, isWord } from "./vim-buffer.ts";
+import { String as Str } from "effect";
 
 // ---- motions: (buf, from, count, vim, arg) -> { to, inclusive?, linewise?, exclusive? } | null
 
@@ -151,7 +152,7 @@ function matchPair(b: Buffer, p: Pos): Pos | null {
 
   if (other === undefined) return null;
 
-  const open = "([{".includes(c);
+  const open = Str.includes(c)("([{");
   let depth = 0;
   let n: Pos | null = q;
 
@@ -228,17 +229,17 @@ export function pattern(p: string): RegExp {
   let flags = "g";
   let src = p;
 
-  if (src.includes("\\c")) {
+  if (Str.includes("\\c")(src)) {
     flags += "i";
-    src = src.replace(/\\c/g, "");
+    src = Str.replace(/\\c/g, "")(src);
   } else if (!/[A-Z]/.test(src)) flags += "i";
 
-  src = src.replace(/\\[<>]/g, "\\b");
+  src = Str.replace(/\\[<>]/g, "\\b")(src);
 
   try {
     return new RegExp(src, flags);
   } catch {
-    return new RegExp(src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
+    return new RegExp(Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(src), flags);
   }
 }
 
@@ -282,7 +283,7 @@ function wordUnder(b: Buffer, p: Pos): string {
 
   while (e < line.length && isWord(line[e])) e++;
 
-  return line.slice(s, e);
+  return Str.slice(s, e)(line);
 }
 
 export function motion(b: Buffer, vim: Vim, key: string, count: number, arg: string | undefined, hasCount: boolean): Motion | null {
@@ -421,7 +422,7 @@ function findMotion(b: Buffer, vim: Vim, key: string, count: number, arg: string
 
       if (!w) return null;
 
-      const search = { pattern: `\\<${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\>`, back: key === "#" };
+      const search = { pattern: `\\<${Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(w)}\\>`, back: key === "#" };
 
       vim.search = search;
 

@@ -14,6 +14,7 @@ import { markdown, CALLOUTS, imagesAsLinks, fenced } from "@fireflies/markdown";
 import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addAfter } from "./rendered-keys.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
 
 export const GAP = 10;
 export const ADD_H = 30; // the "add a block" line under the last unit
@@ -44,7 +45,7 @@ export function kindsView(v: Rendered, o: ViewOptions): Element {
     .text_size(11)
     .child(div().flex_none().pr(4).text_color(t.dim).child("make it"))
     .children(
-      KINDS.map(([name, word, letter]) =>
+      Arr.map(KINDS, ([name, word, letter]) =>
         h_flex()
           .id(`rendered-kind-${name}`)
           .relative()
@@ -65,8 +66,7 @@ export function kindsView(v: Rendered, o: ViewOptions): Element {
             v.host.mdRun?.(name, cx);
           })
           .child(div().relative().child(word))
-          .child(div().relative().text_size(10).text_color(t.dim).child(letter)),
-      ),
+          .child(div().relative().text_size(10).text_color(t.dim).child(letter)),),
     )
     .child(div().flex_1())
     .child(div().flex_none().text_color(t.dim).child(`${lead} more`));
@@ -122,7 +122,7 @@ function imagesView(v: Rendered, u: Extract<Unit, { kind: "image" }>, id: string
   return v_flex()
     .gap(8)
     .children(
-      u.images.map((im, j) => {
+      Arr.map(u.images, (im, j) => {
         const got = v.host.image?.(im.src) ?? { abs: null, name: null };
 
         if (got.name) {
@@ -266,7 +266,7 @@ function unitBody(v: Rendered, u: Unit, id: string, o: ViewOptions, md: Md): Ele
   if (u.kind === "front") {
     return md(
       `${id}-md`,
-      fenced(src.split("\n").slice(1, -1).join("\n")).replace(/^`+/, (m) => m + "yaml"),
+      fenced(Arr.join(Str.split(src, "\n").slice(1, -1), "\n")).replace(/^`+/, (m) => m + "yaml"),
     );
   }
 
@@ -318,11 +318,11 @@ function itemBody(v: Rendered, u: Extract<Unit, { kind: "item" }>, p: ItemParts,
 function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o: ViewOptions, md: Md): Element {
   const { t } = o;
   const size = 13;
-  const lines = quoted.split("\n");
+  const lines = Str.split(quoted, "\n");
   const head = /^\[![A-Za-z-]+\][+-]?\s*(.*)$/.exec(lines[0] ?? "");
   const [ck, name] = CALLOUTS.get(callout) ?? ["ansi4", callout];
   const color = t[ck];
-  const rest = lines.slice(1).join("\n");
+  const rest = Arr.join(lines.slice(1), "\n");
 
   return v_flex()
     .relative()
@@ -345,7 +345,7 @@ function calloutBody(v: Rendered, callout: string, quoted: string, id: string, o
             .child(head?.[1] || name),
         ),
     )
-    .when(Boolean(rest.trim()), (el) => el.child(div().relative().child(md(`${id}-md`, withRefs(v, rest)))));
+    .when(Boolean(Str.trim(rest)), (el) => el.child(div().relative().child(md(`${id}-md`, withRefs(v, rest)))));
 }
 
 /** A unit's text with the reference definitions under it (so [text][ref] resolves). */

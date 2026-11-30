@@ -16,6 +16,7 @@
 import type { Done, Pos, Sel } from "./md-text.ts";
 import { caret, ordered, pos, split } from "./md-text.ts";
 import { inline, link, links, spanCovering } from "./md-inline.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** A command's title, its menu key and the mark it writes. */
 export type CommandInfo = readonly [title: string, key: string, mark: string];
@@ -61,7 +62,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** Runs a command: -> { text, sel } (sel ordered), or null when it changes nothing. */
 export function run(name: string, text: string, sel: Sel): Done | null {
   const s = ordered(sel);
-  const f: Action | undefined = name.startsWith("heading-") && /^heading-[0-6]$/.test(name) ? (t, x) => headingTo(t, x, Number(name.slice(8))) : ACTIONS.get(name);
+  const f: Action | undefined = Str.startsWith("heading-")(name) && /^heading-[0-6]$/.test(name) ? (t, x) => headingTo(t, x, Number(Str.slice(8)(name))) : ACTIONS.get(name);
 
   if (!f) return null;
 
@@ -121,7 +122,7 @@ function edits(text: string, s: Sel, change: (line: string, l: number) => LineEd
 
     if (!c) continue;
 
-    lines[l] = line.slice(0, c.at) + c.ins + line.slice(c.at + c.del);
+    lines[l] = Str.slice(0, c.at)(line) + c.ins + Str.slice(c.at + c.del)(line);
     done.set(l, c);
   }
 
@@ -137,7 +138,7 @@ function edits(text: string, s: Sel, change: (line: string, l: number) => LineEd
     return pos(p.line, p.col - c.del + c.ins.length);
   };
 
-  return { text: lines.join(eol), sel: { start: move(s.start), end: move(s.end) } };
+  return { text: Arr.join(lines, eol), sel: { start: move(s.start), end: move(s.end) } };
 }
 
 /** A line's heading level (0: none; setext's are 1 and 2 by the line under them). */
@@ -149,7 +150,7 @@ export function headingLevel(lines: readonly string[], l: number): number {
 
   const next = lines[l + 1];
 
-  if (next !== undefined && line.trim() && SETEXT.test(next) && !ITEM.test(line) && !QUOTE.test(line) && !FENCE.test(line)) return next.trim()[0] === "=" ? 1 : 2;
+  if (next !== undefined && Str.trim(line) && SETEXT.test(next) && !ITEM.test(line) && !QUOTE.test(line) && !FENCE.test(line)) return Str.trim(next)[0] === "=" ? 1 : 2;
 
   return 0;
 }
@@ -173,7 +174,7 @@ function setLevels(text: string, s: Sel, want: (l: number, lines: readonly strin
   for (let l = from; l <= to; l++) {
     const line = lines[l] ?? "";
 
-    if (!line.trim() && from !== to) continue;
+    if (!Str.trim(line) && from !== to) continue;
     const was = headingLevel(lines, l);
     const n = want(l, lines);
     const h = HEADING.exec(line);
@@ -183,8 +184,8 @@ function setLevels(text: string, s: Sel, want: (l: number, lines: readonly strin
     // The heading's own text, its indent kept, closing #s dropped.
     const indent = h ? (h[1] ?? "") : (/^\s*/.exec(line)?.[0] ?? "");
     const startOld = h ? h[0].length : indent.length;
-    const body = (h ? line.slice(startOld).replace(/[ \t]+#+[ \t]*$/, "") : line.slice(startOld));
-    const prefix = n ? `${indent}${"#".repeat(n)} ` : indent;
+    const body = (h ? Str.replace(/[ \t]+#+[ \t]*$/, "")(Str.slice(startOld)(line)) : Str.slice(startOld)(line));
+    const prefix = n ? `${indent}${Str.repeat(n)("#")} ` : indent;
     lines[l] = prefix + body;
 
     if (setext) drop.push(l + 1);
@@ -201,7 +202,7 @@ function setLevels(text: string, s: Sel, want: (l: number, lines: readonly strin
     sel = { start: up(sel.start), end: up(sel.end) };
   }
 
-  return { text: lines.join(eol), sel };
+  return { text: Arr.join(lines, eol), sel };
 }
 
 /** The lines with text among the selected ones. */
@@ -218,7 +219,7 @@ function texted(text: string, s: Sel): Texted {
   const out: number[] = [];
   const at = (l: number): string => lines[l] ?? "";
 
-  for (let l = from; l <= to; l++) if (at(l).trim() || from === to) out.push(l);
+  for (let l = from; l <= to; l++) if (Str.trim(at(l)) || from === to) out.push(l);
 
   return { lines, out, at };
 }
@@ -231,7 +232,7 @@ const indentOf = (line: string): number => len(/^\s*/.exec(line)?.[0]);
 
 function bullets(text: string, s: Sel): Done | null {
   const { out, at } = texted(text, s);
-  const all = out.every((l) => BULLET.test(at(l)));
+  const all = Arr.every(out, (l) => BULLET.test(at(l)));
 
   return edits(text, s, (line, l) => {
     if (!out.includes(l)) return null;
@@ -258,7 +259,7 @@ function bullets(text: string, s: Sel): Done | null {
 
 function numbers(text: string, s: Sel): Done | null {
   const { out, at } = texted(text, s);
-  const all = out.every((l) => ORDERED.test(at(l)));
+  const all = Arr.every(out, (l) => ORDERED.test(at(l)));
   // Numbering goes on from an item just above at the same indent.
   const prev = ORDERED.exec(at((out[0] ?? 0) - 1));
   let n = prev ? Number(prev[2]) + 1 : 1;
@@ -275,7 +276,7 @@ function numbers(text: string, s: Sel): Done | null {
     const mark = `${n++}. `;
     const t = TASK.exec(line);
 
-    if (t) return { at: len(t[1]), del: len(t[2]) + len(t[3]), ins: mark.trimEnd() + " " };
+    if (t) return { at: len(t[1]), del: len(t[2]) + len(t[3]), ins: Str.trimEnd(mark) + " " };
 
     const b = BULLET.exec(line) ?? ORDERED.exec(line);
 
@@ -287,7 +288,7 @@ function numbers(text: string, s: Sel): Done | null {
 
 function task(text: string, s: Sel): Done | null {
   const { out, at } = texted(text, s);
-  const all = out.every((l) => TASK.test(at(l)));
+  const all = Arr.every(out, (l) => TASK.test(at(l)));
 
   return edits(text, s, (line, l) => {
     if (!out.includes(l)) return null;
@@ -308,11 +309,11 @@ function task(text: string, s: Sel): Done | null {
 
 function tick(text: string, s: Sel): Done | null {
   const { out, at } = texted(text, s);
-  const tasks = out.filter((l) => TASK.test(at(l)));
+  const tasks = Arr.filter(out, (l) => TASK.test(at(l)));
 
   if (!tasks.length) return null;
 
-  const check = tasks.some((l) => TASK.exec(at(l))?.[4] === " ");
+  const check = Arr.some(tasks, (l) => TASK.exec(at(l))?.[4] === " ");
 
   return edits(text, s, (line, l) => {
     if (!tasks.includes(l)) return null;
@@ -335,8 +336,8 @@ function quote(text: string, s: Sel): Done | null {
 
   for (let l = from; l <= to; l++) own.push(l);
 
-  const withText = own.filter((l) => (lines[l] ?? "").trim());
-  const all = withText.length > 0 && withText.every((l) => QUOTE.test(lines[l] ?? ""));
+  const withText = Arr.filter(own, (l) => Str.trim(lines[l] ?? "") !== "");
+  const all = withText.length > 0 && Arr.every(withText, (l) => QUOTE.test(lines[l] ?? ""));
 
   return edits(text, s, (line) => {
     if (all) {
@@ -345,7 +346,7 @@ function quote(text: string, s: Sel): Done | null {
       return m ? { at: len(m[1]), del: 1 + len(m[2]), ins: "" } : null;
     }
 
-    if (!line.trim()) return from === to ? { at: 0, del: line.length, ins: "> " } : { at: 0, del: line.length, ins: ">" };
+    if (!Str.trim(line)) return from === to ? { at: 0, del: line.length, ins: "> " } : { at: 0, del: line.length, ins: ">" };
 
     return { at: 0, del: 0, ins: "> " };
   });
@@ -366,7 +367,7 @@ export function fenceAround(lines: readonly string[], l: number): { readonly ope
         open = i;
         mark = fm;
       }
-    } else if (f && fm[0] === mark[0] && fm.length >= mark.length && !line.slice(f[0].length).trim()) {
+    } else if (f && fm[0] === mark[0] && fm.length >= mark.length && !Str.trim(Str.slice(f[0].length)(line))) {
       if (open <= l && l <= i) return { open, close: i };
 
       open = null;
@@ -397,42 +398,42 @@ function fence(text: string, s: Sel): Done | null {
       return pos(p.line - (p.line > around.close ? 2 : p.line > around.open ? 1 : 0), p.col);
     };
 
-    return { text: lines.join(eol), sel: { start: move(s.start), end: move(s.end) } };
+    return { text: Arr.join(lines, eol), sel: { start: move(s.start), end: move(s.end) } };
   }
 
-  const longest = Math.max(2, ...lines.slice(from, to + 1).map((l) => len(/^\s*(`+)/.exec(l)?.[1])));
-  const mark = "`".repeat(longest + 1);
+  const longest = Math.max(2, ...Arr.map(lines.slice(from, to + 1), (l) => len(/^\s*(`+)/.exec(l)?.[1])));
+  const mark = Str.repeat(longest + 1)("`");
 
-  if (from === to && !(lines[from] ?? "").trim()) {
+  if (from === to && !Str.trim((lines[from] ?? ""))) {
     lines.splice(from, 1, mark, "", mark);
 
-    return { text: lines.join(eol), sel: caret(pos(from + 1, 0)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(from + 1, 0)) };
   }
 
   lines.splice(to + 1, 0, mark);
   lines.splice(from, 0, mark);
   const move = (p: Pos): Pos => pos(p.line + 1, p.col);
 
-  return { text: lines.join(eol), sel: { start: move(s.start), end: move(s.end) } };
+  return { text: Arr.join(lines, eol), sel: { start: move(s.start), end: move(s.end) } };
 }
 
 function rule(text: string, s: Sel): Done {
   const { lines, eol } = split(text);
   const l = s.end.line;
 
-  if (!(lines[l] ?? "").trim()) {
+  if (!Str.trim((lines[l] ?? ""))) {
     // An empty line becomes the rule; a line follows it to type on.
-    const needBlankAbove = l > 0 && (lines[l - 1] ?? "").trim() ? [""] : [];
+    const needBlankAbove = l > 0 && Str.trim((lines[l - 1] ?? "")) ? [""] : [];
     lines.splice(l, 1, ...needBlankAbove, "---", "");
     const at = l + needBlankAbove.length + 1;
 
-    return { text: lines.join(eol), sel: caret(pos(at, 0)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(at, 0)) };
   }
 
   // After the line: a blank line first (or --- under text is a heading).
   lines.splice(l + 1, 0, "", "---", "");
 
-  return { text: lines.join(eol), sel: caret(pos(l + 3, 0)) };
+  return { text: Arr.join(lines, eol), sel: caret(pos(l + 3, 0)) };
 }
 
 // ---- enter in a list
@@ -454,7 +455,7 @@ export function enter(text: string, s: Sel): Done | null {
   const i = ITEM.exec(line);
   const q = QUOTE.exec(line);
   // The next item's marker: a number counts up.
-  const next = (m: string): string => (/^\d/.test(m) ? `${Number(m.slice(0, -1)) + 1}${m.slice(-1)}` : m);
+  const next = (m: string): string => (/^\d/.test(m) ? `${Number(Str.slice(0, -1)(m)) + 1}${Str.slice(-1)(m)}` : m);
   let marker: string | null = null;
   let head = 0;
 
@@ -471,16 +472,16 @@ export function enter(text: string, s: Sel): Done | null {
 
   if (marker === null || col < head) return null;
 
-  if (!line.slice(head).trim()) {
+  if (!Str.trim(Str.slice(head)(line))) {
     // An empty item: enter ends the list (the marker goes).
     lines[l] = "";
 
-    return { text: lines.join(eol), sel: caret(pos(l, 0)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(l, 0)) };
   }
 
-  lines.splice(l, 1, line.slice(0, col), marker + line.slice(col));
+  lines.splice(l, 1, Str.slice(0, col)(line), marker + Str.slice(col)(line));
 
-  return { text: lines.join(eol), sel: caret(pos(l + 1, marker.length)) };
+  return { text: Arr.join(lines, eol), sel: caret(pos(l + 1, marker.length)) };
 }
 
 // ---- what's on at the caret
@@ -497,7 +498,7 @@ export function active(text: string, sel: Sel): Set<string> {
   if (s.start.line === s.end.line) {
     for (const kind of ["bold", "italic", "code"] as const) if (spanCovering(line, kind, s.start.col, s.end.col)) on.add(kind);
 
-    if (links(line).some((k) => k.from < s.start.col && s.end.col < k.to)) on.add("link");
+    if (Arr.some(links(line), (k) => k.from < s.start.col && s.end.col < k.to)) on.add("link");
   }
 
   const lv = headingLevel(lines, l);

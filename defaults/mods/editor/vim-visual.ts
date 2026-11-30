@@ -11,6 +11,7 @@ import type { Span } from "./vim-objects.ts";
 import type { Operator } from "./vim-ops.ts";
 import { applyOperator, clipboardTo, enterInsert, getReg, setReg } from "./vim-ops.ts";
 import type { Command } from "./vim-parse.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** The selections of a visual mode from `a` (the anchor) to `c` (the caret). */
 export function visualSelections(mode: Mode, a: Pos, b: Buffer, c: Pos = b.cursor): Selection[] {
@@ -201,10 +202,10 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
       leaveVisual(vim, b);
 
       if (r.linewise) {
-        b.replace(r.start, r.end, reg.text.replace(/\n$/, ""));
+        b.replace(r.start, r.end, Str.replace(/\n$/, "")(reg.text));
         b.cursor = b.firstNonBlank(r.start.line);
       } else {
-        const end = b.replace(r.start, r.end, reg.linewise ? "\n" + reg.text.replace(/\n$/, "") + "\n" : reg.text);
+        const end = b.replace(r.start, r.end, reg.linewise ? "\n" + Str.replace(/\n$/, "")(reg.text) + "\n" : reg.text);
 
         b.cursor = b.clamp({ line: end.line, col: Math.max(0, end.col - 1) });
       }
@@ -225,7 +226,7 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
       for (const s of [...ranges].reverse()) {
         const t = b.text(s.start, s.end);
 
-        b.replace(s.start, s.end, t.replace(/[^\n]/g, cmd.arg ?? ""));
+        b.replace(s.start, s.end, Str.replace(/[^\n]/g, cmd.arg ?? "")(t));
       }
 
       b.cursor = r.start;
@@ -248,7 +249,7 @@ function visualKey(vim: Vim, cmd: Command, b: Buffer, doc: Doc, out: FeedResult,
       leaveVisual(vim, b);
 
       // One caret per line of the block: typing goes to all.
-      const multi = sels.map((s) => (key === "I" ? s.start : s.end));
+      const multi = Arr.map(sels, (s) => (key === "I" ? s.start : s.end));
 
       out.multi = multi;
       b.cursor = multi[0] ?? b.cursor;
@@ -269,10 +270,10 @@ function blockOperator(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, op: "
   leaveVisual(vim, b);
 
   const first = sels[0]?.start ?? b.cursor;
-  const texts = sels.map((s) => b.text(s.start, s.end));
+  const texts = Arr.map(sels, (s) => b.text(s.start, s.end));
 
   if (op === "y") {
-    setReg(vim, cmd.reg, texts.join("\n"), false, "yank");
+    setReg(vim, cmd.reg, Arr.join(texts, "\n"), false, "yank");
     clipboardTo(out, vim);
     b.cursor = first;
 
@@ -280,7 +281,7 @@ function blockOperator(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, op: "
   }
 
   if (op === "d" || op === "c") {
-    setReg(vim, cmd.reg, texts.join("\n"), false, "delete");
+    setReg(vim, cmd.reg, Arr.join(texts, "\n"), false, "delete");
     clipboardTo(out, vim);
 
     for (const s of [...sels].reverse()) b.replace(s.start, s.end, "");
@@ -288,7 +289,7 @@ function blockOperator(vim: Vim, cmd: Command, b: Buffer, out: FeedResult, op: "
     b.cursor = first;
 
     if (op === "c") {
-      out.multi = sels.map((s) => s.start);
+      out.multi = Arr.map(sels, (s) => s.start);
       enterInsert(vim, b);
     }
 

@@ -14,26 +14,27 @@
 // "none".
 
 import type * as Herdr from "herdr";
+import { Array as Arr, String as Str } from "effect";
 
 const EXT = /\.(png|jpe?g|gif|webp|svg|bmp|tiff?|avif|heic)$/i;
 
 /** Whether a path names an image file (by its extension). */
 export const isImagePath = (p: string | null | undefined): boolean => EXT.test(p ?? "");
 
-const trim = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+const trim = (p: string): string => (p.length > 1 ? Str.replace(/\/+$/, "")(p) : p);
 
 const dirOf = (p: string): string => {
   const t = trim(p);
   const i = t.lastIndexOf("/");
 
-  return i > 0 ? t.slice(0, i) : "/";
+  return i > 0 ? Str.slice(0, i)(t) : "/";
 };
 
-const baseOf = (p: string): string => trim(p).split("/").pop() ?? "";
+const baseOf = (p: string): string => Str.split(trim(p), "/").pop() ?? "";
 
 /** A moment as YYYYMMDD-HHMMSS (local time): file names that sort. */
 export function stamp(d = new Date()): string {
-  const z = (n: number): string => String(n).padStart(2, "0");
+  const z = (n: number): string => Str.padStart(2, "0")(String(n));
 
   return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
 }
@@ -56,7 +57,7 @@ export interface AssetPlace {
 /** Where a picture pasted into `doc` goes: { dir, path, rel } (rel: from the document's folder).
  *  `scratch`: the document is a scratchpad note. `ext` without the dot. */
 export function assetPlace(doc: string, { scratch = false, ext = "png", now = new Date(), taken = () => false }: AssetOptions = {}): AssetPlace {
-  const name = baseOf(doc).replace(/\.(md|markdown|mdx)$/i, "") || "image";
+  const name = Str.replace(/\.(md|markdown|mdx)$/i, "")(baseOf(doc)) || "image";
   const folder = scratch ? `${name}-assets` : "assets";
   const dir = `${dirOf(doc)}/${folder}`;
   let file = `${name}-${stamp(now)}.${ext}`;
@@ -69,20 +70,20 @@ export function assetPlace(doc: string, { scratch = false, ext = "png", now = ne
 
 /** `to` relative to the folder `from` (both absolute). */
 export function relative(from: string, to: string): string {
-  const a = trim(from).split("/").filter(Boolean);
-  const b = trim(to).split("/").filter(Boolean);
+  const a = Arr.filter(Str.split(trim(from), "/"), Boolean);
+  const b = Arr.filter(Str.split(trim(to), "/"), Boolean);
   let i = 0;
 
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
 
-  return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/") || ".";
+  return Arr.join([...Arr.map(a.slice(i), () => ".."), ...b.slice(i)], "/") || ".";
 }
 
 /** The Markdown for an image: ![alt](path), spaces and parentheses in the path escaped. */
 export function imageMarkdown(path: string, alt = ""): string {
-  const src = path.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const src = Str.replace(/\)/g, "%29")(Str.replace(/\(/g, "%28")(Str.replace(/ /g, "%20")(path)));
 
-  return `![${alt.replace(/[[\]]/g, "")}](${src})`;
+  return `![${Str.replace(/[[\]]/g, "")(alt)}](${src})`;
 }
 
 /** The text with the image line in, and the line it's on. */
@@ -97,7 +98,7 @@ export interface Inserted {
 export function insertImage(text: string | null | undefined, line: number, md: string, blockEnd = line): Inserted {
   const t = text ?? "";
   const eol = /\r\n/.test(t) ? "\r\n" : "\n";
-  const ls = t.split(/\r?\n/);
+  const ls = Str.split(t, /\r?\n/);
   const at = Math.max(0, Math.min(line, ls.length - 1));
 
   if (!ls[at]?.trim()) {
@@ -109,10 +110,10 @@ export function insertImage(text: string | null | undefined, line: number, md: s
     if (at > 0 && ls[at - 1]?.trim()) {
       ls.splice(at, 0, "");
 
-      return { text: ls.join(eol), line: at + 1 };
+      return { text: Arr.join(ls, eol), line: at + 1 };
     }
 
-    return { text: ls.join(eol), line: at };
+    return { text: Arr.join(ls, eol), line: at };
   }
 
   const end = Math.max(at, Math.min(blockEnd, ls.length - 1));
@@ -121,7 +122,7 @@ export function insertImage(text: string | null | undefined, line: number, md: s
   if (ls[end + 1]?.trim()) add.push("");
   ls.splice(end + 1, 0, ...add);
 
-  return { text: ls.join(eol), line: end + 2 };
+  return { text: Arr.join(ls, eol), line: end + 2 };
 }
 
 const MAC = [
@@ -156,7 +157,7 @@ export type Platform = ReturnType<typeof Herdr.window>["platform"];
 /** The command that writes the clipboard's image to `path` (a PNG) or names a copied file:
  *  [command, args]. `platform`: herdr's window().platform. */
 export function clipboardCommand(platform: Platform, path: string): readonly [string, string[]] {
-  if (platform === "macos") return ["osascript", [...MAC.flatMap((l) => ["-e", l]), path]];
+  if (platform === "macos") return ["osascript", [...Arr.flatMap(MAC, (l) => ["-e", l]), path]];
 
   if (platform === "windows") return ["powershell", ["-NoProfile", "-STA", "-Command", WINDOWS, path]];
 
@@ -174,14 +175,14 @@ export interface ClipboardImage {
 export async function readClipboardImage(exec: typeof Herdr.exec, platform: Platform, path: string): Promise<ClipboardImage | null> {
   const [cmd, args] = clipboardCommand(platform, path);
   const r = await exec(cmd, args, { timeout: 5000 }).catch(() => null);
-  const out = (r?.stdout ?? "").trim();
+  const out = Str.trim((r?.stdout ?? ""));
 
   if (r?.code !== 0) return null;
 
   if (out === "png") return { kind: "png", path };
 
-  if (out.startsWith("file:")) {
-    const file = out.slice(5).trim();
+  if (Str.startsWith("file:")(out)) {
+    const file = Str.trim(Str.slice(5)(out));
 
     return isImagePath(file) ? { kind: "file", path: file } : null;
   }
@@ -191,4 +192,4 @@ export async function readClipboardImage(exec: typeof Herdr.exec, platform: Plat
 
 /** Whether pasted clipboard text could be a copied file's name (Finder puts the name there
  *  beside the file itself): then the clipboard is asked for the file first. */
-export const maybeCopiedImage = (text: string | null | undefined): boolean => text !== null && text !== undefined && !text.includes("\n") && text.length < 260 && isImagePath(text.trim());
+export const maybeCopiedImage = (text: string | null | undefined): boolean => text !== null && text !== undefined && !Str.includes("\n")(text) && text.length < 260 && isImagePath(Str.trim(text));

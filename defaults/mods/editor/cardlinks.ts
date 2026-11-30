@@ -6,11 +6,12 @@
 
 import type { HoverPart } from "./lsp-replies.ts";
 import { follow } from "@fireflies/markdown/paths";
+import { String as Str } from "effect";
 
 /** A link's words without Markdown's marks (`code`, *emphasis*). */
 function plain(label: string): string {
   // Emphasis marks only at a word's edge: `with_capacity` keeps its underscore.
-  return label.replace(/`/g, "").replace(/(^|\s)[*_]+|[*_]+(?=\s|$)/g, "$1").replace(/\s+/g, " ").trim();
+  return Str.trim(Str.replace(/\s+/g, " ")(Str.replace(/(^|\s)[*_]+|[*_]+(?=\s|$)/g, "$1")(Str.replace(/`/g, "")(label))));
 }
 
 /** The links in a card's parts (hoverParts: `{ text }` paragraphs and
@@ -22,9 +23,9 @@ export function cardLinks(parts: readonly HoverPart[] | null | undefined): CardL
   const seen = new Set<string>();
 
   const add = (label: string, url: string): void => {
-    const u = url.trim().replace(/^<|>$/g, "");
+    const u = Str.replace(/^<|>$/g, "")(Str.trim(url));
 
-    if (!u || u.startsWith("#") || seen.has(u)) return;
+    if (!u || Str.startsWith("#")(u) || seen.has(u)) return;
 
     seen.add(u);
     out.push({ label: label === url ? u : plain(label) || u, url: u });
@@ -70,7 +71,7 @@ export type LinkTarget =
  *  { kind: "other", url }                   mailto: and the like: the system
  *  null                                     nothing to follow (an anchor) */
 export function linkTarget(url: string | null | undefined, from: string | null | undefined): LinkTarget | null {
-  const raw = (url ?? "").trim();
+  const raw = Str.trim((url ?? ""));
 
   if (!raw) return null;
 
@@ -91,7 +92,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
   if (to.kind === "web" || to.kind === "other") return { kind: to.kind, url: to.url };
 
   // `#L12`, `#L12,5`, `#L12%2C5`, `#L12C5`.
-  let hash = href.includes("#") ? href.slice(href.indexOf("#") + 1) : "";
+  let hash = Str.includes("#")(href) ? Str.slice(href.indexOf("#") + 1)(href) : "";
 
   try {
     hash = decodeURIComponent(hash);
@@ -110,7 +111,7 @@ export function linkTarget(url: string | null | undefined, from: string | null |
 export function linkWhere(to: LinkTarget | null | undefined): string {
   if (!to) return "";
 
-  if (to.kind === "file") return `${to.path.split("/").pop() ?? ""}${to.line ? `:${to.line}` : ""}`;
+  if (to.kind === "file") return `${Str.split(to.path, "/").pop() ?? ""}${to.line ? `:${to.line}` : ""}`;
 
   if (to.kind === "web") {
     try {
@@ -120,5 +121,5 @@ export function linkWhere(to: LinkTarget | null | undefined): string {
     }
   }
 
-  return to.url.split(":")[0] ?? "";
+  return Str.split(to.url, ":")[0] ?? "";
 }

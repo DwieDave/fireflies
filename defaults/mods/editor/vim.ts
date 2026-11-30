@@ -32,6 +32,7 @@ import { normalCommand } from "./vim-normal.ts";
 import { textObject } from "./vim-objects.ts";
 import { isVisual, modeOf, parse, parseVisual } from "./vim-parse.ts";
 import { visualCommand, visualSelections } from "./vim-visual.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** Positions are { line, col }: zero-based, columns in JS string units. */
 export type Pos = EditorPosition;
@@ -239,7 +240,7 @@ export function token(e: KeyEvent): string | null {
   if (m.control) {
     if (k === "[") return "<esc>";
 
-    return k.length === 1 ? `<C-${k.toLowerCase()}>` : named ? `<C-${named.slice(1, -1)}>` : null;
+    return k.length === 1 ? `<C-${Str.toLowerCase(k)}>` : named ? `<C-${Str.slice(1, -1)(named)}>` : null;
   }
 
   if (m.alt) return null;
@@ -250,7 +251,7 @@ export function token(e: KeyEvent): string | null {
 
   if (k === "space") return " ";
 
-  return k.length === 1 ? (m.shift ? k.toUpperCase() : k) : null;
+  return k.length === 1 ? (m.shift ? Str.toUpperCase(k) : k) : null;
 }
 
 /** The editor's text as vim acts on it: its text and caret, the system clipboard's text,
@@ -357,7 +358,7 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   const cmd = isVisual(vim.mode) ? parseVisual(vim.keys) : parse(vim.keys);
 
   if (cmd === null) {
-    out.pending = vim.keys.join("");
+    out.pending = Arr.join(vim.keys, "");
 
     return out;
   }
@@ -370,10 +371,10 @@ export function feed(vim: Vim, key: Key | null | undefined, doc: Doc): FeedResul
   if (cmd === false) return out;
 
   const before = { ...b.cursor };
-  const result = vim.mode.startsWith("v") ? visualCommand(vim, cmd, b, doc, out) : normalCommand(vim, cmd, b, doc, out);
+  const result = Str.startsWith("v")(vim.mode) ? visualCommand(vim, cmd, b, doc, out) : normalCommand(vim, cmd, b, doc, out);
 
   if (result === "unknown") {
-    out.taken = !(keys.length === 1 && (keys[0] ?? "").startsWith("<C-"));
+    out.taken = !(keys.length === 1 && Str.startsWith("<C-")((keys[0] ?? "")));
 
     return out;
   }
@@ -425,7 +426,7 @@ function escape(vim: Vim, b: Buffer, out: FeedResult): FeedResult {
 
 /** `:` opens the ex line (from visual mode: on the selection's lines, '<,'>). */
 function openEx(vim: Vim, b: Buffer, out: FeedResult): FeedResult {
-  vim.ex = vim.mode.startsWith("v") ? "'<,'>" : "";
+  vim.ex = Str.startsWith("v")(vim.mode) ? "'<,'>" : "";
 
   if (vim.mode !== "normal") {
     const anchor = vim.anchor ?? b.cursor;
@@ -444,7 +445,7 @@ function visualObject(vim: Vim, b: Buffer, out: FeedResult): FeedResult {
   const [ia, obj] = vim.keys;
 
   if (obj === undefined) {
-    out.pending = vim.keys.join("");
+    out.pending = Arr.join(vim.keys, "");
 
     return out;
   }
@@ -470,7 +471,7 @@ function visualObject(vim: Vim, b: Buffer, out: FeedResult): FeedResult {
 }
 
 function whichOf(at: LeaderNode): Which[] {
-  return [...at.keys].map(([k, v]) => ({ key: k === " " ? "space" : k, label: isEntry(v) ? v[1] : `+${v.name}` }));
+  return Arr.map([...at.keys], ([k, v]) => ({ key: k === " " ? "space" : k, label: isEntry(v) ? v[1] : `+${v.name}` }));
 }
 
 /** A leader entry to run, not a node of more keys. */
@@ -585,7 +586,7 @@ export function typedText(before: string, after: string): string {
 
   while (e < before.length - s && e < after.length - s && before[before.length - 1 - e] === after[after.length - 1 - e]) e++;
 
-  return after.slice(s, after.length - e);
+  return Str.slice(s, after.length - e)(after);
 }
 
 /** Ends a macro recording: the register gets the keys. -> the register name. */
@@ -596,7 +597,7 @@ export function stopRecording(vim: Vim): string | null {
 
   vim.recording = null;
 
-  const text = r.keys.map((k) => (isString(k) ? k : k.insert)).join("");
+  const text = Arr.join(Arr.map(r.keys, (k) => (isString(k) ? k : k.insert)), "");
   const prev = r.append ? (vim.registers.get(r.reg)?.text ?? "") : "";
 
   vim.registers.set(r.reg, { text: prev + text, linewise: false });

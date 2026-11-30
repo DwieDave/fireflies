@@ -4,6 +4,7 @@
 import type { Pos } from "./vim.ts";
 import type { Buffer } from "./vim-buffer.ts";
 import { cls, cmp, isBlank } from "./vim-buffer.ts";
+import { Array as Arr, String as Str } from "effect";
 
 // ---- text objects: (buf, cursor, around, kind, count) -> { start, end, linewise? } (end exclusive)
 
@@ -42,7 +43,7 @@ export function textObject(b: Buffer, p: Pos, around: boolean, kind: string, cou
 
   if (kind === "w" || kind === "W") return wordObject(p, around, kind, count, line);
 
-  if (kind.length === 1 && `"'\``.includes(kind)) return quoteObject(p, around, kind, line);
+  if (kind.length === 1 && Str.includes(kind)(`"'\``)) return quoteObject(p, around, kind, line);
 
   const pair = BRACKETS.get(kind);
 
@@ -197,7 +198,7 @@ function bracketObject(b: Buffer, p: Pos, around: boolean, count: number, line: 
 
   // A block on its own lines: inner is the lines between.
   if (s.col === b.len(s.line) && s.line < e.line) {
-    const lines = b.line(e.line).slice(0, e.col).trim() === "";
+    const lines = Str.trim(Str.slice(0, e.col)(b.line(e.line))) === "";
 
     if (lines && e.line - s.line >= 2) return { start: { line: s.line + 1, col: 0 }, end: { line: e.line - 1, col: b.len(e.line - 1) }, linewise: true };
 
@@ -236,7 +237,7 @@ function tagObject(b: Buffer, p: Pos, around: boolean, count: number): Span | nu
     }
   }
 
-  const enclosing = pairs.filter(([o, c]) => o.s <= at && at < c.e).sort((x, y) => x[1].e - x[0].s - (y[1].e - y[0].s));
+  const enclosing = Arr.filter(pairs, ([o, c]) => o.s <= at && at < c.e).sort((x, y) => x[1].e - x[0].s - (y[1].e - y[0].s));
   const pick = enclosing[Math.min(count, enclosing.length) - 1];
 
   if (!pick) return null;
@@ -248,7 +249,7 @@ function tagObject(b: Buffer, p: Pos, around: boolean, count: number): Span | nu
 
 /** A paragraph (`ip`: its lines, or the blank run; `ap` with the run after). */
 function paraObject(b: Buffer, p: Pos, around: boolean): Span | null {
-  const blank = (l: number): boolean => b.line(l).trim() === "";
+  const blank = (l: number): boolean => Str.trim(b.line(l)) === "";
   const k = blank(p.line);
   let s = p.line;
   let e = p.line;

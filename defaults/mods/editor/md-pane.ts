@@ -21,6 +21,7 @@ import type { Pt, Rect } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
 import { imageOf, loadImageSrcs, pasteImageBlock, pickImage, previewLink } from "./preview-pane.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
 
 /** A Markdown command's entry in the list: [title, its letter after cmd-., what it writes]. */
 export type MdEntry = readonly [title: string, key: string, mark: string];
@@ -104,7 +105,7 @@ export function mdMenuKey(ed: EditorPane, e: KeyEvent, cx: Context): boolean {
 
   ed.mdMenu = null;
 
-  const ch = isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? k.toUpperCase() : k;
+  const ch = isString(e.key_char) && e.key_char.length === 1 ? e.key_char : m.shift && k.length === 1 ? Str.toUpperCase(k) : k;
 
   if (!m.platform && !m.control) {
     const name = MD_LEVELS.includes(ch) ? `heading-${ch}` : (Object.keys(MD_COMMANDS).find((n) => commandInfo(n)?.[1] === ch) ?? [...MD_IMAGE].find(([, entry]) => entry[1] === ch)?.[0]);
@@ -143,24 +144,24 @@ export function runMdCommand(ed: EditorPane, name: string, cx: Context): void {
   const caret = sel.start.line === sel.end.line && sel.start.col === sel.end.col ? sel.start : null;
   const whole = rendered && caret && WHOLE_BLOCK.has(name);
 
-  if (rendered && whole) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: text.split("\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
+  if (rendered && whole) sel = { start: { line: rendered.range.from, col: 0 }, end: { line: rendered.range.to, col: Str.split(text, "\n")[rendered.range.to]?.replace(/\r$/, "").length ?? 0 } };
 
   let r = mdCommand(name, text, sel);
 
   if (r && whole && caret) {
     // The caret back where it was, moved with its line.
     const line = caret.line + (r.sel.start.line - sel.start.line);
-    const was = text.split("\n")[caret.line] ?? "";
-    const now = r.text.split("\n")[line] ?? "";
+    const was = Str.split(text, "\n")[caret.line] ?? "";
+    const now = Str.split(r.text, "\n")[line] ?? "";
     const at = { line, col: Math.max(0, Math.min(now.length, caret.col + now.length - was.length)) };
 
     r = { text: r.text, sel: { start: at, end: at } };
   }
 
-  const title = mdEntry(name)?.[0] ?? name.replace("heading-", "heading ");
+  const title = mdEntry(name)?.[0] ?? Str.replace("heading-", "heading ")(name);
 
   if (!r) {
-    ed.say(`${title.toLowerCase()}: nothing to change here`);
+    ed.say(`${Str.toLowerCase(title)}: nothing to change here`);
     cx.notify();
 
     return;
@@ -270,7 +271,7 @@ export function renderedView(ed: EditorPane, t: Theme): Element {
   if (!rendered) return div();
 
   const empty =
-    d.scratch && !d.editor.value().trim()
+    d.scratch && !Str.trim(d.editor.value())
       ? { title: `A page for ${noteName(d.path)}`, detail: "Kept under the app's folder, out of the repository; every worktree of it opens this one.", hint: `type, or ${ed.vimOn() ? "space ." : "cmd-."} for the Markdown commands` }
       : null;
 
@@ -327,16 +328,16 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
             .flex_1()
             .gap(2)
             .child(group("inline"))
-            .children(names.slice(0, 4).map(row))
+            .children(Arr.map(names.slice(0, 4), row))
             .child(group("heading"))
-            .children(names.slice(4, 6).map(row))
+            .children(Arr.map(names.slice(4, 6), row))
             // 0-6: a digit each, clickable (0: back to text).
             .child(
               h_flex()
                 .gap(4)
                 .items_center()
                 .child(div().pr(4).text_color(t.foreground).child("level"))
-                .children(MD_LEVELS.map((n) => levelChip(ed, t, n))),
+                .children(Arr.map(MD_LEVELS, (n) => levelChip(ed, t, n))),
             ),
         )
         .child(
@@ -344,9 +345,9 @@ export function mdMenuView(ed: EditorPane, t: Theme): Element {
             .flex_1()
             .gap(2)
             .child(group("blocks"))
-            .children(names.slice(6).map(row))
+            .children(Arr.map(names.slice(6), row))
             .child(group("image"))
-            .children([...MD_IMAGE.keys()].map(row)),
+            .children(Arr.map([...MD_IMAGE.keys()], row)),
         ),
     );
 }
@@ -388,7 +389,7 @@ function mdMenuPlace(ed: EditorPane, d: Doc): Pt {
 /** A command's row: its letter, its title (lit when it's on at the caret), the mark it writes; a click runs it. */
 function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): Element {
   const [title, key, mark] = mdEntry(n) ?? [n, "", ""];
-  const lit = on.has(n) || (n.startsWith("heading") && [...on].some((x) => /^heading-\d/.test(x)));
+  const lit = on.has(n) || (Str.startsWith("heading")(n) && Arr.some([...on], (x) => /^heading-\d/.test(x)));
 
   // A click runs it too (the pointer's way; the letter is the keyboard's).
   return h_flex()
@@ -409,7 +410,7 @@ function mdRow(ed: EditorPane, t: Theme, n: string, on: ReadonlySet<string>): El
       div()
         .flex_1()
         .text_color(lit ? t.ansi5 : t.foreground)
-        .child(title.replace(/^Heading level /, "level ")),
+        .child(Str.replace(/^Heading level /, "level ")(title)),
     )
     .child(div().flex_none().pl(12).text_color(t.dim).child(mark));
 }

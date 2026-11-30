@@ -23,9 +23,10 @@ import { MOD, paneProps, selectionColor, serverId, whereArgs } from "./pane-kit.
 import { mountViewer, setDrawn, syncViewer } from "./drawn-tabs.ts";
 import { autosaveTimer, autosaveWrite, focusText, renderedHost } from "./md-pane.ts";
 import { pasteImageBlock } from "./preview-pane.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** A new editor pane's slot (its shared records' key). */
-export const newSlot = (): string => `ed-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export const newSlot = (): string => `ed-${Date.now().toString(36)}-${Str.slice(2, 8)(Math.random().toString(36))}`;
 
 /** A file's record: its own code editor (text, undo, caret, scroll,
  *  folds), what's on disk, unsaved changes, its server document, problems
@@ -198,7 +199,7 @@ export function select(ed: EditorPane, d: Doc, cx: Context, go: Go | null = null
     ed.vimSettled(ed.vimOn());
   }
 
-  ed.vim.indent = d.opts.insert_spaces === false ? "\t" : " ".repeat(d.opts.tab_size);
+  ed.vim.indent = d.opts.insert_spaces === false ? "\t" : Str.repeat(d.opts.tab_size)(" ");
 
   if (d.look) mountViewer(ed, cx);
 
@@ -241,7 +242,7 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
   if (!path) return;
 
   // A scratchpad's pane is the note's own: other files open in an editor beside it.
-  if (ed.docs.length && ed.docs.every((d) => d.scratch) && !isNote(path, appHome())) {
+  if (ed.docs.length && Arr.every(ed.docs, (d) => d.scratch) && !isNote(path, appHome())) {
     const me = ownPane(ed);
 
     const where = whereArgs(me?.pane, null);
@@ -252,7 +253,7 @@ export function openFile(ed: EditorPane, path: string, cx: Context, { line = nul
   }
 
   const at = placeTab(
-    ed.docs.map((d) => d.path),
+    Arr.map(ed.docs, (d) => d.path),
     ed.docs.indexOf(ed.shown()),
     path,
   );
@@ -319,7 +320,7 @@ export function otherEditor(ed: EditorPane): { readonly pane: string; readonly s
 
   if (!me) return null;
 
-  const eds = panes().flatMap((p) => {
+  const eds = Arr.flatMap(panes(), (p) => {
     const pp = paneProps(p);
 
     return p.mod === MOD && p.tab === me.tab && p.pane !== me.pane && !p.parked && pp.slot && (pp.on ?? null) === ed.on && !isScratchpad(p) ? [{ pane: p.pane, slot: pp.slot }] : [];
@@ -372,7 +373,7 @@ export function stepMove(ed: EditorPane, dir: number, cx: Context, spec: string 
 
   const to = spec === null ? i + dir : spec === "$" ? n - 1 : /^[+-]/.test(spec) ? i + Number(spec) : Number(spec);
 
-  if (!(to >= 0 && to < n)) return ed.say(dir < 0 || (spec ?? "").startsWith("-") ? "the first tab" : "the last tab");
+  if (!(to >= 0 && to < n)) return ed.say(dir < 0 || Str.startsWith("-")((spec ?? "")) ? "the first tab" : "the last tab");
 
   moveTab(ed, i, to, cx);
 }
@@ -462,7 +463,7 @@ export function releaseDoc(ed: EditorPane, d: Doc): void {
 
   lspNotify(id, "textDocument/didClose", { textDocument: { uri: uri(d.path) } });
 
-  if (!ed.allDocs().some((x) => x !== d && serverId(x.server) === id)) {
+  if (!Arr.some(ed.allDocs(), (x) => x !== d && serverId(x.server) === id)) {
     lspRelease(id);
     ed.listening.delete(id);
   }
@@ -497,7 +498,7 @@ export function keepTabs(ed: EditorPane): void {
   if (!ed.docs.length) return;
 
   try {
-    localStorage.setItem("tabs", JSON.stringify(keptTabs(ed.docs.map((d) => d.path), ed.docs.indexOf(ed.shown()))));
+    localStorage.setItem("tabs", JSON.stringify(keptTabs(Arr.map(ed.docs, (d) => d.path), ed.docs.indexOf(ed.shown()))));
   } catch {
     /* a nicety */
   }
@@ -510,13 +511,13 @@ export function publish(ed: EditorPane): void {
 
   if (!slot) return;
 
-  const live = new Set(panes().flatMap((p) => (p.mod === MOD && paneProps(p).slot ? [paneProps(p).slot] : [])));
+  const live = new Set(Arr.flatMap(panes(), (p) => (p.mod === MOD && paneProps(p).slot ? [paneProps(p).slot] : [])));
   const was = editorPaths(shared);
-  const mine = ed.allDocs().map((d) => d.path);
+  const mine = Arr.map(ed.allDocs(), (d) => d.path);
 
-  if (JSON.stringify(was.get(slot)) === JSON.stringify(mine) && [...was.keys()].every((k) => live.has(k) || k === slot)) return;
+  if (JSON.stringify(was.get(slot)) === JSON.stringify(mine) && Arr.every([...was.keys()], (k) => live.has(k) || k === slot)) return;
 
-  const next = new Map([...was].filter(([k]) => live.has(k)));
+  const next = new Map(Arr.filter([...was], ([k]) => live.has(k)));
 
   next.set(slot, mine);
   writeSharedMap(setShared, PATHS_KEY, next);

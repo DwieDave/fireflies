@@ -13,6 +13,7 @@ import type { Rendered, Row, ViewOptions } from "./rendered.ts";
 import { addView, emptyView, kindsView, unitView, ADD_H, KINDS_H } from "./rendered-units.ts";
 import { edge } from "@fireflies/tones";
 import { isGoClick, linkAt } from "./cmd-click.ts";
+import { Array as Arr, String as Str } from "effect";
 
 const PAD_TOP = 18;
 const PAD_BOTTOM = 60;
@@ -57,7 +58,7 @@ export function wrappedRows(text: string, width: number, cw = CHAR): number {
   const cols = wrapCols(width, cw);
   let n = 0;
 
-  for (const l of text.split("\n")) n += rowStarts(l, cols).length;
+  for (const l of Str.split(text, "\n")) n += rowStarts(l, cols).length;
 
   return n;
 }
@@ -66,8 +67,8 @@ export function wrappedRows(text: string, width: number, cw = CHAR): number {
  *  to the caret takes as it wraps. */
 function caretY(v: Rendered): number {
   const c = v.block.cursor();
-  const lines = v.piece.split("\n");
-  const upTo = [...lines.slice(0, c.line), (lines[c.line] ?? "").slice(0, c.col)].join("\n");
+  const lines = Str.split(v.piece, "\n");
+  const upTo = Arr.join([...lines.slice(0, c.line), Str.slice(0, c.col)((lines[c.line] ?? ""))], "\n");
 
   return v.padTop + (wrappedRows(upTo, v.litW, v.cw) - 1) * v.rowH;
 }
@@ -149,7 +150,7 @@ function shownRows(v: Rendered, rows: readonly Row[], tops: readonly number[]): 
   const lo = v.scrollY - v.viewH * OVERDRAW;
   const hi = v.scrollY + v.viewH * (1 + OVERDRAW);
 
-  return rows.flatMap((r, i) => {
+  return Arr.flatMap(rows, (r, i) => {
     const top = tops[i] ?? 0;
 
     return r.lit || (top + v.height(r.key, r.u) >= lo && top <= hi) ? [i] : [];
@@ -260,7 +261,7 @@ export function litHeight(v: Rendered): number {
  *  editor scrolled inside a box that was short still measures its whole text); its row and
  *  character size too. */
 export function measureBlock(v: Rendered, cx: Context): void {
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
   const first = lines[0] ?? "";
   const b = v.block.bounds({ line: last, col: (lines[last] ?? "").length });
@@ -331,7 +332,7 @@ function litView(v: Rendered, o: ViewOptions): Element {
             // cmd+click on a link in the block (the caret is there already) opens it.
             .on_mouse_down("left", (e, cx) => {
               const at = v.block.cursor();
-              const url = isGoClick(e) ? linkAt(v.piece.split("\n")[at.line] ?? "", at.col) : null;
+              const url = isGoClick(e) ? linkAt(Str.split(v.piece, "\n")[at.line] ?? "", at.col) : null;
 
               if (!url) return;
 

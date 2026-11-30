@@ -16,6 +16,7 @@ import { run } from "herdr";
 import type { Doc, ViewerPropsNow } from "./pane-kit.ts";
 import { dither, focusOn, HINTS, whereArgs } from "./pane-kit.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr, String as Str } from "effect";
 
 /** A change to the viewer's props. */
 export type ViewerChange = Partial<Pick<ViewerPropsNow, "scroll" | "reload">>;
@@ -75,7 +76,7 @@ export function setDrawn(ed: EditorPane, d: Doc, drawn: boolean, cx: Context, fo
 export function toggleDrawn(ed: EditorPane, cx: Context): void {
   const d = ed.shown();
 
-  if (d.kind === "look") return ed.say(`This ${d.path.split(".").pop() ?? ""} is drawn only: o opens the system's app`);
+  if (d.kind === "look") return ed.say(`This ${Str.split(d.path, ".").pop() ?? ""} is drawn only: o opens the system's app`);
 
   if (d.kind === "text") return ed.say("Not a kind the preview draws");
 
@@ -191,7 +192,7 @@ export function lookHints(ed: EditorPane, t: Theme): Element {
     .overflow_hidden()
     .child(div().absolute().left(0).right(0).top(0).h(2).child(dither(edge(t), 1)))
     .children(
-      list.map(([k, what, act], i) =>
+      Arr.map(list, ([k, what, act], i) =>
         h_flex()
           .id(`editor-look-hint-${i}`)
           .flex_none()
@@ -204,8 +205,7 @@ export function lookHints(ed: EditorPane, t: Theme): Element {
             cx.notify();
           })
           .child(div().text_color(t.accent).child(k))
-          .child(div().child(what)),
-      ),
+          .child(div().child(what)),),
     )
     .child(div().flex_1())
     .child(keysHint(t, "editor-hint-keys", ed.keysShown, () => ed.toggleKeys(!ed.keysShown), "?"));

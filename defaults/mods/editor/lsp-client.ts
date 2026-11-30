@@ -19,6 +19,7 @@ import type { Context } from "gpui-kit";
 import { appHome, exec, lspNextMessage, lspNotify, lspRelease, lspRequest, lspStart, panes, readTextFile, shared, theme, writeTextFile } from "herdr";
 import type { Doc, LspExtra } from "./pane-kit.ts";
 import { errorText, MOD, paneProps, serverId, serverName } from "./pane-kit.ts";
+import { Array as Arr, String as Str } from "effect";
 
 export const CHANGE_DELAY = 40; // ms: edits typed together go to the server as one change (and before any question)
 
@@ -92,7 +93,7 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
     return;
   }
 
-  const names = candidates.map((c) => basename(c.argv[0] ?? ""));
+  const names = Arr.map(candidates, (c) => basename(c.argv[0] ?? ""));
   const dir = dirname(d.path);
 
   // The workspace's own environment first (envrc.ts): its .envrc, through direnv.
@@ -162,7 +163,7 @@ export async function startServer(ed: EditorPane, cx: Context, fresh = false, d:
 
   if (d.gone) {
     // Closed while it started: let go unless another tab holds it.
-    if (!ed.allDocs().some((x) => serverId(x.server) === id)) lspRelease(id);
+    if (!Arr.some(ed.allDocs(), (x) => serverId(x.server) === id)) lspRelease(id);
 
     return;
   }
@@ -176,10 +177,10 @@ async function lookups(candidates: readonly ServerCandidate[], lang: string, dir
   const markers = ROOTS.get(lang)?.markers ?? [];
 
   return Promise.all([
-    Promise.all(candidates.map((c) => {
+    Promise.all(Arr.map(candidates, (c) => {
       const program = c.argv[0] ?? "";
 
-      return program.startsWith("/") ? Promise.resolve(program) : lookup(exec, program, inEnv);
+      return Str.startsWith("/")(program) ? Promise.resolve(program) : lookup(exec, program, inEnv);
     })),
     exec("sh", ["-c", rootScript(markers), "root", dir]).catch(() => null),
   ]);
@@ -228,7 +229,7 @@ export function listen(ed: EditorPane, id: number, cx: Context): void {
 
   ed.listening.add(id);
 
-  const on = (): Doc[] => ed.allDocs().filter((d) => serverId(d.server) === id);
+  const on = (): Doc[] => Arr.filter(ed.allDocs(), (d) => serverId(d.server) === id);
 
   cx.spawn(async (cx) => {
     for (;;) {
@@ -257,7 +258,7 @@ export function listen(ed: EditorPane, id: number, cx: Context): void {
 
         if (d) {
           // Each diagnostic as LSP has it; one in another shape is left out.
-          ed.setProblems(diagnostics(params.diagnostics.filter((x) => isLspDiagnostic(x))), d);
+          ed.setProblems(diagnostics(Arr.filter(params.diagnostics, (x) => isLspDiagnostic(x))), d);
           cx.notify();
         }
       } else if (m.method === "$/progress") {
@@ -288,7 +289,7 @@ export function listen(ed: EditorPane, id: number, cx: Context): void {
  *  waiting card, which asks again once the work answers wait on is done.
  *  `id`: the server (default: the shown tab's). */
 export function onProgress(ed: EditorPane, params: ProgressParams, cx: Context, id: number | null = serverId(ed.cur?.server)): void {
-  const docs = ed.allDocs().filter((d) => serverId(d.server) === id);
+  const docs = Arr.filter(ed.allDocs(), (d) => serverId(d.server) === id);
   const d0 = docs.find((d) => d === ed.cur) ?? docs[0] ?? ed.cur;
 
   if (!d0) return;
@@ -342,8 +343,8 @@ export function setProblems(ed: EditorPane, list: Problem[], d: Doc = ed.shown()
   const t = theme();
   const colors = { error: t.ansi1, warning: t.ansi3, info: t.ansi4, hint: t.dim };
 
-  d.editor.set_diagnostics(list.map((p) => editorProblem(p)));
-  d.editor.set_line_notes(lineNotes(list, colors).map((n) => ({ ...n, color: n.color + "bb" })));
+  d.editor.set_diagnostics(Arr.map(list, (p) => editorProblem(p)));
+  d.editor.set_line_notes(Arr.map(lineNotes(list, colors), (n) => ({ ...n, color: n.color + "bb" })));
 }
 
 /** Tells the server about an edit: what changed since it last heard, as one
@@ -374,7 +375,7 @@ export function flush(ed: EditorPane, d: Doc = ed.shown()): void {
 
   // Another editor pane holding the file (any of its tabs): their buffers differ.
   const paths = editorPaths(shared);
-  const alone = !panes().some((p) => p.mod === MOD && paneProps(p).slot !== ed.slot && filesOf(p, paths).includes(d.path));
+  const alone = !Arr.some(panes(), (p) => p.mod === MOD && paneProps(p).slot !== ed.slot && filesOf(p, paths).includes(d.path));
   const change = (d.sent !== null && alone && incremental(s.caps) ? changeBetween(d.sent, text) : null) ?? { text };
 
   d.sent = text;

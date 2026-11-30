@@ -10,6 +10,7 @@ import type { Guarded } from "./guard.ts";
 import { arrayOf, isBoolean, isNull, isNumber, isString, literal, nullable, object, oneOf } from "./guard.ts";
 import { isList } from "./guards.ts";
 import { pathOf } from "./logic.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** A place in a server's text: zero-based line, UTF-16 character. */
 export const isLspPosition = object({ line: isNumber, character: isNumber });
@@ -87,9 +88,7 @@ const codeText = (code: LspDiagnostic["code"]): string | null => {
 /** A server's diagnostics for the editor: `{ line, col, end_line, end_col,
  *  severity, message, code, source }`, most severe and earliest first. */
 export function diagnostics(list: readonly LspDiagnostic[] | null | undefined): Problem[] {
-  return (list ?? [])
-    .map(
-      (d): Problem => ({
+  return Arr.map((list ?? []), (d): Problem => ({
         line: d.range.start.line,
         col: d.range.start.character,
         end_line: d.range.end?.line ?? d.range.start.line,
@@ -98,9 +97,8 @@ export function diagnostics(list: readonly LspDiagnostic[] | null | undefined): 
         message: d.message,
         code: codeText(d.code),
         source: d.source ?? null,
-        related: (d.relatedInformation ?? []).map((r) => ({ path: pathOf(r.location.uri), line: r.location.range.start.line, message: r.message })),
-      }),
-    )
+        related: Arr.map((d.relatedInformation ?? []), (r) => ({ path: pathOf(r.location.uri), line: r.location.range.start.line, message: r.message })),
+      }),)
     .sort((a, b) => a.line - b.line || a.col - b.col || RANK[a.severity] - RANK[b.severity]);
 }
 
@@ -123,7 +121,7 @@ export function lineNotes(list: readonly Problem[], colors: SeverityColors): Lin
     if (!was || RANK[d.severity] < RANK[was.severity]) byLine.set(d.line, d);
   }
 
-  return [...byLine.values()].map((d) => ({
+  return Arr.map([...byLine.values()], (d) => ({
     line: d.line,
     text: firstLine(d.message, 120),
     color: colors[d.severity],
@@ -133,9 +131,9 @@ export function lineNotes(list: readonly Problem[], colors: SeverityColors): Lin
 
 /** A message's first line, shortened to `max` characters. */
 export function firstLine(message: string, max = 120): string {
-  const line = message.split("\n").find((l) => l.trim()) ?? "";
+  const line = Str.split(message, "\n").find((l) => Str.trim(l)) ?? "";
 
-  return line.length > max ? line.slice(0, max - 1) + "…" : line;
+  return line.length > max ? Str.slice(0, max - 1)(line) + "…" : line;
 }
 
 /** How many of each severity. */
@@ -149,7 +147,7 @@ export function counts(list: readonly Problem[]): Counts {
 
 /** The diagnostics covering a place (zero-based line and column). */
 export function diagnosticsAt(list: readonly Problem[], line: number, col: number): Problem[] {
-  return list.filter((d) => {
+  return Arr.filter(list, (d) => {
     if (line < d.line || line > d.end_line) return false;
 
     if (line === d.line && col < d.col) return false;
@@ -165,7 +163,7 @@ type Placed = Pick<Problem, "line" | "col" | "severity">;
  *  Hints (rustc's "expected due to this" beside its error) are stepped over
  *  while there are real problems. */
 export function nextProblem<P extends Placed>(all: readonly P[], line: number, col: number, dir = 1): P | null {
-  const list = all.some((d) => d.severity !== "hint") ? all.filter((d) => d.severity !== "hint") : all;
+  const list = Arr.some(all, (d) => d.severity !== "hint") ? Arr.filter(all, (d) => d.severity !== "hint") : all;
 
   if (list.length === 0) return null;
 
@@ -216,7 +214,7 @@ export function hoverParts(contents: HoverContents | null | undefined): HoverPar
   if (!isList(contents)) add(contents);
   else for (const c of contents) add(c);
 
-  return pieces.filter((p) => partText(p).trim());
+  return Arr.filter(pieces, (p) => Str.trim(partText(p)) !== "");
 }
 
 /** Markdown split into fenced code blocks and the text between them. */
@@ -226,24 +224,24 @@ export function splitMarkdown(md: string): HoverPart[] {
   let at = 0;
 
   for (let m = re.exec(md); m; m = re.exec(md)) {
-    const before = md.slice(at, m.index).trim();
+    const before = Str.trim(Str.slice(at, m.index)(md));
 
     if (before) out.push({ text: before });
 
-    out.push({ code: (m[2] ?? "").replace(/\n$/, ""), lang: (m[1] ?? "").trim() || null });
+    out.push({ code: Str.replace(/\n$/, "")((m[2] ?? "")), lang: Str.trim((m[1] ?? "")) || null });
     at = re.lastIndex;
   }
 
-  const rest = md.slice(at).trim();
+  const rest = Str.trim(Str.slice(at)(md));
 
-  if (rest) out.push({ text: rest.replace(/^---+$/gm, "").trim() });
+  if (rest) out.push({ text: Str.trim(Str.replace(/^---+$/gm, "")(rest)) });
 
-  return out.filter((p) => partText(p).trim());
+  return Arr.filter(out, (p) => Str.trim(partText(p)) !== "");
 }
 
 /** "42", "42:7", ":42", "42,7": one-based line and column; null otherwise. */
 export function parseGoto(s: string | null | undefined): { line: number; col: number } | null {
-  const m = (s ?? "").trim().match(/^:?(\d+)(?:[:,.](\d+))?$/);
+  const m = Str.trim((s ?? "")).match(/^:?(\d+)(?:[:,.](\d+))?$/);
 
   if (!m) return null;
 
@@ -305,7 +303,7 @@ export type ProgressParams = Guarded<typeof isProgressParams>;
 /** Open `$/progress` work ({ title, message, percentage } by token) that
  *  answers wait on: true while the server isn't ready to say much. */
 export function busy(progress: ReadonlyMap<string, Work> | null | undefined): boolean {
-  return [...(progress?.values() ?? [])].some((p) => !BACKGROUND_WORK.test(p.title ?? ""));
+  return Arr.some([...(progress?.values() ?? [])], (p) => !BACKGROUND_WORK.test(p.title ?? ""));
 }
 
 /** The bar's words for a server's work under way: "indexing 120/340",
@@ -324,10 +322,10 @@ export function progressWord(progress: ReadonlyMap<string, Work> | null | undefi
 
   if (!p) return null;
 
-  const title = (p.title ?? "working").toLowerCase().replace(/\s+/g, " ").trim();
+  const title = Str.trim(Str.replace(/\s+/g, " ")(Str.toLowerCase((p.title ?? "working"))));
   const count = (p.message ?? "").match(/\b(\d+\/\d+)\b/)?.[1];
   const tail = count ?? (p.percentage !== undefined && Number.isFinite(p.percentage) ? `${Math.round(p.percentage)}%` : "");
   const word = tail ? `${title} ${tail}` : `${title}…`;
 
-  return word.length > 34 ? word.slice(0, 33) + "…" : word;
+  return word.length > 34 ? Str.slice(0, 33)(word) + "…" : word;
 }

@@ -25,6 +25,7 @@ import { focusedHere, newDoc, publish, select } from "./pane-tabs.ts";
 import { nextCommand, setShared, settings, shared, theme } from "herdr";
 import { syntaxColors } from "./logic.ts";
 import { vimSettled } from "./pane-vim.ts";
+import { Array as Arr, String as Str } from "effect";
 
 // The app asks an editor already on a file to go somewhere (`editor.open` with a line):
 // { path, n, line?, col? } (src/window.rs).
@@ -54,7 +55,7 @@ export function startFields(ed: EditorPane, pr: PaneProps, cx: AsyncContext): vo
   // Vim: the pane's own switch, else settings.json editor.vim (default on).
   const leader = settings().editor.leader ?? "space";
 
-  ed.vim = createVim({ leader: leader === "space" ? " " : leader === "comma" ? "," : leader.slice(0, 1) || " " });
+  ed.vim = createVim({ leader: leader === "space" ? " " : leader === "comma" ? "," : Str.slice(0, 1)(leader) || " " });
 
   // This pane's own vim switch, if it was flipped here before.
   try {
@@ -131,7 +132,7 @@ export function openTabs(ed: EditorPane, pr: PaneProps, cx: AsyncContext): void 
   // A tab popped out of another editor into this new one: what it had (tabs.ts handover).
   const handed = keptAny ? null : handoverFor(readShared(shared, HANDOVER_KEY, null), pr.slot, pr.path);
 
-  ed.docs = start.paths.map((path) => newDoc(ed, path, path === pr.path && !keptAny ? { look: pr.look === true || asked?.look === true, view: asked?.view ?? null, hand: handed } : {}));
+  ed.docs = Arr.map(start.paths, (path) => newDoc(ed, path, path === pr.path && !keptAny ? { look: pr.look === true || asked?.look === true, view: asked?.view ?? null, hand: handed } : {}));
 
   const first = ed.docs[start.active] ?? ed.docs[0];
 
@@ -173,7 +174,7 @@ export function runLoops(ed: EditorPane, cx: AsyncContext): void {
 
   cx.spawn(async (cx) => {
     for (;;) {
-      const c = (await nextCommand()).replace(`${MOD}.`, "");
+      const c = Str.replace(`${MOD}.`, "")((await nextCommand()));
 
       command(ed, c, cx);
       cx.notify();
@@ -195,7 +196,7 @@ export function watchShared(ed: EditorPane, cx: Context): void {
   // The app's editor.open on a file one of the tabs holds: that tab, at the line asked for.
   // Only the pane the app focused for it: another editor on the same file (a pinned copy out of
   // sight, a second pane on the scratchpad) leaves the keyboard where it is.
-  if (goto && goto.n !== ed.seenGoto && ed.allDocs().some((d) => d.path === goto.path)) {
+  if (goto && goto.n !== ed.seenGoto && Arr.some(ed.allDocs(), (d) => d.path === goto.path)) {
     ed.seenGoto = goto.n;
     cx.timer.after(0, (cx) => {
       if (!focusedHere(ed)) return;

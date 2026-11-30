@@ -20,6 +20,7 @@ import { focusedHere, keepTabs, noteUnsaved, publish, select } from "./pane-tabs
 import { refreshPreview } from "./preview-pane.ts";
 import type { Pos } from "./keep-place.ts";
 import { lineAfter, placeAfter, topAfter } from "./keep-place.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** The pane header's name (nocturne/header.ts): the shown tab's. */
 export function setTitle(ed: EditorPane): void {
@@ -107,7 +108,7 @@ export function moveTo(ed: EditorPane, to: string, cx: Context, d: Doc = ed.show
     d.editor.set_language(lang);
     d.markdown = lang === "markdown";
 
-    if (id !== null && !ed.allDocs().some((x) => x !== d && serverId(x.server) === id)) {
+    if (id !== null && !Arr.some(ed.allDocs(), (x) => x !== d && serverId(x.server) === id)) {
       lspRelease(id);
       ed.listening.delete(id);
     }
@@ -167,7 +168,7 @@ export function loadDoc(ed: EditorPane, cx: Context, go: Go | null, quiet: boole
     try {
       text = await readTextFile(d.path, { on: ed.on });
 
-      if (text !== null && text.includes("\0")) {
+      if (text !== null && Str.includes("\0")(text)) {
         text = null;
         error = "Not a text file: it holds binary data.";
       }
@@ -260,7 +261,7 @@ function takePlace(d: Doc): Place {
   const s = d.editor.selection();
 
   return {
-    lines: d.editor.value().split("\n"),
+    lines: Str.split(d.editor.value(), "\n"),
     top: d.editor.top_line(),
     preview: d.markdown ? d.preview.lineAtY(d.preview.scrollY + 4) : null,
     start: s.start,
@@ -272,7 +273,7 @@ function takePlace(d: Doc): Place {
  *  on, the same lines at the top of the text and of the preview. Returns where a line of the
  *  old text is now, for the rendered view (rendered.ts keepTop). */
 function putPlace(cx: Context, d: Doc, p: Place, text: string): (line: number) => number {
-  const now = text.split("\n");
+  const now = Str.split(text, "\n");
   const a = placeAfter(p.lines, now, p.start);
   const b = placeAfter(p.lines, now, p.end);
 
@@ -368,7 +369,7 @@ export function watch(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
 
       if (gen !== d.watchGen || d.gone) return;
 
-      if (!changed.some((p) => basename(p) === basename(d.path) || p === dir)) continue;
+      if (!Arr.some(changed, (p) => basename(p) === basename(d.path) || p === dir)) continue;
 
       loadDoc(ed, cx, null, true, d);
     }
@@ -457,7 +458,7 @@ export async function saveNow(ed: EditorPane, cx: Context, d: Doc = ed.shown()):
 /** Runs settings.json's `format` on the text (it reads stdin, prints the
  *  result); puts the result in as one undoable edit. Null when it fails. */
 export async function format(ed: EditorPane, text: string, _cx: Context, d: Doc = ed.shown()): Promise<string | null> {
-  const tmp = `${appHome()}/cache/editor/format-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const tmp = `${appHome()}/cache/editor/format-${Date.now()}-${Str.slice(2)(Math.random().toString(36))}`;
 
   try {
     await writeTextFile(tmp, text, null);
@@ -467,13 +468,13 @@ export async function format(ed: EditorPane, text: string, _cx: Context, d: Doc 
     exec("rm", ["-f", tmp]).catch(() => null);
 
     if (r.code !== 0 || !r.stdout) {
-      ed.say(`formatter failed: ${r.stderr.split("\n")[0] ?? ""}`, true);
+      ed.say(`formatter failed: ${Str.split(r.stderr, "\n")[0] ?? ""}`, true);
 
       return null;
     }
 
     if (r.stdout !== text) {
-      const lines = text.split("\n");
+      const lines = Str.split(text, "\n");
 
       d.editor.edit([{ start: { line: 0, col: 0 }, end: { line: lines.length - 1, col: (lines.at(-1) ?? "").length }, text: r.stdout }]);
     }

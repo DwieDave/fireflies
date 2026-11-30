@@ -34,6 +34,7 @@ import { leadAt, leadOf, neighbor, rowAt, rowStarts, unitFor } from "./live.ts";
 import { enter } from "./mdedit.ts";
 import { caretTo, editBetween } from "./md-text.ts";
 import type { Rendered } from "./rendered.ts";
+import { Array as Arr, String as Str } from "effect";
 
 type Pos = EditorPosition;
 
@@ -85,7 +86,7 @@ function caretOnly(v: Rendered): Pos | null {
 function fresh(v: Rendered, cx: Context | null | undefined): void {
   if (v.stale) v.recut(cx);
 
-  v.units = v.all.filter((u) => u.to < v.range.from || u.from > v.range.to);
+  v.units = Arr.filter(v.all, (u) => u.to < v.range.from || u.from > v.range.to);
 }
 
 /** The lit lines grown to the whole units they touch (typed into, they may have become part of
@@ -152,7 +153,7 @@ export function dropMade(v: Rendered, cx: Context | null | undefined): Range | n
 
   const ls = v.lines();
 
-  if (span.to >= ls.length || ls.slice(span.from, span.to + 1).some((l) => l.trim())) return null;
+  if (span.to >= ls.length || Arr.some(ls.slice(span.from, span.to + 1), (l) => Str.trim(l) !== "")) return null;
 
   v.made = null;
 
@@ -175,7 +176,7 @@ function leave(v: Rendered, dir: number, place: (u: Unit, dir: number, ls: reado
 
   // The new block is gone: its neighbours are the units around where it stood.
   const range: Range = span ? { from: span.from, to: span.from - 1 } : around(v);
-  const list = v.all.filter((u) => u.to < range.from || u.from > range.to);
+  const list = Arr.filter(v.all, (u) => u.to < range.from || u.from > range.to);
   let d = dir;
   let u = neighbor(list, range, d);
 
@@ -212,7 +213,7 @@ const colsOf = (v: Rendered): number => Math.max(8, Math.floor((v.litW - 4) / v.
 /** The caret's place on its drawn row: from where the editor drew it when it has, else as its
  *  line would wrap. */
 function seen(v: Rendered, c: Pos): Seen {
-  const text = v.piece.split("\n")[c.line] ?? "";
+  const text = Str.split(v.piece, "\n")[c.line] ?? "";
   const starts = rowStarts(text, colsOf(v));
   const k = rowAt(starts, c.col);
   let vc = c.col - (starts[k] ?? 0);
@@ -246,7 +247,7 @@ function landing(u: Unit, line: number, text: string, dir: number, s: Seen, cols
 /** Up / down: within the block unless the caret is on its first / last row, else into the next unit. */
 function edge(v: Rendered, dir: number, cx: Context): boolean {
   const c = v.block.cursor();
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const lastLine = lines.length - 1;
   const onEdge = dir < 0 ? c.line === 0 && firstRow(v, c) : c.line === lastLine && lastRow(v, c, lines);
 
@@ -274,7 +275,7 @@ function firstRow(v: Rendered, c: Pos): boolean {
 
   if (a && b) return Math.abs(a.y - b.y) < 2;
 
-  return rowAt(rowStarts(v.piece.split("\n")[0] ?? "", colsOf(v)), c.col) === 0;
+  return rowAt(rowStarts(Str.split(v.piece, "\n")[0] ?? "", colsOf(v)), c.col) === 0;
 }
 
 function lastRow(v: Rendered, c: Pos, lines: readonly string[]): boolean {
@@ -298,7 +299,7 @@ function side(v: Rendered, dir: number, cx: Context): boolean {
 
   if (!c) return false;
 
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
   const atEdge = dir < 0 ? c.line === 0 && c.col === 0 : c.line === last && c.col >= (lines[last] ?? "").length;
 
@@ -337,7 +338,7 @@ function enterKey(v: Rendered, cx: Context): boolean {
 
   if (!c) return false;
 
-  const ls = v.piece.split("\n");
+  const ls = Str.split(v.piece, "\n");
   const last = ls.length - 1;
   const lastText = ls[last] ?? "";
 
@@ -345,7 +346,7 @@ function enterKey(v: Rendered, cx: Context): boolean {
   if (v.offersKinds()) return true;
 
   // At the block's very start: a new block above it, the caret in it (nothing moves from under it).
-  if (c.line === 0 && c.col === 0 && v.piece.trim() && v.unit.kind !== "front") {
+  if (c.line === 0 && c.col === 0 && Str.trim(v.piece) && v.unit.kind !== "front") {
     openAbove(v, cx);
 
     return true;
@@ -374,14 +375,14 @@ function enterKey(v: Rendered, cx: Context): boolean {
 function endsList(v: Rendered, c: Pos): boolean {
   if (v.unit.kind !== "item") return false;
 
-  const line = v.piece.split("\n")[c.line] ?? "";
+  const line = Str.split(v.piece, "\n")[c.line] ?? "";
   const lead = leadOf(line);
 
-  if (!lead || c.col < lead || line.slice(lead).trim() || c.line !== v.range.to - v.range.from) return false;
+  if (!lead || c.col < lead || Str.trim(Str.slice(lead)(line)) || c.line !== v.range.to - v.range.from) return false;
 
   const next = v.lines()[v.range.to + 1];
 
-  return next === undefined || !next.trim();
+  return next === undefined || !Str.trim(next);
 }
 
 /** The list ends at its empty last item: the marker goes, an empty block in its place (a blank
@@ -426,7 +427,7 @@ function openAbove(v: Rendered, cx: Context): void {
  *  its end does, vim in insert mode in it (an empty block made here: insert mode in it). The
  *  caller has put vim in insert mode; -> false when it's no block enter makes one after. */
 export function enterBelow(v: Rendered, cx: Context): boolean {
-  const ls = v.piece.split("\n");
+  const ls = Str.split(v.piece, "\n");
   const last = ls.length - 1;
 
   v.block.set_cursor(last, (ls[last] ?? "").length);
@@ -441,7 +442,7 @@ export function enterBelow(v: Rendered, cx: Context): boolean {
 export function splitAt(v: Rendered, line: number, col: number, cx: Context, glue = true): void {
   const ls = v.lines();
   const nl = eolOf(v);
-  const rest = (ls[line] ?? "").slice(col);
+  const rest = Str.slice(col)((ls[line] ?? ""));
   const next = ls[line + 1];
   // A blank line between, and one after it when something follows straight on.
   const tail = glue && next?.trim() ? nl : "";
@@ -490,9 +491,9 @@ function backKey(v: Rendered, cx: Context): boolean {
 
   if (!c || c.line !== 0) return false;
 
-  if (!v.piece.trim()) return dropEmpty(v, -1, cx);
+  if (!Str.trim(v.piece)) return dropEmpty(v, -1, cx);
 
-  const first = v.piece.split("\n")[0] ?? "";
+  const first = Str.split(v.piece, "\n")[0] ?? "";
   const lead = leadAt(v.unit, v.range.from, first);
 
   if (lead > 0 && c.col > 0 && c.col <= lead) {
@@ -536,12 +537,12 @@ function deleteKey(v: Rendered, cx: Context): boolean {
 
   if (!c) return false;
 
-  const lines = v.piece.split("\n");
+  const lines = Str.split(v.piece, "\n");
   const last = lines.length - 1;
 
   if (c.line !== last || c.col < (lines[last] ?? "").length) return false;
 
-  if (!v.piece.trim()) return dropEmpty(v, 1, cx);
+  if (!Str.trim(v.piece)) return dropEmpty(v, 1, cx);
 
   fresh(v, cx);
 
@@ -633,7 +634,7 @@ function pressedAt(v: Rendered, u: Unit, ls: readonly string[], press: { readonl
   for (let line = u.from; line <= u.to; line++) {
     const text = ls[line] ?? "";
     const lead = leadAt(u, line, text);
-    const starts = rowStarts(text.slice(lead), cols);
+    const starts = rowStarts(Str.slice(lead)(text), cols);
 
     if (row + starts.length > want || line === u.to) {
       const k = Math.min(starts.length - 1, want - row);

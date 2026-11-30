@@ -12,6 +12,7 @@ import type { Guarded } from "./guard.ts";
 import { isNumber, isString, object, oneOf, parseJson } from "./guard.ts";
 import type { Json, JsonObject } from "./guards.ts";
 import { isJson, isJsonObject } from "./guards.ts";
+import { Array as Arr, String as Str } from "effect";
 
 /** A language server to try: its argv and the settings it gets. */
 export interface ServerSpec {
@@ -78,7 +79,7 @@ export const ROOTS: ReadonlyMap<string, RootMarkers> = new Map<string, RootMarke
 
 /** LSP's languageId for a language id and path. */
 export function languageId(lang: string, path = ""): string {
-  const ext = (path.match(/\.([^./]+)$/)?.[1] ?? "").toLowerCase();
+  const ext = Str.toLowerCase((path.match(/\.([^./]+)$/)?.[1] ?? ""));
 
   if (lang === "tsx") return "typescriptreact";
 
@@ -138,7 +139,7 @@ export function languageSettings(editor: EditorSettings | undefined, lang: strin
 }
 
 /** The last part of a path (`/nix/x/bin/rust-analyzer` → `rust-analyzer`). */
-const programName = (path: string | undefined): string => (path ?? "").split("/").pop() ?? "";
+const programName = (path: string | undefined): string => Str.split((path ?? ""), "/").pop() ?? "";
 
 /** The servers to try for a language: settings.json's `server` (an argv, or
  *  false for none), else the built-in list. */
@@ -157,7 +158,7 @@ export function serverCandidates(lang: string, settings: Pick<EditorLanguage, "s
     return [{ argv: own, settings: merge(same?.settings ?? null, extra) }];
   }
 
-  return list.map((s) => ({ argv: s.argv, settings: merge(s.settings ?? null, extra) }));
+  return Arr.map(list, (s) => ({ argv: s.argv, settings: merge(s.settings ?? null, extra) }));
 }
 
 /** `b` over `a`: objects field by field, anything else replaced; a null `b` keeps `a`. */
@@ -181,7 +182,7 @@ function merge(a: Json, b: Json): Json {
 /** A shell script that prints, one per line, every folder from `dir` up to /
  *  holding one of `markers`, then `git <root>` for the repository's top. */
 export function rootScript(markers: readonly string[]): string {
-  const tests = markers.map((m) => `[ -e "$d/${m.replace(/"/g, "")}" ]`).join(" || ");
+  const tests = Arr.join(Arr.map(markers, (m) => `[ -e "$d/${Str.replace(/"/g, "")(m)}" ]`), " || ");
 
   return `d="$1"; while :; do if ${tests || "false"}; then echo "$d"; fi; [ "$d" = / ] && break; d=$(dirname "$d"); done; echo "git $(git -C "$1" rev-parse --show-toplevel 2>/dev/null)"`;
 }
@@ -190,11 +191,11 @@ export function rootScript(markers: readonly string[]): string {
  *  (outermost: the highest inside the repository), else the repository, else
  *  the file's folder. */
 export function pickRoot(lang: string, output: string | null | undefined, dir: string): string {
-  const lines = (output ?? "").split("\n").flatMap((l) => (l.trim() ? [l.trim()] : []));
-  const isGit = (l: string): boolean => l === "git" || l.startsWith("git ");
+  const lines = Arr.flatMap(Str.split((output ?? ""), "\n"), (l) => (Str.trim(l) ? [Str.trim(l)] : []));
+  const isGit = (l: string): boolean => l === "git" || Str.startsWith("git ")(l);
   const git = lines.find(isGit)?.slice(3).trim() || null;
-  const marked = lines.filter((l) => !isGit(l));
-  const inside = git ? marked.filter((d) => d === git || d.startsWith(git + "/")) : marked;
+  const marked = Arr.filter(lines, (l) => !isGit(l));
+  const inside = git ? Arr.filter(marked, (d) => d === git || Str.startsWith(git + "/")(d)) : marked;
   const outermost = inside.at(-1);
 
   if (ROOTS.get(lang)?.outermost && outermost !== undefined) return outermost;
@@ -209,10 +210,10 @@ export function uri(path: string): string {
 
 /** The path a `file://` URI names. */
 export function pathOf(u: string): string | null {
-  if (!u.startsWith("file://")) return null;
+  if (!Str.startsWith("file://")(u)) return null;
 
   try {
-    return decodeURIComponent(u.slice(7).replace(/^localhost/, ""));
+    return decodeURIComponent(Str.replace(/^localhost/, "")(Str.slice(7)(u)));
   } catch {
     return null;
   }
@@ -220,12 +221,12 @@ export function pathOf(u: string): string | null {
 
 /** "~/x" for paths under home. */
 export function tilde(path: string, home: string | null | undefined): string {
-  return home && (path === home || path.startsWith(home + "/")) ? "~" + path.slice(home.length) : path;
+  return home && (path === home || Str.startsWith(home + "/")(path)) ? "~" + Str.slice(home.length)(path) : path;
 }
 
-export const dirname = (p: string): string => (p.lastIndexOf("/") > 0 ? p.slice(0, p.lastIndexOf("/")) : "/");
+export const dirname = (p: string): string => (p.lastIndexOf("/") > 0 ? Str.slice(0, p.lastIndexOf("/"))(p) : "/");
 
-export const basename = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+export const basename = (p: string): string => Str.slice(p.lastIndexOf("/") + 1)(p);
 
 /** The moonfly roles a capture name colors with (moonfly.vim's groups), by capture name. */
 export type SyntaxColors = ReturnType<typeof syntaxColors>;
@@ -289,10 +290,10 @@ export function colorOf(colors: SyntaxColors, name: string): Color | null {
 
   byNames.set(colors, byName);
 
-  const parts = name.split(".");
+  const parts = Str.split(name, ".");
 
   for (let i = parts.length; i > 0; i--) {
-    const c = byName.get(parts.slice(0, i).join("."));
+    const c = byName.get(Arr.join(parts.slice(0, i), "."));
 
     if (c) return c;
   }
@@ -309,14 +310,14 @@ export function colorRuns(text: string, spans: readonly (readonly [number, numbe
   let at = 0;
 
   for (const [s, e, name] of spans ?? []) {
-    if (s > at) out.push([text.slice(at, s), null]);
+    if (s > at) out.push([Str.slice(at, s)(text), null]);
 
-    if (e > s) out.push([text.slice(s, e), colorOf(colors, name)]);
+    if (e > s) out.push([Str.slice(s, e)(text), colorOf(colors, name)]);
 
     at = Math.max(at, e);
   }
 
-  if (at < text.length) out.push([text.slice(at), null]);
+  if (at < text.length) out.push([Str.slice(at)(text), null]);
 
   return out;
 }
@@ -416,7 +417,7 @@ export function editorKeys(vim: boolean): Hint[] {
     ["space m r", "Markdown rendered"],
     ["space .", "Markdown commands"],
     ["space u w", "word wrap"],
-    ...app.filter(([k]) => k.startsWith("cmd-s") || k.startsWith("cmd-k v") || k.startsWith("cmd-p")),
+    ...Arr.filter(app, ([k]) => Str.startsWith("cmd-s")(k) || Str.startsWith("cmd-k v")(k) || Str.startsWith("cmd-p")(k)),
     ["space ?", "keys"],
   ];
 }
@@ -482,7 +483,7 @@ export function serverNote(server: ServerState | null | undefined, lang: string,
 
   if (s.why === "off") return { short: "no server", text: `The language server is off for ${lang} files (settings.json).`, fix: `Remove "server": false from editor.languages.${lang} to turn it on.` };
 
-  const names = s.why === "missing" ? s.names.join(" or ") : "";
+  const names = s.why === "missing" ? Arr.join(s.names, " or ") : "";
 
   if (s.why !== "missing" || !names) {
     return lang && lang !== "text"
@@ -589,7 +590,7 @@ export function changeBetween(from: string, to: string): RangedChange | null {
   while (e < from.length - s && e < to.length - s && from[from.length - 1 - e] === to[to.length - 1 - e]) e++;
 
   const pos = (text: string, o: number): LspPosition => {
-    const before = text.slice(0, o);
+    const before = Str.slice(0, o)(text);
     const nl = before.lastIndexOf("\n");
     let line = 0;
 
@@ -598,7 +599,7 @@ export function changeBetween(from: string, to: string): RangedChange | null {
     return { line, character: o - (nl + 1) };
   };
 
-  return { range: { start: pos(from, s), end: pos(from, from.length - e) }, text: to.slice(s, to.length - e) };
+  return { range: { start: pos(from, s), end: pos(from, from.length - e) }, text: Str.slice(s, to.length - e)(to) };
 }
 
 /** Whether a server takes ranged changes (LSP's incremental sync, 2). */
@@ -611,7 +612,7 @@ export function incremental(caps: ServerCaps | null | undefined): boolean {
 /** A hover's Markdown for the card: headings (rust-analyzer's "# Examples",
  *  "# Errors") as bold lines, so docs read as one card, not a page. */
 export function cardMarkdown(text: string | null | undefined): string {
-  return (text ?? "").replace(/^#{1,6}[ \t]+(.+?)[ \t#]*$/gm, "**$1**");
+  return Str.replace(/^#{1,6}[ \t]+(.+?)[ \t#]*$/gm, "**$1**")((text ?? ""));
 }
 
 /** keys.json's other names for a modifier. */
@@ -631,13 +632,13 @@ const MODIFIER_ORDER = ["cmd", "ctrl", "alt", "shift", "fn"];
  *  keys.json's aliases too), then its key. "alt-cmd-up" and "cmd-alt-up" are
  *  the same chord. */
 export function chordOf(spec: string | null | undefined): string {
-  const s = (spec ?? "").trim().toLowerCase();
-  const minus = s.endsWith("--") || s === "-";
-  const parts = minus ? [...s.slice(0, s.length - 2).split("-").filter(Boolean), "-"] : s.split("-");
+  const s = Str.toLowerCase(Str.trim((spec ?? "")));
+  const minus = Str.endsWith("--")(s) || s === "-";
+  const parts = minus ? [...Arr.filter(Str.split(Str.slice(0, s.length - 2)(s), "-"), Boolean), "-"] : Str.split(s, "-");
   const key = parts.pop() ?? "";
-  const mods = [...new Set(parts.map((m) => MODIFIER_ALIAS.get(m) ?? m))].sort((a, b) => MODIFIER_ORDER.indexOf(a) - MODIFIER_ORDER.indexOf(b));
+  const mods = [...new Set(Arr.map(parts, (m) => MODIFIER_ALIAS.get(m) ?? m))].sort((a, b) => MODIFIER_ORDER.indexOf(a) - MODIFIER_ORDER.indexOf(b));
 
-  return [...mods, key].join("-");
+  return Arr.join([...mods, key], "-");
 }
 
 /** A key binding as herdr's keys() lists it. */
@@ -663,19 +664,19 @@ const isObjectBinding = object({ command: isString }, { args: isJsonObject });
 export function appBindings(list: readonly KeyBinding[] | null | undefined, mod: string, layout: string): Map<string, Bound> {
   const own = new Set<string>();
 
-  for (const b of list ?? []) if (b.section === `mod:${mod}`) own.add(chordOf(b.keys.split(" ")[0]));
+  for (const b of list ?? []) if (b.section === `mod:${mod}`) own.add(chordOf(Str.split(b.keys, " ")[0]));
 
   const out = new Map<string, Bound>();
 
   for (const section of ["global", `layout:${layout}`]) {
     for (const b of list ?? []) {
-      if (b.section !== section || b.keys.trim().includes(" ")) continue;
+      if (b.section !== section || Str.includes(" ")(Str.trim(b.keys))) continue;
 
       const chord = chordOf(b.keys);
 
       if (own.has(chord) || !b.action) continue;
 
-      if (!b.action.startsWith("{")) {
+      if (!Str.startsWith("{")(b.action)) {
         out.set(chord, { command: b.action });
         continue;
       }

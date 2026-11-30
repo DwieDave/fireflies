@@ -30,6 +30,7 @@ import { home, notify } from "herdr";
 import { edge } from "@fireflies/tones";
 import type { Pt } from "@fireflies/menu-place";
 import { placeMenu } from "@fireflies/menu-place";
+import { String as Str } from "effect";
 
 /** The more button's mark: three dots on the pixel grid. */
 const MORE = "mods/editor/art/more.svg";
@@ -75,7 +76,7 @@ const on = (yes: boolean, t: Theme, color: Color): readonly [string, Color] => (
 
 /** The more menu's entries, in its order. */
 export const MORE_ITEMS: readonly MoreItem[] = [
-  { id: "copy-path", key: "y", title: "Copy its path", group: "this note", note: (ed, t) => [ed.path.split("/").pop() ?? "", t.dim], run: copyNotePath },
+  { id: "copy-path", key: "y", title: "Copy its path", group: "this note", note: (ed, t) => [Str.split(ed.path, "/").pop() ?? "", t.dim], run: copyNotePath },
   { id: "rendered", key: "r", title: "Rendered", group: "view", note: (ed, t) => (ed.view === "rendered" ? ["shown", t.ansi5] : null), run: (ed, cx) => ed.command("preview-rendered", cx) },
   { id: "text", key: "e", title: "Text", group: "view", note: (ed, t) => (ed.view === "text" ? ["shown", t.ansi5] : null), run: (ed, cx) => ed.command("preview-text", cx) },
   { id: "split", key: "s", title: "Split with the preview", group: "view", note: (ed, t) => (ed.view === "split" ? ["shown", t.ansi5] : null), run: (ed, cx) => ed.command("preview-split", cx) },

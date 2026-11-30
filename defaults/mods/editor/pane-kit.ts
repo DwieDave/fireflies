@@ -17,6 +17,7 @@ import { Background, PathBuilder } from "gpui-kit";
 import type { PaneInfo, Theme } from "herdr";
 import { settings, window as appWindow } from "herdr";
 import { flat } from "@fireflies/layout-look";
+import { Array as Arr, String as Str } from "effect";
 
 export const MOD = "editor";
 
@@ -58,7 +59,7 @@ export const stop = (_e: MouseButtonEvent, cx: Context): void => cx.stop_propaga
 /** The editor's selection (and, drawn from it, search matches): the accent
  *  at 40%, see-through so the syntax colors read on it. */
 export function selectionColor(t: Pick<Theme, "accent">): string {
-  return t.accent.slice(0, 7) + "66";
+  return Str.slice(0, 7)(t.accent) + "66";
 }
 
 /** The props an editor pane is opened with: its file (and place), its machine, its
@@ -229,7 +230,7 @@ export interface LspExtra {
 }
 
 /** A problem's code and source, as the drawer and the card show them. */
-export const codeAndSource = (p: Problem): string => [p.code, p.source].filter((x) => x !== null && x !== "").join(" · ");
+export const codeAndSource = (p: Problem): string => Arr.join(Arr.filter([p.code, p.source], (x): x is string => x !== null && x !== ""), " · ");
 
 /** The colors of the severities (the drawer, the card). */
 export const severityColors = (t: Theme): SeverityColors => ({ error: t.ansi1, warning: t.ansi3, info: t.ansi4, hint: t.dim });

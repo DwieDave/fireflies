@@ -19,6 +19,7 @@ import { focusText } from "./md-pane.ts";
 import { closeTab, moveTab, otherEditor, popIn, popOut, select } from "./pane-tabs.ts";
 import { copyDocPath } from "./scratch-bar.ts";
 import { edge } from "@fireflies/tones";
+import { Array as Arr } from "effect";
 
 /** Opens the menu of tab `index` (the shown one by default): a right-click
  *  on it (at the press `near`, pane px), space b m, the tab-menu command. */
@@ -70,13 +71,13 @@ export function tabMenuAct(ed: EditorPane, act: MenuAct, cx: Context): void {
 
 /** Every tab but `d` closes; those with unsaved changes stay (and say so). */
 export function closeOthers(ed: EditorPane, cx: Context, d: Doc = ed.shown()): void {
-  const kept = ed.docs.filter((x) => x !== d && x.dirty);
+  const kept = Arr.filter(ed.docs, (x) => x !== d && x.dirty);
 
-  for (const x of ed.docs.filter((x) => x !== d && !x.dirty)) closeTab(ed, cx, x, true);
+  for (const x of Arr.filter(ed.docs, (x) => x !== d && !x.dirty)) closeTab(ed, cx, x, true);
 
   if (ed.cur !== d) select(ed, d, cx);
 
-  if (kept.length) ed.say(`${kept.length} kept: unsaved changes (${kept.map((x) => basename(x.path)).join(", ")})`);
+  if (kept.length) ed.say(`${kept.length} kept: unsaved changes (${Arr.join(Arr.map(kept, (x) => basename(x.path)), ", ")})`);
 }
 
 export function tabMenuKeyDown(ed: EditorPane, e: KeyEvent, cx: Context): void {
@@ -146,7 +147,7 @@ export function tabMenuView(ed: EditorPane, t: Theme): Element {
     .on_mouse_down("left", stop)
     .child(div().absolute().left(4).right(-4).top(4).bottom(-4).child(dither(edge(t), 1)))
     .child(div().absolute().inset_0().bg(t.background))
-    .children(m.items.map(row));
+    .children(Arr.map(m.items, row));
 }
 
 /** The pointer moved over a gap with a press down: past DRAG_START it's a

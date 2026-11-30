@@ -5,6 +5,7 @@
 
 import type { Done, Sel } from "./md-text.ts";
 import { caret, pos, split } from "./md-text.ts";
+import { Array as Arr, String as Str } from "effect";
 
 // ---- inline marks
 
@@ -33,8 +34,8 @@ export interface Span {
  *  open/close: the marks' lengths). `kind`: bold, italic or code. */
 export function spans(line: string, kind: MarkKind): Span[] {
   if (kind === "code") {
-    return codeSpans(line).map(([from, to]) => {
-      const n = (/^`+/.exec(line.slice(from))?.[0] ?? "").length;
+    return Arr.map(codeSpans(line), ([from, to]) => {
+      const n = (/^`+/.exec(Str.slice(from)(line))?.[0] ?? "").length;
 
       return { from, to, open: n, close: n };
     });
@@ -43,7 +44,7 @@ export function spans(line: string, kind: MarkKind): Span[] {
   // Outside code: the code spans' text masked so marks inside them don't count.
   let masked = line;
 
-  for (const [a, b] of codeSpans(line)) masked = masked.slice(0, a) + " ".repeat(b - a) + masked.slice(b);
+  for (const [a, b] of codeSpans(line)) masked = Str.slice(0, a)(masked) + Str.repeat(b - a)(" ") + Str.slice(b)(masked);
   const out: Span[] = [];
 
   if (kind === "bold") {
@@ -68,7 +69,7 @@ export function spans(line: string, kind: MarkKind): Span[] {
       const from = m.index;
       const to = m.index + m[0].length;
 
-      if (!out.some((s) => s.from <= from && s.to >= to)) out.push({ from: from + 2, to: to - 2, open: 1, close: 1 });
+      if (!Arr.some(out, (s) => s.from <= from && s.to >= to)) out.push({ from: from + 2, to: to - 2, open: 1, close: 1 });
     }
   }
 
@@ -105,10 +106,10 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
       const a = l === s.start.line ? s.start.col : 0;
       const b = l === s.end.line ? s.end.col : line.length;
 
-      if (a < b && line.slice(a, b).trim()) all.push([l, a, b]);
+      if (a < b && Str.trim(Str.slice(a, b)(line))) all.push([l, a, b]);
     }
 
-    const on = all.length > 0 && all.every(([l, a, b]) => spanCovering(lineAt(l), kind, a, b));
+    const on = all.length > 0 && Arr.every(all, ([l, a, b]) => spanCovering(lineAt(l), kind, a, b) !== null);
 
     for (const [l, a, b] of all.reverse()) {
       const r = inlineLine(lineAt(l), a, b, mark, kind, on);
@@ -120,7 +121,7 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
       if (l === s.start.line) sel = { start: pos(l, r.a), end: sel.end };
     }
 
-    return { text: lines.join(eol), sel };
+    return { text: Arr.join(lines, eol), sel };
   }
 
   const l = s.start.line;
@@ -137,27 +138,27 @@ export function inline(text: string, s: Sel, mark: string, kind: MarkKind): Done
       lines[l] = r;
       const col = a <= span.from + span.open ? span.from : a >= span.to - span.close ? span.to - span.open - span.close : a - span.open;
 
-      return { text: lines.join(eol), sel: caret(pos(l, col)) };
+      return { text: Arr.join(lines, eol), sel: caret(pos(l, col)) };
     }
 
     const w = kind === "code" ? null : wordAt(line, a);
 
     if (w) {
-      lines[l] = line.slice(0, w[0]) + mark + line.slice(w[0], w[1]) + mark + line.slice(w[1]);
+      lines[l] = Str.slice(0, w[0])(line) + mark + Str.slice(w[0], w[1])(line) + mark + Str.slice(w[1])(line);
 
-      return { text: lines.join(eol), sel: caret(pos(l, a + mark.length)) };
+      return { text: Arr.join(lines, eol), sel: caret(pos(l, a + mark.length)) };
     }
 
-    lines[l] = line.slice(0, a) + mark + mark + line.slice(a);
+    lines[l] = Str.slice(0, a)(line) + mark + mark + Str.slice(a)(line);
 
-    return { text: lines.join(eol), sel: caret(pos(l, a + mark.length)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(l, a + mark.length)) };
   }
 
   const on = Boolean(spanCovering(line, kind, a, b));
   const r = inlineLine(line, a, b, mark, kind, on);
   lines[l] = r.line;
 
-  return { text: lines.join(eol), sel: { start: pos(l, r.a), end: pos(l, r.b) } };
+  return { text: Arr.join(lines, eol), sel: { start: pos(l, r.a), end: pos(l, r.b) } };
 }
 
 /** The span of `kind` holding [a, b) (or the selection is the span, marks and all). */
@@ -173,7 +174,7 @@ export function spanCovering(line: string, kind: MarkKind, a: number, b: number)
   }) ?? null;
 }
 
-const unwrap = (line: string, sp: Span): string => line.slice(0, sp.from) + line.slice(sp.from + sp.open, sp.to - sp.close) + line.slice(sp.to);
+const unwrap = (line: string, sp: Span): string => Str.slice(0, sp.from)(line) + Str.slice(sp.from + sp.open, sp.to - sp.close)(line) + Str.slice(sp.to)(line);
 
 /** One line's [a, b): marked (on false) or unmarked (on true); -> the line and where [a, b) went. */
 /** One line after a mark went on or off, and where its [a, b) went. */
@@ -206,14 +207,14 @@ function inlineLine(line: string, from: number, to: number, mark: string, kind: 
   let m = mark;
 
   if (kind === "code") {
-    const longest = Math.max(0, ...[...line.slice(a, b).matchAll(/`+/g)].map((x) => x[0].length));
-    m = "`".repeat(longest + 1);
+    const longest = Math.max(0, ...Arr.map([...Str.slice(a, b)(line).matchAll(/`+/g)], (x) => x[0].length));
+    m = Str.repeat(longest + 1)("`");
     const pad = line[a] === "`" || line[b - 1] === "`" ? " " : "";
 
-    return { line: line.slice(0, a) + m + pad + line.slice(a, b) + pad + m + line.slice(b), a: a + m.length + pad.length, b: b + m.length + pad.length };
+    return { line: Str.slice(0, a)(line) + m + pad + Str.slice(a, b)(line) + pad + m + Str.slice(b)(line), a: a + m.length + pad.length, b: b + m.length + pad.length };
   }
 
-  return { line: line.slice(0, a) + m + line.slice(a, b) + m + line.slice(b), a: a + m.length, b: b + m.length };
+  return { line: Str.slice(0, a)(line) + m + Str.slice(a, b)(line) + m + Str.slice(b)(line), a: a + m.length, b: b + m.length };
 }
 
 // ---- links
@@ -260,11 +261,11 @@ export function link(text: string, s: Sel): Done | null {
 
   if (inside && a === b && a > inside.from && a < inside.to) {
     // On a link: back to its text.
-    const label = line.slice(inside.text[0], inside.text[1]);
-    lines[l] = line.slice(0, inside.from) + label + line.slice(inside.to);
+    const label = Str.slice(inside.text[0], inside.text[1])(line);
+    lines[l] = Str.slice(0, inside.from)(line) + label + Str.slice(inside.to)(line);
     const col = Math.min(inside.from + label.length, Math.max(inside.from, a - 1));
 
-    return { text: lines.join(eol), sel: caret(pos(l, col)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(l, col)) };
   }
 
   if (a === b) {
@@ -273,20 +274,20 @@ export function link(text: string, s: Sel): Done | null {
     if (w) [a, b] = w;
   }
 
-  const label = line.slice(a, b);
+  const label = Str.slice(a, b)(line);
   const looksUrl = /^(https?:\/\/|www\.|mailto:)\S+$/.test(label);
 
   if (looksUrl) {
     // A URL selected: it's the target; the text is to type.
-    lines[l] = line.slice(0, a) + "[](" + label + ")" + line.slice(b);
+    lines[l] = Str.slice(0, a)(line) + "[](" + label + ")" + Str.slice(b)(line);
 
-    return { text: lines.join(eol), sel: caret(pos(l, a + 1)) };
+    return { text: Arr.join(lines, eol), sel: caret(pos(l, a + 1)) };
   }
 
   const body = label || "text";
-  lines[l] = line.slice(0, a) + "[" + body + "](url)" + line.slice(b);
+  lines[l] = Str.slice(0, a)(line) + "[" + body + "](url)" + Str.slice(b)(line);
   const u = a + 1 + body.length + 2;
 
   // The url is selected to type over; with nothing selected, the text first.
-  return { text: lines.join(eol), sel: label ? { start: pos(l, u), end: pos(l, u + 3) } : { start: pos(l, a + 1), end: pos(l, a + 1 + body.length) } };
+  return { text: Arr.join(lines, eol), sel: label ? { start: pos(l, u), end: pos(l, u + 3) } : { start: pos(l, a + 1), end: pos(l, a + 1 + body.length) } };
 }
