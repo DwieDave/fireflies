@@ -725,17 +725,22 @@ names the art folder the primitives take over.
 | `rows-view.ts:runChip` | box ×1 | `boxed()` / `frameBox()` / `button()` |
 | `state.ts:(top)` | art ×1 | `icon(art, plain)` / `dot()` |
 
-#### pip (846 lines of its own, 7 functions)
+#### pip (846 lines of its own, 7 functions): done
+
+In fx-wave2. Open, by design: « » ❚❚ ▶ have no line icon in the plain set
+(@fireflies/look's `PlainIcon`), so they stay glyphs there; the window's own
+edge stays a square 1 px `t.border` line in both looks (the video is a native
+view, which a rounded frame can't clip).
 
 | file: function | draws | becomes |
 | --- | --- | --- |
-| `look.ts:seamTone` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:label` | glyph ×2 | `glyph(text, plain)` |
-| `main.ts:more` | glyph ×1 | `glyph(text, plain)` |
-| `main.ts:render` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderKeys` | box ×1 | `boxed()` / `frameBox()` / `button()` |
-| `main.ts:renderMenu` | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `boxed()` / `frameBox()` / `button()` |
-| `main.ts:seam` | fill ×1 | `fill()` |
+| `look.ts:seamTone` ✓ | glyph ×2 | a color, not chrome (the seams' tone, both looks) |
+| `main.ts:label` ✓ (now controls.ts) | glyph ×2 | a line icon per control where the set has one (`arrow-left`, `panel-left`, `pin`, `maximize-2`, `keyboard`, `x`) |
+| `main.ts:more` ✓ | glyph ×1 | `glyph("⋯", "ellipsis")` |
+| `main.ts:render` ✓ | box ×1 | stays (see above) |
+| `main.ts:renderKeys` ✓ | box ×1 | `frameBox()` |
+| `main.ts:renderMenu` ✓ | lit ×1, fill ×2, box ×1 | `lit()`, `fill()`, `frameBox()` in nocturne / `menuBox()` in plain |
+| `main.ts:seam` ✓ | fill ×1 | `fill()` |
 
 #### diff (118 lines of its own, 1 functions): done
 
@@ -752,6 +757,14 @@ In fx-wave2: its own `dither()` gone; in plain the rows sit 4 px in from the pop
 | file: function | draws | becomes |
 | --- | --- | --- |
 | `main.ts:render` ✓ | lit ×1, rule ×1, fill ×2, box ×1 | `lit()`, `rule()` (the head's foot), `frameBox()`, `kbd()`; the text sizes by `pick()` |
+
+#### win98: none applies
+
+A layout of its own (layouts/win98.json, themes/win98.json, this mod in roles:
+taskbar, desktop, pane title bars, menus, dialogs, the games): its chrome is
+Windows 98's (bevels, title bars, its own fonts), drawn only in that layout,
+never in main or nocturne, so there is no plain look to draw (fx-wave2,
+2026-11-30). It doesn't use @fireflies/look and shouldn't.
 
 #### usage (568 lines of its own, 9 functions)
 

@@ -10,7 +10,7 @@ export const asJs = (path: string, source: string): string => (path.endsWith(".t
 
 /** guard.ts's exports (it imports nothing at run time), for the scope of a
  *  loader that drops a mod file's imports: what `from "./guard.ts"` brings. */
-export const guard = await import("../defaults/mods/pip/guard.ts");
+export const guard = await import("../defaults/mods/nocturne/guard.ts");
 
 /** layout-look.ts as the loaders below see it: the look is Nocturne's (its
  *  own tests import it for real, with a layout). */

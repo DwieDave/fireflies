@@ -230,10 +230,13 @@ test("picture in picture: ? lists every key; ? sits on the bar right before ✕"
   expect(keys).toContain("?");
   expect(unnamed(pip.KEYS, keys)).toEqual([]);
   const p: any = surface(pip.default, ["bar", "button", "more", "hovers", "mark", "controls"], { width: 384, inPane: false, hover: null, playing: true, muted: false, handle: { is_focused: () => true } });
-  expect(texts(p.bar(theme)).slice(-2)).toEqual(["?", "✕"]);
+  // By id: this file's layout is plain, where ? and ✕ are line icons.
+  expect(p.bar(theme).kids.slice(-2).map((el: any) => el.calls.id?.[0])).toEqual(["pip-keys", "pip-close"]);
   opened.length = 0;
-  p.command = pip.default.prototype.command; p.menu = null; p.openKeys = pip.default.prototype.openKeys;
-  p.command("keys");
+  // A copy as the app makes one: its actions run on its runtime.
+  const w: any = new pip.default();
+  w.init(undefined, { focus_handle: () => ({ focus() {}, is_focused: () => false }), notify() {}, stop_propagation() {}, timer: { after: () => ({ cancel() {} }), every() {} } });
+  w.command("keys");
   expect(opened.at(-1)).toMatchObject({ mod: "pip", kind: "popup", props: { keys: true } });
 });
 

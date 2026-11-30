@@ -2,6 +2,7 @@
 // tone (seamTone, a step darker than the icons' dim) and each glyph's lift
 // onto the bar's middle line (GLYPH_DROP, lift).
 
+import { Array as Arr, Option, String as Str } from "effect";
 import type { Color } from "gpui-kit";
 import type { Theme } from "herdr";
 import { edge } from "@fireflies/tones";
@@ -9,13 +10,12 @@ import { edge } from "@fireflies/tones";
 /** Two "#rrggbb" colors mixed, `k` of the way from `a` to `b`; `a` when either
  *  isn't one (../nocturne/toolground.ts's mix: a mod can't import another's files). */
 export function mix(a: Color, b: Color, k: number): Color {
-  const ch = (c: Color) => (/^#[0-9a-f]{6}$/i.test(c) ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : null);
-  const x = ch(a);
-  const y = ch(b);
+  const ch = (c: Color): Option.Option<readonly number[]> => (/^#[0-9a-f]{6}$/i.test(c) ? Option.some(Arr.map([1, 3, 5], (i) => parseInt(Str.slice(i, i + 2)(c), 16))) : Option.none());
 
-  if (!x || !y) return a;
-
-  return `#${x.map((v, i) => Math.round(v + ((y[i] ?? v) - v) * k).toString(16).padStart(2, "0")).join("")}`;
+  return Option.match(Option.all([ch(a), ch(b)]), {
+    onNone: () => a,
+    onSome: ([x, y]): Color => `#${Arr.join(Arr.map(x, (v, i) => Str.padStart(2, "0")(Math.round(v + ((y[i] ?? v) - v) * k).toString(16))), "")}`,
+  });
 }
 
 /** The seams' and the ⋯ menu's rules' tone: a third of the way from the

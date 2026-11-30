@@ -1062,6 +1062,48 @@ a lone pane: scripts/fixtures/equalize-panes/nocturne.json).
 | The key handler was one closure inside the render, out of reach of a test | main.ts | `key()` and `step()`, called by the render's handler (tests press through it) |
 | A plain layout drew nocturne's square edge-toned frame and bare key letters | main.ts | upstream's popover (`frameBox`), the selected fill, keys as `kbd` chips |
 
+**Wave 2: win98, left as it is (2026-11-30).** Fireflies 98 is a stock
+JavaScript mod (about 3.7k lines of .js run in the engine: the taskbar, the
+dialogs, Mines, Solitaire, Clippy), and docs/mods-typescript.md keeps the stock
+JavaScript mods as they are; Developer's ask was the TypeScript mods. Its only
+.ts files are art/generate.ts, sheet.ts and sounds.ts: Bun scripts that draw
+its icons and synthesize its sounds with ImageMagick and FFmpeg, run by hand,
+never in the engine, and left out of tsconfig and both lints on purpose (the
+kit's services, over herdr, don't reach them). Not in `effect_sources`. What
+the Effect pass would say of the folder today: about 470 findings, 430 of
+them in the .js (strict-boolean-expressions 328, prefer-effect-array 47); its
+async work is the taskbar's (`exec` for the app's age and the programs found,
+the command loop), the Run dialog's `hc machine ls` (`JSON.parse`) and the
+games' clocks. Converting it to TypeScript and Effect is its own job, for
+Developer to ask for.
+
+**Wave 2: pip, done (2026-11-30).** The player in the Effect pass: its 133
+findings fixed, its guard.ts gone, split by concern (main.ts the view, its
+⋯ menu and keys popup; controls.ts the bar's controls and fitting; state.ts
+the Schemas and shared keys; player.ts and fx.ts the native view as a
+service and the runtime; acts.ts what a copy does). Its props, the shared
+keys it shares with browser (`pip.snap`, `pip.pane`, `pip.player`), the
+view's events and its `state` answer through Schemas; the panes and focus
+through `Workspace`, flat commands through `Commands`; the native view through
+`Player` (`next` over `nextNativeViewEvent`, a `PlayerGone` when it can't be
+heard; `call` over `nativeViewCall`, a `PlayerRefused` with the app's words).
+Each copy attaches in `init`: the event loop, the command loop, the first
+sync, the pane's give-up and the chip's watch are runs on it, ended by
+`close()`. Its tests (scripts/pip.test.ts on scripts/pip-host.ts) send the
+view's events and the key commands through queues, move the copy's clock,
+and compare nocturne's draws to the ones integrate drew (eight states:
+scripts/fixtures/pip/nocturne.json). What a read of it showed, and what closed each:
+
+| weakness | where | now |
+|---|---|---|
+| The event loop and the command loop were `cx.spawn`s nothing ended; `close()` only cleared `pip.player` | main.ts `init`, `close` | runs on the copy's runtime; `close()` ends them (test) |
+| A chip's watch was a `cx.timer.every(250)` running for as long as the app did | main.ts | a run on the copy's clock, ended with it |
+| `close()` was `async` for no wait | main.ts | returns the runtime's close |
+| The view's `state` answer was read with a guard over `unknown` inside a `try` that swallowed every failure as "no session" | main.ts `state` | `PipStateSchema`; a refusal (`PlayerRefused`) is "no session" by its tag |
+| A rejected wait for the view's events ended the loop in a bare `catch {}` | main.ts | `PlayerGone`, handled by tag |
+| Its own copy of nocturne's `dither()` | main.ts | the look library's `fill` and `lit` |
+| Nothing tested the events, the key commands, the timers or close: the tests built players with `Object.create` and called methods | scripts/pip.test.ts | copies made through `init` on the stand-in: events and commands through queues, the clock moved by the test, close checked (21 tests, the old ones kept) |
+
 ## What "done" means for a converted mod
 
 - **The full Effect pass is green on it**: its files are in the justfile's
