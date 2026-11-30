@@ -39,9 +39,10 @@ export function settled(e: Expected | null, list: readonly Run[], now: number): 
   return shown || now - e.since >= EXPECT_FOR ? null : { ...e, reads: e.reads + 1 };
 }
 
-/** R / A / e / X: asks, then re-runs or cancels the selected run (or its job), and expects the change. */
-export function runAction(tab: Actions, what: RunAction): void {
-  const app = tab.app, r = tab.run(), repo = app.repo;
+/** R / A / e / X: asks, then re-runs or cancels the selected run (or its job), and expects the change.
+ *  `r`: another run (the phone's check, a held run's row). */
+export function runAction(tab: Actions, what: RunAction, r: Run | null = tab.run()): void {
+  const app = tab.app, repo = app.repo;
 
   if (r === null || repo === null) return;
 
@@ -55,7 +56,7 @@ export function runAction(tab: Actions, what: RunAction): void {
 
   if (what === "failed") app.ask(`Re-run the failed jobs of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id), "--failed"]), `Re-running failed jobs of ${t}.`, cx, expect(true)));
   else if (what === "all") app.ask(`Re-run every job of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id)]), `Re-running ${t}.`, cx, expect(true)));
-  else if (what === "cancel") app.ask(`Cancel ${t}?`, (cx) => app.act(ghRun(repo, ["run", "cancel", String(r.id)]), `Cancelling ${t}.`, cx, expect(false)));
+  else if (what === "cancel") app.ask(`Cancel ${t}?`, (cx) => app.act(ghRun(repo, ["run", "cancel", String(r.id)]), `Cancelling ${t}.`, cx, expect(false)), true);
   else {
     const j = tab.job();
 
