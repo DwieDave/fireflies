@@ -273,3 +273,27 @@ test("pressable wires a row: the press starts, the hold's timer runs it; pressRo
   long({ touch_phase: "ended", position: { x: 5, y: 5 } }, cx);
   expect(ran.slice(5)).toEqual(["hold", "notify"]);
 });
+
+test("away from the machine (a phone), a folder is listed on the machine through exec: names, dotfiles, none, a file is no folder", async () => {
+  const { mkdtempSync, writeFileSync: write, mkdirSync: mkdir, realpathSync: real } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { machineListing } = await import("@fireflies/kit/live");
+  const dir = real(mkdtempSync(`${tmpdir()}/kit-listing-`));
+  write(`${dir}/a`, "");
+  write(`${dir}/.b`, "");
+  mkdir(`${dir}/sub`);
+  const calls: string[] = [];
+  const exec = (command: string, args: string[] = []) => {
+    calls.push(command);
+    const r = spawnSync(command, args, { encoding: "utf8" });
+
+    return Promise.resolve({ code: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" });
+  };
+  const l = machineListing(exec);
+  expect(await l.exists(dir)).toBe(true);
+  expect(await l.exists(`${dir}/none`)).toBe(false);
+  expect([...(await l.names(dir))].sort()).toEqual([".b", "a", "sub"]);
+  await expect(l.names(`${dir}/a`)).rejects.toThrow();
+  expect(new Set(calls)).toEqual(new Set(["test", "sh"]));
+});
