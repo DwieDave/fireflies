@@ -113,7 +113,7 @@ import { procsView } from "./procs-view.ts";
 import { vitalsStrip } from "./vitals-view.ts";
 import { portsView } from "./ports-view.ts";
 import { footBar, headBar } from "./bars.ts";
-import { phoneDeck } from "./phone.ts";
+import { phoneDeck, touchInit } from "./phone.ts";
 
 export { useServices } from "./fx.ts";
 
@@ -183,6 +183,8 @@ export default class ProcsDeck extends View {
 
     const handle = cx.focus_handle();
     const fx = runtime.attach(cx, toast("Processes"));
+
+    touchInit(this);
 
     this.handle = handle;
     this.fx = fx;

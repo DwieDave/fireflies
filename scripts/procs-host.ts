@@ -26,6 +26,9 @@ export type { Rec } from "./draw-record.ts";
 const NONE: ExecResult = { code: 1, stdout: "", stderr: "" };
 
 /** The probe's sections' separator (logic.ts PROBE). */
+/** How many input states and scroll handles the deck made: the app refuses one made during a draw. */
+export const made = { n: 0 };
+
 export const SEP = "@@procs@@";
 
 /** The probe's text for `ps` and `lsof`'s output. */
@@ -204,8 +207,8 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}, options
 
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("fill"), stroke: make("stroke") }, Background: { checkerboard: make("checkerboard"), solid: make("solid") } }));
   mock.module("gpui-base", () => ({
-    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => new FakeInput(o?.value ?? "") },
-    ScrollHandle: { new: () => ({ scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }) },
+    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => { made.n += 1; return new FakeInput(o?.value ?? ""); } },
+    ScrollHandle: { new: () => { made.n += 1; return { scroll_to_item() {}, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }; } },
   }));
   (globalThis as any).window = { paint_path: make("paint_path") };
 }
