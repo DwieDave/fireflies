@@ -3,7 +3,10 @@
 // repo (recent ones from the spaces' folders).
 
 import { Array as Arr, String as Str } from "effect";
+import * as herdr from "herdr";
 import { spaces, panes, run, closeOverlay } from "herdr";
+import { openInEditor } from "@fireflies/editor-route";
+import { phone } from "@fireflies/look";
 import { baseName } from "./parse.ts";
 import { start } from "./reads.ts";
 import type { default as GitView } from "./main.ts";
@@ -20,6 +23,13 @@ export function terminal(v: GitView, argv: readonly string[], name: string, fold
 }
 
 export function editFile(v: GitView, path: string) {
+  // A phone floats no terminal: the editor mod opens on the file (over the window, which stays).
+  if (phone()) {
+    openInEditor(herdr, { path: Str.startsWith("/")(path) ? path : `${v.git?.root ?? v.folder ?? ""}/${path}`, on: v.on });
+
+    return;
+  }
+
   terminal(v, ["sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$1"', "-", path], baseName(path));
 }
 
