@@ -61,7 +61,7 @@ import type { RunMenu } from "./run-menu.ts";
 import { openRunMenu, runMenuKey, runMenuLayer } from "./run-menu.ts";
 import { deckHeight, headHeight, inPane, move as moveDeck, quit, takeHandover, toPane, toWindow, unzoom } from "./place.ts";
 import { frameBox, phone, titleShown } from "@fireflies/look";
-import { phoneDeck } from "./phone.ts";
+import { phoneDeck, touchInit } from "./phone.ts";
 
 export { useServices } from "./fx.ts";
 
@@ -126,6 +126,7 @@ export default class ScriptsDeck extends View {
     const fx = runtime.attach(cx, toast("Scripts"));
 
     this.fx = fx;
+    touchInit(this);
 
     if (p.password !== undefined) {
       this.bar = { address: p.password, name: p.name ?? "switch" };
