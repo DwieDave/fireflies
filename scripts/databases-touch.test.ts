@@ -337,6 +337,13 @@ test.skipIf(!SQLITE)("a tap on a card opens the row as a form; a tap on a value 
   expect(touchOf(v).card).toBe(null);
 })), 60_000);
 
+test.skipIf(!SQLITE)("an ask that runs no statement says its asker's word (unpin), not run", () => Effect.runPromise(Effect.gen(function* () {
+  const v = yield* onPhone("main");
+  v.ask = { verdict: { risk: "write", verb: "unpin", target: null }, yes: "unpin", text: "Unpin moths.db?", step: 1, input: null, go: () => {} };
+  expect(texts(byId(v.render(), "dbp-ask-box"))).toEqual(expect.arrayContaining(["cancel", "unpin"]));
+  expect(texts(byId(v.render(), "dbp-ask-box"))).not.toContain("run");
+})), 60_000);
+
 test.skipIf(!SQLITE)("a hold on a card opens its row's menu at the foot, without keys; a hold on a value its cell menu", () => Effect.runPromise(Effect.gen(function* () {
   const v = yield* onPhone("main");
 
@@ -427,10 +434,15 @@ test.skipIf(!SQLITE)("query: the editor and run in the bar, the result as cards;
 
   tap(v, `dbp-mi-${i}`);
   expect(v.ask).not.toBe(null);
-  expect(texts(byId(v.render(), "dbp-ask-box"))).toContain("yes, then its name");
+  // Its buttons say what it does: the statement's verb, with … while the name is still to type.
+  const verb = v.ask.verdict.verb;
+  expect(verb).toMatch(/^(delete every row|truncate)$/);
+  expect(texts(byId(v.render(), "dbp-ask-box"))).toContain(`${verb}…`);
   tap(v, "dbp-ask-yes");
   expect(v.ask.step).toBe(2);
   expect(byId(v.render(), "dbp-ask-field")).toBeDefined();
+  expect(texts(byId(v.render(), "dbp-ask-box"))).toContain(verb);
+  expect(texts(byId(v.render(), "dbp-ask-box")).some((w: string) => /^yes/.test(w))).toBe(false);
   tap(v, "dbp-ask-no");
   expect(v.ask).toBe(null);
 })), 60_000);

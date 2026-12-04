@@ -107,7 +107,7 @@ export function connMenu(v: DbView, c: Conn, cx: Context): void {
 /** Asks before a connection goes (its keychain item and history with it). */
 export function confirmRemove(v: DbView, c: Conn): void {
   if (c.origin !== "saved") {
-    v.ask = { verdict: { risk: "write", verb: "remove", target: null }, text: `Remove ${c.name}? It was never pinned.`, step: 1, input: null, go: () => v.run(remove(v, c)) };
+    v.ask = { verdict: { risk: "write", verb: "remove", target: null }, yes: "remove", text: `Remove ${c.name}? It was never pinned.`, step: 1, input: null, go: () => v.run(remove(v, c)) };
 
     return;
   }
@@ -118,7 +118,7 @@ export function confirmRemove(v: DbView, c: Conn): void {
     Match.orElse(() => "its history goes too"),
   );
 
-  v.ask = { verdict: { risk: "write", verb: "unpin", target: null }, text: `Unpin ${c.name}? Every Databases window drops it; ${what}.`, step: 1, input: null, go: () => v.run(remove(v, c)) };
+  v.ask = { verdict: { risk: "write", verb: "unpin", target: null }, yes: "unpin", text: `Unpin ${c.name}? Every Databases window drops it; ${what}.`, step: 1, input: null, go: () => v.run(remove(v, c)) };
 }
 
 /** What pinning a connection keeps, in words (the menu's line under "Pin it"). */

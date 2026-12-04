@@ -50,7 +50,8 @@ function askSheet(t: Theme, v: DbView, d: Density, ask: Ask): Element {
   const danger = ask.verdict.risk === "destructive";
   const typing = ask.step === 2 && ask.input !== null;
   const want = ask.verdict.target ?? "yes";
-  const yes = danger ? (typing ? "yes, do it" : "yes, then its name") : "run";
+  // What it does: a destructive statement's verb ("drop table"; "drop table…" while its name is still to type), the asker's word, else run.
+  const yes = danger ? (typing ? ask.verdict.verb : `${ask.verdict.verb}…`) : ask.yes ?? "run";
 
   return footSheet(t, d, "dbp-ask", [
     ...words(t, d, ask.text, typing ? `type ${want} to go on` : null, danger),
