@@ -409,6 +409,10 @@ finger-driven tablet, the one-column layout to a phone).
 74. A confirm's yes says what it does ("discard lines", "keep mine", "close
     space"): the asker's words, else its title as an act; "confirm" only
     for a question without a title.
+75. menu: the window's own entries on a phone are only New terminal (a
+    shell on the machine). New space, Keybinds and the themes go: the phone
+    makes no spaces, has no keys to list, and draws Nocturne's moonfly
+    without following the app's theme (menu/phone.ts, PHONE_GLOBAL).
 
 ## The checklist, per mod
 

@@ -21,6 +21,12 @@ export interface ItemArgs {
   readonly action?: string;
 }
 
+/** The window's own entries on a phone: only what works there. A new terminal starts a shell on the
+ *  machine (`terminal.open`; the app opens it). The desktop's others go: New space (the phone shows
+ *  the machine's spaces and makes none), Keybinds (keys are the desktop's; a phone has none to list)
+ *  and the themes (the phone draws Nocturne's look, moonfly, and doesn't follow the app's theme). */
+export const PHONE_GLOBAL: readonly Item[] = [["New terminal", "terminal.open", {}]];
+
 /** What the phone needs of the menu (main.js' Menu). */
 export interface MenuView {
   readonly handle: FocusHandle;
@@ -85,9 +91,9 @@ export function titleOf(shown: ShownProps): string {
   return "Fireflies";
 }
 
-/** An entry's glyph: + for what's new, ✕ for what closes or removes. */
+/** An entry's glyph: + for what's new (a new terminal too), ✕ for what closes or removes. */
 const markOf = (command: string, args: ItemArgs): string | null => {
-  if (Str.endsWith(".new")(command)) return "+";
+  if (Str.endsWith(".new")(command) || command === "terminal.open") return "+";
 
   return Str.endsWith(".close")(command) || (command === "worktree" && args["action"] === "remove") ? "✕" : null;
 };
