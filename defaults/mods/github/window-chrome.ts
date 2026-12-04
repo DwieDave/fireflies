@@ -39,6 +39,17 @@ export interface Confirm {
   readonly go: (cx: Context) => void;
   /** It destroys (a cancel, an archive): a phone draws its yes in red. */
   readonly danger?: boolean;
+  /** The yes button's words on a phone: what it does ("re-run failed", "archive"). */
+  readonly yes: string;
+  /** The no button's words on a phone, when "cancel" would read as the act ("let it run"). */
+  readonly no: string | null;
+}
+
+/** What a yes / no says and does: its buttons' words on a phone, whether it destroys. */
+export interface AskWords {
+  readonly yes: string;
+  readonly no?: string;
+  readonly danger?: boolean;
 }
 
 /** A plain layout's pane: the tabs and the controls in a row of this height (the pane's header names the mod). */

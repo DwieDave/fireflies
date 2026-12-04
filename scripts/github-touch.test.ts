@@ -195,17 +195,26 @@ test("a tap on a pull request opens its sheet: its checks with their squares, th
   expect(screenOf(v)).toBe("prs");
 })));
 
-test("re-run failed asks first, at the foot; yes re-runs the run's failed jobs", () => run(Effect.gen(function* () {
+test("re-run failed asks first, at the foot, its yes saying so; yes re-runs the run's failed jobs", () => run(Effect.gen(function* () {
   const v = yield* onPhone("main");
   tap(v, "ghp-pr-42");
   yield* stand.until(() => v.prs.checks().length === 3);
   tap(v, "ghp-bar-rerun-failed");
   const box = byId(v.render(), "ghp-confirm-box");
-  expect(texts(box)).toEqual(["Re-run the failed jobs of #812 ci?", "cancel", "yes"]);
+  expect(texts(box)).toEqual(["Re-run the failed jobs of #812 ci?", "cancel", "re-run failed"]);
   expect(JSON.stringify(callOf(box, "bottom"))).toBe(`[[${8 + 34}]]`);
   tap(v, "ghp-cf-yes");
   yield* stand.until(() => h.execs.some((x) => x.join(" ").includes("run rerun 7 --failed")));
   expect(v.confirm).toBe(null);
+})));
+
+test("a destructive ask's buttons say what each does: the asker's yes in red, its no where cancel would read as the act", () => run(Effect.gen(function* () {
+  const v = yield* onPhone("nocturne");
+  let went = 0;
+  v.ask("Cancel #812 ci?", () => { went += 1; }, { yes: "cancel run", no: "let it run", danger: true });
+  expect(texts(byId(v.render(), "ghp-confirm-box"))).toEqual(["Cancel #812 ci?", "let it run", "cancel run"]);
+  tap(v, "ghp-cf-no");
+  expect([went, v.confirm]).toEqual([0, null]);
 })));
 
 test("full log opens the failing job's log on the Actions tab; ‹ goes back out step by step", () => run(Effect.gen(function* () {
