@@ -56,7 +56,8 @@ function markTone(t: Theme, mark: string): Color {
 function treeRow(v: Files, t: Theme, d: Density, r: Row): Element {
   const id = `fp-${r.path}`;
   const git = r.dir ? null : r.hit === true ? r.git : v.marks.get(absOf(v, r.path)) ?? null;
-  const mark = r.dir ? (v.folders.has(r.path) || r.head === true ? "▾" : "▸") : git;
+  // A file without a git mark keeps the mark's column (empty), so its name lines up with its sibling folders'.
+  const mark = r.dir ? (v.folders.has(r.path) || r.head === true ? "▾" : "▸") : git ?? "";
   const faint = r.ignored === true || isCut(v, absOf(v, r.path));
 
   return pressable(touchRow(t, d, {
