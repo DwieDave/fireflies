@@ -182,7 +182,7 @@ test("a tap on a changed file opens its lines full-screen: the file in the head,
   expect(byId(d, "gp-diff")).toBeDefined();
   expect(texts(byId(d, "gp-head"))).toEqual(expect.arrayContaining(["a.txt", "unstaged · a.txt"]));
   expect(texts(byId(d, "gp-bar"))).toEqual(["discard", "by line", "stage"]);
-  expect(texts(d)).toContain("hunk 1 of 1 picked: 2 lines · tap a line for another");
+  expect(texts(d)).toContain("picked: hunk 1 of 1 (2 lines) · tap to pick");
   const words = texts(d);
   expect(words.some((w) => /Unstaged changes|Staged changes|tab: other side|hunk mode/.test(w))).toBe(false);
   expect(byId(d, "gp-sides")).toBeUndefined(); // one side only

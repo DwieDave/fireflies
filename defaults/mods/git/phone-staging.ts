@@ -49,9 +49,9 @@ export function pickedWords(s: Pick<Staging, "hunkMode" | "rows" | "cur">, picke
 
   if (picked === 0) return s.hunkMode ? "tap a changed line to pick its hunk" : "tap a changed line to pick it";
 
-  if (s.hunkMode) return `hunk ${(s.rows[s.cur]?.hunk ?? 0) + 1} of ${hunks} picked: ${lines} · tap a line for another`;
+  if (s.hunkMode) return `picked: hunk ${(s.rows[s.cur]?.hunk ?? 0) + 1} of ${hunks} (${lines}) · tap to pick`;
 
-  return `${lines} picked · tap a line for another`;
+  return `picked: ${lines} · tap to pick`;
 }
 
 /** The head's ⋯ on the staging view: its keys' acts the bar and the chips don't draw. */
