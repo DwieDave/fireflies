@@ -129,6 +129,10 @@ for (const look of ["nocturne", "main"] as const) {
     const line = byId(d, "fp-src/main.rs").nodes.at(-1);
     expect(calls(line, "pl")).toEqual([[20 + 16]]);
     expect(words(byId(d, "fp-src/main.rs"))).toEqual(["M", "main.rs"]);
+    // A file without a git mark keeps the mark's column: its name lines up with a folder's at its depth.
+    const parts = (id: string) => byId(d, id).nodes.at(-1).nodes.length;
+    expect(words(byId(d, "fp-paper.pdf"))).toEqual(["", "paper.pdf"]);
+    expect(parts("fp-paper.pdf")).toBe(parts("fp-src"));
     expect(byId(d, "fp-filter")).toBeDefined();
     expect(words(byId(d, "fp-bar"))).toEqual(["+ file", "+ folder"]);
     expect(calls(byId(d, "fp-bar"), "pb")).toEqual([[12 + 34]]);
