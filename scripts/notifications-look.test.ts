@@ -5,9 +5,14 @@
 // question dialog. Elements are recorders (every call kept); herdr is
 // notifications-host.ts' one stand-in. Its own process: it stands in for
 // herdr, gpui-kit and gpui-base.
-import { test, expect, mock } from "bun:test";
+import { test, expect, mock, setSystemTime } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { newHost, notificationsHerdr } from "./notifications-host.ts";
+
+// A fixed clock: the views draw each request's age ("waiting 20787d" for since 1000),
+// so the pinned calls hold on any day. The day the fixture was recorded, as
+// notifications-touch.test.ts fixes it.
+setSystemTime(new Date(Date.parse("2026-11-30T12:00:00.000Z")));
 
 type Rec = { kind: string; calls: [string, unknown[]][] };
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && "calls" in v && "kind" in v;
