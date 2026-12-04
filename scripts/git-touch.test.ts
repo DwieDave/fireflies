@@ -226,6 +226,23 @@ test("a hold opens the row's menu: every action of its keys, at the foot; ⋯ th
   expect(more).not.toContain("Keybindings menu");
 })));
 
+test("a hold's Edit file opens the editor mod on the file (a phone floats no terminal); the desktop keeps $EDITOR in a floating terminal", () => runFx(Effect.gen(function* () {
+  const v = yield* onPhone("nocturne");
+  press(byId(v.render(), "gp-change-a.txt"))({ position: { x: 20, y: 300 } }, cx);
+  yield* advance(450);
+  expect(texts(byId(v.render(), "gp-held-box"))).toContain("Edit file");
+  const before = host.commands.length;
+  tap(v, "gp-act-edit");
+  const asked = host.commands.slice(before);
+  expect(asked).toEqual([["editor.open", { path: `${repo}/a.txt` }]]);
+  use("nocturne");
+  yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, 0)));
+  const desk = yield* opened();
+  const at = host.commands.length;
+  desk.run("edit", cx);
+  expect(host.commands.slice(at).map(([name]) => name)).toEqual(["terminal.open"]);
+})));
+
 test("the chips: log lists the commits with pull and push in the bar; a tap on a commit drills into its files, ‹ comes back", () => runFx(Effect.gen(function* () {
   const v = yield* onPhone("main");
   tap(v, "gp-tab-log");
