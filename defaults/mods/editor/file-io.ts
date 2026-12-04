@@ -8,7 +8,8 @@ import { basename, dirname, languageId, languageSettings, tilde, uri } from "./l
 import { noteName } from "@fireflies/scratch";
 import { tabKind } from "./tabs.ts";
 import type { Context } from "gpui-kit";
-import { appHome, home, languageOf, props, setShared, settings, shared } from "herdr";
+import { appHome, home, languageOf, openOverlay, props, setShared, settings, shared } from "herdr";
+import { phone } from "@fireflies/look";
 import type { Doc, Go } from "./pane-kit.ts";
 import { readPaneProps, serverId, TITLES_KEY } from "./pane-kit.ts";
 import { closeCard } from "./card.ts";
@@ -442,6 +443,15 @@ export function save(ed: EditorPane, _cx: Context | null = null): void {
   ed.fx?.run(saveDoc(ed, d), { key: `save-${docKey(d)}` });
 }
 
+/** On a phone, a stale save's question in the app's confirm dialog: yes runs editor.keep-mine. */
+function askKeepMine(d: Doc): void {
+  openOverlay({ mod: "confirm", kind: "dialog", props: {
+    title: `${basename(d.path)} changed on disk`,
+    detail: "It changed there while you edited it here. Keep yours and write it over theirs? Cancel leaves both choices in the bar.",
+    command: { name: "editor.keep-mine" },
+  } });
+}
+
 /** Writes tab `d` (formatted first when its language says so), only over what was
  *  read: a file someone else changed since isn't overwritten, it's a conflict to
  *  settle. True when it was written. */
@@ -459,8 +469,13 @@ export const saveDoc = (ed: EditorPane, d: Doc = ed.shown()): Effect.Effect<bool
 
     ed.say(e.message, true);
 
-    // Changed on disk since it was read: the bar's conflict line offers theirs or ours.
-    if (Predicate.isTagged(e, "StaleFile")) d.conflict = true;
+    // Changed on disk since it was read: the bar's conflict line offers theirs or ours;
+    // on a phone the app's confirm asks first (yes: mine over theirs; cancel: the bar's line).
+    if (Predicate.isTagged(e, "StaleFile")) {
+      d.conflict = true;
+
+      if (phone()) askKeepMine(d);
+    }
 
     return false;
   }
