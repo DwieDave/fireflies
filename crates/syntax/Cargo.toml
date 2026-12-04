@@ -1,0 +1,33 @@
+[package]
+name = "fireflies-syntax"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Syntax colors from tree-sitter: the code editor's highlighter and herdr.highlight / languageOf for mods; the desktop's and an embedding app's (docs/ios-submodule.md)"
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.8", default-features = false }
+gpui-base = { path = "../../vendor/gpui-kit/crates/base" }
+tracing = "0.1"
+# tree-sitter and a curated set of grammars.
+tree-sitter = "0.27"
+tree-sitter-language = "0.1"
+tree-sitter-rust = "0.24"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
+tree-sitter-nix = "0.3"
+tree-sitter-lua = "0.5"
+tree-sitter-bash = "0.25"
+tree-sitter-json = "0.24"
+tree-sitter-yaml = "0.7"
+tree-sitter-toml-ng = "0.7"
+tree-sitter-md = "0.5"
+tree-sitter-css = "0.25"
+tree-sitter-html = "0.23"
+tree-sitter-c = "0.24"
+tree-sitter-zig = "1.1"
+# SQL (the Databases window's query editor, .sql files): DerekStride's tree-sitter-sql.
+tree-sitter-sequel = "0.3"

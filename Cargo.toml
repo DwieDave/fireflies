@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ghostty-sys"]
+members = ["crates/ghostty-sys", "crates/syntax"]
 exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/taffy", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
@@ -44,27 +44,8 @@ regex = "1"
 notify = "7"
 sha2 = "0.10"
 # The code editor's syntax colors and the diff view's (src/syntax.rs): tree-sitter
-# and a curated set of grammars.
-tree-sitter = "0.27"
-tree-sitter-language = "0.1"
-tree-sitter-rust = "0.24"
-tree-sitter-javascript = "0.25"
-tree-sitter-typescript = "0.23"
-tree-sitter-python = "0.25"
-tree-sitter-go = "0.25"
-tree-sitter-nix = "0.3"
-tree-sitter-lua = "0.5"
-tree-sitter-bash = "0.25"
-tree-sitter-json = "0.24"
-tree-sitter-yaml = "0.7"
-tree-sitter-toml-ng = "0.7"
-tree-sitter-md = "0.5"
-tree-sitter-css = "0.25"
-tree-sitter-html = "0.23"
-tree-sitter-c = "0.24"
-tree-sitter-zig = "1.1"
-# SQL (the Databases window's query editor, .sql files): DerekStride's tree-sitter-sql.
-tree-sitter-sequel = "0.3"
+# and a curated set of grammars, in a crate of their own an embedding app uses too.
+fireflies-syntax = { path = "crates/syntax" }
 # The file picker's index, fuzzy matching and live grep (src/search.rs): the
 # engine behind fff.nvim.
 fff-search = "=0.11.0"

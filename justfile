@@ -378,6 +378,8 @@ test:
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view
+    # Syntax colors (crates/syntax, the desktop's and the iOS app's): grammars, queries, spans.
+    cargo test --locked -p fireflies-syntax
 
 docs-generate: build
     bun scripts/docs.ts generate
