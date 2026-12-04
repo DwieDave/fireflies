@@ -303,6 +303,38 @@ test("a conflict: reload theirs and keep mine above the bar's buttons", () => ru
   expect(p.conflict).toBe(false);
 })));
 
+test("a stale save on a phone asks in the app's confirm: yes (editor.keep-mine) writes mine over theirs; the desktop only marks the conflict", () => run(Effect.gen(function* () {
+  const p = yield* onPhone("nocturne");
+  const path = p.docs[0].path;
+  p.editor.set_value("mine\n");
+  p.docs[0].dirty = true;
+  host.files.set(path, "theirs\n");
+  host.opened.length = 0;
+  p.command("save", cx());
+  yield* drain;
+  expect(p.conflict).toBe(true);
+  expect(host.opened.length).toBe(1);
+  expect(host.opened[0]).toMatchObject({ mod: "confirm", kind: "dialog", props: { command: { name: "editor.keep-mine" } } });
+  expect(host.opened[0].props.title).toContain("changed on disk");
+  host.writes.length = 0;
+  p.command("keep-mine", cx());
+  yield* drain;
+  expect(p.conflict).toBe(false);
+  expect(host.writes.at(-1)).toEqual([path, "mine\n"]);
+  // The desktop asks nothing: the conflict line is its answer.
+  use("nocturne");
+  yield* settle;
+  const desk = yield* pane("/p/src/b.rs", { view: "text", vim: false });
+  desk.editor.set_value("mine\n");
+  desk.docs[0].dirty = true;
+  host.files.set(desk.docs[0].path, "theirs\n");
+  host.opened.length = 0;
+  desk.command("save", cx());
+  yield* drain;
+  expect(desk.conflict).toBe(true);
+  expect(host.opened).toEqual([]);
+})));
+
 /** Every command a key reaches: keys.json's mod:editor, the leader's map, the editor's own undo and redo, a drawn
  *  tab's keys, the tab menu, the Markdown commands, the scratchpad's more menu, the close question, a conflict. */
 const keyed = (): string[] => {

@@ -1362,7 +1362,8 @@ the highlighted line shows where it will land.
   machine open without a language server. Commands for the shown editors:
   `editor.save`, `.find`, `.replace`, `.line`, `.next-problem`,
   `.prev-problem`, `.problems`, `.definition`, `.hover`, `.hover-more`,
-  `.hover-less`, `.reload`, `.vim`, `.wrap` (word wrap on / off), `.preview` (split → preview → text),
+  `.hover-less`, `.reload`, `.keep-mine` / `.reload-theirs` (a file changed on disk
+  while edited: write mine over it, or read theirs), `.vim`, `.wrap` (word wrap on / off), `.preview` (split → preview → text),
   `.preview-split`, `.preview-only`, `.preview-text`, `.preview-rendered`, `.md-menu` (the
   Markdown commands' list), `.md-<command>` (`md-bold`, `md-italic`, `md-code`, `md-link`,
   `md-heading-up`, `md-heading-down`, `md-heading-0` … `md-heading-6`, `md-bullets`,

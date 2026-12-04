@@ -13,7 +13,7 @@ import { loadDoc, save } from "./file-io.ts";
 import { openFind, problem } from "./find.ts";
 import { definition } from "./lsp-client.ts";
 import { openMdMenu, runMdCommand } from "./md-pane.ts";
-import { toggleKeys } from "./pane-lines.ts";
+import { keepMine, takeTheirs, toggleKeys } from "./pane-lines.ts";
 import { closeTab, popIn, popOut, stepMove, stepShownTab } from "./pane-tabs.ts";
 import { setWrap, toggleVim } from "./pane-vim.ts";
 import { setView } from "./preview-pane.ts";
@@ -45,6 +45,20 @@ export function command(ed: EditorPane, c: string, cx: Context): void {
   }
 
   if (c === "find") return openFind(ed, false);
+
+  // A file changed on disk while edited (the bar's conflict line; on a phone the confirm a stale save asks):
+  // keep mine and write it over theirs, or reload theirs.
+  if (c === "keep-mine") {
+    ed.conflict = false;
+
+    return keepMine(ed, cx, () => save(ed, cx));
+  }
+
+  if (c === "reload-theirs") {
+    ed.conflict = false;
+
+    return takeTheirs(ed, cx);
+  }
 
   // A scratchpad's more menu (scratch-bar.ts): copy its path, the view, wrap, vim.
   if (c === "more") return ed.scratch ? toggleMore(ed, cx) : ed.say("the more menu is a scratchpad's");

@@ -200,8 +200,8 @@ export function takeTheirs(ed: EditorPane, cx: Context): void {
   ed.load(cx, null, false);
 }
 
-/** Keeping my version: what's on disk now becomes what saving replaces. */
-export function keepMine(ed: EditorPane, _cx: Context | null): void {
+/** Keeping my version: what's on disk now becomes what saving replaces; `then` runs after (editor.keep-mine: the save). */
+export function keepMine(ed: EditorPane, _cx: Context | null, then: (() => void) | null = null): void {
   const d = ed.shown();
 
   ed.fx?.run(Files.use((f) => f.read(d.path, { on: ed.on })).pipe(
@@ -211,6 +211,8 @@ export function keepMine(ed: EditorPane, _cx: Context | null): void {
     // Unreadable now: what was read stays what a save replaces, and the save says why when it can't.
     Effect.catchTag("FileError", () => Effect.void),
     Effect.andThen(Effect.sync(() => {
+      if (then !== null) return then();
+
       // A scratchpad writes yours over theirs by itself.
       if (d.scratch) {
         if (d.autosave !== null) ed.fx?.run(d.autosave.touch);
