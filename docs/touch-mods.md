@@ -183,7 +183,13 @@ finger-driven tablet, the one-column layout to a phone).
     when nothing is staged and the branch is ahead; no one-press commit and
     push.
 11. git: a tap on a changed file opens the staging view (its lines) with
-    discard / hunk-line / stage in the bar; pinch to fit isn't built.
+    discard / hunk-line / stage in the bar; pinch to fit isn't built. Its
+    sheet (phone-staging.ts): the head names the file and the side, chips
+    switch sides when the file has both (a Staged row opens the staged
+    side), the lines without the desktop's frame, a line saying what is
+    picked; the bar's words say what each does on that side (discard, by
+    line / by hunk, stage; by line / by hunk, unstage), not the key table's
+    two-sided labels. A phone picks by hunk first: a line is 18 high.
 12. file-tree (no screen in the concept): rows by depth, tap folds or opens,
     hold its menu plus Mark, ⋯ the root's menu with the filters, ‹ back,
     the filter and + file / + folder in the bar, a new name typed there, the
@@ -400,6 +406,9 @@ finger-driven tablet, the one-column layout to a phone).
 73. preview: a kind the Mac draws in its own view (a PDF there, fonts, audio,
     video) says "Shown on the desktop" on a phone; its keys stay the
     desktop's until the iOS app has views of its own.
+74. A confirm's yes says what it does ("discard lines", "keep mine", "close
+    space"): the asker's words, else its title as an act; "confirm" only
+    for a question without a title.
 
 ## The checklist, per mod
 

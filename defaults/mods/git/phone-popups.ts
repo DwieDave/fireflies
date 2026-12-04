@@ -8,7 +8,7 @@ import type { Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import { Input, Textarea, h_flex } from "gpui-base";
 import type { Theme } from "herdr";
-import { Array as Arr, String as Str } from "effect";
+import { Array as Arr, Option, String as Str } from "effect";
 import { barButton, field, footSheet, heldMenu } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import type { CommitPopup, ConfirmPopup, MenuItem, PromptPopup } from "./popup-types.ts";
@@ -29,7 +29,16 @@ const said = (t: Theme, d: Density, title: string, text: string | null, danger =
   ...(text === null || Str.isEmpty(text) ? [] : [div().text_size(d.small).text_color(t.muted).child(text)]),
 ];
 
-/** A confirm: its words, its toggles as rows, cancel and the yes (red when it destroys). */
+/** A confirm's yes on a phone says what it does: the ask's own words, else its title (an act: "Drop stash", "Hard reset"), its first word when the title is long for a button. */
+export function yesWord(p: Pick<ConfirmPopup, "title" | "yes">): string {
+  if (p.yes !== null) return p.yes;
+
+  const title = Str.toLowerCase(Str.trim(p.title));
+
+  return title.length <= 18 ? title : Option.getOrElse(Arr.head(Str.split(title, " ")), () => title);
+}
+
+/** A confirm: its words, its toggles as rows, cancel and the yes (red when it destroys) saying what it does. */
 function confirmSheet(v: GitView, t: Theme, d: Density, p: ConfirmPopup): Element {
   const checks = Arr.map(p.checks, (c, i) => h_flex().id(`gp-cf-c-${i}`).h(d.hit).gap(12).items_center().text_size(d.text).text_color(t.foreground)
     .child(div().w(18).text_color(c.on ? t.accent : t.muted).child(c.on ? "■" : "□")).child(c.label)
@@ -44,7 +53,7 @@ function confirmSheet(v: GitView, t: Theme, d: Density, p: ConfirmPopup): Elemen
   const buttons = p.error
     ? [barButton(t, d, { id: "gp-cf-yes", label: "close", solid: true, grow: 1, go: yes })]
     : [barButton(t, d, { id: "gp-cf-no", label: "cancel", grow: 1, go: () => v.popups.close() }),
-      barButton(t, d, { id: "gp-cf-yes", label: p.danger ? "yes, do it" : "confirm", solid: !p.danger, danger: p.danger, grow: 1, go: yes })];
+      barButton(t, d, { id: "gp-cf-yes", label: yesWord(p), solid: !p.danger, danger: p.danger, grow: 1, go: yes })];
 
   return footSheet(t, d, "gp-confirm", [...said(t, d, p.title, p.text, p.danger), ...lines, ...checks, h_flex().gap(10).children(buttons)], () => v.popups.close());
 }

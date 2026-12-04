@@ -172,17 +172,64 @@ test("on a phone the commit message's field is made in init, never during a draw
   expect(desk.touch.message).toBeNull();
 })));
 
-test("a tap on a changed file opens its diff (staging lines) full-screen, ‹ back, the bar's stage and discard", () => runFx(Effect.gen(function* () {
+test("a tap on a changed file opens its lines full-screen: the file in the head, no frame or keys, picked by hunk, the bar saying what it does on this side; ‹ back", () => runFx(Effect.gen(function* () {
   const v = yield* onPhone("nocturne");
   finger(v, "gp-change-a.txt");
   yield* drained(v);
   expect(v.staging?.file.path).toBe("a.txt");
+  expect(v.staging?.hunkMode).toBe(true);
   const d = v.render();
   expect(byId(d, "gp-diff")).toBeDefined();
-  expect(byId(d, "gp-head-back")).toBeDefined();
-  expect(texts(byId(d, "gp-bar"))).toEqual(["discard (unstaged) / unstage (staged)", "toggle hunk / line selection", "stage / unstage the selection"]);
+  expect(texts(byId(d, "gp-head"))).toEqual(expect.arrayContaining(["a.txt", "unstaged · a.txt"]));
+  expect(texts(byId(d, "gp-bar"))).toEqual(["discard", "by line", "stage"]);
+  expect(texts(d)).toContain("hunk 1 of 1 picked: 2 lines · tap a line for another");
+  const words = texts(d);
+  expect(words.some((w) => /Unstaged changes|Staged changes|tab: other side|hunk mode/.test(w))).toBe(false);
+  expect(byId(d, "gp-sides")).toBeUndefined(); // one side only
+  tap(v, "gp-bar-hunk-mode");
+  expect(texts(byId(v.render(), "gp-bar"))).toEqual(["discard", "by hunk", "stage"]);
+  tap(v, "gp-bar-hunk-mode");
+  tap(v, "gp-head-more");
+  const more = texts(byId(v.render(), "gp-held-box"));
+  expect(more).toContain("Edit file");
+  expect(more.some((w) => / \/ /.test(w))).toBe(false); // no label naming both sides
+  v.touch.held = null;
   tap(v, "gp-head-back");
   expect(v.staging).toBe(null);
+})));
+
+test("the bar stages the picked hunk, the staged side's bar unstages it; both sides' chips when the file has both; discard asks 'discard lines'", () => runFx(Effect.gen(function* () {
+  const v = yield* onPhone("main");
+  finger(v, "gp-change-a.txt");
+  yield* drained(v);
+  tap(v, "gp-bar-discard-pick");
+  expect(v.popups.kind).toBe("confirm");
+  expect(texts(byId(v.render(), "gp-confirm-box"))).toContain("discard lines");
+  v.popups.close();
+  tap(v, "gp-bar-stage-pick");
+  yield* drained(v);
+  expect(sh("git diff --cached --name-only").split("\n")).toContain("a.txt");
+  // a.txt is all staged now: its staged side, by line / unstage.
+  expect(v.staging?.side).toBe("staged");
+  expect(texts(byId(v.render(), "gp-bar"))).toEqual(["by line", "unstage"]);
+  tap(v, "gp-bar-stage-pick");
+  yield* drained(v);
+  expect(sh("git diff --cached --name-only").split("\n")).not.toContain("a.txt");
+  tap(v, "gp-head-back");
+  // Half staged: a Staged row opens its staged side, the chips switch.
+  sh("printf 'a\\nB\\nC\\n' > a.txt && git add a.txt && printf 'A\\nB\\nC\\n' > a.txt");
+  yield* v.reloadNow();
+  yield* drained(v);
+  finger(v, "gp-staged-a.txt");
+  yield* drained(v);
+  expect(v.staging?.side).toBe("staged");
+  expect(texts(byId(v.render(), "gp-sides"))).toEqual(["unstaged", "staged"]);
+  tap(v, "gp-side-unstaged");
+  yield* drained(v);
+  expect(v.staging?.side).toBe("unstaged");
+  expect(texts(byId(v.render(), "gp-bar"))).toEqual(["discard", "by line", "stage"]);
+  tap(v, "gp-head-back");
+  sh("git reset -q a.txt && printf 'a\\nB\\nc\\n' > a.txt");
 })));
 
 test("swipe right stages a change (the row slides over 'stage ✓'); left on a staged one unstages it", () => runFx(Effect.gen(function* () {
@@ -274,12 +321,12 @@ test("the commit bar commits what's staged with the message typed, the field emp
   sh("git reset -q --soft HEAD~1");
 })));
 
-test("a confirm on the phone: its words and two buttons at the foot; yes runs it", () => runFx(Effect.gen(function* () {
+test("a confirm on the phone: its words and two buttons at the foot, the yes naming the act; yes runs it", () => runFx(Effect.gen(function* () {
   const v = yield* onPhone("main");
   let said = 0;
   v.ask({ title: "Drop", text: "Drop it?", danger: true, go: () => { said += 1; } });
   const d = v.render();
-  expect(texts(byId(d, "gp-confirm-box"))).toEqual(["Drop", "Drop it?", "cancel", "yes, do it"]);
+  expect(texts(byId(d, "gp-confirm-box"))).toEqual(["Drop", "Drop it?", "cancel", "drop"]);
   expect(JSON.stringify(callOf(byId(d, "gp-confirm-box"), "bottom"))).toBe(`[[${8 + 34}]]`);
   tap(v, "gp-cf-yes");
   expect(said).toBe(1);

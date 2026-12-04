@@ -115,9 +115,9 @@ export class Popups {
    *  `checks`: toggles [{ key, label, on }], their own key flips one, and
    *  go(cx, checks) gets them. */
   confirm(o: ConfirmOptions) {
-    const { title, text, danger = false, go = null, error = false, lines = [], checks = [] } = o;
+    const { title, text, danger = false, go = null, error = false, lines = [], checks = [], yes = null } = o;
 
-    this.top = { kind: "confirm", title, text, danger, go, error, lines, checks, at: 0 };
+    this.top = { kind: "confirm", title, text, danger, go, error, lines, checks, yes, at: 0 };
   }
 
   /** The open popup when it's a form (a confirm, the commit message). */

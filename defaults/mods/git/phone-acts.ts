@@ -25,6 +25,7 @@ export const BY_FINGER: ReadonlyMap<Action, string> = new Map<Action, string>([
   ["move", "panes are the desktop's"], ["open-pane", "panes are the desktop's"], ["open-pane-tab", "panes are the desktop's"],
   ["tree", "the phone lists files flat"], ["collapse-all", "the phone lists files flat"], ["expand-all", "the phone lists files flat"],
   ["range-down", "range select, in the hold menu"], ["range-up", "range select, in the hold menu"], ["cherry-legacy", "an alias of copy"],
+  ["switch-side", "the side chips over the lines"],
 ]);
 
 /** A binding a control is drawn for: not a finger's own, not an alias. */

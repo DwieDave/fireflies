@@ -9,10 +9,13 @@ import type { GitServices } from "./fx.ts";
 import type { StatusFile } from "./parse.ts";
 import type { default as GitView } from "./main.ts";
 import { moveBy } from "./navigate.ts";
+import { phone } from "@fireflies/look";
 
-/** Starts staging lines of `file`: its unstaged side first when it has one. */
-export function startStaging(v: GitView, file: StatusFile): void {
-  v.staging = { file, side: file.unstaged ? "unstaged" : "staged", diff: null, rows: [], cur: 0, anchor: null, hunkMode: false, other: null };
+/** Starts staging lines of `file`: `side` when it has changes there, else its unstaged side first when it has one. A phone picks by hunk (a line is too small for a finger). */
+export function startStaging(v: GitView, file: StatusFile, side: "staged" | "unstaged" | null = null): void {
+  const first = side === "staged" && file.staged ? "staged" : file.unstaged ? "unstaged" : "staged";
+
+  v.staging = { file, side: first, diff: null, rows: [], cur: 0, anchor: null, hunkMode: phone(), other: null };
   v.focus = "main";
   v.read(loadStaging(v, true));
 }
