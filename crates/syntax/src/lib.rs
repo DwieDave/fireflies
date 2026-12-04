@@ -11,12 +11,12 @@
 //! colors its mods' code with the desktop's grammars, queries and names.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ops::Range,
     sync::{Arc, LazyLock, Mutex},
 };
 
-use gpui::{Context, HighlightStyle, SharedString, Window};
+use gpui::{Context, HighlightStyle, Hsla, SharedString, Window};
 use gpui_base::input::{EditorState, FoldRange, HighlightStyleResolver, InputEdit, InputHighlighter, Rope};
 use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
@@ -371,6 +371,49 @@ impl InputHighlighter for Highlighter {
     fn fold_ranges(&self, _text: &Rope) -> Vec<FoldRange> {
         self.folds.clone()
     }
+}
+
+// ---- fenced code in rendered Markdown
+
+/// Moonfly's roles from the theme's 16 colors (as editor/logic.ts `syntaxColors`):
+/// the fenced code of every rendered Markdown view (the desktop's src/markdown.rs, an embedder's).
+pub fn syntax_colors(t: &BTreeMap<String, String>) -> Vec<(&'static str, String)> {
+    let a = |i: usize| t.get(&format!("ansi{i}")).cloned().unwrap_or_default();
+    let fg = t.get("foreground").cloned().unwrap_or_default();
+    vec![
+        ("keyword", a(5)), ("keyword.operator", a(9)), ("conditional", a(5)), ("repeat", a(5)), ("include", a(5)),
+        ("function", a(12)), ("function.builtin", a(4)), ("function.macro", a(13)), ("constructor", a(10)),
+        ("type", a(10)), ("type.builtin", a(10)), ("tag", a(10)), ("attribute", a(13)), ("namespace", a(6)), ("module", a(6)),
+        ("string", a(11)), ("string.escape", a(9)), ("string.special", a(3)), ("string.regex", a(3)), ("character", a(11)), ("escape", a(9)),
+        ("number", a(3)), ("float", a(3)), ("boolean", a(3)), ("constant", a(3)), ("constant.builtin", a(3)),
+        ("comment", a(8)), ("comment.documentation", a(8)),
+        ("property", a(6)), ("field", a(6)), ("label", a(3)), ("operator", a(9)),
+        ("variable.builtin", a(4)), ("variable.parameter", fg.clone()), ("embedded", fg),
+        ("text.title", a(4)), ("text.literal", a(11)), ("text.uri", a(6)), ("text.reference", a(12)), ("text.emphasis", a(5)), ("text.strong", a(5)),
+        ("punctuation.special", a(9)),
+    ]
+}
+
+/// Colored runs of a fenced code block: tree-sitter spans, each in its
+/// capture's color (or its root's), uncolored where none applies.
+pub fn code_styles(code: &str, lang: &str, colors: &HashMap<&'static str, Hsla>) -> Vec<(Range<usize>, HighlightStyle)> {
+    let color_of = |name: &str| -> Option<Hsla> {
+        if let Some(c) = colors.get(name) {
+            return Some(*c);
+        }
+        let mut n = name;
+        while let Some(i) = n.rfind('.') {
+            n = &n[..i];
+            if let Some(c) = colors.get(n) {
+                return Some(*c);
+            }
+        }
+        None
+    };
+    highlight_bytes(code, lang)
+        .into_iter()
+        .filter_map(|(r, name)| Some((r, HighlightStyle { color: Some(color_of(name)?), ..Default::default() })))
+        .collect()
 }
 
 #[cfg(test)]
