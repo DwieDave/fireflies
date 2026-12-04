@@ -1,3 +1,70 @@
+# Handoff: after the batch of 2026-12-04 (Homebrew, the iOS app joined to the mods)
+
+Read CLAUDE.md first; this file is the state it does not hold. Fireflies main
+and origin are at the commit that carries this file; every fireflies change of
+the batch is shipped (the bar green each time, 159 lines; one nix build of the
+system against integrate after crates/syntax appeared, exit 0, log
+/Volumes/data/coding/fireflies-wt/nix-build-1204-syntax.log). The nix pin was
+not moved: nothing changed how the desktop behaves.
+
+What landed in fireflies: scripts/package-fireflies, scripts/render-cask and
+.github/workflows/fireflies-release.yml (a `fireflies-v<version>-<n>` tag
+builds, releases and writes Casks/fireflies.rb to DwieDave/homebrew-tap);
+crates/syntax (src/syntax.rs moved there so an embedding app colors code as
+the desktop does); phone-form fixes found by drawing them on a phone for the
+first time (git, file-tree, procs, scripts: state made in init, not in a
+draw), git's phone staging view, the editor's keep-mine dialog, confirm's
+yes saying its act, github's and databases' dialog words, the phone's menu,
+the kit's Files.list off the desktop; scripts/notifications-look.test.ts on a
+fixed clock.
+
+What landed in fireflies-ios (integrate in
+/Volumes/data/coding/fireflies-ios-wt/integrate, NOT pushed, main untouched:
+Developer's yes): fireflies as a submodule (ends on this repository's
+9942a820); the iOS `herdr` host module (docs/herdr-host.md: every call's
+state); the 18 phone-form mods bundled and running over ssh (git, file-tree,
+editor, finder, github, notifications, procs, scripts, markdown, agent-graph,
+databases, preview with pictures); Concept A's home and the nocturne chrome
+(sheets, tray, toasts, dialogs, the terminal's hotkey row and arrows pad);
+machines entered in the app (docs/machines.md: keys in the Keychain, the host
+key pinned). Reports: /Volumes/data/coding/fireflies-ios-wt/<name>-report.md
+for ios-sim, herdr-host, ios-look, ios-connect; fireflies-wt/brew-report.md.
+
+## Left for Developer
+
+- Homebrew, in order (commands in brew-report.md): the Apple signing secrets
+  in the `release` environment (optional), `HOMEBREW_TAP_TOKEN`, a dry run of
+  the workflow, `git -C /Volumes/data/coding/homebrew-tap-wt/fireflies push
+  origin 1a6023e:main`, the tag `fireflies-v0.1.16-1`. The workflow and the
+  signed path have never run.
+- fireflies-ios: push integrate to main (his yes). His simulated iPhone
+  (FB0DE3E0) runs integrate's build on the scratch core; adding his own Mac
+  is docs/machines.md "Adding a Mac". Nothing has run against his real core
+  or a real Fireflies window (the window model is mapped from a recorded
+  `app ls`), on a device, by mosh from the new chrome, or under a real finger
+  beyond his own taps in the simulator.
+- Named gaps of the iOS app: spaces and the pane map (fireflies gives a phone
+  no pane geometry), several machines at once, password login, PDF, media and
+  web views, language servers, selection by finger, the editor follow-ups in
+  herdr-host-report.md, the menu's pane, tab and space entries on a phone.
+- The boot disk: it ran full on 2026-12-04. Moved to
+  /Volumes/data/coding/moved-off-boot-2026-12-04/ (his to move back or
+  delete): the main checkout's target/, the old iOS device and simulator
+  caches, ios-look's cache. Still on the boot disk: /var/tmp/ffm-submodule-target,
+  /var/tmp/ffm-connect-target, four simulator devices (three are the
+  fireflies': 66E7640C, EF3E8C12, "Fireflies connect").
+- Worktrees still there with idle fireflies in them: fireflies-wt/brew and
+  ios-herdr (both on main), fireflies-ios-wt/herdr-host, ios-look,
+  ios-connect, homebrew-tap-wt/fireflies.
+- Lessons: an iOS cargo target must sit on the boot disk and grows by
+  gigabytes a day (prune incremental folders and stale hashed crates between
+  builds, give every firefly a floor); `df -g` does not exist here (GNU df:
+  `df -BG`); a firefly paused on its own background shell reads `done`, so a
+  watcher must look for "shell still running"; two fireflies and Developer on
+  one simulator collide (one device each); a scratch core on this Mac reads
+  his real app home unless its sshd sets HOME and HERDR_APP_HOME; phone forms
+  proven only by bun tests broke on first draw.
+
 # Handoff: after the batch of 2026-11-30 (Chromium sandbox, themeable, iOS)
 
 Read CLAUDE.md first; this file is the state it does not hold. The batch is
