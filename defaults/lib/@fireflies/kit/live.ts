@@ -5,7 +5,7 @@
 // called: a test that stands in for `herdr` with only the functions it needs
 // (most of the bun tests) still loads a mod built on this file.
 
-import { Effect, Layer, Option } from "effect";
+import { Array as Arr, Effect, Layer, Option, String as Str } from "effect";
 import { HttpClient } from "effect/http";
 // The folder listing Files.list reads: the engine's fs/promises, which herdr has no call for.
 // oxlint-disable-next-line effecttsgo/node-builtin-import
@@ -14,16 +14,40 @@ import * as herdr from "herdr";
 import { fetchClient } from "./http.ts";
 import { readSharedOption, writeShared } from "./schema.ts";
 import { Commands, Exec, Files, Hc, Notify, Shared, Workspace, execService, filesService, hcService } from "./services.ts";
+import type { Listing } from "./services.ts";
 import { Device, readDevice } from "./device.ts";
+import { lastLine } from "./errors.ts";
 
 export const ExecLive = Layer.succeed(Exec, execService((command, args, options) => herdr.exec(command, args, options)));
 
 export const HcLive = Layer.succeed(Hc, hcService((args) => herdr.hc(args)));
 
+/**
+ * A folder's listing asked of the machine through `exec` (`test -e`; `cd`
+ * then `ls -1A`, so a file where a folder is expected fails, as readdir does):
+ * for a host whose own disk isn't the machine's (the iOS app runs mods on the
+ * phone, their files and programs on the machine).
+ */
+export const machineListing = (exec: typeof herdr.exec): Pick<Listing, "exists" | "names"> => ({
+  exists: (dir) => exec("test", ["-e", dir]).then((r) => r.code === 0),
+  names: (dir) => exec("sh", ["-c", 'cd -- "$1" && ls -1A', "-", dir]).then((r) => {
+    if (r.code !== 0) throw new Error(lastLine(r.stderr) === "" ? `cannot list ${dir}` : lastLine(r.stderr));
+
+    return Arr.filter(Str.split(r.stdout, "\n"), Str.isNonEmpty);
+  }),
+});
+
+/** The host runs mods away from the machine's disk: any device but the desktop (whose engine reads the machine's own). */
+const away = (): boolean => readDevice(herdr).form !== "desktop";
+
 export const FilesLive = Layer.succeed(Files, filesService(
   (path, options) => herdr.readTextFile(path, options),
   (path, text, expected) => herdr.writeTextFile(path, text, expected),
-  { exists: (dir) => fs.exists(dir), names: (dir) => fs.readdir(dir), watch: (dir) => herdr.watchFolder(dir) },
+  {
+    exists: (dir) => (away() ? machineListing(herdr.exec).exists(dir) : fs.exists(dir)),
+    names: (dir) => (away() ? machineListing(herdr.exec).names(dir) : fs.readdir(dir)),
+    watch: (dir) => herdr.watchFolder(dir),
+  },
 ));
 
 export const SharedLive = Layer.succeed(Shared, Shared.of({
