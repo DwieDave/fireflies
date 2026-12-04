@@ -109,7 +109,7 @@ export function commit(v: GitView, flags: string) {
 
   if (!Arr.some(files, (f) => f.staged)) {
     return v.ask({
-      title: "Nothing staged", text: "No files are staged. Stage every change and commit?",
+      title: "Nothing staged", text: "No files are staged. Stage every change and commit?", yes: "stage all, commit",
       go: () => spawn(v, Effect.gen(function* () {
         const r = yield* g.run("Stage all", ["add", "-A"]);
 

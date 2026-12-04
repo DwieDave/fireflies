@@ -1,5 +1,6 @@
 // Asks before something destructive, e.g. "Close space?". Opened as a
-// dialog with props { title, detail, command: { name, args } }.
+// dialog with props { title, detail, command: { name, args }, yes? } (yes: the
+// confirm button's words on a phone, what it does; phone.ts' yesWord).
 // Enter confirms (runs the command), Esc cancels.
 
 import { View, div } from "gpui-kit";
@@ -35,7 +36,7 @@ export default class Confirm extends View {
     const t = theme();
     const p = props() ?? {};
     // On a phone: a sheet at the foot (phone.ts).
-    if (phone()) return phoneConfirm(this, { title: p.title ?? "Are you sure?", detail: p.detail ?? "" });
+    if (phone()) return phoneConfirm(this, { title: p.title ?? "Are you sure?", detail: p.detail ?? "", yes: p.yes ?? null, titled: p.title !== undefined && p.title !== null });
     const button = (id, label, bg, fg, onClick) =>
       h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1().border_color(id === "no" ? t.input : bg).bg(bg).text_color(fg).cursor_pointer().hover((s) => s.opacity(0.88)).on_click(onClick).child(label);
     return v_flex()

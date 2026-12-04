@@ -2,7 +2,7 @@
 // the same window (main.ts: its state, reads and actions) drawn as a sheet
 // for a finger. The head names the branch, ahead and behind; the chips are
 // the window's tabs; the changes list groups Staged and Changes; a row
-// taps into its diff, holds for its menu (its keys' actions) and, on the
+// taps into its lines (phone-staging.ts), holds for its menu (its keys' actions) and, on the
 // changes list, swipes right to stage and left to discard (which asks);
 // the commit field and buttons sit in the bar at the foot. Every key's
 // action has a place (phone-acts.ts); popups are sheets (phone-popups.ts).
@@ -28,6 +28,8 @@ import { loadMain } from "./content.ts";
 import { runtime } from "./fx.ts";
 import { isTabbed } from "./state.ts";
 import { BAR_ACTS, PHONE_TABS, holdActions, moreActions } from "./phone-acts.ts";
+import { stagingSheet } from "./phone-staging.ts";
+import { startStaging } from "./staging.ts";
 import { listRow, nameAndDir } from "./phone-rows.ts";
 import { phonePopup } from "./phone-popups.ts";
 import type { default as GitView } from "./main.ts";
@@ -114,7 +116,8 @@ function fileRow(v: GitView, t: Theme, d: Density, f: StatusFile, staged: boolea
   };
 
   return pressable(touchRow(t, d, spec), presses, id, {
-    tap: (cx) => { if (pickFile(v, f.path)) v.run("stage-lines", cx); },
+    // A Staged row opens its staged side; a Changes row its unstaged one (git's stage-lines).
+    tap: (cx) => { if (pickFile(v, f.path)) { if (staged) startStaging(v, f, "staged"); else v.run("stage-lines", cx); } },
     hold: () => { if (pickFile(v, f.path)) hold(v, f.path, heldItems(v, holdActions("files"))); },
     swipe: (way, cx) => {
       if (staged) {
@@ -274,6 +277,8 @@ export function phoneWindow(v: GitView): Element {
 function ready(v: GitView, t: Theme, d: Density): Element[] {
   const diff = v.focus === "main" || v.staging !== null;
   const ctx = v.ctxOf(v.panel);
+
+  if (v.staging !== null) return stagingSheet(v, t, d, v.staging, (title, acts) => hold(v, title, heldItems(v, acts)));
 
   if (diff) {
     return [head(v, t, d, true), div().id("gp-diff").relative().flex_1().min_h(0).child(mainPanel(v, t)), actionBar(t, d, "gp-bar", actsBar(v, t, d, v.staging === null ? "main" : "staging"))];

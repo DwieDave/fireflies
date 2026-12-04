@@ -35,13 +35,13 @@ const P: typeof import("../defaults/mods/confirm/phone.ts") = require("../defaul
 const open = (look: string, state: string, device = undefined as typeof DESKTOP | undefined) => openIn(host, "confirm", mod.default as any, look, state, device);
 
 for (const look of ["nocturne", "main"]) {
-  test(`${look} on the phone: the question at the foot over the veil, cancel and confirm 48 tall, no Esc`, async () => {
+  test(`${look} on the phone: the question at the foot over the veil, cancel and the yes (named by the title) 48 tall, no Esc`, async () => {
     const { d, cx } = await open(look, "full");
     const drawn = d.render(cx);
     const box = byId(drawn, "confirm-sheet-box");
 
     expect(byId(drawn, "confirm")).toBeUndefined();
-    expect(words(box)).toEqual(["Close space?", "fireflies has 3 terminals; they end.", "cancel", "confirm"]);
+    expect(words(box)).toEqual(["Close space?", "fireflies has 3 terminals; they end.", "cancel", "close space"]);
     expect(callOf(box, "bottom")).toEqual([[8 + 34]]);
     expect(callOf(byId(drawn, "confirm-yes"), "h")).toEqual([[48]]);
     expect(callOf(byId(drawn, "confirm-yes"), "text_color")).toEqual([["#808080"]]); // the blocked tone
@@ -55,6 +55,16 @@ test("without a title it asks the desktop's words; without a detail the line is 
   const { d, cx } = await open("nocturne", "bare");
 
   expect(words(byId(d.render(cx), "confirm-sheet-box"))).toEqual(["Are you sure?", "cancel", "confirm"]);
+});
+
+test("the yes says what it does: the opener's yes, else the title as an act (its first word when long), confirm only without a title", () => {
+  const q = (title: string, yes: string | null = null, titled = true) => P.yesWord({ title, detail: "", yes, titled });
+
+  expect(q("main.rs changed on disk", "keep mine")).toBe("keep mine");
+  expect(q("Close space?")).toBe("close space");
+  expect(q("Delete every stopped terminal?")).toBe("delete");
+  expect(q("Are you sure?", null, false)).toBe("confirm");
+  expect(q("Drop it", " ")).toBe("drop it");
 });
 
 test("confirm runs the command and closes; cancel and the veil only close", async () => {

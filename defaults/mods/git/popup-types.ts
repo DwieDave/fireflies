@@ -65,6 +65,8 @@ export interface ConfirmOptions {
   readonly error?: boolean;
   readonly lines?: readonly Line[];
   readonly checks?: readonly Check[];
+  /** The yes button's words on a phone, when the title's first words don't say what it does. */
+  readonly yes?: string;
 }
 
 export interface PromptOptions {
@@ -103,6 +105,8 @@ export interface ConfirmPopup {
   readonly error: boolean;
   readonly lines: readonly Line[];
   readonly checks: readonly Check[];
+  /** The yes button's words on a phone (yesWord): what it does. */
+  readonly yes: string | null;
   /** The focused stop. */
   at: number;
 }

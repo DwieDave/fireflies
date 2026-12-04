@@ -1740,8 +1740,9 @@ Properties any node can have:
   the mods for the name prompt (rename tab/space), the confirm dialog (close a
   space, ...) and the command palette, in place of the shipped `prompt`,
   `confirm` and the frame's palette. Each gets the shipped one's props (prompt:
-  `title`, `value`, `hint`, `command`; confirm: `title`, `detail`, `command`;
-  palette: none) plus `dialog` (`"prompt"`, `"confirm"`, `"palette"`) and
+  `title`, `value`, `hint`, `command`; confirm: `title`, `detail`, `command`,
+  and `yes` when a mod opens it: the yes button's words on a phone, what it
+  does, else the title names it; palette: none) plus `dialog` (`"prompt"`, `"confirm"`, `"palette"`) and
   `overlay`, keeps its size and spot, and opens with `frame: "none"`: the mod
   draws its own border and background. Run `command.name` with `command.args`
   (a prompt adds `name`) and close with `closeOverlay(props().overlay)`. An
