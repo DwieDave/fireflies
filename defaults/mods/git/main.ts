@@ -85,7 +85,7 @@ import { focusMain, giveWay, moveTo, scrollMain, setPanel, setTab } from "./navi
 import { loadAll, reload, reloadReview, start } from "./reads.ts";
 import { inPane, nowMs, saveCopy, takeCopy } from "./place.ts";
 import { listen } from "./commands.ts";
-import { Touch, phoneWindow } from "./phone.ts";
+import { Touch, phoneWindow, touchInit } from "./phone.ts";
 
 /** How long a note stays on the options bar. */
 const NOTE_FOR = "6 seconds";
@@ -202,6 +202,7 @@ export default class GitView extends View {
 
     this.handle = cx.focus_handle();
     bindTab(cx); // tab / shift-tab reach the key handler (form-keys.ts)
+    touchInit(this);
 
     const handle = this.handle;
 

@@ -40,7 +40,9 @@ const use = (name: "nocturne" | "main", d = DESKTOP) => { host.layout = layouts[
 mock.module("herdr", () => ({ ...gitHerdr(host, theme), device: () => dev.device() }));
 mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), img: make("img"), PathBuilder: { fill: () => make("path")() }, Background: { checkerboard: (...a: unknown[]) => ({ checker: a }) } }));
 class Input { v = ""; constructor(o: any) { this.v = o?.value ?? ""; } on() { return true; } value() { return this.v; } set_value(v: string) { this.v = v; } focus() {} release() { return true; } }
-mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex"), InputState: { new: (o: any) => new Input(o) }, Input: { new: make("Input") }, TextareaState: { new: (o: any) => new Input(o) }, Textarea: { new: make("Textarea") } }));
+/** How many input states the view made: the app refuses one made during a draw (gpui-shell). */
+let inputsMade = 0;
+mock.module("gpui-base", () => ({ h_flex: make("h_flex"), v_flex: make("v_flex"), InputState: { new: (o: any) => { inputsMade += 1; return new Input(o); } }, Input: { new: make("Input") }, TextareaState: { new: (o: any) => new Input(o) }, Textarea: { new: make("Textarea") } }));
 (globalThis as any).window = { paint_path: (...a: unknown[]) => make("paint_path")(...a) };
 
 const { default: GitView } = await import("../defaults/mods/git/main.ts");
@@ -155,6 +157,20 @@ for (const look of ["nocturne", "main"] as const) {
     expect(json(d).includes('"rounded"')).toBe(look === "main");
   })));
 }
+
+test("on a phone the commit message's field is made in init, never during a draw (the app refuses input state made in a render)", () => runFx(Effect.gen(function* () {
+  const v = yield* onPhone("nocturne");
+  expect(v.touch.message).not.toBeNull();
+  const before = inputsMade;
+  v.render();
+  v.render();
+  expect(inputsMade).toBe(before);
+  // The desktop makes none for the phone's bar (the look reads the device again on the next turn).
+  use("nocturne");
+  yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, 0)));
+  const desk = yield* opened();
+  expect(desk.touch.message).toBeNull();
+})));
 
 test("a tap on a changed file opens its diff (staging lines) full-screen, ‹ back, the bar's stage and discard", () => runFx(Effect.gen(function* () {
   const v = yield* onPhone("nocturne");

@@ -14,7 +14,7 @@ import { Input, InputState, v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, Clock, Option, String as Str } from "effect";
-import { actionBar, barButton, chipRow, density, field, groupHead, heldMenu, hintLine, pressRoot, pressable, sheetHead, slideUnder, touchRow } from "@fireflies/look";
+import { actionBar, barButton, chipRow, density, field, groupHead, heldMenu, hintLine, phone, pressRoot, pressable, sheetHead, slideUnder, touchRow } from "@fireflies/look";
 import type { Density, HeldItem, RowSpec } from "@fireflies/look";
 import { Presses } from "@fireflies/menu-place";
 import type { Action, Binding, ListContext } from "./keys.ts";
@@ -42,8 +42,13 @@ export interface Held {
 export class Touch {
   readonly presses = new Presses<Context>();
   held: Held | null = null;
-  /** The commit message in the bar (made on the first draw on a phone). */
+  /** The commit message in the bar (made by touchInit: the app makes no input state during a draw). */
   message: InputState | null = null;
+}
+
+/** What the sheet keeps that a view may make only outside a draw (its init), on a phone: the commit message's field. */
+export function touchInit(v: GitView): void {
+  if (phone()) v.touch.message ??= InputState.new({ placeholder: "commit message" });
 }
 
 /** The actions of `bs` as a held menu's entries, run as a key would run them. */
@@ -172,15 +177,12 @@ function commitBar(v: GitView, t: Theme, d: Density): Element[] {
   const files = v.data.status?.files ?? [];
   const staged = Arr.filter(files, (f) => f.staged).length;
   const ahead = v.data.status?.ahead ?? 0;
-  const input = v.touch.message ?? InputState.new({ placeholder: "commit message" });
-
-  v.touch.message = input;
-
-  const message = Str.trim(input.value());
+  const input = v.touch.message;
+  const message = input === null ? "" : Str.trim(input.value());
 
   const commit = (cx: Context) => {
     git(v, "Commit", [], { env: { NOCTURNE_GIT_MSG: message }, shell: MSG_COMMIT(""), shown: "git commit -m <message>" });
-    input.set_value("");
+    input?.set_value("");
     cx.notify();
   };
 
@@ -188,10 +190,9 @@ function commitBar(v: GitView, t: Theme, d: Density): Element[] {
     ? barButton(t, d, { id: "gp-push", label: `push ↑${ahead}`, solid: true, grow: 2, go: (cx) => v.run("push", cx) })
     : barButton(t, d, { id: "gp-commit", label: `commit ${staged}`, solid: true, grow: 2, off: staged === 0 || Str.isEmpty(message), go: commit });
 
-  return [
-    field(t, d, "gp-message", Input.new(input).w_full().text_size(d.text).text_color(t.foreground)),
-    h_flex().gap(10).child(barButton(t, d, { id: "gp-amend", label: "amend", grow: 1, go: (cx) => v.run("amend", cx) })).child(main),
-  ];
+  const buttons = h_flex().gap(10).child(barButton(t, d, { id: "gp-amend", label: "amend", grow: 1, go: (cx) => v.run("amend", cx) })).child(main);
+
+  return input === null ? [buttons] : [field(t, d, "gp-message", Input.new(input).w_full().text_size(d.text).text_color(t.foreground)), buttons];
 }
 
 /** A list's or the diff's bar: its acts as buttons (BAR_ACTS), the destructive one in red. */
