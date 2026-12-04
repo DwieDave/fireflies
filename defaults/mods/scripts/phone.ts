@@ -18,7 +18,7 @@ import { theme } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, Option } from "effect";
 import { keysView } from "@fireflies/keyhelp";
-import { actionBar, barButton, density, field, footSheet, groupHead, heldMenu, hintLine, pressRoot, pressable, sheetHead, touchRow } from "@fireflies/look";
+import { actionBar, barButton, density, field, footSheet, groupHead, heldMenu, hintLine, phone, pressRoot, pressable, sheetHead, touchRow } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import { Presses } from "@fireflies/menu-place";
 import type { Box } from "@fireflies/menu-place";
@@ -67,7 +67,7 @@ export class Touch {
 
 const touches = new WeakMap<ScriptsDeck, Touch>();
 
-/** This copy's phone state (made on its first phone draw). */
+/** This copy's phone state (made by touchInit, in init). */
 export function touchOf(v: ScriptsDeck): Touch {
   const known = touches.get(v);
 
@@ -80,7 +80,12 @@ export function touchOf(v: ScriptsDeck): Touch {
   return made;
 }
 
-/** The filter field: what's typed is the deck's query (made once, on the first draw). */
+/** On a phone, this copy's phone state (the output's scroll among it) and its filter field, made in init: the app makes no engine state during a draw. */
+export function touchInit(v: ScriptsDeck): void {
+  if (phone()) filterInput(v, touchOf(v));
+}
+
+/** The filter field: what's typed is the deck's query (made once, by touchInit). */
 function filterInput(v: ScriptsDeck, touch: Touch): InputState {
   if (touch.filter !== null) return touch.filter;
 

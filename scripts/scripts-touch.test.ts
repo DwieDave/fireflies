@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { DESKTOP } from "@fireflies/kit";
 import { PHONE, PHONE_SIZE, deviceTest } from "@fireflies/kit/testing";
 import { Effect } from "effect";
-import { SCRIPTS, TERMINALS, byId, callOf, context, handler, newHost, scriptsServices, standIn, texts, tree, until, use } from "./scripts-host.ts";
+import { SCRIPTS, TERMINALS, byId, callOf, context, handler, made, newHost, scriptsServices, standIn, texts, tree, until, use } from "./scripts-host.ts";
 
 setSystemTime(new Date(1_700_000_000_000));
 
@@ -259,4 +259,13 @@ test("every key of the runner has a place on the phone: a row's hold menu, the b
   }
 
   expect(missing).toEqual([]);
+});
+
+test("on a phone the filter field and the output's scroll are made in init, and a draw makes no engine state (the app refuses it during a render)", async () => {
+  const d = await onPhone("nocturne");
+  expect(P.touchOf(d).filter).not.toBeNull();
+  const before = made.n;
+  d.render();
+  d.render();
+  expect(made.n).toBe(before);
 });

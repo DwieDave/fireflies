@@ -18,7 +18,7 @@ import { theme } from "herdr";
 import type { Theme } from "herdr";
 import { Array as Arr, Match, Option } from "effect";
 import { keysView } from "@fireflies/keyhelp";
-import { actionBar, barButton, chipRow, density, field, footSheet, heldMenu, hintLine, pressRoot, pressable, sheetHead, touchRow } from "@fireflies/look";
+import { actionBar, barButton, chipRow, density, field, footSheet, heldMenu, hintLine, phone, pressRoot, pressable, sheetHead, touchRow } from "@fireflies/look";
 import type { Density, HeldItem } from "@fireflies/look";
 import { Presses } from "@fireflies/menu-place";
 import type { Box } from "@fireflies/menu-place";
@@ -49,7 +49,7 @@ export class Touch {
 
 const touches = new WeakMap<ProcsDeck, Touch>();
 
-/** This copy's phone state (made on its first phone draw). */
+/** This copy's phone state (made by touchInit, in init). */
 export function touchOf(v: ProcsDeck): Touch {
   const known = touches.get(v);
 
@@ -62,7 +62,12 @@ export function touchOf(v: ProcsDeck): Touch {
   return made;
 }
 
-/** The find field's state: what's typed is the deck's query (made once, on the first draw). */
+/** On a phone, this copy's phone state and its find field, made in init: the app makes no input state during a draw. */
+export function touchInit(v: ProcsDeck): void {
+  if (phone()) findInput(v, touchOf(v));
+}
+
+/** The find field's state: what's typed is the deck's query (made once, by touchInit). */
 function findInput(v: ProcsDeck, touch: Touch): InputState {
   if (touch.find !== null) return touch.find;
 

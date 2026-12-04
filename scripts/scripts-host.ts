@@ -49,6 +49,9 @@ export interface Host {
   readonly execs: (readonly string[])[];
 }
 
+/** How many input states and scroll handles the deck made: the app refuses one made during a draw. */
+export const made = { n: 0 };
+
 export const newHost = (): Host => ({
   props: null, layout: layouts.nocturne, layoutName: "nocturne", store: new Map(), terminals: [], spaces: [], panes: [], focused: null,
   platform: "macos", zoom: 0.9, exec: () => NONE, hc: () => NONE, opened: [], closed: [], runs: [], notes: [], hcs: [], execs: [],
@@ -133,9 +136,9 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}, options
 
   mock.module("gpui-kit", () => ({ View: class {}, div: make("div"), svg: make("svg"), PathBuilder: { fill: make("path") }, Background: { checkerboard: (c: string, px: number) => ({ checker: c, px }) } }));
   mock.module("gpui-base", () => ({
-    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => new FakeInput(o?.value ?? "") },
+    h_flex: make("h_flex"), v_flex: make("v_flex"), Input: { new: make("Input") }, InputState: { new: (o?: { value?: string }) => { made.n += 1; return new FakeInput(o?.value ?? ""); } },
     // `scrolled`: the items asked into sight, kept out of a recorded tree (not enumerable).
-    ScrollHandle: { new: () => Object.defineProperty({ scroll_to_item(i: number) { (this as any).scrolled.push(i); }, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }, "scrolled", { value: [], enumerable: false }) },
+    ScrollHandle: { new: () => (made.n += 1, Object.defineProperty({ scroll_to_item(i: number) { (this as any).scrolled.push(i); }, bounds_for_item: () => null, offset: () => ({ x: 0, y: 0 }) }, "scrolled", { value: [], enumerable: false })) },
   }));
   (globalThis as any).window = { paint_path: make("paint_path") };
 }

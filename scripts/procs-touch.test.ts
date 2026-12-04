@@ -16,7 +16,7 @@ import { DESKTOP } from "@fireflies/kit";
 import { PHONE, PHONE_SIZE, deviceTest } from "@fireflies/kit/testing";
 import { Effect } from "effect";
 import { SYS } from "./fixtures/procs.ts";
-import { byId, callOf, context, flush, handler, newHost, probe, procsServices, resetHost, standIn, texts, tree, until, use } from "./procs-host.ts";
+import { byId, callOf, context, flush, handler, made, newHost, probe, procsServices, resetHost, standIn, texts, tree, until, use } from "./procs-host.ts";
 
 setSystemTime(new Date(1_700_000_000_000));
 
@@ -279,4 +279,13 @@ test("every key of the deck has a place on the phone: a row's hold menu, ⋯, th
   }
 
   expect(missing).toEqual([]);
+});
+
+test("on a phone the find field is made in init, and a draw makes no engine state (the app refuses it during a render)", async () => {
+  const d = await onPhone("nocturne");
+  expect(P.touchOf(d).find).not.toBeNull();
+  const before = made.n;
+  d.render();
+  d.render();
+  expect(made.n).toBe(before);
 });
