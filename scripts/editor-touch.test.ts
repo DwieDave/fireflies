@@ -314,7 +314,7 @@ test("a stale save on a phone asks in the app's confirm: yes (editor.keep-mine) 
   yield* drain;
   expect(p.conflict).toBe(true);
   expect(host.opened.length).toBe(1);
-  expect(host.opened[0]).toMatchObject({ mod: "confirm", kind: "dialog", props: { command: { name: "editor.keep-mine" } } });
+  expect(host.opened[0]).toMatchObject({ mod: "confirm", kind: "dialog", props: { command: { name: "editor.keep-mine" }, yes: "keep mine" } });
   expect(host.opened[0].props.title).toContain("changed on disk");
   host.writes.length = 0;
   p.command("keep-mine", cx());

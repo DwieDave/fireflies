@@ -449,6 +449,7 @@ function askKeepMine(d: Doc): void {
     title: `${basename(d.path)} changed on disk`,
     detail: "It changed there while you edited it here. Keep yours and write it over theirs? Cancel leaves both choices in the bar.",
     command: { name: "editor.keep-mine" },
+    yes: "keep mine",
   } });
 }
 
