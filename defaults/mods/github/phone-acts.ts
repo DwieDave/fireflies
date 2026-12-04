@@ -145,7 +145,7 @@ export function prActs(v: GitHub, p: PrRow): HeldItem[] {
     item("ghp-act-comment", "comment", (cx) => { pick(); prs.focus = "main"; prs.startComment(cx); }),
     item("ghp-act-checkout", "check it out here", () => {
       pick();
-      v.ask(`Check out #${p.number} (${p.headRefName ?? ""}) in ${v.repo?.root ?? ""}?`, (cx) => prs.checkout(p, cx));
+      v.ask(`Check out #${p.number} (${p.headRefName ?? ""}) in ${v.repo?.root ?? ""}?`, (cx) => prs.checkout(p, cx), { yes: "check out" });
     }, { sub: p.headRefName ?? null }),
     item("ghp-act-runs", "its actions runs", (cx) => { pick(); v.showRuns({ branch: p.headRefName ?? "", label: `#${p.number}` }, cx); }),
     item("ghp-act-links", "links in it", () => { pick(); pickLink(v); }),

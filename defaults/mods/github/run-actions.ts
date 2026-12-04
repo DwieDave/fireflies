@@ -54,12 +54,12 @@ export function runAction(tab: Actions, what: RunAction, r: Run | null = tab.run
     tab.expected = { id: r.id, live, since: app.now(), reads: 0 };
   };
 
-  if (what === "failed") app.ask(`Re-run the failed jobs of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id), "--failed"]), `Re-running failed jobs of ${t}.`, cx, expect(true)));
-  else if (what === "all") app.ask(`Re-run every job of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id)]), `Re-running ${t}.`, cx, expect(true)));
-  else if (what === "cancel") app.ask(`Cancel ${t}?`, (cx) => app.act(ghRun(repo, ["run", "cancel", String(r.id)]), `Cancelling ${t}.`, cx, expect(false)), true);
+  if (what === "failed") app.ask(`Re-run the failed jobs of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id), "--failed"]), `Re-running failed jobs of ${t}.`, cx, expect(true)), { yes: "re-run failed" });
+  else if (what === "all") app.ask(`Re-run every job of ${t}?`, (cx) => app.act(ghRun(repo, ["run", "rerun", String(r.id)]), `Re-running ${t}.`, cx, expect(true)), { yes: "re-run all" });
+  else if (what === "cancel") app.ask(`Cancel ${t}?`, (cx) => app.act(ghRun(repo, ["run", "cancel", String(r.id)]), `Cancelling ${t}.`, cx, expect(false)), { yes: "cancel run", no: "let it run", danger: true });
   else {
     const j = tab.job();
 
-    if (j !== null) app.ask(`Re-run the job "${j.name ?? ""}"?`, (cx) => app.act(ghRun(repo, ["run", "rerun", "--job", String(j.id)]), `Re-running ${j.name ?? ""}.`, cx, expect(true)));
+    if (j !== null) app.ask(`Re-run the job "${j.name ?? ""}"?`, (cx) => app.act(ghRun(repo, ["run", "rerun", "--job", String(j.id)]), `Re-running ${j.name ?? ""}.`, cx, expect(true)), { yes: "re-run job" });
   }
 }

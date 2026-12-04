@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, home, pickFolder } from "herdr";
 import { phone } from "@fireflies/look";
-import { phoneMenu } from "./phone.ts";
+import { PHONE_GLOBAL, phoneMenu } from "./phone.ts";
 
 // Worktrees live in the git window (git's Worktrees tab): new asks
 // for a branch and opens its checkout as a space, open lists the repo's,
@@ -104,6 +104,8 @@ function items(p, git) {
         ["Close", "space.close", { id: tg.id }],
       ];
     default:
+      // On a phone only what works there (phone.ts' PHONE_GLOBAL says why the rest goes).
+      if (phone()) return PHONE_GLOBAL;
       return [
         ["New space", "space.new", {}],
         ["Keybinds", "app.help", {}],

@@ -188,5 +188,5 @@ export function archive(proj: Projects, item: Item, _cx: Context): void {
     proj.sel = next?.id ?? null;
     edit(proj, { kind: "archive", item: item.id }, gql(proj, archiveMutation(b.project.id, item.id)), `Archived ${label(item)}`, cx);
     cx.notify();
-  }, true);
+  }, { yes: "archive", danger: true });
 }

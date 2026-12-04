@@ -35,7 +35,7 @@ const twoButtons = (t: Theme, d: Density, id: string, no: { readonly label: stri
     .child(barButton(t, d, { id: `${id}-no`, label: no.label, grow: 1, go: no.go }))
     .child(barButton(t, d, { id: `${id}-yes`, label: yes.label, solid: yes.danger !== true, danger: yes.danger === true, grow: 1, go: yes.go }));
 
-/** A yes / no the window asks (a re-run, a cancel, a checkout, an archive). */
+/** A yes / no the window asks (a re-run, a cancel, a checkout, an archive), its buttons saying what they do (the asker's words). */
 function confirmSheet(v: GitHub, t: Theme, d: Density): Element | null {
   const c = v.confirm;
 
@@ -44,8 +44,8 @@ function confirmSheet(v: GitHub, t: Theme, d: Density): Element | null {
   const danger = c.danger === true;
   const no = () => { v.confirm = null; };
 
-  return footSheet(t, d, "ghp-confirm", [...said(t, d, c.text, null, danger), twoButtons(t, d, "ghp-cf", { label: "cancel", go: no }, {
-    label: danger ? "yes, do it" : "yes", danger, go: (cx) => {
+  return footSheet(t, d, "ghp-confirm", [...said(t, d, c.text, null, danger), twoButtons(t, d, "ghp-cf", { label: c.no ?? "cancel", go: no }, {
+    label: c.yes, danger, go: (cx) => {
       v.confirm = null;
       c.go(cx);
     },

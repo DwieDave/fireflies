@@ -175,7 +175,7 @@ export function runQuery(v: DbView, tab: QueryTab, all: boolean): void {
     return;
   }
 
-  v.ask = { verdict: w, text: askText(c, w, list.length), step: 1, input: w.risk === "destructive" ? InputState.new({ placeholder: w.target ?? "yes" }) : null, go };
+  v.ask = { verdict: w, yes: null, text: askText(c, w, list.length), step: 1, input: w.risk === "destructive" ? InputState.new({ placeholder: w.target ?? "yes" }) : null, go };
 }
 
 /** Runs them (asked already) and shows the answer. */

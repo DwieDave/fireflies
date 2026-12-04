@@ -68,6 +68,7 @@ import Actions from "./actions.ts";
 import Projects from "./projects.ts";
 import type { Confirm, TabId } from "./window-chrome.ts";
 import { TabIdSchema, header, headHeight, helpPanel, pickerPanel, confirmBar } from "./window-chrome.ts";
+import type { AskWords } from "./window-chrome.ts";
 import { windowKey, pickerKey } from "./window-keys.ts";
 import { refresh, warm, persist, SAVE_EVERY } from "./window-reads.ts";
 import { STATE, WINDOW_KEY, besidePane, keptFor, saveCopy } from "./place.ts";
@@ -561,9 +562,9 @@ export default class GitHub extends View implements Host {
     return this.resizing?.key === key;
   }
 
-  /** A yes / no in the bar; `go` runs on yes with that key's or click's cx (`danger`: it destroys; a phone's yes is red). */
-  ask(text: string, go: (cx: Context) => void, danger = false): void {
-    this.confirm = { text, go, danger };
+  /** A yes / no in the bar; `go` runs on yes with that key's or click's cx; `words` its buttons' words on a phone (`danger`: it destroys; a phone's yes is red). */
+  ask(text: string, go: (cx: Context) => void, words: AskWords): void {
+    this.confirm = { text, go, danger: words.danger === true, yes: words.yes, no: words.no ?? null };
   }
 
   /** Runs a gh action (window-life.ts acted); says how it went, then reads again soon. */

@@ -46,7 +46,8 @@ for (const look of ["nocturne", "main"]) {
     const box = byId(drawn, "menu-held-box");
 
     expect(byId(drawn, "menu")).toBeUndefined();
-    expect(words(box)).toEqual(["Fireflies", "+", "New space", "Keybinds", "Theme: moonfly", "Theme: graphite (herdr-app default)", "Theme: paper (light)"]);
+    // Only what works on a phone: a new terminal (no new space, keybinds or themes: phone.ts' PHONE_GLOBAL).
+    expect(words(box)).toEqual(["Fireflies", "+", "New terminal"]);
     // At the foot, across the phone less 8 each side, above the home indicator.
     expect(callOf(box, "left")).toEqual([[8]]);
     expect(callOf(box, "w")).toEqual([[393 - 16]]);
@@ -101,6 +102,17 @@ test("Change folder… keeps the menu open while the folder picker is up", async
   handler(byId(drawn, "menu-held-1"), "on_click")({}, cx);
   expect(seen.spawned).toBe(before + 1);
   expect(host.closed).toEqual([]);
+});
+
+test("the window's menu: a phone's New terminal runs terminal.open; the desktop keeps its five (new space, keybinds, the themes)", async () => {
+  const { m, cx } = await open("nocturne", "global");
+
+  handler(byId(m.render(cx), "menu-held-0"), "on_click")({}, cx);
+  expect(host.ran).toEqual([["terminal.open", {}]]);
+
+  const desk = await open("nocturne", "global", DESKTOP);
+
+  expect(words(desk.m.render(desk.cx))).toEqual(expect.arrayContaining(["New space", "Keybinds", "Theme: moonfly", "Theme: graphite (herdr-app default)", "Theme: paper (light)"]));
 });
 
 test("a press on the veil closes the menu; a press in its box doesn't reach the veil", async () => {

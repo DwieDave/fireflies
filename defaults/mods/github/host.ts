@@ -8,6 +8,7 @@ import type { RunOptions } from "@fireflies/kit";
 import type { GithubServices } from "./fx.ts";
 import type { GhError, Repo } from "./gh.ts";
 import type { Axis, Note } from "./kit.ts";
+import type { AskWords } from "./window-chrome.ts";
 import type { Anchor, Pt } from "@fireflies/menu-place";
 
 /** A row of the window's picker (L's links, a right-click menu): its words, what it does. */
@@ -65,8 +66,8 @@ export interface Host {
   openDiff(number: number): void;
   showRun(runId: number, jobId: number | null, cx: Context): void;
   showRuns(filter: RunFilter, cx: Context): void;
-  /** A yes / no; `danger`: it destroys (a phone's yes is red). */
-  ask(text: string, go: (cx: Context) => void, danger?: boolean): void;
+  /** A yes / no; `words`: its buttons' words on a phone, `danger`: it destroys (a phone's yes is red). */
+  ask(text: string, go: (cx: Context) => void, words: AskWords): void;
   /** Runs a gh action: says how it went (`ok`, or gh's words), then reads again soon. */
   act(effect: Effect.Effect<unknown, GhError, GithubServices>, ok: string, cx: Context, after?: () => void): void;
   kick(cx: Context): void;

@@ -150,6 +150,9 @@ export interface Ask {
   step: 1 | 2;
   readonly input: InputState | null;
   readonly go: () => void;
+  /** The yes button's words on a phone for an ask that runs no statement ("remove", "unpin"); null: a
+   *  statement's ask ("run", or a destructive one's verb). */
+  readonly yes: string | null;
 }
 
 /** A cell being edited in the Rows grid: where, its input, and whether it stands for NULL (an

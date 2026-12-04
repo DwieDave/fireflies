@@ -406,7 +406,7 @@ export default class Prs {
     else if (k === "n") this.newPr(cx);
     else if (k === "d" && p !== null) this.app.openDiff(p.number);
     else if (k === "c" && p !== null) this.startComment(cx);
-    else if (k === "C" && p !== null) this.app.ask(`Check out #${p.number} (${p.headRefName ?? ""}) in ${this.app.repo?.root ?? ""}?`, (cx) => this.checkout(p, cx));
+    else if (k === "C" && p !== null) this.app.ask(`Check out #${p.number} (${p.headRefName ?? ""}) in ${this.app.repo?.root ?? ""}?`, (cx) => this.checkout(p, cx), { yes: "check out" });
     else if (k === "o" && p !== null) this.app.openUrl(this.urlOf(p), cx);
     else if (k === "a" && p !== null) this.app.showRuns({ branch: p.headRefName ?? "", label: `#${p.number}` }, cx);
     else return false;
