@@ -1,0 +1,179 @@
+# A Homebrew release of this fork: push a tag `fireflies-v<version>-<n>`,
+# <version> Cargo.toml's (Herdr's) and <n> the fork's release on it, e.g.
+# fireflies-v0.1.16-1. scripts/package-fireflies builds Fireflies.app; the
+# GitHub release gets the tarball and its checksum; scripts/render-cask
+# fills Casks/fireflies.rb, which is linted in a scratch tap and pushed to
+# DwieDave/homebrew-tap (the way DwieDave/dv publishes Formula/dv.rb).
+#
+# The `v*` tags are Herdr's (release.yml, its releases bucket); this one
+# never touches that bucket, and the app it builds never updates itself.
+#
+# Secrets: HOMEBREW_TAP_TOKEN (contents: write on DwieDave/homebrew-tap).
+# Optional, in the `release` environment: APPLE_CERTIFICATE_P12 and
+# APPLE_CERTIFICATE_PASSWORD (Developer ID Application) sign the app,
+# APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER notarize it; without
+# them it is signed ad hoc.
+name: fireflies release
+run-name: ${{ github.ref_type == 'tag' && format('fireflies release {0}', github.ref_name) || 'fireflies release dry run' }}
+
+on:
+  push:
+    tags: ["fireflies-v*"]
+  # Dry run: builds, packs and lints the cask; publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fireflies-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUST_TOOLCHAIN: 1.95.0
+  ZIG_VERSION: 0.16.0
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_ANALYTICS: 1
+
+jobs:
+  build:
+    runs-on: macos-26
+    environment: ${{ github.ref_type == 'tag' && 'release' || 'build' }}
+    timeout-minutes: 90
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - id: release
+        name: Release number
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release=${GITHUB_REF_NAME#fireflies-v}
+            case "$release" in
+              "$version"-[0-9]*) ;;
+              *) echo "::error::tag $GITHUB_REF_NAME is not fireflies-v$version-<n>"; exit 1 ;;
+            esac
+          else
+            release=$version-0
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: cmake and ninja (CEF's wrapper)
+        run: brew install cmake ninja
+      - name: Restore build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: fireflies-release-v1-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            fireflies-release-v1-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-${{ hashFiles('Cargo.lock') }}-
+            fireflies-release-v1-${{ env.RUST_TOOLCHAIN }}-zig${{ env.ZIG_VERSION }}-
+      - name: Keep unchanged sources fresh
+        run: scripts/ci-sources restore
+      - name: Build and pack
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+          APPLE_CERTIFICATE_P12: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE_P12 || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY: ${{ github.ref_type == 'tag' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && secrets.APPLE_API_ISSUER || '' }}
+        run: scripts/package-fireflies "$RELEASE"
+      - name: Note the sources the cache was built from
+        run: scripts/ci-sources record
+      - name: Render the cask
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+        run: scripts/render-cask "$RELEASE" dist > dist/fireflies.rb
+      - name: Lint the cask in a scratch tap
+        run: |
+          brew tap-new --no-git dwiedave/release-check
+          casks="$(brew --repository)/Library/Taps/dwiedave/homebrew-release-check/Casks"
+          mkdir -p "$casks"
+          cp dist/fireflies.rb "$casks/fireflies.rb"
+          brew style dwiedave/release-check/fireflies
+          brew audit --cask --strict dwiedave/release-check/fireflies
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fireflies-dist
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fireflies-cask
+          path: dist/fireflies.rb
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: fireflies-dist
+          path: dist
+      - name: Check the checksum
+        working-directory: dist
+        run: shasum -a 256 -c ./*.sha256
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.build.outputs.release }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Fireflies $RELEASE"
+
+  tap:
+    needs: [build, release]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      RELEASE: ${{ needs.build.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DwieDave/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: fireflies-cask
+          path: cask
+      - name: Commit and push the cask
+        working-directory: tap
+        run: |
+          mkdir -p Casks
+          cp ../cask/fireflies.rb Casks/fireflies.rb
+          git add Casks/fireflies.rb
+          if git diff --cached --quiet; then
+            echo "Casks/fireflies.rb already at $RELEASE"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "fireflies $RELEASE"
+          git push

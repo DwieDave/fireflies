@@ -1,0 +1,134 @@
+#!/bin/bash
+# Builds and packs this fork's macOS release for Homebrew (the cask
+# dwiedave/tap/fireflies):
+#
+#   scripts/package-fireflies <release>   e.g. 0.1.16-1
+#
+# -> dist/Fireflies-<release>-macos-aarch64.tar.gz (Fireflies.app) and its .sha256.
+#
+# <release> is Herdr's version from Cargo.toml, a dash and the fork's release
+# number on that version (fireflies-v0.1.16-1 is the tag); the bundle's
+# CFBundleVersion carries it, CFBundleShortVersionString stays Herdr's.
+# Upstream's scripts/package stays as it is: it packs Herdr.app for Herdr's
+# releases bucket.
+#
+# The bundle has the shape of the Nix build's: Fireflies (the app), the
+# Chromium helper beside it (the `chromium` feature), the icon and the
+# notices. Chromium goes inside too (Contents/Frameworks: CEF's framework,
+# 340 MB, and its helper apps), the only place where its pages run in CEF's
+# sandbox (docs/security.md): from CEF_FRAMEWORK, else the framework of
+# CEF_PATH or of cef-dll-sys's own download. FIREFLIES_CHROMIUM_BUNDLE=0
+# leaves it out; the app then downloads it when Chromium is enabled in
+# Settings → Web, and runs it unsandboxed. The default mods are compiled in.
+# No core inside: the app's setup window installs herdr-core's own release.
+#
+# HERDR_APP_RELEASE stays unset: that switch makes the app update itself from
+# Herdr's releases bucket (src/update.rs), and this fork's updates come only
+# from Homebrew (`brew upgrade --cask fireflies`).
+#
+# Signing: with APPLE_CERTIFICATE_P12 and APPLE_CERTIFICATE_PASSWORD (a
+# Developer ID Application identity, base64 .p12) the helper and the app are
+# signed with the hardened runtime (scripts/mac-sign); with APPLE_API_KEY,
+# APPLE_API_KEY_ID and APPLE_API_ISSUER as well, the app is notarized and the
+# ticket stapled. Without them it is signed ad hoc, and Gatekeeper asks once on
+# first open (the cask's caveats say how).
+#
+# Toolchain: Rust 1.95.0, Zig 0.16.0, cmake and ninja (CEF's wrapper);
+# CEF_PATH may name CEF's unpacked sources, else cef-dll-sys downloads them.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+release=${1:?usage: scripts/package-fireflies <release>, e.g. 0.1.16-1}
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+[[ $release =~ ^${version//./\\.}-[0-9]+$ ]] || {
+  echo "package-fireflies: release $release is not $version-<n> (Cargo.toml says $version)" >&2
+  exit 1
+}
+[[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo 'package-fireflies: builds on an Apple Silicon Mac only' >&2; exit 1; }
+for tool in cmake ninja zig; do
+  command -v "$tool" >/dev/null || { echo "package-fireflies: $tool is missing" >&2; exit 1; }
+done
+for notice in LICENSE THIRD-PARTY-NOTICES; do
+  [[ -s $notice ]] || { echo "package-fireflies: $notice is missing or empty" >&2; exit 1; }
+done
+
+echo "package-fireflies: Fireflies $release (Herdr $version)"
+env -u HERDR_APP_RELEASE cargo build --release --locked -p herdr-app -p fireflies-native-view \
+  --bin herdr-app --bin fireflies-cef-helper --features herdr-app/chromium,fireflies-native-view/chromium
+
+fork=$(git rev-parse --short HEAD)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+app="$work/Fireflies.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
+cp target/release/herdr-app "$app/Contents/MacOS/Fireflies"
+cp target/release/fireflies-cef-helper "$app/Contents/MacOS/fireflies-cef-helper"
+# The firefly icon: Liquid Glass (Assets.car, macOS 26+) and the flat fallback.
+cp assets/icons/Fireflies.car "$app/Contents/Resources/Assets.car"
+cp assets/icons/Fireflies.icns "$app/Contents/Resources/Fireflies.icns"
+cp LICENSE THIRD-PARTY-NOTICES "$app/Contents/Resources/"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleExecutable</key><string>Fireflies</string>
+    <key>CFBundleIdentifier</key><string>dev.herdr.app</string>
+    <key>CFBundleName</key><string>Fireflies</string>
+    <key>CFBundleDisplayName</key><string>Fireflies</string>
+    <key>CFBundleIconFile</key><string>Fireflies</string>
+    <key>CFBundleIconName</key><string>Fireflies</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$release</string>
+    <key>HerdrFork</key><string>$fork</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSMicrophoneUsageDescription</key><string>Terminal programs running in Fireflies can use the microphone, for example for voice input.</string>
+    <key>NSCameraUsageDescription</key><string>Terminal programs running in Fireflies can use the camera.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Terminal programs running in Fireflies can use AppleScript to control other apps.</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+plutil -lint "$app/Contents/Info.plist" >/dev/null
+
+frameworks="$app/Contents/Frameworks"
+if [[ ${FIREFLIES_CHROMIUM_BUNDLE:-1} != 0 ]]; then
+  framework=${CEF_FRAMEWORK:-$(ls -td "${CEF_PATH:-/nonexistent}/Chromium Embedded Framework.framework" \
+    "${CEF_PATH:-/nonexistent}/Release/Chromium Embedded Framework.framework" \
+    target/release/build/cef-dll-sys-*/out/cef_macos_*/"Chromium Embedded Framework.framework" 2>/dev/null | head -1 || true)}
+  [[ -d $framework ]] || {
+    echo 'package-fireflies: no CEF framework to put in the app: set CEF_FRAMEWORK, or FIREFLIES_CHROMIUM_BUNDLE=0 to leave Chromium out' >&2
+    exit 1
+  }
+  "$app/Contents/MacOS/fireflies-cef-helper" --fireflies-bundle "$app" "$framework" dev.herdr.app >/dev/null
+fi
+
+# Inside out: Chromium's framework and helper apps, the helper executable,
+# then the bundle (which seals Info.plist, Resources and Frameworks).
+entitlements=scripts/fireflies-entitlements.plist
+if [[ -d $frameworks ]]; then
+  scripts/mac-sign "$frameworks/Chromium Embedded Framework.framework" "$entitlements"
+  for helper in "$frameworks/Fireflies Helper"*.app; do scripts/mac-sign "$helper" "$entitlements"; done
+fi
+scripts/mac-sign "$app/Contents/MacOS/fireflies-cef-helper" "$entitlements"
+scripts/mac-sign "$app" "$entitlements"
+codesign --verify --strict "$app/Contents/MacOS/fireflies-cef-helper"
+codesign --verify --deep --strict "$app"
+if [[ -n ${APPLE_CERTIFICATE_P12:-} && -n ${APPLE_API_KEY:-} ]]; then
+  : "${APPLE_API_KEY_ID:?missing notary API key ID}" "${APPLE_API_ISSUER:?missing notary API issuer}"
+  key="$work/notary.p8"
+  (umask 077; printf '%s' "$APPLE_API_KEY" > "$key")
+  ditto -c -k --keepParent "$app" "$work/Fireflies.zip"
+  xcrun notarytool submit "$work/Fireflies.zip" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+  xcrun stapler staple "$app"
+  spctl --assess --type execute --verbose "$app"
+fi
+codesign -dv "$app" 2>&1 | sed 's/^/package-fireflies: /'
+
+out="dist/Fireflies-$release-macos-aarch64.tar.gz"
+tar -czf "$out" -C "$work" Fireflies.app
+for notice in LICENSE THIRD-PARTY-NOTICES; do
+  tar -xOf "$out" "Fireflies.app/Contents/Resources/$notice" | cmp - "$notice"
+done
+(cd dist && shasum -a 256 "${out#dist/}" > "${out#dist/}.sha256")
+echo "package-fireflies: $out ($(cut -d' ' -f1 "$out.sha256"))"

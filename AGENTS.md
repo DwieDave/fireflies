@@ -92,7 +92,7 @@ down` when done.
 Work on a branch; Developer merges it into `integrate` and ships `main`
 once every `bun test` and `cargo test` line of the justfile passes.
 Commit messages: lowercase conventional commits, single line, no AI co-author
-lines. This fork publishes no releases. A fix that Herdr needs too goes
+lines. This fork publishes only Homebrew releases (`fireflies-v*` tags, FIREFLIES.md's Release); Herdr's `v*` tags and its bucket are not ours. A fix that Herdr needs too goes
 upstream as a pull request to Herdr's `master`, where Herdr's maintainer
 reviews it and releases (a `v*` tag).
 

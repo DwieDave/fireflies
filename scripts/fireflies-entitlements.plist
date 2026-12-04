@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- scripts/package-fireflies signs Fireflies.app and its Chromium helper with
+     these under the hardened runtime (Developer ID only; ad hoc ignores them).
+     Herdr's (macos-entitlements.plist) plus what Chromium needs: V8 writes
+     executable memory, and the CEF framework the app downloads into its data
+     folder is not signed by this app's team, so library validation is off. -->
+<plist version="1.0"><dict>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+    <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.device.camera</key><true/>
+    <key>com.apple.security.automation.apple-events</key><true/>
+</dict></plist>

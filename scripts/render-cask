@@ -1,0 +1,24 @@
+#!/bin/sh
+# Prints the Homebrew cask (dwiedave/tap's Casks/fireflies.rb) for <release>,
+# filled from <dist-dir>/Fireflies-<release>-macos-aarch64.tar.gz.sha256 (from
+# scripts/package-fireflies). Fails, printing nothing, when the checksum is
+# missing or a placeholder stays unfilled.
+#
+# usage: scripts/render-cask <release> <dist-dir>
+set -eu
+
+[ $# -eq 2 ] || { echo "usage: $0 <release> <dist-dir>" >&2; exit 2; }
+release=$1 dist=$2
+echo "$release" | grep -Eqx '[0-9]+(\.[0-9]+)+-[0-9]+' || { echo "release $release is not <version>-<n>" >&2; exit 1; }
+template="$(dirname "$0")/../distribution/homebrew/fireflies.rb.tmpl"
+file="$dist/Fireflies-$release-macos-aarch64.tar.gz.sha256"
+[ -f "$file" ] || { echo "missing $file" >&2; exit 1; }
+sha=$(cut -d' ' -f1 "$file")
+echo "$sha" | grep -Eqx '[0-9a-f]{64}' || { echo "bad checksum in $file" >&2; exit 1; }
+
+cask=$(sed "s/@VERSION@/$release/g;s/@SHA256@/$sha/" "$template")
+if echo "$cask" | grep -Eq '@[A-Z0-9_]+@'; then
+  echo "unfilled placeholders remain" >&2
+  exit 1
+fi
+echo "$cask"

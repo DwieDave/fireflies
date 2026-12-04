@@ -1,9 +1,11 @@
 #!/bin/bash
 # Sign a packaged app or DMG; no notarization wait on the update release path.
 # APPLE_CERTIFICATE_P12 is a base64-encoded Developer ID Application .p12.
+# The second argument names other entitlements (scripts/package-fireflies).
 set -euo pipefail
 
-app=${1:?usage: mac-sign app-or-dmg}
+app=${1:?usage: mac-sign app-or-dmg [entitlements.plist]}
+entitlements=${2:-$(dirname "$0")/macos-entitlements.plist}
 if [[ $app != *.dmg && -z ${APPLE_CERTIFICATE_P12:-} && -z ${APPLE_CERTIFICATE_PASSWORD:-} ]]; then
   codesign --force --sign - "$app"
   exit 0
@@ -41,6 +43,6 @@ if [[ $app == *.dmg ]]; then
   codesign --force --timestamp --keychain "$keychain" --sign "$identity" "$app"
 else
   # QuickJS uses MAP_JIT; hardened runtime otherwise blocks hot mod code.
-  codesign --force --options runtime --timestamp --entitlements "$(dirname "$0")/macos-entitlements.plist" --keychain "$keychain" --sign "$identity" "$app"
+  codesign --force --options runtime --timestamp --entitlements "$entitlements" --keychain "$keychain" --sign "$identity" "$app"
 fi
 codesign --verify --deep --strict "$app"

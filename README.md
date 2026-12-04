@@ -73,9 +73,17 @@ Some mods are not part of Fireflies: they live in their own repositories, and yo
 
 ## Install
 
-Fireflies has no release downloads yet. Build it from source on a Mac. Herdr's install scripts and its Homebrew cask install Herdr, not Fireflies.
+On a Mac with Apple Silicon (macOS 14 or newer), install it with Homebrew from Developer's tap:
 
-You need [herdr-core](https://github.com/herdrdev/herdr-core). If Fireflies can't find it, its setup window offers to install it for you.
+```sh
+brew install --cask dwiedave/tap/fireflies
+```
+
+That puts `Fireflies.app` in `/Applications` and links `fireflies` and `ff` into Homebrew's `bin`. The app doesn't update itself: `brew upgrade --cask fireflies` does. Herdr's install scripts and its Homebrew cask (`herdr-app`) install Herdr, not Fireflies; both apps can stay installed side by side.
+
+You need [herdr-core](https://github.com/herdrdev/herdr-core). If Fireflies can't find it, its setup window offers to install it for you (herdr-core's own release, into `~/.local/bin`).
+
+If macOS says it can't verify Fireflies when you first open it (a release that isn't notarized), open System Settings → Privacy & Security and click Open Anyway, once.
 
 ### Build from source
 

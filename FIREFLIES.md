@@ -110,10 +110,39 @@ merges stay small.
 
 ## Build
 
-`scripts/install-fork-macos` builds and installs it as `/Applications/Fireflies.app`
+Homebrew installs a release (`brew install --cask dwiedave/tap/fireflies`, see
+Release below). `scripts/install-fork-macos` builds and installs it as `/Applications/Fireflies.app`
 (Rust 1.95, Zig 0.16); `just install` puts it in `~/Applications/Fireflies.app`.
 With Nix, build it from source with crane, as `modules/herdr-app.nix` in
 [dwiedave/config](https://github.com/dwiedave/config) does.
+
+## Release
+
+The fork's releases are for Homebrew only: the cask `fireflies` in
+[DwieDave/homebrew-tap](https://github.com/DwieDave/homebrew-tap)
+(`brew install --cask dwiedave/tap/fireflies`). A tag `fireflies-v<version>-<n>`
+(Cargo.toml's version, which is Herdr's, and the fork's release number on it,
+e.g. `fireflies-v0.1.16-1`) runs `.github/workflows/fireflies-release.yml`:
+
+- `scripts/package-fireflies <version>-<n>` builds `Fireflies.app` the way the
+  Nix build does, with Chromium inside (its framework and helper apps in
+  `Contents/Frameworks`, where its pages run in CEF's sandbox;
+  `FIREFLIES_CHROMIUM_BUNDLE=0` leaves it out), the default mods compiled in
+  and no core, and packs
+  `dist/Fireflies-<version>-<n>-macos-aarch64.tar.gz` with its `.sha256`.
+  It signs with a Developer ID and notarizes when the `APPLE_*` secrets are
+  there (`scripts/fireflies-entitlements.plist`), otherwise ad hoc.
+- The GitHub release of the tag gets the tarball and the checksum.
+- `scripts/render-cask` fills `distribution/homebrew/fireflies.rb.tmpl`; the
+  workflow lints it in a scratch tap and pushes it to the tap as
+  `Casks/fireflies.rb` with `HOMEBREW_TAP_TOKEN`, as DwieDave/dv does with
+  its formula.
+
+The `v*` tags stay Herdr's: they run Herdr's `release.yml`, which publishes to
+Herdr's bucket. The packed app is built without `HERDR_APP_RELEASE`, so it
+never checks Herdr's bucket for app updates; `brew upgrade --cask fireflies`
+is its updater. The core isn't in the cask: the app's setup window installs
+herdr-core's own release (`releases.herdr.dev/core/install.sh`), as for Herdr.
 
 ## Development shell
 

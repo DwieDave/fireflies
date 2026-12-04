@@ -373,6 +373,8 @@ test:
     bun test scripts/github-lastview.test.ts
     # The fireflies command in the manual and installers: every call written fireflies (never herdr-app or hc), each fireflies <word> a window command, app, core or a core command, ls the core's (fireflies app ls the window's); ff linked.
     bun test scripts/fireflies-cli.test.ts
+    # The Homebrew release (FIREFLIES.md's Release): render-cask fills the cask from the tarball's checksum or prints nothing; the cask, package-fireflies and the workflow agree on tag, tarball, bundle and commands (fireflies, ff); no self-updater, zap only Fireflies' folders, Chromium inside the app (sandboxed) and its entitlements when signed.
+    bun test scripts/brew-cask.test.ts
     # The host surface in docs/ios-submodule.md (scripts/host-surface.ts): per mod and library the herdr functions it calls, the kit services and libraries it uses; every declared function placed as window, machine or desktop; the table current.
     bun test scripts/host-surface.test.ts
     cargo test --locked
