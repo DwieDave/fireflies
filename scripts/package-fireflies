@@ -57,7 +57,8 @@ env -u HERDR_APP_RELEASE cargo build --release --locked -p herdr-app -p fireflie
   --bin herdr-app --bin fireflies-cef-helper --features herdr-app/chromium,fireflies-native-view/chromium
 
 fork=$(git rev-parse --short HEAD)
-work=$(mktemp -d)
+# Staged beside the build (macOS's bare `mktemp -d` ignores TMPDIR): the app is ~500 MB.
+work=$(mktemp -d target/package-fireflies.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 app="$work/Fireflies.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
