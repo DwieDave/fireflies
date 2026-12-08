@@ -106,6 +106,8 @@ jobs:
           casks="$(brew --repository)/Library/Taps/dwiedave/homebrew-release-check/Casks"
           mkdir -p "$casks"
           cp dist/fireflies.rb "$casks/fireflies.rb"
+          # Homebrew 6 loads a non-official tap only once it is trusted.
+          brew trust dwiedave/release-check
           brew style dwiedave/release-check/fireflies
           brew audit --cask --strict dwiedave/release-check/fireflies
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
