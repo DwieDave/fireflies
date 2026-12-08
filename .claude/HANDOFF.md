@@ -32,11 +32,14 @@ for ios-sim, herdr-host, ios-look, ios-connect; fireflies-wt/brew-report.md.
 
 ## Left for Developer
 
-- Homebrew, in order (commands in brew-report.md): the Apple signing secrets
-  in the `release` environment (optional), `HOMEBREW_TAP_TOKEN`, a dry run of
-  the workflow, `git -C /Volumes/data/coding/homebrew-tap-wt/fireflies push
-  origin 1a6023e:main`, the tag `fireflies-v0.1.16-1`. The workflow and the
-  signed path have never run.
+- Homebrew: released by hand on 2026-12-08 (`fireflies-v0.1.16-1`, built with
+  scripts/package-fireflies on Developer's Mac, the cask pushed to the tap;
+  `brew install --cask dwiedave/tap/fireflies` installs it). The workflow has
+  still never run: its dry run waited 10 minutes for a `macos-26` runner and
+  was cancelled, as was the tag's run. It pushes the tap with a deploy key
+  (`HOMEBREW_TAP_DEPLOY_KEY`, set). Left: the Apple signing secrets in the
+  `release` environment; without them the app is signed ad hoc and macOS
+  kills it (exit 137) until Developer clicks Open Anyway once.
 - fireflies-ios: push integrate to main (his yes). His simulated iPhone
   (FB0DE3E0) runs integrate's build on the scratch core; adding his own Mac
   is docs/machines.md "Adding a Mac". Nothing has run against his real core
