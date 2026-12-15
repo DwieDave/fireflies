@@ -12,6 +12,38 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
 
+pub use iroh::endpoint::Connection as IrohConnection;
+
+/// A machine's address from the parts the phone keeps (its machines.json):
+/// the endpoint id, the relay URL and direct `ip:port`s from its ticket.
+pub fn endpoint_addr(id: &str, relay: Option<&str>, direct: &[String]) -> Result<EndpointAddr> {
+    let mut addr = EndpointAddr::new(crate::parse_id(id)?);
+    if let Some(relay) = relay.filter(|r| !r.is_empty()) {
+        addr.addrs.insert(iroh::TransportAddr::Relay(relay.parse().with_context(|| format!("{relay:?} is not a relay URL"))?));
+    }
+    for d in direct {
+        addr.addrs.insert(iroh::TransportAddr::Ip(d.parse().with_context(|| format!("{d:?} is not an ip:port"))?));
+    }
+    Ok(addr)
+}
+
+/// An address as those parts: the id, the relay URL, the direct addresses.
+pub fn addr_parts(addr: &EndpointAddr) -> (String, Option<String>, Vec<String>) {
+    let relay = addr.addrs.iter().find_map(|a| match a {
+        iroh::TransportAddr::Relay(url) => Some(url.to_string()),
+        _ => None,
+    });
+    let direct = addr
+        .addrs
+        .iter()
+        .filter_map(|a| match a {
+            iroh::TransportAddr::Ip(ip) => Some(ip.to_string()),
+            _ => None,
+        })
+        .collect();
+    (addr.id.to_string(), relay, direct)
+}
+
 /// The phone's endpoint.
 #[derive(Clone, Debug)]
 pub struct Dialer {
@@ -135,6 +167,24 @@ impl std::fmt::Display for PairOutcome {
 }
 
 impl std::error::Error for PairOutcome {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_survives_its_parts() {
+        let id = crate::new_secret_key().public();
+        let a = endpoint_addr(&id.to_string(), Some("https://relay.example.org"), &["127.0.0.1:4000".into(), "[::1]:4000".into()]).unwrap();
+        let (i, r, d) = addr_parts(&a);
+        assert_eq!(i, id.to_string());
+        assert_eq!(r.as_deref(), Some("https://relay.example.org/"));
+        assert_eq!(d.len(), 2);
+        assert_eq!(endpoint_addr(&i, r.as_deref(), &d).unwrap(), a);
+        assert!(endpoint_addr("x", None, &[]).is_err());
+        assert!(endpoint_addr(&i, None, &["nope".into()]).is_err());
+    }
+}
 
 /// Why `conn` was closed, once it is (None while it is open).
 pub fn why_closed(conn: &Connection) -> Option<Closed> {
