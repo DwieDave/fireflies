@@ -108,6 +108,18 @@ fn link_check_path(args: &[String]) -> Option<&std::path::Path> {
     (!path.starts_with('-') && paths.next().is_none()).then(|| std::path::Path::new(path))
 }
 
+/// `fireflies iroh`: the machine's endpoint for the phone (crates/iroh-link).
+#[cfg(feature = "iroh")]
+fn iroh(args: &[String]) -> i32 {
+    fireflies_iroh::cli::main(&paths::app_home(), args)
+}
+
+#[cfg(not(feature = "iroh"))]
+fn iroh(_: &[String]) -> i32 {
+    eprintln!("fireflies iroh: this build has no iroh (built without the `iroh` feature)");
+    2
+}
+
 fn main() {
     let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
     #[cfg(windows)]
@@ -118,6 +130,7 @@ fn main() {
     let (name, args) = match cli::route(&raw) {
         cli::Route::Core(args) => std::process::exit(cli::exec_core(&args)),
         cli::Route::Help => std::process::exit(cli::help(&help("fireflies app"))),
+        cli::Route::Iroh(args) => std::process::exit(iroh(&args)),
         cli::Route::App { name, args } => (name, args),
     };
     #[cfg(target_os = "macos")]

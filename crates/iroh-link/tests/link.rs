@@ -1,0 +1,177 @@
+//! The machine's endpoint and the phone's dialer on loopback, no relay, no
+//! address lookup: nothing leaves 127.0.0.1. A fake sshd counts every TCP
+//! connection it gets, so "refused before sshd" is a number.
+
+use fireflies_iroh::machine::{Event, Options, Server};
+use fireflies_iroh::phone::{Closed, Dialer, PairOutcome, why_closed};
+use fireflies_iroh::proto::PairError;
+use fireflies_iroh::store::Store;
+use fireflies_iroh::{Relay, new_secret_key};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// Answers like sshd's first line, then echoes; counts connections.
+async fn fake_sshd() -> (SocketAddr, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    tokio::spawn(async move {
+        while let Ok((mut tcp, _)) = listener.accept().await {
+            seen.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                tcp.write_all(b"SSH-2.0-fake\r\n").await.unwrap();
+                let mut buf = vec![0u8; 64 * 1024];
+                loop {
+                    match tcp.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tcp.write_all(&buf[..n]).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    (addr, count)
+}
+
+struct Machine {
+    store: Store,
+    addr: fireflies_iroh::EndpointAddr,
+    events: Arc<Mutex<Vec<Event>>>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    _dir: tempfile::TempDir,
+}
+
+async fn machine(ssh: SocketAddr) -> Machine {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_app_home(dir.path());
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let options = Options { ssh, relay: Relay::Off, bind: Some("127.0.0.1:0".parse().unwrap()), direct: true };
+    let server = Server::bind(store.clone(), options, move |e| sink.lock().unwrap().push(e)).await.unwrap();
+    let addr = server.addr();
+    assert!(!addr.addrs.is_empty(), "a loopback address to dial");
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(server.run(async move {
+        let _ = stopped.await;
+    }));
+    Machine { store, addr, events, stop: Some(stop), _dir: dir }
+}
+
+async fn phone() -> Dialer {
+    Dialer::bind_on(new_secret_key(), Relay::Off, Some("127.0.0.1:0".parse().unwrap())).await.unwrap()
+}
+
+async fn read_some(stream: &mut (impl tokio::io::AsyncRead + Unpin), want: usize) -> std::io::Result<Vec<u8>> {
+    let mut out = vec![0u8; want];
+    tokio::time::timeout(LIMIT, stream.read_exact(&mut out)).await.map_err(|_| std::io::Error::other("timed out"))??;
+    Ok(out)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_phone_is_closed_before_sshd_sees_a_byte() {
+    let (sshd, count) = fake_sshd().await;
+    let m = machine(sshd).await;
+    let p = phone().await;
+    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    // The SSH client speaks first; the machine must not pass it on.
+    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
+    assert!(read_some(&mut stream, 4).await.is_err(), "no byte may come back");
+    let closed = tokio::time::timeout(LIMIT, conn.closed()).await.expect("closed");
+    let _ = closed;
+    assert_eq!(why_closed(&conn), Some(Closed::NotPaired));
+    assert_eq!(count.load(Ordering::SeqCst), 0, "sshd never got a connection");
+    assert!(m.events.lock().unwrap().iter().any(|e| matches!(e, Event::Refused { peer } if *peer == p.id())));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pairing_by_code_then_the_pipe_to_sshd() {
+    let (sshd, count) = fake_sshd().await;
+    let m = machine(sshd).await;
+    let p = phone().await;
+
+    // A wrong code, then the right one, then the right one again.
+    let code = m.store.new_code(Duration::from_secs(60)).unwrap();
+    assert_eq!(p.pair(m.addr.clone(), &[9; 16], "iPhone", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
+    assert!(!m.store.is_paired(&p.id()));
+    p.pair(m.addr.clone(), &code, "iPhone", LIMIT).await.unwrap();
+    assert!(m.store.is_paired(&p.id()));
+    assert_eq!(m.store.paired().unwrap().paired[0].name, "iPhone");
+    assert_eq!(m.store.paired().unwrap().paired[0].via, "code");
+    assert_eq!(p.pair(m.addr.clone(), &code, "iPhone", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)), "a code works once");
+    assert_eq!(count.load(Ordering::SeqCst), 0, "pairing never touches sshd");
+
+    // Now SSH's stream reaches sshd, both ways.
+    let (_conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    stream.write_all(b"SSH-2.0-phone\r\n").await.unwrap();
+    assert_eq!(read_some(&mut stream, 14).await.unwrap(), b"SSH-2.0-fake\r\n");
+    assert_eq!(read_some(&mut stream, 15).await.unwrap(), b"SSH-2.0-phone\r\n");
+    // A MiB through and back.
+    let big: Vec<u8> = (0..1 << 20).map(|i| (i % 251) as u8).collect();
+    let (mut r, mut w) = tokio::io::split(stream);
+    let sent = big.clone();
+    let writer = tokio::spawn(async move {
+        w.write_all(&sent).await.unwrap();
+        w
+    });
+    let back = read_some(&mut r, big.len()).await.unwrap();
+    assert!(back == big, "the MiB came back unchanged");
+    let _ = writer.await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert!(m.events.lock().unwrap().iter().any(|e| matches!(e, Event::Accepted { peer, name } if *peer == p.id() && name == "iPhone")));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unpairing_drops_a_live_connection() {
+    let (sshd, _count) = fake_sshd().await;
+    let m = machine(sshd).await;
+    let p = phone().await;
+    m.store.add(&p.id(), "iPhone", "cli").unwrap();
+    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    stream.write_all(b"SSH-2.0-phone\r\n").await.unwrap();
+    assert_eq!(read_some(&mut stream, 14).await.unwrap(), b"SSH-2.0-fake\r\n");
+    m.store.remove("iPhone").unwrap();
+    tokio::time::timeout(LIMIT, conn.closed()).await.expect("closed within the sweep");
+    assert_eq!(why_closed(&conn), Some(Closed::Unpaired));
+    // And it cannot come back.
+    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
+    let _ = tokio::time::timeout(LIMIT, conn.closed()).await;
+    assert_eq!(why_closed(&conn), Some(Closed::NotPaired));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_sshd_is_said_as_such() {
+    // A port nothing listens on.
+    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+    let m = machine(free).await;
+    let p = phone().await;
+    m.store.add(&p.id(), "iPhone", "cli").unwrap();
+    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
+    let _ = tokio::time::timeout(LIMIT, conn.closed()).await;
+    assert_eq!(why_closed(&conn), Some(Closed::NoSshd));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn too_many_wrong_codes_close_the_door() {
+    let (sshd, _count) = fake_sshd().await;
+    let m = machine(sshd).await;
+    let p = phone().await;
+    let code = m.store.new_code(Duration::from_secs(60)).unwrap();
+    for _ in 0..5 {
+        assert_eq!(p.pair(m.addr.clone(), &[1; 16], "x", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
+    }
+    assert_eq!(p.pair(m.addr.clone(), &code, "x", LIMIT).await, Err(PairOutcome::Refused(PairError::TooMany)));
+    assert!(!m.store.is_paired(&p.id()));
+    drop(m.stop);
+}

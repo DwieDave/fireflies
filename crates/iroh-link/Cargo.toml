@@ -1,0 +1,44 @@
+[package]
+name = "fireflies-iroh"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Reaching a machine's sshd over iroh: the ALPNs, the ticket, the paired list, the machine's endpoint (`fireflies iroh`) and the phone's dialer (docs/iroh.md)"
+
+[features]
+# The machine's side: `fireflies iroh serve` and the pairing words.
+machine = ["dep:qrcode"]
+# The phone's side: dialing and pairing.
+phone = []
+# Port mapping (UPnP, NAT-PMP, PCP) at home routers: somewhat better direct
+# paths, but LAN multicast (macOS firewall prompts, iOS's Local Network
+# prompt). Off on both sides.
+portmapper = ["iroh/portmapper"]
+
+[dependencies]
+# Pinned exactly: the phone and the machine speak the same QUIC. No default
+# features: `fast-apple-datapath` calls private Apple APIs, `portmapper` (above)
+# multicasts on the LAN, `metrics` is unused. ring as the TLS backend, the one
+# the phone's russh already links.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring"] }
+iroh-tickets = "=1.0.0"
+postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+sha2 = "0.10"
+getrandom = "0.3"
+tracing = "0.1"
+qrcode = { version = "0.14", default-features = false, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[[test]]
+name = "link"
+required-features = ["machine", "phone"]

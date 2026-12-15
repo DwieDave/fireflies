@@ -32,6 +32,9 @@ pub enum Route {
     Core(Vec<OsString>),
     /// `fireflies --help`: both sets.
     Help,
+    /// `fireflies iroh <args>`: the phone's way in over iroh
+    /// (crates/iroh-link), without a window.
+    Iroh(Vec<String>),
 }
 
 /// Whether this program name is the combined command (`fireflies`, `ff`).
@@ -66,6 +69,7 @@ pub fn route(args: &[OsString]) -> Route {
         Some("app") => Route::App { name: "fireflies app", args: app(&args[2..]) },
         Some("core") => Route::Core(args[2..].to_vec()),
         Some("-h" | "--help" | "help") => Route::Help,
+        Some("iroh") => Route::Iroh(lossy(&args[2..])),
         Some(w) if SHARED.contains(&w) => Route::Core(args[1..].to_vec()),
         Some(w) if WINDOW.contains(&w) || WINDOW_FLAGS.contains(&w) => Route::App { name: "fireflies", args: app(&args[1..]) },
         // The app's own re-launches (the mod checker's job) never come by these
@@ -148,6 +152,8 @@ fireflies (short: ff): the Fireflies window and herdr-core in one command.
   fireflies app <command> [args]   a window command, exactly as `herdr-app` runs it
   fireflies core [args]            hc itself: `fireflies core --skill`, `--version`, no
                                    arguments to pick a terminal
+  fireflies iroh <word>            this machine's endpoint for the phone app over iroh
+                                   (`fireflies iroh --help`)
   `ls` is hc's (terminals); the window's is `fireflies app ls`.
 
 "
@@ -214,6 +220,14 @@ mod tests {
         for h in ["-h", "--help", "help"] {
             assert_eq!(route(&os(&["ff", h])), Route::Help);
         }
+    }
+
+    #[test]
+    fn iroh_is_its_own_route() {
+        assert_eq!(route(&os(&["fireflies", "iroh", "serve", "--relay", "off"])), Route::Iroh(vec!["serve".into(), "--relay".into(), "off".into()]));
+        assert_eq!(route(&os(&["ff", "iroh"])), Route::Iroh(vec![]));
+        // Under its old name the binary is the window's alone.
+        assert_eq!(route(&os(&["herdr-app", "iroh"])), app("herdr-app", &["herdr-app", "iroh"]));
     }
 
     #[cfg(unix)]

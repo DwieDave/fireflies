@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ghostty-sys", "crates/syntax"]
+members = ["crates/ghostty-sys", "crates/syntax", "crates/iroh-link"]
 exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/taffy", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
 resolver = "2"
 
@@ -17,6 +17,10 @@ publish.workspace = true
 
 
 [features]
+default = ["iroh"]
+# `fireflies iroh`: this machine's endpoint for the phone app over iroh
+# (crates/iroh-link, docs/iroh.md). Off: the word says the build lacks it.
+iroh = ["dep:fireflies-iroh"]
 # Chromium web views (macOS): links CEF's small C++ wrapper (cef-dll-sys, built
 # with cmake and ninja from the pinned CEF archive's headers: CEF_PATH); the
 # framework itself is downloaded when the person enables Chromium in Settings.
@@ -46,6 +50,8 @@ sha2 = "0.10"
 # The code editor's syntax colors and the diff view's (src/syntax.rs): tree-sitter
 # and a curated set of grammars, in a crate of their own an embedding app uses too.
 fireflies-syntax = { path = "crates/syntax" }
+# `fireflies iroh` (feature `iroh`): the phone's way in over iroh.
+fireflies-iroh = { path = "crates/iroh-link", features = ["machine"], optional = true }
 # The file picker's index, fuzzy matching and live grep (src/search.rs): the
 # engine behind fff.nvim.
 fff-search = "=0.11.0"

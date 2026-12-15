@@ -1,0 +1,151 @@
+//! The phone's side: one endpoint, dialing machines for SSH and pairing.
+//!
+//! [`Dialer::ssh`] gives a stream to hand to an SSH client in place of a TCP
+//! socket (russh's `connect_stream`), and the connection under it, to ask
+//! after a failure why the machine closed it ([`why_closed`]).
+
+use crate::proto::{MAX_PAIR_LINE, PAIR_ALPN, PairError, PairReply, PairRequest, SSH_ALPN, close};
+use crate::relay::Relay;
+use anyhow::{Context as _, Result, anyhow};
+use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+
+/// The phone's endpoint.
+#[derive(Clone, Debug)]
+pub struct Dialer {
+    endpoint: Endpoint,
+    relay: Relay,
+}
+
+/// One SSH session's stream: read and write it like a socket.
+pub type SshStream = tokio::io::Join<RecvStream, SendStream>;
+
+/// Why the machine closed a connection, as far as the phone can tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Closed {
+    /// This phone is not on the machine's paired list.
+    NotPaired,
+    /// It was, and was removed while connected.
+    Unpaired,
+    /// The machine's sshd did not answer.
+    NoSshd,
+    /// The machine's endpoint stopped.
+    Shutdown,
+    /// Something else (the network, a timeout): its text.
+    Other(String),
+}
+
+impl Dialer {
+    /// Binds the phone's endpoint with its key (kept by the app: the Keychain).
+    pub async fn bind(key: SecretKey, relay: Relay) -> Result<Dialer> {
+        Dialer::bind_on(key, relay, None).await
+    }
+
+    /// [`Dialer::bind`] on one local address (proofs: 127.0.0.1, so nothing
+    /// leaves the machine).
+    pub async fn bind_on(key: SecretKey, relay: Relay, local: Option<std::net::SocketAddr>) -> Result<Dialer> {
+        let mut builder = relay.builder().secret_key(key);
+        if let Some(local) = local {
+            builder = builder.clear_ip_transports().bind_addr(local).context("the local address")?;
+        }
+        let endpoint = builder.bind().await.context("binding the phone's iroh endpoint")?;
+        Ok(Dialer { endpoint, relay })
+    }
+
+    pub fn id(&self) -> EndpointId {
+        self.endpoint.id()
+    }
+
+    pub fn relay(&self) -> &Relay {
+        &self.relay
+    }
+
+    /// A new connection to `addr` for SSH, and its first stream.
+    pub async fn ssh(&self, addr: EndpointAddr, limit: Duration) -> Result<(Connection, SshStream)> {
+        let conn = tokio::time::timeout(limit, self.endpoint.connect(addr, SSH_ALPN))
+            .await
+            .map_err(|_| anyhow!("no answer over iroh in {} s", limit.as_secs()))?
+            .context("connecting over iroh")?;
+        let (send, recv) = conn.open_bi().await.map_err(|e| anyhow!("opening a stream: {e}"))?;
+        Ok((conn, tokio::io::join(recv, send)))
+    }
+
+    /// Pairs with the machine at `addr` by a ticket's one-time code.
+    pub async fn pair(&self, addr: EndpointAddr, code: &[u8], name: &str, limit: Duration) -> Result<(), PairOutcome> {
+        let work = async {
+            let conn = self.endpoint.connect(addr, PAIR_ALPN).await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
+            let (mut send, recv) = conn.open_bi().await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
+            let mut line = serde_json::to_vec(&PairRequest { code: crate::hex(code), name: name.into() }).expect("a pairing request encodes");
+            line.push(b'\n');
+            send.write_all(&line).await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
+            let _ = send.finish();
+            let mut reader = tokio::io::BufReader::new(recv.take(MAX_PAIR_LINE as u64));
+            let mut answer = String::new();
+            reader.read_line(&mut answer).await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
+            conn.close(0u32.into(), b"thanks");
+            let reply: PairReply = serde_json::from_str(&answer).map_err(|_| PairOutcome::Unreachable("the machine's answer was not readable".into()))?;
+            match (reply.ok, reply.error) {
+                (true, _) => Ok(()),
+                (false, Some(e)) => Err(PairOutcome::Refused(e)),
+                (false, None) => Err(PairOutcome::Refused(PairError::BadRequest)),
+            }
+        };
+        tokio::time::timeout(limit, work).await.map_err(|_| PairOutcome::Unreachable(format!("no answer over iroh in {} s", limit.as_secs())))?
+    }
+
+    /// The phone's network changed (or it came back to the foreground):
+    /// look for paths again now rather than at iroh's slow mobile pace.
+    pub async fn network_change(&self) {
+        self.endpoint.network_change().await;
+    }
+
+    /// Which path a connection uses now: `direct` or `relay`.
+    pub fn path_kind(conn: &Connection) -> &'static str {
+        let paths = conn.paths();
+        match paths.iter().find(|p| p.is_selected()) {
+            Some(p) if p.is_relay() => "relay",
+            Some(_) => "direct",
+            None => "none",
+        }
+    }
+
+    pub async fn close(&self) {
+        self.endpoint.close().await;
+    }
+}
+
+/// Why pairing failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairOutcome {
+    /// The machine answered no.
+    Refused(PairError),
+    /// It could not be reached (its text).
+    Unreachable(String),
+}
+
+impl std::fmt::Display for PairOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PairOutcome::Refused(e) => write!(f, "{e}"),
+            PairOutcome::Unreachable(e) => write!(f, "the machine could not be reached over iroh: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for PairOutcome {}
+
+/// Why `conn` was closed, once it is (None while it is open).
+pub fn why_closed(conn: &Connection) -> Option<Closed> {
+    Some(match conn.close_reason()? {
+        ConnectionError::ApplicationClosed(c) => match u32::try_from(c.error_code.into_inner()).unwrap_or(0) {
+            close::NOT_PAIRED => Closed::NotPaired,
+            close::UNPAIRED => Closed::Unpaired,
+            close::NO_SSHD => Closed::NoSshd,
+            close::SHUTDOWN => Closed::Shutdown,
+            code => Closed::Other(format!("closed by the machine ({code:#x}: {})", String::from_utf8_lossy(&c.reason))),
+        },
+        other => Closed::Other(other.to_string()),
+    })
+}
