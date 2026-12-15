@@ -94,13 +94,16 @@ impl Dialer {
         &self.relay
     }
 
-    /// A new connection to `addr` for SSH, and its first stream.
+    /// A new connection to `addr` for SSH, and its first stream. When the
+    /// machine closes it at once (an unknown phone is closed right after the
+    /// handshake), the error is a [`Refused`] saying why.
     pub async fn ssh(&self, addr: EndpointAddr, limit: Duration) -> Result<(Connection, SshStream)> {
-        let conn = tokio::time::timeout(limit, self.endpoint.connect(addr, SSH_ALPN))
-            .await
-            .map_err(|_| anyhow!("no answer over iroh in {} s", limit.as_secs()))?
-            .context("connecting over iroh")?;
-        let (send, recv) = conn.open_bi().await.map_err(|e| anyhow!("opening a stream: {e}"))?;
+        let conn = match tokio::time::timeout(limit, self.endpoint.connect(addr, SSH_ALPN)).await {
+            Err(_) => return Err(anyhow!("no answer over iroh in {} s", limit.as_secs())),
+            Ok(Err(e)) => return Err(connect_error(e)),
+            Ok(Ok(c)) => c,
+        };
+        let (send, recv) = conn.open_bi().await.map_err(|e| refused_or(&e, "opening a stream"))?;
         Ok((conn, tokio::io::join(recv, send)))
     }
 
@@ -186,9 +189,27 @@ mod tests {
     }
 }
 
-/// Why `conn` was closed, once it is (None while it is open).
-pub fn why_closed(conn: &Connection) -> Option<Closed> {
-    Some(match conn.close_reason()? {
+/// The machine closed the connection on purpose: why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused(pub Closed);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Closed::NotPaired => f.write_str(crate::proto::NOT_PAIRED_REASON),
+            Closed::Unpaired => f.write_str("this endpoint was removed from the machine's paired list"),
+            Closed::NoSshd => f.write_str("the machine's sshd did not answer"),
+            Closed::Shutdown => f.write_str("the machine's endpoint is stopping"),
+            Closed::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Why a connection error closed it.
+fn closed_of(e: &ConnectionError) -> Closed {
+    match e {
         ConnectionError::ApplicationClosed(c) => match u32::try_from(c.error_code.into_inner()).unwrap_or(0) {
             close::NOT_PAIRED => Closed::NotPaired,
             close::UNPAIRED => Closed::Unpaired,
@@ -197,5 +218,31 @@ pub fn why_closed(conn: &Connection) -> Option<Closed> {
             code => Closed::Other(format!("closed by the machine ({code:#x}: {})", String::from_utf8_lossy(&c.reason))),
         },
         other => Closed::Other(other.to_string()),
-    })
+    }
+}
+
+/// A [`Refused`] when the machine closed on purpose, else `what: e`.
+fn refused_or(e: &ConnectionError, what: &str) -> anyhow::Error {
+    match closed_of(e) {
+        Closed::Other(_) => anyhow!("{what}: {e}"),
+        why => Refused(why).into(),
+    }
+}
+
+fn connect_error(e: iroh::endpoint::ConnectError) -> anyhow::Error {
+    use iroh::endpoint::{ConnectError, ConnectingError};
+    match &e {
+        ConnectError::Connection { source, .. } | ConnectError::Connecting { source: ConnectingError::ConnectionError { source, .. }, .. } => refused_or(source, "connecting over iroh"),
+        _ => anyhow!("connecting over iroh: {e}"),
+    }
+}
+
+/// Why `conn` was closed, once it is (None while it is open).
+pub fn why_closed(conn: &Connection) -> Option<Closed> {
+    conn.close_reason().map(|e| closed_of(&e))
+}
+
+/// Why a dial failed, when the machine said: from [`Dialer::ssh`]'s error.
+pub fn refused(e: &anyhow::Error) -> Option<Closed> {
+    e.chain().find_map(|c| c.downcast_ref::<Refused>()).map(|r| r.0.clone())
 }

@@ -3,7 +3,7 @@
 //! connection it gets, so "refused before sshd" is a number.
 
 use fireflies_iroh::machine::{Event, Options, Server};
-use fireflies_iroh::phone::{Closed, Dialer, PairOutcome, why_closed};
+use fireflies_iroh::phone::{Closed, Dialer, PairOutcome, refused, why_closed};
 use fireflies_iroh::proto::PairError;
 use fireflies_iroh::store::Store;
 use fireflies_iroh::{Relay, new_secret_key};
@@ -71,6 +71,21 @@ async fn phone() -> Dialer {
     Dialer::bind_on(new_secret_key(), Relay::Off, Some("127.0.0.1:0".parse().unwrap())).await.unwrap()
 }
 
+/// Dials for SSH, speaks first as an SSH client does, and says why the
+/// machine closed: at the dial already (it closes an unknown phone right
+/// after the handshake) or after.
+async fn turned_away(p: &Dialer, addr: fireflies_iroh::EndpointAddr) -> Closed {
+    match p.ssh(addr, LIMIT).await {
+        Err(e) => refused(&e).unwrap_or_else(|| panic!("not a refusal: {e:#}")),
+        Ok((conn, mut stream)) => {
+            let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
+            assert!(read_some(&mut stream, 4).await.is_err(), "no byte may come back");
+            tokio::time::timeout(LIMIT, conn.closed()).await.expect("closed");
+            why_closed(&conn).expect("a reason")
+        }
+    }
+}
+
 async fn read_some(stream: &mut (impl tokio::io::AsyncRead + Unpin), want: usize) -> std::io::Result<Vec<u8>> {
     let mut out = vec![0u8; want];
     tokio::time::timeout(LIMIT, stream.read_exact(&mut out)).await.map_err(|_| std::io::Error::other("timed out"))??;
@@ -82,13 +97,8 @@ async fn an_unknown_phone_is_closed_before_sshd_sees_a_byte() {
     let (sshd, count) = fake_sshd().await;
     let m = machine(sshd).await;
     let p = phone().await;
-    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
     // The SSH client speaks first; the machine must not pass it on.
-    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
-    assert!(read_some(&mut stream, 4).await.is_err(), "no byte may come back");
-    let closed = tokio::time::timeout(LIMIT, conn.closed()).await.expect("closed");
-    let _ = closed;
-    assert_eq!(why_closed(&conn), Some(Closed::NotPaired));
+    assert_eq!(turned_away(&p, m.addr.clone()).await, Closed::NotPaired);
     assert_eq!(count.load(Ordering::SeqCst), 0, "sshd never got a connection");
     assert!(m.events.lock().unwrap().iter().any(|e| matches!(e, Event::Refused { peer } if *peer == p.id())));
 }
@@ -143,10 +153,7 @@ async fn unpairing_drops_a_live_connection() {
     tokio::time::timeout(LIMIT, conn.closed()).await.expect("closed within the sweep");
     assert_eq!(why_closed(&conn), Some(Closed::Unpaired));
     // And it cannot come back.
-    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
-    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
-    let _ = tokio::time::timeout(LIMIT, conn.closed()).await;
-    assert_eq!(why_closed(&conn), Some(Closed::NotPaired));
+    assert_eq!(turned_away(&p, m.addr.clone()).await, Closed::NotPaired);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -156,10 +163,7 @@ async fn no_sshd_is_said_as_such() {
     let m = machine(free).await;
     let p = phone().await;
     m.store.add(&p.id(), "iPhone", "cli").unwrap();
-    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
-    let _ = stream.write_all(b"SSH-2.0-phone\r\n").await;
-    let _ = tokio::time::timeout(LIMIT, conn.closed()).await;
-    assert_eq!(why_closed(&conn), Some(Closed::NoSshd));
+    assert_eq!(turned_away(&p, m.addr.clone()).await, Closed::NoSshd);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
