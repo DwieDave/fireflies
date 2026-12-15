@@ -106,7 +106,11 @@ impl Store {
     /// Holds the folder's lock while `f` runs.
     fn locked<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
         self.ensure_dir()?;
-        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.path(".lock")).context("opening the iroh folder's lock")?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let lock = opts.open(self.path(".lock")).context("opening the iroh folder's lock")?;
         lock.lock().context("locking the iroh folder")?;
         let out = f();
         let _ = lock.unlock();

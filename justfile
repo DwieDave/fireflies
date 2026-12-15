@@ -382,6 +382,8 @@ test:
     cargo test --locked -p fireflies-native-view
     # Syntax colors (crates/syntax, the desktop's and the iOS app's): grammars, queries, spans.
     cargo test --locked -p fireflies-syntax
+    # fireflies iroh (crates/iroh-link, the desktop's and the iOS app's): the paired list, tickets, codes; on loopback an unknown phone closed before sshd, pairing, the pipe to a fake sshd, unpair dropping a live connection.
+    cargo test --locked -p fireflies-iroh --all-features
 
 docs-generate: build
     bun scripts/docs.ts generate

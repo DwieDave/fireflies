@@ -38,6 +38,14 @@ core's (`fireflies core --skill`). `fireflies --help` lists both.
 `herdr-app`, `hc` and `herdr-core` still work as before, kept for older
 scripts and the Herdr iOS app, which runs `hc` over ssh; write `fireflies`.
 
+`fireflies iroh` is neither: it is this machine's way in for the Fireflies
+phone app from any network, over iroh, beside SSH to its address. `fireflies
+iroh serve` runs in the foreground and only pipes paired phones to this
+machine's sshd (SSH's key login still applies); `pair` prints a one-time
+pairing ticket, `list`, `unpair` and `status` show and change who may connect
+(`fireflies iroh --help`). Turning it on, pairing and unpairing are the
+person's decisions: never run `serve` or `pair` unasked.
+
 ## What you can and can't do
 
 You can: rearrange and restyle the whole window (layouts), rebind any key,

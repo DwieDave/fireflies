@@ -445,6 +445,20 @@ floats included, even when the window is covered or minimized. No screen
 capture or permissions. It needs a running window that has drawn a frame;
 `HERDR_APP_HOME` selects the window, as for `status`.
 
+## The phone's way in: `fireflies iroh`
+
+```sh
+fireflies iroh status    # whether the endpoint runs, its id, relay, addresses, how many phones are paired
+fireflies iroh list      # the paired phones
+fireflies iroh --help    # serve, pair, ticket, unpair
+```
+
+`fireflies iroh serve` lets the Fireflies phone app reach this machine's sshd
+over iroh from any network; it pipes paired phones to sshd and does nothing
+else. Its files are in `<app home>/iroh`. Starting it, `pair` (a one-time
+ticket that lets a phone in) and `unpair` are the person's decisions: run them
+only when asked, and never print the secret key.
+
 ## Problems and safety
 
 If Fireflies misbehaves, `fireflies feedback "<what happened>"` drafts a GitHub issue.

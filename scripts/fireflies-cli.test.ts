@@ -1,8 +1,9 @@
 // The `fireflies` command as the manual and the installers name it: the
 // window manual (src/SKILL.md, `fireflies --skill`) calls every command as
 // `fireflies …`, never `herdr-app …` or `hc …`; each `fireflies <word>` it
-// writes is a window command at the top level (src/cli.rs), `app`, `core`, or
-// one of herdr-core's commands (they pass through); `ls` is the core's, so the
+// writes is a window command at the top level (src/cli.rs), `app`, `core`,
+// `iroh` (the phone's way in, its own route), or one of herdr-core's commands
+// (they pass through); `ls` is the core's, so the
 // window's list is written `fireflies app ls`. The installers link `ff`.
 import { test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -45,7 +46,7 @@ test("the manual calls every command fireflies", () => {
 test("each fireflies <word> in the manual goes where the manual means", () => {
   const words = code.flatMap((c) => [...c.matchAll(/(?:^|\s)fireflies\s+([a-z-]+)/gm)].map((m) => m[1]));
   expect(words.length).toBeGreaterThan(40);
-  const known = new Set([...WINDOW, ...FLAGS, "app", "core", ...CORE]);
+  const known = new Set([...WINDOW, ...FLAGS, "app", "core", "iroh", ...CORE]);
   expect(words.filter((w) => !known.has(w))).toEqual([]);
   // The window's spaces > tabs > terminals list is `app ls`.
   expect(skill).toMatch(/fireflies app ls\s+# spaces > tabs > terminals/);
