@@ -135,8 +135,8 @@ e.g. `fireflies-v0.1.16-1`) runs `.github/workflows/fireflies-release.yml`:
 - The GitHub release of the tag gets the tarball and the checksum.
 - `scripts/render-cask` fills `distribution/homebrew/fireflies.rb.tmpl`; the
   workflow lints it in a scratch tap and pushes it to the tap as
-  `Casks/fireflies.rb` with `HOMEBREW_TAP_TOKEN`, as DwieDave/dv does with
-  its formula.
+  `Casks/fireflies.rb` with `HOMEBREW_TAP_DEPLOY_KEY`, a write deploy key on
+  the tap.
 
 The `v*` tags stay Herdr's: they run Herdr's `release.yml`, which publishes to
 Herdr's bucket. The packed app is built without `HERDR_APP_RELEASE`, so it
