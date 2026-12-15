@@ -4,6 +4,7 @@
     "Cargo.toml",
     "crates/ghostty-sys/Cargo.toml",
     "crates/syntax/Cargo.toml",
+    "crates/iroh-link/Cargo.toml",
     "defaults/icons/LICENSES.md",
     "vendor/gpui-kit/Cargo.toml",
     "vendor/gpui-kit/LICENSE-APACHE",
