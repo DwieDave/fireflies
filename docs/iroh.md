@@ -8,7 +8,77 @@ relay otherwise. WireGuard stays; this is another way in, not a replacement.
 
 The code is `crates/iroh-link` (package `fireflies-iroh`), used by this
 binary (feature `iroh`, on by default) and by the iOS app through its
-`fireflies` submodule. `src/cli.rs` only routes `fireflies iroh` to it.
+`fireflies` submodule. `src/cli.rs` only routes `fireflies iroh` and
+`fireflies pair` to it; `src/iroh_setting.rs` reads settings.json's `iroh`
+and keeps the endpoint running while a phone is paired.
+
+## One QR: `fireflies pair`
+
+`fireflies pair` in a terminal, or the palette's **Pair a phone…** in the
+window (a card, `defaults/mods/phone-pair`), is the whole setup:
+
+1. It checks that sshd answers at `127.0.0.1:22` (settings `iroh.ssh`). If
+   not, it says where to turn Remote Login on (System Settings › General ›
+   Sharing › Remote Login; it needs an admin password, Fireflies does not do
+   it) and shows the QR once sshd answers.
+2. It opens a one-time code (10 minutes) and starts the endpoint if it does
+   not run (below).
+3. It shows a QR of one ticket with both routes: the LAN ssh route (sshd's
+   port, the machine's `.local` name, its LAN addresses, sshd's ed25519 host
+   key) and the iroh address (endpoint id, relay, direct addresses), the
+   user name and the code.
+4. The phone scans it (Fireflies › + › scan QR): it saves one machine with
+   the address first and iroh second, pins the host key from the QR (no
+   trust question: the QR came from the machine), pairs over iroh with the
+   code and sends its SSH public key along, which the machine adds to
+   `~/.ssh/authorized_keys` (below). Then it opens the machine. No form.
+5. `fireflies pair` says "Paired with iPhone" and ends; the card shows it,
+   with the paired phones and their unpair.
+
+ctrl-c (or closing the card) before the scan closes the code.
+
+### Who serves, and when
+
+The endpoint is its own process, `fireflies iroh serve --while-paired`,
+started the way herdr-core starts itself so it outlives what started it: on
+macOS a one-shot launchd job in the GUI session
+(`<app home>/iroh/serve.plist`, label `dev.fireflies.iroh.<8 hex>`; not a
+login item, not kept alive; gone at logout), on Linux a process in a session
+of its own (`setsid`); its output goes to `<app home>/iroh/serve.log`. It
+does not live in the window (it must outlive it, like the phone's terminals
+in the core) nor in the core (herdr-core is upstream's).
+
+- A fresh install starts nothing and makes nothing: no key, no folder, no
+  contact to a relay until the first pairing is opened.
+- Opening a pairing (`fireflies pair`, the card) starts it.
+- From then on Fireflies starts it at its own start while at least one phone
+  is paired.
+- It stops by itself (within 2 s) once no phone is paired and no pairing
+  code is open: after the last unpair, or a first pairing that expired unused.
+- settings.json `"iroh": false` stops it and refuses pairing.
+- One `serve` per app home: it holds `serve.lock`; a second start does nothing.
+
+`fireflies iroh serve` (without `--while-paired`) stays for headless
+machines: a terminal, a launch agent or a systemd unit, running until stopped.
+
+### The phone's line in authorized_keys
+
+Before this, the phone's key had to be copied to the machine by hand. Now
+the pairing request carries the phone's SSH public key for this machine, and
+`serve` adds it to `~/.ssh/authorized_keys` as one line:
+
+```
+ssh-ed25519 AAAA… fireflies-phone <the phone's endpoint id>
+```
+
+Only a plain key line goes in (a known key type whose base64 blob names that
+type; the phone's comment is replaced by the marker; no options such as
+`command=` or `from=`, no second line). It is added once (pairing again keeps
+it, a new key replaces it in place). `fireflies iroh unpair` takes exactly
+that line out again. The other lines stay byte for byte, the file keeps its
+mode (a new file is 600 in a 700 `~/.ssh`), and a symlinked file is written
+where the link points. Scanning the QR that the person opened is the consent;
+the card and `fireflies pair` say this before the QR shows.
 
 ## What it does, and what it does not
 
@@ -22,20 +92,42 @@ binary (feature `iroh`, on by default) and by the iOS app through its
   phone shows as "this machine does not know this phone").
 - `unpair` takes effect at once for new connections, and `serve` closes a
   live connection of that phone within about 2 seconds.
-- Nothing starts it by itself: the route is off until `serve` runs (a
-  terminal, a launchd agent, a systemd user unit). The window does not start
-  it (an open question, below). It needs no window: it works on a Linux
-  machine with the CLI alone.
+- Nothing runs before the first pairing; afterwards Fireflies keeps it
+  running while a phone is paired (above). It needs no window: on a Linux
+  machine with the CLI alone, `fireflies pair` starts it the same way.
 - Sessions over iroh are SSH only: no mosh (its UDP has no path there).
 
 ## Words
 
 ```
-fireflies iroh serve [--ssh 127.0.0.1:22] [--relay n0|off|URL] [--bind ADDR[:PORT]] [--relay-only]
-fireflies iroh pair [--name NAME] [--minutes 10] [--no-qr]   # a pairing ticket
+fireflies pair [--minutes 10] [--no-qr]                      # = fireflies iroh pair --start --wait
+fireflies iroh serve [--ssh 127.0.0.1:22] [--relay n0|off|URL] [--bind ADDR[:PORT]] [--relay-only] [--while-paired]
+fireflies iroh pair [--name NAME] [--minutes 10] [--no-qr] [--start] [--wait] [--json]
 fireflies iroh pair <endpoint-id> [--name NAME]              # let that phone in directly
 fireflies iroh ticket [--no-qr]                              # the address alone
 fireflies iroh list [--json] | unpair <id-start|name> | status [--json]
+fireflies iroh cancel <code-id> | stop
+```
+
+`pair --start` starts the endpoint, `--wait` waits for the phone, `--json`
+prints one line for the window's card: `{"state":"open","ticket","qr":{"width",
+"rows":["0101…"]},"code","expires","id","lan","authorized_keys",…}`, or
+`{"state":"sshd-off","ssh","hint","why"}`, or `{"state":"off","why"}`.
+`fireflies pair` shadows a `pair` command herdr-core might add one day;
+`fireflies core pair` would still reach it.
+
+## Settings
+
+settings.json `iroh` (read by the CLI and the window; changes apply live):
+
+```jsonc
+"iroh": false                      // off: no endpoint, no pairing
+"iroh": {
+  "relay": "n0",                   // n0 | off | https://relay.example.org
+  "ssh": "127.0.0.1:22",           // where sshd listens
+  "bind": "0.0.0.0:0",             // the endpoint's UDP socket
+  "lan": "auto"                    // auto | off | host:port (the QR's LAN route)
+}
 ```
 
 `--relay`: `n0` (the default: n0's public relays, and n0's DNS to publish and
@@ -56,23 +148,32 @@ file renamed over.
 | `paired.json` | `{"version":1,"paired":[{"id":"<endpoint id>","name":"iPhone","added":<unix s>,"via":"code"\|"cli"}]}` |
 | `pending.json` | `{"version":1,"codes":[{"sha256":"<hex>","expires":<unix s>}]}`: pairing codes, hashed |
 | `status.json` | what a running `serve` says about itself: pid, id, relay, address, `--ssh`, start time |
+| `serve.lock` | held by the running `serve` (one per app home) |
+| `serve.log`, `serve.plist` | a `serve` Fireflies started: its output; its launchd job (macOS) |
+
+`paired.json` entries paired by a code also have `"code"` (the code's id: the
+first 8 hex digits of its SHA-256, which a waiting `fireflies pair` and the
+card look for) and `"key_file"` (the authorized_keys file their line went into).
 
 A `paired.json` of a newer version than this build reads is never written
 over, and counts as "nobody is paired".
 
 ## Pairing
 
-1. `fireflies iroh pair` makes 16 random bytes, keeps their SHA-256 with an
-   expiry (10 minutes) in `pending.json`, and prints a ticket and its QR: the
-   endpoint's address (id, relay, direct addresses, as `serve` published
-   them), the machine's user name (the phone's form fills it in), and the code.
-2. The phone takes the ticket in (paste on its machines form) and dials the
-   endpoint with its own key on the ALPN `fireflies/pair/0`, sending
-   `{"code":"<hex>","name":"iPhone"}`.
+1. `fireflies pair` (or `fireflies iroh pair`) makes 16 random bytes, keeps
+   their SHA-256 with an expiry (10 minutes) in `pending.json`, and prints a
+   ticket and its QR: the endpoint's address (id, relay, direct addresses, as
+   `serve` published them), the LAN ssh route, the machine's user name, and
+   the code.
+2. The phone takes the ticket in (scan, or paste on its machines form) and
+   dials the endpoint with its own key on the ALPN `fireflies/pair/0`,
+   sending `{"code":"<hex>","name":"iPhone","ssh_key":"ssh-ed25519 AAAA…"}`
+   (`ssh_key` is absent from phones before the one-QR pairing).
 3. `serve` compares the code's hash with the pending ones (in constant
-   time), removes it (single use, expired or not), and adds the connection's
-   authenticated endpoint id to `paired.json`; it answers
-   `{"ok":true}` or `{"ok":false,"error":"unknown-code|expired|too-many|bad-request"}`.
+   time), removes it (single use, expired or not), adds the key line to
+   authorized_keys, and adds the connection's authenticated endpoint id to
+   `paired.json`; it answers `{"ok":true,"ssh_key":"added|kept|replaced|not
+   added: <why>"}` or `{"ok":false,"error":"unknown-code|expired|too-many|bad-request"}`.
    Five wrong codes in a minute shut the door for a minute.
 4. The phone then dials `fireflies/ssh/0` for its SSH session.
 
@@ -81,32 +182,54 @@ Without a code: the phone shows its endpoint id and the command
 
 Why the code is safe enough: it has 128 random bits, works once, for ten
 minutes, is stored only as a hash, and pairs exactly the key that presented
-it (QUIC's handshake proves possession of the endpoint key). Whoever uses it
-gets what a neighbour on the LAN has without it: sshd's login prompt.
+it (QUIC's handshake proves possession of the endpoint key). Since the code
+also puts an SSH key into authorized_keys, it is an invitation to log in:
+see the threat model.
 
 ## Ticket
 
-Text `fireflies` + lowercase base32 of a postcard record
-`V1 { addr: EndpointAddr, user: Option<String>, code: Option<[u8; 16]> }`,
-the scheme of iroh-tickets' `endpoint…` tickets with our own kind. About 110
-characters with a direct address and a code. The phone forgives spaces, line
+Text `fireflies` + lowercase base32 of a postcard enum, the scheme of
+iroh-tickets' `endpoint…` tickets with our own kind:
+
+- `V1 { addr: EndpointAddr, user: Option<String>, code: Option<[u8; 16]> }`
+  (feature l's first cut; about 110 characters with a direct address and a code);
+- `V2 { addr, user, code, ssh: SshRoute { port: u16, host: Option<String>,
+  addrs: Vec<IpAddr>, host_key: Option<[u8; 32]> } }` (the one-QR pairing).
+
+A ticket without a LAN route is still written as V1 (`fireflies iroh
+ticket` with `lan` off), so phones that read only V1 keep reading it; both
+are read (a fixed V1 ticket is in the tests). The phone forgives spaces, line
 breaks, upper case and a leading `fireflies iroh pair:`.
+
+The QR carries the ticket in capitals: base32 upper case is QR's
+alphanumeric mode (5.5 bits a character instead of 8). A full ticket (n0's
+relay, two direct addresses, the `.local` name, two LAN addresses, the host
+key, the code) is 374 characters: a version 10 code, 57×57 modules at error
+correction L, drawn 4 px a module on the card (260 px with its quiet zone)
+and two modules a character in a terminal; in lower case (byte mode) it would
+need a bigger code. Up to four LAN addresses go in (private IPv4, unique-local
+IPv6).
 
 ## Threat model
 
-- **A stolen ticket**: within its ten minutes and before the phone used it,
-  the thief can pair their own key and reach sshd's login, nothing more
-  (no shell without a key in authorized_keys). `fireflies iroh list` shows
-  every paired id with its name and time. After that, or a ticket from
-  `ticket` (no code), it is an address, not a credential: unpaired
-  connections are dropped. With n0's relays the endpoint id also lets anyone
+- **A stolen QR or ticket** (photographed from the screen, read off a
+  shared clipboard): within its ten minutes and before the phone used it,
+  the thief can pair their own key *and* put their SSH key into
+  authorized_keys: a login as the person. Hence: the code works once (if the
+  thief is first, the person's own scan is refused, and the card or
+  `fireflies pair` names the phone that paired: "Paired with <their
+  name>"), it is closed when the card closes or `fireflies pair` is
+  interrupted, and `fireflies iroh list` shows every paired phone. Undo:
+  `fireflies iroh unpair <name>` removes the phone and its line. After the
+  scan, or a ticket from `ticket` (no code), it is an address, not a
+  credential: unpaired connections are dropped. With n0's relays the endpoint id also lets anyone
   look up the machine's relay and IP addresses in n0's DNS (signed pkarr
   records): a metadata leak, like a public IP.
 - **A stolen phone**: the phone's iroh key and SSH keys are in its Keychain
   (this device only, after first unlock). Unlocked, it reaches the machine
   from anywhere (over SSH alone: from the LAN or VPN). On the machine:
-  `fireflies iroh unpair <name>` (a live connection goes too) and remove the
-  phone's line from `~/.ssh/authorized_keys`.
+  `fireflies iroh unpair <name>` (a live connection goes too, and its
+  authorized_keys line).
 - **A hostile relay** (n0's or any): sees both endpoint ids, IP addresses,
   timing and sizes, and can drop or delay; it cannot read or change anything
   (QUIC's TLS 1.3 between the two endpoint keys, SSH with the pinned host key
@@ -127,31 +250,36 @@ debug `herdr-app` grows by about 18 MB with the feature on.
 
 ## Turning it on (Developer's Mac)
 
-1. Remote Login on (System Settings › General › Sharing), so sshd listens
-   on 127.0.0.1:22. `fireflies iroh serve` reaches it there.
-2. Try it in a terminal: `fireflies iroh serve`. It prints its id and
-   addresses; `fireflies iroh status` in another terminal shows the same.
-3. To keep it running, a launch agent (written as you, loaded as you):
+1. Remote Login on (System Settings › General › Sharing › Remote Login), so
+   sshd listens on port 22. `fireflies pair` checks it and says so if not.
+2. `fireflies pair` in a terminal, or the palette's **Pair a phone…**.
+3. On the phone: Fireflies › **+** › **scan QR**, and point it at the QR.
 
-   ```sh
-   FF=$(command -v fireflies)
-   cat > ~/Library/LaunchAgents/dev.fireflies.iroh.plist <<EOF
-   <?xml version="1.0" encoding="UTF-8"?>
-   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-   <plist version="1.0"><dict>
-     <key>Label</key><string>dev.fireflies.iroh</string>
-     <key>ProgramArguments</key><array><string>$FF</string><string>iroh</string><string>serve</string></array>
-     <key>RunAtLoad</key><true/>
-     <key>KeepAlive</key><true/>
-     <key>StandardErrorPath</key><string>$HOME/Library/Logs/fireflies-iroh.log</string>
-   </dict></plist>
-   EOF
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.fireflies.iroh.plist
-   ```
+That is all: the endpoint runs from then on while a phone is paired.
+`fireflies iroh status` shows it; settings.json `"iroh": false` turns it off.
 
-   Off again: `launchctl bootout gui/$(id -u)/dev.fireflies.iroh`.
-4. `fireflies iroh pair`: paste the ticket on the phone within ten minutes
-   (copy it to the phone through the clipboard you share with it, or a note).
+A headless machine (no window, or a server that should answer before anyone
+logs in) can run `fireflies iroh serve` itself instead, kept alive by a
+launch agent:
+
+```sh
+FF=$(command -v fireflies)
+cat > ~/Library/LaunchAgents/dev.fireflies.iroh.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.fireflies.iroh</string>
+  <key>ProgramArguments</key><array><string>$FF</string><string>iroh</string><string>serve</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/fireflies-iroh.log</string>
+</dict></plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.fireflies.iroh.plist
+```
+
+Off again: `launchctl bootout gui/$(id -u)/dev.fireflies.iroh`. Then
+`fireflies pair` finds it running and only opens the code.
 
 On Linux the same with a systemd user unit:
 
@@ -172,5 +300,6 @@ WantedBy=default.target
 CloudKit pairing between Apple devices (no ticket), mosh over QUIC
 datagrams, the connection order beside WireGuard (and remembering what
 worked per network), a self-hosted relay (the setting is there, the relay is
-not built), the window starting the endpoint itself, a QR scanned by the
-phone's camera (it pastes today).
+not built), a LAN route that follows a changed address after pairing (the
+phone keeps the `.local` name and the addresses of the moment), Windows (the
+direct start has no `setsid` there; unbuilt).
