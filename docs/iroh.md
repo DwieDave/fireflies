@@ -119,6 +119,34 @@ the card and `fireflies pair` say this before the QR shows.
   machine with the CLI alone, `fireflies pair` starts it the same way.
 - Sessions over iroh are SSH only: no mosh (its UDP has no path there).
 
+### When a route goes quiet
+
+A route can stop carrying bytes without closing: a black hole on the way
+(a carrier's NAT that forgot the mapping, a Wi-Fi that went), a sleeping
+phone, a stalled stream. Every endpoint here (the machine's and the
+phone's) runs QUIC with a keep-alive every 5 s and a 20 s idle timeout
+(`relay.rs`: `KEEP_ALIVE`, `IDLE_TIMEOUT`), so a connection that hears
+nothing for 20 s ends on both sides. A stream can also carry nothing while
+QUIC stays up: the phone finds that at the SSH level (a probe every 15 s
+while in front, and at once when a typed key has nothing back within 3 s),
+says it on the terminal ("no answer over iroh (relay) since …", then the
+route it lost and when) and redials; keys typed while the route is down
+are said as not sent (the phone app's docs/machines.md, "When the route
+goes quiet").
+
+`serve`'s log says enough to tell these apart afterwards:
+
+```
+fireflies iroh: accepted 3d47e5ca1b (iPhone) over direct
+fireflies iroh: stream 1 of 3d47e5ca1b opened over direct: piping to sshd
+fireflies iroh: stream 1 of 3d47e5ca1b ended after 54 s: 4382 bytes to sshd, 6938 back (reading from the phone: connection lost)
+fireflies iroh: connection of 3d47e5ca1b ended after 54 s: timed out
+```
+
+The bytes are counted as they go, so a stream that ends in an error still
+says what it carried (before 2026-12-16 such a stream logged "0 bytes to
+sshd, 0 back" whatever it had carried).
+
 ## Words
 
 ```
