@@ -311,10 +311,6 @@ async fn sweep(this: Arc<Server>) {
     loop {
         tokio::time::sleep(SWEEP).await;
         let Ok(paired) = this.store.paired() else { continue };
-        if this.options.while_paired && paired.paired.is_empty() && this.store.pending_codes() == 0 {
-            (this.events)(Event::Idle);
-            this.idle.notify_one();
-        }
         let gone: Vec<Connection> = this
             .live
             .lock()
@@ -327,6 +323,11 @@ async fn sweep(this: Arc<Server>) {
             (this.events)(Event::Dropped { peer: conn.remote_id() });
             conn.close(VarInt::from_u32(close::UNPAIRED), NOT_PAIRED_REASON.as_bytes());
             this.live.lock().unwrap().remove(&conn.stable_id());
+        }
+        // After the drops: a phone just unpaired hears why before the endpoint goes.
+        if this.options.while_paired && paired.paired.is_empty() && this.store.pending_codes() == 0 {
+            (this.events)(Event::Idle);
+            this.idle.notify_one();
         }
     }
 }
