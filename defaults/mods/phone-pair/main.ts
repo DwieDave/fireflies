@@ -6,7 +6,9 @@
 // the time left, paired with <name>, expired) and the paired phones, each
 // with unpair (`fireflies iroh unpair`, a second click confirms). Before the
 // QR it says where the phone's SSH key goes. sshd off: where to turn Remote
-// Login on, checked again every 2 s; the QR shows once it answers.
+// Login on, checked again every 2 s; the QR shows once it answers. An
+// endpoint that does not start: why, and the last lines of its serve.log,
+// with try again.
 //
 // It reads `<app home>/iroh/paired.json` every second (no process) to see
 // the phone arrive. Closed while waiting, it closes its code
@@ -19,7 +21,7 @@ import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import type { Props } from "gpui-shell";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, readTextFile, appHome, props, closeOverlay, theme, checking } from "herdr";
+import { exec, readTextFile, appHome, props, closeOverlay, theme, checking, settings } from "herdr";
 import type { ExecResult, Theme } from "herdr";
 import { button, frameBox, heading, titleBar, dot, hairline } from "@fireflies/look";
 import { answerOf, phonesOf, stageOf, clock, runsOf, moduleSize, short, lanLine } from "./pairing.ts";
@@ -140,7 +142,7 @@ export default class PhonePair extends View {
       if (id !== null) closeOverlay(id);
     } else if (e.key === "n" && (kind === "expired" || kind === "paired" || kind === "failed")) {
       this.open(cx);
-    } else if (e.key === "r" && (kind === "sshd-off" || kind === "off" || kind === "failed")) {
+    } else if (e.key === "r" && (kind === "sshd-off" || kind === "off" || kind === "failed" || kind === "not-started")) {
       this.open(cx);
     } else {
       return;
@@ -182,6 +184,13 @@ export default class PhonePair extends View {
       case "failed":
         return v_flex().gap(6).child(line(t, t.blocked, "The pairing could not open.")).child(small(t, stage.why))
           .child(this.action(t, "pp-again", "Try again", cx));
+
+      case "not-started":
+        return v_flex().id("pp-not-started").gap(6)
+          .child(line(t, t.blocked, "This machine's endpoint did not start."))
+          .child(small(t, `${stage.why[0]?.toUpperCase() ?? ""}${stage.why.slice(1)}. The last lines of ${stage.log}:`))
+          .child(logLines(t, stage.tail))
+          .child(this.action(t, "pp-again", "Try again (r)", cx));
 
       default:
         return this.qrPart(t, stage, cx);
@@ -239,6 +248,16 @@ function line(t: Theme, color: Theme["done"], text: string): Element {
 
 function small(t: Theme, text: string): Element {
   return div().text_size(11).text_color(t.muted).child(text);
+}
+
+/** serve.log's lines as they are, in the terminal's font. */
+function logLines(t: Theme, tail: readonly string[]): Element {
+  const lines = tail.length > 0 ? tail : ["(nothing new in serve.log)"];
+
+  const code = settings().font_family || "JetBrains Mono";
+
+  return v_flex().id("pp-log").p(8).rounded(4).bg(t.surface).font_family(code).text_size(11).text_color(t.foreground)
+    .children(lines.map((l) => div().child(l)));
 }
 
 /** The QR on white with its quiet zone, dark runs drawn black (phones read dark on light). */

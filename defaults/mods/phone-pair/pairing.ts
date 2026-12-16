@@ -23,11 +23,14 @@ const SshdOffSchema = Schema.Struct({ state: Schema.Literal("sshd-off"), ssh: Sc
 
 const OffSchema = Schema.Struct({ state: Schema.Literal("off"), why: Schema.String });
 
+/** The endpoint did not start: why, its log file and the lines it gained. */
+const NotStartedSchema = Schema.Struct({ state: Schema.Literal("not-started"), why: Schema.String, log: Schema.String, tail: Schema.Array(Schema.String) });
+
 /** `fireflies iroh pair --start --json`'s last line. */
-const AnswerLine = Schema.fromJsonString(Schema.Union([OpenSchema, SshdOffSchema, OffSchema]));
+const AnswerLine = Schema.fromJsonString(Schema.Union([OpenSchema, SshdOffSchema, OffSchema, NotStartedSchema]));
 
 /** `fireflies iroh pair --start --json`'s answer, or why it is not usable. */
-export type Answer = typeof OpenSchema.Type | typeof SshdOffSchema.Type | typeof OffSchema.Type | { readonly state: "failed"; readonly why: string };
+export type Answer = typeof OpenSchema.Type | typeof SshdOffSchema.Type | typeof OffSchema.Type | typeof NotStartedSchema.Type | { readonly state: "failed"; readonly why: string };
 
 /** A phone on the machine's paired list (`<app home>/iroh/paired.json`). */
 const PhoneSchema = Schema.Struct({ id: Schema.String, name: Schema.String, added: Schema.Finite, via: Schema.String, code: Schema.optionalKey(Schema.String) });
@@ -65,6 +68,7 @@ export type Stage =
   | { readonly kind: "off"; readonly why: string }
   | { readonly kind: "sshd-off"; readonly ssh: string; readonly hint: string }
   | { readonly kind: "failed"; readonly why: string }
+  | { readonly kind: "not-started"; readonly why: string; readonly log: string; readonly tail: readonly string[] }
   | { readonly kind: "waiting"; readonly left: number }
   | { readonly kind: "paired"; readonly phone: Phone }
   | { readonly kind: "expired" };
@@ -82,6 +86,9 @@ export function stageOf(answer: Answer | null, phones: readonly Phone[], now: nu
 
     case "failed":
       return { kind: "failed", why: answer.why };
+
+    case "not-started":
+      return { kind: "not-started", why: answer.why, log: answer.log, tail: answer.tail };
 
     case "open": {
       const phone = phones.find((p) => p.code === answer.code);

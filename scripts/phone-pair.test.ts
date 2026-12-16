@@ -15,6 +15,8 @@ const KNOWN = [
 
 const NOW = 1_800_000_000;
 
+const notStarted = () => JSON.stringify({ state: "not-started", why: "it ended at once (exit status: 2)", log: "/app/iroh/serve.log", tail: ["herdr-app: unknown argument \"iroh\""] });
+
 const open = (over: Record<string, unknown> = {}) => JSON.stringify({
   state: "open", ticket: "firefliesabc", qr: { width: 21, rows: KNOWN }, code: "c0ffee12", expires: NOW + 600, id: "4d1c2b6f0a9e8d7c",
   started: true, serving: true, lan: { port: 22, host: "studio.local", addrs: ["192.168.1.20"], host_key: true }, user: "dev",
@@ -41,6 +43,7 @@ mock.module("herdr", () => ({
   closeOverlay: (id: string) => { closed.push(id); return null; },
   theme: () => theme,
   checking: () => isChecking,
+  settings: () => ({ font_family: "" }),
 }));
 
 const theme: any = new Proxy({}, { get: (_o, k) => `#${String(k)}` });
@@ -130,6 +133,7 @@ test("the CLI's answers: open, sshd off, off, and anything else as failed", () =
   expect(pairing.answerOf(0, JSON.stringify({ state: "sshd-off", ssh: "127.0.0.1:22", hint: "turn on Remote Login", why: "refused" }), "")).toEqual({ state: "sshd-off", ssh: "127.0.0.1:22", hint: "turn on Remote Login", why: "refused" });
   expect(pairing.answerOf(0, JSON.stringify({ state: "off", why: "off in settings" }), "").state).toBe("off");
   expect(pairing.answerOf(1, "", "fireflies iroh: boom")).toEqual({ state: "failed", why: "fireflies iroh: boom" });
+  expect(pairing.answerOf(1, notStarted(), "")).toEqual({ state: "not-started", why: "it ended at once (exit status: 2)", log: "/app/iroh/serve.log", tail: ["herdr-app: unknown argument \"iroh\""] });
   expect(pairing.answerOf(0, open({ qr: { width: 21, rows: KNOWN.slice(1) } }), "")).toEqual({ state: "failed", why: "the QR code came back unreadable" });
 });
 
@@ -231,6 +235,37 @@ test("sshd off: where to turn it on, checked again every 2 s, the QR once it ans
   expect(execs.length).toBe(2);
   root = h.render();
   expect(find(root, "pp-qr")).toBeDefined();
+});
+
+test("an endpoint that did not start: its own state with serve.log's lines, then try again", async () => {
+  answers = [() => ({ code: 1, stdout: notStarted(), stderr: "" })];
+  const h = harness();
+  h.view.init({}, h.cx);
+  await h.settle();
+  expect(h.view.stage().kind).toBe("not-started");
+  let root = h.render();
+  expect(find(root, "pp-qr")).toBeUndefined();
+  const text = allText(find(root, "pp-not-started")!);
+  expect(text).toContain("This machine's endpoint did not start.");
+  expect(text).toContain("It ended at once (exit status: 2). The last lines of /app/iroh/serve.log:");
+  expect(allText(find(root, "pp-log")!)).toEqual(["herdr-app: unknown argument \"iroh\""]);
+  // Not waiting on its own: nothing runs again until asked.
+  await h.tick();
+  expect(execs.filter((e) => e[2] === "pair").length).toBe(1);
+  // Try again (the button, or r): the QR once it starts.
+  clickOf(find(root, "pp-again")!)();
+  await h.settle();
+  expect(execs.filter((e) => e[2] === "pair").length).toBe(2);
+  root = h.render();
+  expect(find(root, "pp-qr")).toBeDefined();
+  answers = [() => ({ code: 1, stdout: JSON.stringify({ state: "not-started", why: "it did not come up within 20 s", log: "/app/iroh/serve.log", tail: [] }), stderr: "" })];
+  h.view.answer = null;
+  h.view.open(h.cx);
+  await h.settle();
+  expect(allText(find(h.render(), "pp-log")!)).toEqual(["(nothing new in serve.log)"]);
+  h.view.key({ key: "r" }, h.cx);
+  await h.settle();
+  expect(execs.filter((e) => e[2] === "pair").length).toBe(4);
 });
 
 test("expired: the QR dims and a new code is one key away", async () => {
