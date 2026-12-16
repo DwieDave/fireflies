@@ -113,6 +113,8 @@ test:
     bun test scripts/form-keys.test.ts
     # Nocturne's palette through its real imports, herdr and gpui stand-ins; no command, key or mod command goes missing from it.
     bun test scripts/nocturne-palette.test.ts
+    # Pair a phone (the window's card for `fireflies pair`): its model, the QR drawn from the crate's known vector, its handlers, with herdr and gpui stand-ins.
+    bun test scripts/phone-pair.test.ts
     # Optional mods in "+ new" and the palette: each installed mod's mod.json launcher, nothing named.
     bun test scripts/nocturne-launchers.test.ts
     # Mod panes' marks and names (Databases, a launcher's mod) in the header, the parked chip, the tab and the shelf's tile.

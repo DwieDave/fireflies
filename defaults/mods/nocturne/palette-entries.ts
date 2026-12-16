@@ -275,6 +275,7 @@ const NAMED: readonly (readonly [string, EntryArgs, string, string, string])[] =
   ["app.settings", { section: "alerts" }, "App", "Settings: alerts", "preferences sounds notifications"],
   ["app.settings", { section: "editor" }, "App", "Settings: editor", "preferences vim tabs indent lsp"],
   ["app.settings", { section: "machines" }, "App", "Settings: machines", "preferences ssh remote hosts servers"],
+  ["mod.open", { name: "phone-pair" }, "App", "Pair a phone…", "iphone ios mobile qr code scan iroh ssh remote pairing"],
   ["app.settings", { section: "updates" }, "App", "Settings: updates", "preferences version release"],
   ["app.help", {}, "App", "Keys", "keybindings shortcuts help"],
   ["app.welcome", {}, "App", "Welcome", "intro start onboarding"],
