@@ -14,6 +14,9 @@
 //! - [`relay`]: the relay setting (n0's public relays, a self-hosted one, or none);
 //! - [`store`]: the machine's paired list and pending codes (feature `machine`);
 //! - [`machine`]: the endpoint that serves, and [`cli`]: `fireflies iroh` (feature `machine`);
+//! - [`pairing`]: the one-QR pairing (`fireflies pair`, the window's card),
+//!   [`launch`]: starting `serve` so it outlives its starter, [`authorized`]:
+//!   the phone's line in `~/.ssh/authorized_keys` (feature `machine`);
 //! - [`phone`]: dialing and pairing (feature `phone`).
 //!
 //! docs/iroh.md has the design, the threat model and how to turn it on.
@@ -30,6 +33,15 @@ pub mod machine;
 
 #[cfg(feature = "machine")]
 pub mod cli;
+
+#[cfg(feature = "machine")]
+pub mod authorized;
+
+#[cfg(feature = "machine")]
+pub mod launch;
+
+#[cfg(feature = "machine")]
+pub mod pairing;
 
 #[cfg(feature = "phone")]
 pub mod phone;

@@ -52,19 +52,30 @@ struct Machine {
 }
 
 async fn machine(ssh: SocketAddr) -> Machine {
+    machine_with(ssh, |_, _| {}).await.0
+}
+
+/// A machine whose options `change` sets (given its folder); and its serve's end.
+async fn machine_with(ssh: SocketAddr, change: impl FnOnce(&mut Options, &std::path::Path)) -> (Machine, tokio::task::JoinHandle<()>) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::in_app_home(dir.path());
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();
-    let options = Options { ssh, relay: Relay::Off, bind: Some("127.0.0.1:0".parse().unwrap()), direct: true };
+    let mut options = Options { ssh, relay: Relay::Off, bind: Some("127.0.0.1:0".parse().unwrap()), ..Options::default() };
+    change(&mut options, dir.path());
     let server = Server::bind(store.clone(), options, move |e| sink.lock().unwrap().push(e)).await.unwrap();
     let addr = server.addr();
     assert!(!addr.addrs.is_empty(), "a loopback address to dial");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(server.run(async move {
-        let _ = stopped.await;
-    }));
-    Machine { store, addr, events, stop: Some(stop), _dir: dir }
+    let ended = tokio::spawn(async move {
+        server
+            .run(async move {
+                let _ = stopped.await;
+            })
+            .await
+            .unwrap();
+    });
+    (Machine { store, addr, events, stop: Some(stop), _dir: dir }, ended)
 }
 
 async fn phone() -> Dialer {
@@ -111,13 +122,13 @@ async fn pairing_by_code_then_the_pipe_to_sshd() {
 
     // A wrong code, then the right one, then the right one again.
     let code = m.store.new_code(Duration::from_secs(60)).unwrap();
-    assert_eq!(p.pair(m.addr.clone(), &[9; 16], "iPhone", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
+    assert_eq!(p.pair(m.addr.clone(), &[9; 16], "iPhone", None, LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
     assert!(!m.store.is_paired(&p.id()));
-    p.pair(m.addr.clone(), &code, "iPhone", LIMIT).await.unwrap();
+    assert_eq!(p.pair(m.addr.clone(), &code, "iPhone", None, LIMIT).await, Ok(None), "no key sent, none said");
     assert!(m.store.is_paired(&p.id()));
     assert_eq!(m.store.paired().unwrap().paired[0].name, "iPhone");
     assert_eq!(m.store.paired().unwrap().paired[0].via, "code");
-    assert_eq!(p.pair(m.addr.clone(), &code, "iPhone", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)), "a code works once");
+    assert_eq!(p.pair(m.addr.clone(), &code, "iPhone", None, LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)), "a code works once");
     assert_eq!(count.load(Ordering::SeqCst), 0, "pairing never touches sshd");
 
     // Now SSH's stream reaches sshd, both ways.
@@ -173,9 +184,92 @@ async fn too_many_wrong_codes_close_the_door() {
     let p = phone().await;
     let code = m.store.new_code(Duration::from_secs(60)).unwrap();
     for _ in 0..5 {
-        assert_eq!(p.pair(m.addr.clone(), &[1; 16], "x", LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
+        assert_eq!(p.pair(m.addr.clone(), &[1; 16], "x", None, LIMIT).await, Err(PairOutcome::Refused(PairError::UnknownCode)));
     }
-    assert_eq!(p.pair(m.addr.clone(), &code, "x", LIMIT).await, Err(PairOutcome::Refused(PairError::TooMany)));
+    assert_eq!(p.pair(m.addr.clone(), &code, "x", None, LIMIT).await, Err(PairOutcome::Refused(PairError::TooMany)));
     assert!(!m.store.is_paired(&p.id()));
     drop(m.stop);
+}
+
+const PHONE_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ fireflies-phone";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_phones_ssh_key_goes_into_authorized_keys_once_and_out_at_unpair() {
+    let (sshd, _count) = fake_sshd().await;
+    let keys = Arc::new(Mutex::new(None));
+    let file = keys.clone();
+    let (m, _ended) = machine_with(sshd, move |o, dir| {
+        let f = dir.join("home/.ssh/authorized_keys");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB mine\n").unwrap();
+        *file.lock().unwrap() = Some(f.clone());
+        o.authorized_keys = Some(f);
+    })
+    .await;
+    let file = keys.lock().unwrap().clone().unwrap();
+    let p = phone().await;
+    let code = m.store.new_code(Duration::from_secs(60)).unwrap();
+    assert_eq!(p.pair(m.addr.clone(), &code, "iPhone", Some(PHONE_KEY), LIMIT).await, Ok(Some("added".into())));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.matches(&format!("fireflies-phone {}", p.id())).count(), 1, "{text}");
+    assert!(text.starts_with("ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB mine\n"));
+    let entry = m.store.paired().unwrap().paired[0].clone();
+    assert_eq!(entry.code.as_deref(), Some(fireflies_iroh::ticket::code_id(&code).as_str()));
+    assert_eq!(entry.key_file.as_deref(), Some(file.to_str().unwrap()));
+    assert_eq!(m.store.paired_by(&fireflies_iroh::ticket::code_id(&code)).map(|q| q.id), Some(p.id().to_string()));
+    // Pairing again by a new code: still one line.
+    let again = m.store.new_code(Duration::from_secs(60)).unwrap();
+    assert_eq!(p.pair(m.addr.clone(), &again, "iPhone", Some(PHONE_KEY), LIMIT).await, Ok(Some("kept".into())));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    // A key with options is refused, the pairing still holds.
+    let third = m.store.new_code(Duration::from_secs(60)).unwrap();
+    let said = p.pair(m.addr.clone(), &third, "iPhone", Some("command=\"sh\" ssh-ed25519 AAAA"), LIMIT).await.unwrap().unwrap();
+    assert!(said.starts_with("not added"), "{said}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    // Unpair takes the line out, the rest byte for byte.
+    let gone = fireflies_iroh::pairing::unpair(&m.store, "iPhone").unwrap();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB mine\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_serve_fireflies_started_stops_at_the_last_unpair() {
+    let (sshd, _count) = fake_sshd().await;
+    let (m, ended) = machine_with(sshd, |o, _| o.while_paired = true).await;
+    // Started by a pairing: its code is open, so it stays.
+    let code = m.store.new_code(Duration::from_secs(60)).unwrap();
+    tokio::time::sleep(fireflies_iroh::machine::SWEEP * 2).await;
+    assert!(!ended.is_finished(), "a pairing is open");
+    let p = phone().await;
+    p.pair(m.addr.clone(), &code, "iPhone", None, LIMIT).await.unwrap();
+    let q = phone().await;
+    m.store.add(&q.id(), "iPad", "cli").unwrap();
+    tokio::time::sleep(fireflies_iroh::machine::SWEEP * 2).await;
+    assert!(!ended.is_finished(), "phones are paired");
+    m.store.remove("iPhone").unwrap();
+    tokio::time::sleep(fireflies_iroh::machine::SWEEP * 2).await;
+    assert!(!ended.is_finished(), "one is left");
+    m.store.remove("iPad").unwrap();
+    tokio::time::timeout(LIMIT, ended).await.expect("stopped by itself").unwrap();
+    assert!(m.events.lock().unwrap().contains(&Event::Idle));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pairing_closed_unused_stops_a_serve_with_no_phone() {
+    let (sshd, _count) = fake_sshd().await;
+    let (m, ended) = machine_with(sshd, |o, _| o.while_paired = true).await;
+    let code = m.store.new_code(Duration::from_secs(60)).unwrap();
+    tokio::time::sleep(fireflies_iroh::machine::SWEEP * 2).await;
+    assert!(!ended.is_finished());
+    assert!(m.store.cancel_code(&fireflies_iroh::ticket::code_id(&code)).unwrap());
+    tokio::time::timeout(LIMIT, ended).await.expect("stopped by itself").unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_serve_started_by_hand_stays_with_no_phone() {
+    let (sshd, _count) = fake_sshd().await;
+    let (m, ended) = machine_with(sshd, |_, _| {}).await;
+    tokio::time::sleep(fireflies_iroh::machine::SWEEP * 2).await;
+    assert!(!ended.is_finished(), "`fireflies iroh serve` runs until stopped");
+    drop(m);
 }

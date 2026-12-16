@@ -29,6 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 sha2 = "0.10"
+base64 = "0.22"
 getrandom = "0.3"
 tracing = "0.1"
 qrcode = { version = "0.14", default-features = false, optional = true }
@@ -38,6 +39,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+qrcode = { version = "0.14", default-features = false }
 
 [[test]]
 name = "link"

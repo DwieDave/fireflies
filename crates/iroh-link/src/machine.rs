@@ -10,11 +10,16 @@
 //!   good code puts the connecting endpoint on the paired list.
 //!
 //! Every few seconds the paired list is read again and the connections of
-//! endpoints no longer on it are closed ([`close::UNPAIRED`]).
+//! endpoints no longer on it are closed ([`close::UNPAIRED`]). A `serve`
+//! that Fireflies started ([`Options::while_paired`]) stops by itself once
+//! no phone is paired and no pairing code is open.
+//!
+//! A phone paired by a code may send its SSH public key: it goes into
+//! [`Options::authorized_keys`] as one marked line ([`crate::authorized`]).
 
 use crate::proto::{MAX_PAIR_LINE, NOT_PAIRED_REASON, PAIR_ALPN, PairError, PairReply, PairRequest, SSH_ALPN, close};
 use crate::relay::Relay;
-use crate::store::{Status, Store, now};
+use crate::store::{Peer, Status, Store, now};
 use anyhow::{Context as _, Result};
 use iroh::endpoint::{Connection, VarInt};
 use iroh::{Endpoint, EndpointAddr, EndpointId};
@@ -23,6 +28,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+
+/// How often the paired list is read again.
+pub const SWEEP: Duration = Duration::from_secs(2);
 
 /// How `serve` runs.
 #[derive(Clone, Debug)]
@@ -34,11 +42,16 @@ pub struct Options {
     pub bind: Option<SocketAddr>,
     /// Whether to take direct (IP) paths; off means relay only.
     pub direct: bool,
+    /// Where a paired phone's SSH key goes (`~/.ssh/authorized_keys`);
+    /// None leaves keys to Developer.
+    pub authorized_keys: Option<std::path::PathBuf>,
+    /// Stop once no phone is paired and no pairing code is open.
+    pub while_paired: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { ssh: SocketAddr::from(([127, 0, 0, 1], 22)), relay: Relay::N0, bind: None, direct: true }
+        Options { ssh: SocketAddr::from(([127, 0, 0, 1], 22)), relay: Relay::N0, bind: None, direct: true, authorized_keys: None, while_paired: false }
     }
 }
 
@@ -54,6 +67,10 @@ pub enum Event {
     /// sshd did not answer.
     NoSshd { peer: EndpointId, error: String },
     Paired { peer: EndpointId, name: String },
+    /// Its SSH key went into authorized_keys (`added`, `kept`, `replaced`), or why not.
+    Key { peer: EndpointId, outcome: String },
+    /// No phone paired and no code open: a `while_paired` serve stops.
+    Idle,
     PairRefused { peer: EndpointId, why: PairError },
     /// Its entry left the paired list: its connection was closed.
     Dropped { peer: EndpointId },
@@ -68,6 +85,8 @@ impl std::fmt::Display for Event {
             Event::Piped { peer, up, down } => write!(f, "stream of {} ended: {up} bytes to sshd, {down} back", s(peer)),
             Event::NoSshd { peer, error } => write!(f, "stream of {}: sshd did not answer: {error}", s(peer)),
             Event::Paired { peer, name } => write!(f, "paired {} as {name:?}", s(peer)),
+            Event::Key { peer, outcome } => write!(f, "ssh key of {} in authorized_keys: {outcome}", s(peer)),
+            Event::Idle => write!(f, "no phone paired and no pairing open: stopping"),
             Event::PairRefused { peer, why } => write!(f, "pairing of {} refused: {why}", s(peer)),
             Event::Dropped { peer } => write!(f, "dropped {}: no longer paired", s(peer)),
         }
@@ -84,6 +103,7 @@ pub struct Server {
     events: Sink,
     live: Arc<Mutex<HashMap<usize, Connection>>>,
     failures: Arc<Mutex<Vec<Instant>>>,
+    idle: Arc<tokio::sync::Notify>,
 }
 
 impl Server {
@@ -97,7 +117,7 @@ impl Server {
             builder = builder.clear_ip_transports().bind_addr(bind).context("the bind address")?;
         }
         let endpoint = builder.bind().await.context("binding the iroh endpoint")?;
-        Ok(Server { endpoint, store, options, events: Arc::new(events), live: Default::default(), failures: Default::default() })
+        Ok(Server { endpoint, store, options, events: Arc::new(events), live: Default::default(), failures: Default::default(), idle: Default::default() })
     }
 
     pub fn id(&self) -> EndpointId {
@@ -146,9 +166,11 @@ impl Server {
                 }
             }
         };
+        let idle = this.idle.clone();
         tokio::select! {
             _ = stop => {}
             _ = accept => {}
+            _ = idle.notified() => {}
         }
         sweeper.abort();
         for conn in this.live.lock().unwrap().drain().map(|(_, c)| c) {
@@ -220,22 +242,35 @@ impl Server {
             Ok(Ok((mut send, recv))) => {
                 let outcome = match read_line(recv).await.and_then(|l| serde_json::from_str::<PairRequest>(&l).ok()) {
                     None => Err(PairError::BadRequest),
-                    Some(req) => self.check_code(&req.code).map(|()| req.name),
+                    Some(req) => self.check_code(&req.code).map(|code_id| (req, code_id)),
                 };
                 let reply = match outcome {
-                    Ok(name) => {
-                        let name = if name.trim().is_empty() { "phone".to_string() } else { name };
-                        match self.store.add(&peer, &name, "code") {
+                    Ok((req, code_id)) => {
+                        let name = if req.name.trim().is_empty() { "phone".to_string() } else { req.name.clone() };
+                        // The key first: the entry records the file it went into.
+                        let key = match (&self.options.authorized_keys, &req.ssh_key) {
+                            (Some(file), Some(key)) => Some(match crate::authorized::add(file, key, &peer.to_string()) {
+                                Ok(added) => (format!("{added:?}").to_lowercase(), Some(file.display().to_string())),
+                                Err(e) => (format!("not added: {e:#}"), None),
+                            }),
+                            (None, Some(_)) => Some(("not added: this machine leaves authorized_keys to its owner".to_string(), None)),
+                            (_, None) => None,
+                        };
+                        if let Some((outcome, _)) = &key {
+                            (self.events)(Event::Key { peer, outcome: outcome.clone() });
+                        }
+                        let entry = Peer { id: peer.to_string(), name, added: now(), via: "code".into(), code: Some(code_id), key_file: key.as_ref().and_then(|k| k.1.clone()) };
+                        match self.store.add_peer(entry) {
                             Ok(peer_entry) => {
                                 (self.events)(Event::Paired { peer, name: peer_entry.name });
-                                PairReply { ok: true, error: None }
+                                PairReply { ok: true, error: None, ssh_key: key.map(|k| k.0) }
                             }
-                            Err(_) => PairReply { ok: false, error: Some(PairError::BadRequest) },
+                            Err(_) => PairReply { ok: false, error: Some(PairError::BadRequest), ssh_key: None },
                         }
                     }
                     Err(why) => {
                         (self.events)(Event::PairRefused { peer, why });
-                        PairReply { ok: false, error: Some(why) }
+                        PairReply { ok: false, error: Some(why), ssh_key: None }
                     }
                 };
                 let mut line = serde_json::to_vec(&reply).unwrap_or_default();
@@ -252,15 +287,15 @@ impl Server {
         conn.close(VarInt::from_u32(close::PAIR_DONE), b"pairing done");
     }
 
-    /// The code's check, with at most 5 wrong codes a minute.
-    fn check_code(&self, hex: &str) -> Result<(), PairError> {
+    /// The code's check, with at most 5 wrong codes a minute; the code's id.
+    fn check_code(&self, hex: &str) -> Result<String, PairError> {
         let mut failures = self.failures.lock().unwrap();
         failures.retain(|t| t.elapsed() < Duration::from_secs(60));
         if failures.len() >= 5 {
             return Err(PairError::TooMany);
         }
         let outcome = match crate::ticket::code_from_hex(hex.trim()) {
-            Some(code) => self.store.take_code(&code),
+            Some(code) => self.store.take_code(&code).map(|()| crate::ticket::code_id(&code)),
             None => Err(PairError::UnknownCode),
         };
         if outcome.is_err() {
@@ -270,11 +305,16 @@ impl Server {
     }
 }
 
-/// Closes the connections of endpoints that left the paired list.
+/// Closes the connections of endpoints that left the paired list; stops a
+/// `while_paired` serve that has nothing left to serve.
 async fn sweep(this: Arc<Server>) {
     loop {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(SWEEP).await;
         let Ok(paired) = this.store.paired() else { continue };
+        if this.options.while_paired && paired.paired.is_empty() && this.store.pending_codes() == 0 {
+            (this.events)(Event::Idle);
+            this.idle.notify_one();
+        }
         let gone: Vec<Connection> = this
             .live
             .lock()

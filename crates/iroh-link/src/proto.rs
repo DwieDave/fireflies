@@ -37,6 +37,12 @@ pub struct PairRequest {
     /// What the machine's list calls this phone (its device name).
     #[serde(default)]
     pub name: String,
+    /// The phone's SSH public key for this machine (`ssh-ed25519 AAAA…`):
+    /// the machine puts it into its `~/.ssh/authorized_keys` as one marked
+    /// line, so the phone can log in without a step on the machine. Absent
+    /// from phones before the one-QR pairing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_key: Option<String>,
 }
 
 /// What the machine answers.
@@ -46,6 +52,10 @@ pub struct PairReply {
     /// Why not, when `ok` is false: [`PairError`] as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<PairError>,
+    /// What became of the request's `ssh_key`: `added`, `kept` (the line was
+    /// there), or why not (the phone then shows its key line to put there by hand).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_key: Option<String>,
 }
 
 /// Why a pairing was refused.

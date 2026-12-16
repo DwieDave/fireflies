@@ -2892,6 +2892,7 @@ name = "fireflies-iroh"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "getrandom 0.3.4",
  "iroh",
  "iroh-tickets",

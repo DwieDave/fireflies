@@ -107,12 +107,15 @@ impl Dialer {
         Ok((conn, tokio::io::join(recv, send)))
     }
 
-    /// Pairs with the machine at `addr` by a ticket's one-time code.
-    pub async fn pair(&self, addr: EndpointAddr, code: &[u8], name: &str, limit: Duration) -> Result<(), PairOutcome> {
+    /// Pairs with the machine at `addr` by a ticket's one-time code. With
+    /// `ssh_key` (the phone's public key line for this machine) the machine
+    /// puts it into its authorized_keys; Ok carries what it said about that
+    /// (`added`, `kept`, `replaced`, or why not).
+    pub async fn pair(&self, addr: EndpointAddr, code: &[u8], name: &str, ssh_key: Option<&str>, limit: Duration) -> Result<Option<String>, PairOutcome> {
         let work = async {
             let conn = self.endpoint.connect(addr, PAIR_ALPN).await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
             let (mut send, recv) = conn.open_bi().await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
-            let mut line = serde_json::to_vec(&PairRequest { code: crate::hex(code), name: name.into() }).expect("a pairing request encodes");
+            let mut line = serde_json::to_vec(&PairRequest { code: crate::hex(code), name: name.into(), ssh_key: ssh_key.map(str::to_owned) }).expect("a pairing request encodes");
             line.push(b'\n');
             send.write_all(&line).await.map_err(|e| PairOutcome::Unreachable(e.to_string()))?;
             let _ = send.finish();
@@ -122,7 +125,7 @@ impl Dialer {
             conn.close(0u32.into(), b"thanks");
             let reply: PairReply = serde_json::from_str(&answer).map_err(|_| PairOutcome::Unreachable("the machine's answer was not readable".into()))?;
             match (reply.ok, reply.error) {
-                (true, _) => Ok(()),
+                (true, _) => Ok(reply.ssh_key),
                 (false, Some(e)) => Err(PairOutcome::Refused(e)),
                 (false, None) => Err(PairOutcome::Refused(PairError::BadRequest)),
             }

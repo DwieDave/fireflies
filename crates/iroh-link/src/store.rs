@@ -7,6 +7,11 @@
 //! | `paired.json` | the endpoints let in: `{"version":1,"paired":[{"id","name","added","via"}]}` |
 //! | `pending.json` | one-time pairing codes, hashed: `{"version":1,"codes":[{"sha256","expires"}]}` |
 //! | `status.json` | what a running `serve` says about itself (pid, id, relay, addresses) |
+//! | `serve.lock` | held by the one running `serve` |
+//! | `serve.log`, `serve.plist` | a `serve` that Fireflies started: its output, its launchd job (macOS) |
+//!
+//! Nothing here is made before the first pairing or `serve`: reading the
+//! paired list of a fresh install creates no folder.
 //!
 //! Every change is a read, modify and write under `iroh/.lock` (the CLI and
 //! `serve` are separate processes), written to a temp file and renamed over.
@@ -37,6 +42,13 @@ pub struct Peer {
     pub added: u64,
     /// `code` (paired by a ticket's code) or `cli` (`fireflies iroh pair <id>`).
     pub via: String,
+    /// Which code paired it ([`crate::ticket::code_id`]): a waiting
+    /// `fireflies pair` and the window's card look for their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The authorized_keys file its SSH key went into (taken out at unpair).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_file: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -179,13 +191,20 @@ impl Store {
 
     /// Adds `id` (or renames it, when it is there already).
     pub fn add(&self, id: &EndpointId, name: &str, via: &str) -> Result<Peer> {
+        self.add_peer(Peer { id: id.to_string(), name: name.into(), added: now(), via: via.into(), code: None, key_file: None })
+    }
+
+    /// Adds `peer` (or updates its name, code and key file, when its id is there already).
+    pub fn add_peer(&self, peer: Peer) -> Result<Peer> {
+        let peer = Peer { name: clean_name(&peer.name), ..peer };
         self.locked(|| {
             let mut p = self.paired()?;
             p.version = VERSION;
-            let peer = Peer { id: id.to_string(), name: clean_name(name), added: now(), via: via.into() };
             match p.paired.iter_mut().find(|q| q.id == peer.id) {
                 Some(q) => {
                     q.name = peer.name.clone();
+                    q.code = peer.code.clone().or(q.code.take());
+                    q.key_file = peer.key_file.clone().or(q.key_file.take());
                 }
                 None => p.paired.push(peer.clone()),
             }
@@ -250,6 +269,58 @@ impl Store {
         .unwrap_or(Err(PairError::UnknownCode))
     }
 
+    /// Drops the pending code whose id ([`crate::ticket::code_id`]) is
+    /// `code_id`: the pairing was closed before a phone used it.
+    pub fn cancel_code(&self, code_id: &str) -> Result<bool> {
+        if code_id.len() < 8 || !self.dir.exists() {
+            return Ok(false);
+        }
+        self.locked(|| {
+            let mut p: Pending = self.read_json("pending.json")?;
+            let before = p.codes.len();
+            p.codes.retain(|c| !c.sha256.starts_with(code_id));
+            let gone = p.codes.len() != before;
+            if gone {
+                self.write_json("pending.json", &p)?;
+            }
+            Ok(gone)
+        })
+    }
+
+    /// The paired entry that code `code_id` let in, if one has.
+    pub fn paired_by(&self, code_id: &str) -> Option<Peer> {
+        self.paired().ok()?.paired.into_iter().find(|q| q.code.as_deref() == Some(code_id))
+    }
+
+    /// Takes the lock only one `serve` holds while it runs: None when another has it.
+    pub fn serve_lock(&self) -> Result<Option<std::fs::File>> {
+        self.ensure_dir()?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+        let lock = opts.open(self.path("serve.lock")).context("opening serve.lock")?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(lock)),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => Err(e).context("locking serve.lock"),
+        }
+    }
+
+    /// Whether a `serve` runs on this folder now (its lock is held). Makes
+    /// nothing on a fresh install.
+    pub fn serving(&self) -> bool {
+        if !self.path("serve.lock").exists() {
+            return false;
+        }
+        matches!(self.serve_lock(), Ok(None))
+    }
+
+    /// Whether any phone is paired (a fresh install: no, and no folder made).
+    pub fn any_paired(&self) -> bool {
+        self.paired().is_ok_and(|p| !p.paired.is_empty())
+    }
+
     /// Codes still pending (not used, not expired).
     pub fn pending_codes(&self) -> usize {
         let now = now();
@@ -266,7 +337,7 @@ impl Store {
         }
     }
 
-    fn status_file(&self) -> Option<Status> {
+    pub fn status_file(&self) -> Option<Status> {
         let text = std::fs::read_to_string(self.path("status.json")).ok()?;
         serde_json::from_str(&text).ok()
     }
