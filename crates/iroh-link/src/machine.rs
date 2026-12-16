@@ -58,12 +58,18 @@ impl Default for Options {
 /// Something worth a line in `serve`'s output (the CLI prints them; tests read them).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// A paired endpoint connected for SSH.
-    Accepted { peer: EndpointId, name: String },
+    /// A paired endpoint connected for SSH, on this path (`direct`, `relay`).
+    Accepted { peer: EndpointId, name: String, path: &'static str },
     /// An unknown endpoint was turned away before sshd.
     Refused { peer: EndpointId },
-    /// A stream went to sshd and ended: bytes each way.
-    Piped { peer: EndpointId, up: u64, down: u64 },
+    /// Stream `stream` of the connection opened and is piped to sshd.
+    Opened { peer: EndpointId, stream: u64, path: &'static str },
+    /// That stream ended after `secs`: bytes each way (counted up to the
+    /// end, also when it ended in an error), and the error, if any.
+    Piped { peer: EndpointId, stream: u64, up: u64, down: u64, secs: u64, error: Option<String> },
+    /// The connection ended after `secs`: why (timed out, closed by the
+    /// phone, …).
+    Closed { peer: EndpointId, secs: u64, why: String },
     /// sshd did not answer.
     NoSshd { peer: EndpointId, error: String },
     Paired { peer: EndpointId, name: String },
@@ -80,9 +86,17 @@ impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = crate::short_id;
         match self {
-            Event::Accepted { peer, name } => write!(f, "accepted {} ({name})", s(peer)),
+            Event::Accepted { peer, name, path } => write!(f, "accepted {} ({name}) over {path}", s(peer)),
             Event::Refused { peer } => write!(f, "refused {}: not paired (closed before sshd)", s(peer)),
-            Event::Piped { peer, up, down } => write!(f, "stream of {} ended: {up} bytes to sshd, {down} back", s(peer)),
+            Event::Opened { peer, stream, path } => write!(f, "stream {stream} of {} opened over {path}: piping to sshd", s(peer)),
+            Event::Piped { peer, stream, up, down, secs, error } => {
+                write!(f, "stream {stream} of {} ended after {secs} s: {up} bytes to sshd, {down} back", s(peer))?;
+                match error {
+                    Some(e) => write!(f, " ({e})"),
+                    None => Ok(()),
+                }
+            }
+            Event::Closed { peer, secs, why } => write!(f, "connection of {} ended after {secs} s: {why}", s(peer)),
             Event::NoSshd { peer, error } => write!(f, "stream of {}: sshd did not answer: {error}", s(peer)),
             Event::Paired { peer, name } => write!(f, "paired {} as {name:?}", s(peer)),
             Event::Key { peer, outcome } => write!(f, "ssh key of {} in authorized_keys: {outcome}", s(peer)),
@@ -200,28 +214,34 @@ impl Server {
                 return;
             }
         };
-        (self.events)(Event::Accepted { peer, name });
+        (self.events)(Event::Accepted { peer, name, path: crate::path_kind(&conn) });
         let key = conn.stable_id();
+        let since = Instant::now();
         self.live.lock().unwrap().insert(key, conn.clone());
-        loop {
+        let mut streams = 0u64;
+        let why = loop {
             let (send, recv) = match conn.accept_bi().await {
                 Ok(s) => s,
-                Err(_) => break,
+                Err(e) => break e.to_string(),
             };
+            streams += 1;
+            let stream = streams;
             // The list may have changed since the connection began.
             if !self.store.is_paired(&peer) {
                 (self.events)(Event::Dropped { peer });
                 conn.close(VarInt::from_u32(close::UNPAIRED), NOT_PAIRED_REASON.as_bytes());
-                break;
+                break "no longer paired".to_string();
             }
+            (self.events)(Event::Opened { peer, stream, path: crate::path_kind(&conn) });
             let this = self.clone();
             let conn = conn.clone();
             tokio::spawn(async move {
                 match tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(this.options.ssh)).await {
                     Ok(Ok(tcp)) => {
                         let _ = tcp.set_nodelay(true);
-                        let (up, down) = pipe(tokio::io::join(recv, send), tcp).await;
-                        (this.events)(Event::Piped { peer, up, down });
+                        let t = Instant::now();
+                        let piped = pipe(recv, send, tcp).await;
+                        (this.events)(Event::Piped { peer, stream, up: piped.up, down: piped.down, secs: t.elapsed().as_secs(), error: piped.error });
                     }
                     Ok(Err(e)) => {
                         (this.events)(Event::NoSshd { peer, error: e.to_string() });
@@ -233,7 +253,8 @@ impl Server {
                     }
                 }
             });
-        }
+        };
+        (self.events)(Event::Closed { peer, secs: since.elapsed().as_secs(), why });
         self.live.lock().unwrap().remove(&key);
     }
 
@@ -339,7 +360,49 @@ async fn read_line(recv: iroh::endpoint::RecvStream) -> Option<String> {
     Some(line)
 }
 
-/// Copies both ways until both ends are done; bytes up (to sshd) and down.
-async fn pipe(mut stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin, mut tcp: tokio::net::TcpStream) -> (u64, u64) {
-    tokio::io::copy_bidirectional(&mut stream, &mut tcp).await.unwrap_or((0, 0))
+/// How a piped stream went: bytes up (to sshd) and down, and the error
+/// that ended it, if one did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Piped {
+    pub up: u64,
+    pub down: u64,
+    pub error: Option<String>,
+}
+
+/// Copies both ways until both ends are done, or until one side fails (the
+/// other is then dropped). The bytes are counted as they go, so a stream
+/// that ends in an error still says what it carried.
+pub async fn pipe(
+    mut from_phone: impl tokio::io::AsyncRead + Unpin,
+    mut to_phone: impl tokio::io::AsyncWrite + Unpin,
+    tcp: tokio::net::TcpStream,
+) -> Piped {
+    let (mut from_sshd, mut to_sshd) = tcp.into_split();
+    let (mut up, mut down) = (0u64, 0u64);
+    let result = tokio::try_join!(
+        copy_counted(&mut from_phone, &mut to_sshd, &mut up, "from the phone", "to sshd"),
+        copy_counted(&mut from_sshd, &mut to_phone, &mut down, "from sshd", "to the phone"),
+    );
+    Piped { up, down, error: result.err().map(|e| e.to_string()) }
+}
+
+/// `r` to `w` until `r` ends (then `w` is shut down), counting into `n`.
+async fn copy_counted(
+    r: &mut (impl tokio::io::AsyncRead + Unpin),
+    w: &mut (impl tokio::io::AsyncWrite + Unpin),
+    n: &mut u64,
+    from: &str,
+    to: &str,
+) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let k = r.read(&mut buf).await.map_err(|e| std::io::Error::new(e.kind(), format!("reading {from}: {e}")))?;
+        if k == 0 {
+            let _ = w.shutdown().await;
+            return Ok(());
+        }
+        w.write_all(&buf[..k]).await.map_err(|e| std::io::Error::new(e.kind(), format!("writing {to}: {e}")))?;
+        *n += k as u64;
+    }
 }

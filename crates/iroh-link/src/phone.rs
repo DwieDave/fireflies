@@ -141,12 +141,7 @@ impl Dialer {
 
     /// Which path a connection uses now: `direct` or `relay`.
     pub fn path_kind(conn: &Connection) -> &'static str {
-        let paths = conn.paths();
-        match paths.iter().find(|p| p.is_selected()) {
-            Some(p) if p.is_relay() => "relay",
-            Some(_) => "direct",
-            None => "none",
-        }
+        crate::path_kind(conn)
     }
 
     pub async fn close(&self) {

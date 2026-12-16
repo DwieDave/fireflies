@@ -148,7 +148,51 @@ async fn pairing_by_code_then_the_pipe_to_sshd() {
     assert!(back == big, "the MiB came back unchanged");
     let _ = writer.await;
     assert_eq!(count.load(Ordering::SeqCst), 1);
-    assert!(m.events.lock().unwrap().iter().any(|e| matches!(e, Event::Accepted { peer, name } if *peer == p.id() && name == "iPhone")));
+    assert!(m.events.lock().unwrap().iter().any(|e| matches!(e, Event::Accepted { peer, name, .. } if *peer == p.id() && name == "iPhone")));
+}
+
+/// The machine's log says when a stream opened and on which path, what it
+/// carried when it ended (also when it ended in an error: the phone gone
+/// mid-session), and why the connection ended. (Before, a stream that
+/// ended in an error said "0 bytes to sshd, 0 back" whatever it carried.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_says_its_path_its_bytes_and_why_it_ended() {
+    let (sshd, _count) = fake_sshd().await;
+    let m = machine(sshd).await;
+    let p = phone().await;
+    m.store.add(&p.id(), "iPhone", "cli").unwrap();
+    let (conn, mut stream) = p.ssh(m.addr.clone(), LIMIT).await.unwrap();
+    stream.write_all(b"SSH-2.0-phone\r\n").await.unwrap();
+    assert_eq!(read_some(&mut stream, 14).await.unwrap(), b"SSH-2.0-fake\r\n");
+    assert_eq!(read_some(&mut stream, 15).await.unwrap(), b"SSH-2.0-phone\r\n");
+    // The phone goes away without finishing its stream.
+    conn.close(7u32.into(), b"the phone left");
+    let until = tokio::time::Instant::now() + LIMIT;
+    let ended = loop {
+        let events = m.events.lock().unwrap();
+        let piped = events.iter().find_map(|e| match e {
+            Event::Piped { peer, stream, up, down, error, .. } if *peer == p.id() => Some((*stream, *up, *down, error.clone())),
+            _ => None,
+        });
+        let closed = events.iter().find_map(|e| match e {
+            Event::Closed { peer, why, .. } if *peer == p.id() => Some(why.clone()),
+            _ => None,
+        });
+        if let (Some(piped), Some(closed)) = (piped, closed) {
+            break (piped, closed);
+        }
+        drop(events);
+        assert!(tokio::time::Instant::now() < until, "no end logged: {:?}", m.events.lock().unwrap().iter().map(|e| e.to_string()).collect::<Vec<_>>());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let ((stream_no, up, down, error), why) = ended;
+    assert_eq!((stream_no, up, down), (1, 15, 29), "the bytes it carried, though it ended in an error");
+    assert!(error.as_deref().is_some_and(|e| e.contains("from the phone")), "{error:?}");
+    assert!(why.contains("the phone left") || why.contains("closed"), "{why}");
+    let lines: Vec<String> = m.events.lock().unwrap().iter().map(|e| e.to_string()).collect();
+    assert!(lines.iter().any(|l| l.ends_with("(iPhone) over direct")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("stream 1 of ") && l.ends_with(" opened over direct: piping to sshd")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("stream 1 of ") && l.contains(" ended after ") && l.contains(": 15 bytes to sshd, 29 back (reading from the phone: ")), "{lines:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

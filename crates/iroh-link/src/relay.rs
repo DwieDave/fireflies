@@ -2,7 +2,27 @@
 //! self-hosted `iroh-relay` by URL, or none (direct paths only).
 
 use anyhow::{Context as _, Result};
+use iroh::endpoint::QuicTransportConfig;
 use iroh::{RelayMode, RelayUrl, endpoint::presets};
+use std::time::Duration;
+
+/// A QUIC keep-alive this often on every connection, both ways (iroh's own
+/// heartbeat, stated here so an iroh update cannot drop it).
+pub const KEEP_ALIVE: Duration = Duration::from_secs(5);
+/// A connection that hears nothing this long is closed on both sides, so a
+/// route that went dead (a black hole, a sleeping peer) ends in a known
+/// time instead of holding a stream that carries nothing.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The QUIC transport of every endpoint here: iroh's defaults (its
+/// multipath and hole punching settings) with [`KEEP_ALIVE`] and
+/// [`IDLE_TIMEOUT`].
+pub fn transport() -> QuicTransportConfig {
+    QuicTransportConfig::builder()
+        .keep_alive_interval(KEEP_ALIVE)
+        .max_idle_timeout(Some(IDLE_TIMEOUT.try_into().expect("20 s is a valid idle timeout")))
+        .build()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Relay {
@@ -27,13 +47,14 @@ impl Relay {
         })
     }
 
-    /// The builder for an endpoint with this relay.
+    /// The builder for an endpoint with this relay (and [`transport`]).
     pub fn builder(&self) -> iroh::endpoint::Builder {
-        match self {
+        let builder = match self {
             Relay::N0 => iroh::Endpoint::builder(presets::N0),
             Relay::Custom(url) => iroh::Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom([url.clone()])),
             Relay::Off => iroh::Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
-        }
+        };
+        builder.transport_config(transport())
     }
 }
 

@@ -70,6 +70,17 @@ pub fn secret_key_from_text(text: &str) -> anyhow::Result<SecretKey> {
 }
 
 /// An endpoint id shortened for screens and logs: its first 10 characters.
+/// The path a connection runs on now: `direct`, `relay`, or `none` (no
+/// path selected: it is looking for one).
+pub fn path_kind(conn: &iroh::endpoint::Connection) -> &'static str {
+    let paths = conn.paths();
+    match paths.iter().find(|p| p.is_selected()) {
+        Some(p) if p.is_relay() => "relay",
+        Some(_) => "direct",
+        None => "none",
+    }
+}
+
 pub fn short_id(id: &EndpointId) -> String {
     id.to_string().chars().take(10).collect()
 }
