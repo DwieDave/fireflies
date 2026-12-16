@@ -279,7 +279,7 @@ the kit a `Files` layer of its own.
 | notifications | `closeOverlay`, `keys`, `layout`, `openOverlay`, `props`, `run`, `setShared`, `settings`, `shared`, `theme`, `window` | `Commands`, `Device`, `Exec`, `Files`, `Hc`, `Notify`, `Redraw`, `Shared`, `Workspace` | `form-keys`, `keyhelp`, `look`, `menu-place`, `toolground` | `exec`, `hc`, `readTextFile`, `watchFolder`, `writeTextFile` |
 | pane | `home`, `layout`, `panes`, `props`, `run`, `theme` | — | — | `home` |
 | peek | `agents`, `closeOverlay`, `panes`, `props`, `run`, `spaces`, `terminals`, `theme` | — | — | — |
-| phone-pair | `appHome`, `checking`, `closeOverlay`, `exec`, `props`, `readTextFile`, `theme` | — | `look` | `appHome`, `exec`, `readTextFile` |
+| phone-pair | `appHome`, `checking`, `closeOverlay`, `exec`, `props`, `readTextFile`, `settings`, `theme` | — | `look` | `appHome`, `exec`, `readTextFile` |
 | picker | `agents`, `closeOverlay`, `hc`, `openOverlay`, `props`, `run`, `setShared`, `settings`, `shared`, `spaces`, `terminals`, `theme` | — | — | `hc` |
 | pip | `closeOverlay`, `nativeView`, `nativeViewCall`, `nextNativeViewEvent`, `openOverlay`, `props`, `run`, `setShared`, `shared`, `theme` | `Commands`, `Shared`, `Workspace` | `keyhelp`, `look`, `tones` | `nativeView`, `nativeViewCall`, `nextNativeViewEvent` |
 | preview | `setShared`, `shared` | — | `viewer` | `appHome`, `exec`, `home`, `nativeView`, `nativeViewCall`, `nativeViewCapabilities`, `nextNativeViewEvent`, `readTextFile`, `watchFolder`, `writeTextFile` |
