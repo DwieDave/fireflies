@@ -452,7 +452,7 @@ fireflies pair           # pair a phone: a QR with the LAN ssh route and the iro
 fireflies iroh status    # whether the endpoint runs, its id, relay, addresses, how many phones are paired
 fireflies iroh list      # the paired phones
 fireflies iroh unpair <name|id-start>   # remove one and its authorized_keys line
-fireflies iroh --help    # serve, pair, ticket, cancel, stop
+fireflies iroh --help    # serve, pair, ticket, cancel, start, stop
 ```
 
 `fireflies pair` (the palette: "Pair a phone…", a card with the same QR)

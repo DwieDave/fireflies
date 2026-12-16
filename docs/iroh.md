@@ -106,7 +106,7 @@ fireflies iroh pair [--name NAME] [--minutes 10] [--no-qr] [--start] [--wait] [-
 fireflies iroh pair <endpoint-id> [--name NAME]              # let that phone in directly
 fireflies iroh ticket [--no-qr]                              # the address alone
 fireflies iroh list [--json] | unpair <id-start|name> | status [--json]
-fireflies iroh cancel <code-id> | stop
+fireflies iroh cancel <code-id> | start | stop
 ```
 
 `pair --start` starts the endpoint, `--wait` waits for the phone, `--json`

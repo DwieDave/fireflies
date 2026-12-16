@@ -36,6 +36,9 @@ fireflies iroh: reach this machine's sshd from the Fireflies phone app over iroh
                          close an open pairing before a phone used it
   fireflies iroh status [--json]
                          whether serve runs, its id, relay and addresses
+  fireflies iroh start   start the endpoint as Fireflies does at its start: while a phone
+                         is paired and settings.json does not turn it off (a machine
+                         without the window: a login script)
   fireflies iroh stop    stop the running serve
 
 Files: <app home>/iroh (secret.key, paired.json, pending.json, status.json), mode 600.
@@ -201,6 +204,20 @@ fn run(store: &Store, config: &Config, args: &[String]) -> Result<i32> {
             a.check(&[])?;
             let id = a.words.get(1).context("cancel which pairing: its code id (8 hex digits)")?;
             println!("{}", if store.cancel_code(id)? { "pairing closed" } else { "no open pairing with that code id" });
+            Ok(0)
+        }
+        Some("start") => {
+            a.check(&[])?;
+            println!(
+                "{}",
+                match crate::pairing::with_fireflies(store, config)? {
+                    crate::pairing::Kept::Started => "started",
+                    crate::pairing::Kept::Stopped => "stopped (settings.json \"iroh\": false)",
+                    crate::pairing::Kept::Nothing if !config.enabled => "off (settings.json \"iroh\": false)",
+                    crate::pairing::Kept::Nothing if store.status().is_some() => "running",
+                    crate::pairing::Kept::Nothing => "not started: no phone is paired (fireflies pair)",
+                }
+            );
             Ok(0)
         }
         Some("stop") => {
@@ -489,6 +506,14 @@ mod tests {
         // sshd off: no code is opened.
         assert_eq!(run(&store, &config(), &s(&["pair", "--start", "--json"])).unwrap(), 0);
         assert_eq!(store.pending_codes(), 0);
+    }
+
+    #[test]
+    fn start_with_no_phone_paired_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::in_app_home(dir.path());
+        assert_eq!(run(&store, &config(), &s(&["start"])).unwrap(), 0);
+        assert!(!store.dir().exists(), "nothing made");
     }
 
     #[test]
