@@ -45,9 +45,25 @@ macOS a one-shot launchd job in the GUI session
 (`<app home>/iroh/serve.plist`, label `dev.fireflies.iroh.<8 hex>`; not a
 login item, not kept alive; gone at logout), on Linux a process in a process
 group of its own that ignores hangups (spawned without a fork); its output
-goes to `<app home>/iroh/serve.log`. It
+goes to `<app home>/iroh/serve.log` (mode 600; the job's umask is 077). It
 does not live in the window (it must outlive it, like the phone's terminals
 in the core) nor in the core (herdr-core is upstream's).
+
+The program is the executable of whatever starts it (the window's
+`Fireflies` in the bundle, `target/debug/herdr-app`, a `fireflies` link),
+always run under the name `fireflies`: the binary is the CLI only by that
+argv[0], and by its own file name it is the window, which answers `iroh`
+with "unknown argument". The job says so with `Program` (the path) and
+`ProgramArguments` starting with `fireflies`; the direct start sets argv[0].
+The plist is written again at every start (bootout, then bootstrap), so an
+update that moves the binary moves the job with it.
+
+A start that does not come up is said, never waited on in silence: when the
+process ends first (`launchctl list <label>` has its exit status; the
+direct start its child), at once; otherwise after 20 s. `fireflies pair`
+prints why and the last lines `serve.log` gained (at most 12), `--json`
+gives `{"state": "not-started", "why", "log", "tail"}` and the card shows
+them with **Try again**. The code it opened is closed.
 
 - A fresh install starts nothing and makes nothing: no key, no folder, no
   contact to a relay until the first pairing is opened.
@@ -275,7 +291,8 @@ cat > ~/Library/LaunchAgents/dev.fireflies.iroh.plist <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>dev.fireflies.iroh</string>
-  <key>ProgramArguments</key><array><string>$FF</string><string>iroh</string><string>serve</string></array>
+  <key>Program</key><string>$FF</string>
+  <key>ProgramArguments</key><array><string>fireflies</string><string>iroh</string><string>serve</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>StandardErrorPath</key><string>$HOME/Library/Logs/fireflies-iroh.log</string>
@@ -284,6 +301,8 @@ EOF
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.fireflies.iroh.plist
 ```
 
+`ProgramArguments` starts with the name `fireflies` whatever `$FF` is
+called: by another name (the bundle's `Fireflies`) the binary is the window.
 Off again: `launchctl bootout gui/$(id -u)/dev.fireflies.iroh`. Then
 `fireflies pair` finds it running and only opens the code.
 
@@ -298,6 +317,8 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
+The link's name, `fireflies`, is what makes the binary the CLI (for the
+binary itself: `ExecStart=@/path/to/herdr-app fireflies iroh serve`). Then
 `systemctl --user enable --now fireflies-iroh`, and
 `loginctl enable-linger` to keep it running without a login session.
 

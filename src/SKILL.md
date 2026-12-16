@@ -463,6 +463,8 @@ with both routes, its sshd's host key pinned, and the phone's SSH key put into
 endpoint (`fireflies iroh serve --while-paired`) pipes paired phones to sshd
 and does nothing else; Fireflies starts it while a phone is paired and it
 stops after the last unpair. settings.json `iroh: false` turns it all off.
+An endpoint that does not start is said with the last lines of
+`<app home>/iroh/serve.log` (the card: "did not start", **Try again**).
 Its files are in `<app home>/iroh`. Pairing, `serve` and `unpair` are the
 person's decisions: run them only when asked, and never print the secret key.
 
