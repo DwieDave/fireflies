@@ -405,6 +405,11 @@ fn qr_text(text: &str) -> Option<String> {
 }
 
 fn serve(store: &Store, options: Options) -> Result<i32> {
+    // Started by Fireflies, it outlives the terminal that started it.
+    #[cfg(unix)]
+    if options.while_paired {
+        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+    }
     // One serve per folder: a second finds the lock held and leaves.
     let Some(_lock) = store.serve_lock()? else {
         eprintln!("fireflies iroh: already serving{}", store.status().map(|s| format!(" (pid {})", s.pid)).unwrap_or_default());

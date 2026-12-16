@@ -27,6 +27,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const VERSION: u32 = 1;
 
+/// How long a starting `serve` waits out a lock held by someone else's
+/// passing copy (a fork before its exec) before it decides another `serve` runs.
+pub const SERVE_SETTLE: Duration = Duration::from_secs(1);
+
+/// How long [`Store::serving`] lets the lock stay held before it says a `serve` runs.
+pub const SERVING_SETTLE: Duration = Duration::from_millis(300);
+
 /// How long a pairing code from `fireflies iroh pair` stays good.
 pub const CODE_TTL: Duration = Duration::from_secs(10 * 60);
 
@@ -292,28 +299,42 @@ impl Store {
         self.paired().ok()?.paired.into_iter().find(|q| q.code.as_deref() == Some(code_id))
     }
 
-    /// Takes the lock only one `serve` holds while it runs: None when another has it.
+    /// Takes the lock only one `serve` holds while it runs: None when another
+    /// has it. "Has it" means held throughout [`SERVE_SETTLE`]: a process that
+    /// forks while some thread of it holds this lock (even for a moment, as
+    /// [`Store::serving`] does) hands the child a copy of the descriptor, and
+    /// with it the flock, until the child's exec closes it. Such a copy is
+    /// gone within milliseconds; a running `serve` holds the lock for good.
     pub fn serve_lock(&self) -> Result<Option<std::fs::File>> {
         self.ensure_dir()?;
+        self.lock_within(SERVE_SETTLE)
+    }
+
+    fn lock_within(&self, settle: Duration) -> Result<Option<std::fs::File>> {
         let mut opts = std::fs::OpenOptions::new();
         opts.create(true).truncate(false).write(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         let lock = opts.open(self.path("serve.lock")).context("opening serve.lock")?;
-        match lock.try_lock() {
-            Ok(()) => Ok(Some(lock)),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(e)) => Err(e).context("locking serve.lock"),
+        let until = std::time::Instant::now() + settle;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => return Ok(Some(lock)),
+                Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e).context("locking serve.lock"),
+            }
         }
     }
 
-    /// Whether a `serve` runs on this folder now (its lock is held). Makes
-    /// nothing on a fresh install.
+    /// Whether a `serve` runs on this folder now: its lock stays held through
+    /// [`SERVING_SETTLE`] (a fork's passing copy of someone's check does not
+    /// count; see [`Store::serve_lock`]). Makes nothing on a fresh install.
     pub fn serving(&self) -> bool {
         if !self.path("serve.lock").exists() {
             return false;
         }
-        matches!(self.serve_lock(), Ok(None))
+        matches!(self.lock_within(SERVING_SETTLE), Ok(None))
     }
 
     /// Whether any phone is paired (a fresh install: no, and no folder made).

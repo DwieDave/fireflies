@@ -2,7 +2,8 @@
 //! `fireflies pair` in a terminal), the way herdr-core starts itself: on
 //! macOS a one-shot launchd job in the person's GUI session (not a login
 //! item, not kept alive: it runs until it stops itself, and is gone at
-//! logout), elsewhere a process in a session of its own.
+//! logout), elsewhere a process in a process group of its own that ignores
+//! hangups.
 //!
 //! The job is `<app home>/iroh/serve.plist`, label
 //! `dev.fireflies.iroh.<8 hex of the folder's path>` (so a scratch home's
@@ -156,15 +157,13 @@ fn direct(store: &Store, program: &Program) -> Result<()> {
     let out = std::fs::OpenOptions::new().create(true).append(true).open(&log).with_context(|| format!("opening {}", log.display()))?;
     let mut cmd = std::process::Command::new(&program.exe);
     cmd.args(&program.args).envs(program.env.iter().cloned()).stdin(std::process::Stdio::null()).stdout(out.try_clone()?).stderr(out);
+    // A process group of its own: a terminal's ctrl-c and the window's group
+    // do not reach it, and (`serve --while-paired` ignores SIGHUP) neither
+    // does a closed terminal. No pre_exec: std then spawns without a fork
+    // (posix_spawn), so no child holds copies of this process's descriptors,
+    // a lock among them, between a fork and its exec.
     #[cfg(unix)]
-    unsafe {
-        use std::os::unix::process::CommandExt as _;
-        // A session of its own: no terminal's hangup, no window's process group.
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().with_context(|| format!("starting {}", program.exe.display()))?;
     // Reaped when it ends, while this process lives (the window).
     std::thread::spawn(move || {
@@ -238,29 +237,52 @@ mod tests {
         assert!(!store.serving());
     }
 
-    /// The direct way: the process runs in a session of its own (no
-    /// terminal's hangup reaches it) with the environment given.
+    /// A copy of the lock that outlives its holder for a moment (a fork
+    /// before its exec) is not a running serve: `serving` waits it out, and
+    /// a starting serve gets the lock once the copy is gone.
     #[cfg(unix)]
     #[test]
-    fn a_direct_start_is_its_own_session() {
+    fn a_passing_copy_of_the_lock_is_not_a_serve() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::in_app_home(dir.path());
+        let copy = store.serve_lock().unwrap().expect("free");
+        let gone = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            drop(copy);
+        });
+        assert!(!store.serving(), "held for 80 ms only");
+        gone.join().unwrap();
+        let copy = store.serve_lock().unwrap().expect("free");
+        let gone = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(copy);
+        });
+        assert!(store.serve_lock().unwrap().is_some(), "a starting serve waits the copy out");
+        gone.join().unwrap();
+    }
+
+    /// The direct way: the process runs in a process group of its own (no
+    /// terminal's ctrl-c or the window's group reaches it) with the
+    /// environment given.
+    #[cfg(unix)]
+    #[test]
+    fn a_direct_start_is_its_own_process_group() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::in_app_home(dir.path());
         std::fs::create_dir_all(store.dir()).unwrap();
         let out = dir.path().join("out");
-        let script = format!("echo \"$$ $(ps -o sess= -p $$ 2>/dev/null) $(ps -o pgid= -p $$) $HERDR_APP_HOME\" > '{}'", out.display());
+        let script = format!("echo \"$$ $(ps -o pgid= -p $$) $HERDR_APP_HOME\" > '{}.tmp' && mv '{0}.tmp' '{0}'", out.display());
         direct(&store, &program("/bin/sh", &["-c", &script])).unwrap();
         let until = Instant::now() + Duration::from_secs(5);
         while !out.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
-        std::thread::sleep(Duration::from_millis(100));
         let text = std::fs::read_to_string(&out).unwrap();
         let words: Vec<&str> = text.split_whitespace().collect();
-        let pid = words[0];
-        assert_eq!(words.last().copied(), Some("/tmp/a&b"));
-        // Its own process group (setsid makes it the leader).
-        assert!(words.contains(&pid) && words.iter().filter(|w| **w == pid).count() >= 2, "{text}");
+        assert_eq!(words.len(), 3, "{text}");
+        assert_eq!(words[0], words[1], "its own group, led by itself: {text}");
+        assert_eq!(words[2], "/tmp/a&b");
         let me = unsafe { libc::getpgrp() }.to_string();
-        assert!(!words[1..].contains(&me.as_str()), "{text}");
+        assert_ne!(words[1], me, "{text}");
     }
 }

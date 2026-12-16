@@ -43,8 +43,9 @@ The endpoint is its own process, `fireflies iroh serve --while-paired`,
 started the way herdr-core starts itself so it outlives what started it: on
 macOS a one-shot launchd job in the GUI session
 (`<app home>/iroh/serve.plist`, label `dev.fireflies.iroh.<8 hex>`; not a
-login item, not kept alive; gone at logout), on Linux a process in a session
-of its own (`setsid`); its output goes to `<app home>/iroh/serve.log`. It
+login item, not kept alive; gone at logout), on Linux a process in a process
+group of its own that ignores hangups (spawned without a fork); its output
+goes to `<app home>/iroh/serve.log`. It
 does not live in the window (it must outlive it, like the phone's terminals
 in the core) nor in the core (herdr-core is upstream's).
 
@@ -57,6 +58,11 @@ in the core) nor in the core (herdr-core is upstream's).
   code is open: after the last unpair, or a first pairing that expired unused.
 - settings.json `"iroh": false` stops it and refuses pairing.
 - One `serve` per app home: it holds `serve.lock`; a second start does nothing.
+  "Held" means held for a while: a process that forks while one of its
+  threads briefly holds the lock (a check of it) gives the child a copy of
+  the lock until the child's exec, so a check counts the lock as held only
+  if it stays held for 300 ms, and a starting `serve` waits up to a second
+  before it decides another one runs.
 
 `fireflies iroh serve` (without `--while-paired`) stays for headless
 machines: a terminal, a launch agent or a systemd unit, running until stopped.
@@ -302,4 +308,4 @@ datagrams, the connection order beside WireGuard (and remembering what
 worked per network), a self-hosted relay (the setting is there, the relay is
 not built), a LAN route that follows a changed address after pairing (the
 phone keeps the `.local` name and the addresses of the moment), Windows (the
-direct start has no `setsid` there; unbuilt).
+direct start is unbuilt there).
