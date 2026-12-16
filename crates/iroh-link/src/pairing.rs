@@ -122,7 +122,9 @@ impl Config {
         a
     }
 
-    /// The program Fireflies starts for `serve`.
+    /// The program Fireflies starts for `serve`: this executable (the
+    /// window's, the bundle's `Fireflies`, a `fireflies` link: whichever
+    /// runs) under the name `fireflies`, the one it answers to as the CLI.
     pub fn program(&self, store: &Store) -> Result<Program> {
         let exe = self.exe.clone().context("this fireflies' own path is unknown")?;
         let mut env = self.env.clone();
@@ -131,10 +133,10 @@ impl Config {
         if let Some(app) = store.dir().parent() {
             env.push(("HERDR_APP_HOME".into(), app.to_string_lossy().into_owned()));
         }
-        if let Some(h) = home() {
+        if let Some(h) = home().filter(|_| !env.iter().any(|(k, _)| k == "HOME")) {
             env.push(("HOME".into(), h.to_string_lossy().into_owned()));
         }
-        Ok(Program { exe, args: self.serve_args(), env })
+        Ok(Program { exe, arg0: Some("fireflies".into()), args: self.serve_args(), env })
     }
 }
 
@@ -292,7 +294,8 @@ pub fn open(store: &Store, config: &Config, ttl: Duration, start: bool, user: Op
             Ok(s) => s,
             Err(e) => {
                 let _ = store.cancel_code(&id);
-                return Err(e.context("starting the iroh endpoint"));
+                // A NotStarted says what it is; anything else gets the step.
+                return Err(if e.downcast_ref::<crate::launch::NotStarted>().is_some() { e } else { e.context("starting the iroh endpoint") });
             }
         }
     } else {

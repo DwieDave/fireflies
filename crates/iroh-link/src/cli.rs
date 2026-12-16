@@ -1,5 +1,6 @@
 //! `fireflies iroh <word>`: the machine's iroh endpoint and its paired list.
 
+use crate::launch::NotStarted;
 use crate::machine::{Options, Server};
 use crate::pairing::{Config, Off, Outcome, bind_addr};
 use crate::relay::Relay;
@@ -288,7 +289,15 @@ fn pair(store: &Store, config: &Config, a: &Args) -> Result<i32> {
             eprintln!("sshd answers at {}.", config.ssh);
         }
     }
-    let opened = crate::pairing::open(store, config, Duration::from_secs(minutes * 60), start, user())?;
+    let opened = match crate::pairing::open(store, config, Duration::from_secs(minutes * 60), start, user()) {
+        Ok(o) => o,
+        // The card's own state: the endpoint did not start, with its log.
+        Err(e) if json && e.downcast_ref::<NotStarted>().is_some() => {
+            println!("{}", e.downcast_ref::<NotStarted>().map(not_started_line).unwrap_or_default());
+            return Ok(1);
+        }
+        Err(e) => return Err(e),
+    };
     let t = &opened.ticket;
     if json {
         let qr = crate::pairing::qr_matrix(&t.qr_text())?;
@@ -354,6 +363,11 @@ fn pair(store: &Store, config: &Config, a: &Args) -> Result<i32> {
             Ok(130)
         }
     }
+}
+
+/// `pair --json`'s line for an endpoint that did not start.
+fn not_started_line(ns: &NotStarted) -> serde_json::Value {
+    serde_json::json!({"state": "not-started", "why": ns.why, "log": ns.log.display().to_string(), "tail": ns.tail})
 }
 
 static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -510,6 +524,45 @@ mod tests {
         assert!(run(&store, &off, &s(&["pair", "--start"])).unwrap_err().downcast_ref::<Off>().is_some());
         // sshd off: no code is opened.
         assert_eq!(run(&store, &config(), &s(&["pair", "--start", "--json"])).unwrap(), 0);
+        assert_eq!(store.pending_codes(), 0);
+    }
+
+    /// An sshd stand-in: it says its version and nothing more.
+    fn banner() -> std::net::SocketAddr {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                use std::io::Write as _;
+                let _ = c.write_all(b"SSH-2.0-OpenSSH_9.9 stand-in\r\n");
+            }
+        });
+        addr
+    }
+
+    /// The endpoint ends at once (here a shell given `iroh serve …` as a
+    /// script, as the window's binary was given them by its own name): the
+    /// pairing closes its code and says so, for the card as its own state
+    /// with serve.log's lines, in a terminal as the error.
+    #[cfg(unix)]
+    #[test]
+    fn an_endpoint_that_does_not_start_is_said_with_its_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::in_app_home(dir.path());
+        let c = Config { ssh: banner(), exe: Some("/bin/sh".into()), launch: crate::launch::How::Direct, ..config() };
+        let begun = std::time::Instant::now();
+        assert_eq!(run(&store, &c, &s(&["pair", "--start", "--json"])).unwrap(), 1);
+        assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+        assert_eq!(store.pending_codes(), 0, "the code closed");
+        let e = run(&store, &c, &s(&["pair", "--start", "--no-qr"])).unwrap_err();
+        let ns = e.downcast_ref::<NotStarted>().expect("a NotStarted").clone();
+        assert!(ns.why.starts_with("it ended at once (exit status: "), "{}", ns.why);
+        assert!(ns.tail.iter().any(|l| l.contains("iroh")), "the shell's own words on `iroh`: {:?}", ns.tail);
+        assert!(format!("{e:#}").contains("the iroh endpoint did not start: it ended at once"), "{e:#}");
+        let line = not_started_line(&ns);
+        assert_eq!(line["state"], "not-started");
+        assert_eq!(line["log"], store.dir().join("serve.log").display().to_string());
+        assert_eq!(line["tail"].as_array().map(Vec::len), Some(ns.tail.len()));
         assert_eq!(store.pending_codes(), 0);
     }
 
