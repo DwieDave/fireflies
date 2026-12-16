@@ -277,6 +277,10 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "command -v hc"])) => {
                     Some(json!({"code":0,"stdout":"/fixture/bin/hc\n","stderr":""}))
                 }
+                // phone-pair opens a pairing with this app's CLI: sshd off here (no code, no endpoint).
+                "exec" if first == "fireflies" && a.get(1).map(from_host) == Some(json!(["iroh", "pair", "--start", "--json"])) => {
+                    Some(json!({"code":0,"stdout":"{\"state\":\"sshd-off\",\"ssh\":\"127.0.0.1:22\",\"hint\":\"turn on Remote Login\",\"why\":\"refused\"}\n","stderr":""}))
+                }
                 // The files panel lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
