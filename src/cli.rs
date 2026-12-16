@@ -33,7 +33,8 @@ pub enum Route {
     /// `fireflies --help`: both sets.
     Help,
     /// `fireflies iroh <args>`: the phone's way in over iroh
-    /// (crates/iroh-link), without a window.
+    /// (crates/iroh-link), without a window. `fireflies pair` is
+    /// `fireflies iroh pair --start --wait`: the one-QR pairing.
     Iroh(Vec<String>),
 }
 
@@ -70,6 +71,7 @@ pub fn route(args: &[OsString]) -> Route {
         Some("core") => Route::Core(args[2..].to_vec()),
         Some("-h" | "--help" | "help") => Route::Help,
         Some("iroh") => Route::Iroh(lossy(&args[2..])),
+        Some("pair") => Route::Iroh(["pair", "--start", "--wait"].into_iter().map(String::from).chain(lossy(&args[2..])).collect()),
         Some(w) if SHARED.contains(&w) => Route::Core(args[1..].to_vec()),
         Some(w) if WINDOW.contains(&w) || WINDOW_FLAGS.contains(&w) => Route::App { name: "fireflies", args: app(&args[1..]) },
         // The app's own re-launches (the mod checker's job) never come by these
@@ -152,6 +154,8 @@ fireflies (short: ff): the Fireflies window and herdr-core in one command.
   fireflies app <command> [args]   a window command, exactly as `herdr-app` runs it
   fireflies core [args]            hc itself: `fireflies core --skill`, `--version`, no
                                    arguments to pick a terminal
+  fireflies pair                   pair a phone: a QR with this machine's ssh and iroh routes
+                                   (starts the endpoint; waits until the phone has paired)
   fireflies iroh <word>            this machine's endpoint for the phone app over iroh
                                    (`fireflies iroh --help`)
   `ls` is hc's (terminals); the window's is `fireflies app ls`.
@@ -222,10 +226,17 @@ mod tests {
         }
     }
 
+    fn os_strings(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn iroh_is_its_own_route() {
         assert_eq!(route(&os(&["fireflies", "iroh", "serve", "--relay", "off"])), Route::Iroh(vec!["serve".into(), "--relay".into(), "off".into()]));
         assert_eq!(route(&os(&["ff", "iroh"])), Route::Iroh(vec![]));
+        // `fireflies pair`: the integrated pairing, its own options after.
+        assert_eq!(route(&os(&["fireflies", "pair", "--minutes", "5"])), Route::Iroh(os_strings(&["pair", "--start", "--wait", "--minutes", "5"])));
+        assert_eq!(route(&os(&["fireflies", "core", "pair"])), Route::Core(os(&["pair"])), "hc's own `pair`, should it get one");
         // Under its old name the binary is the window's alone.
         assert_eq!(route(&os(&["herdr-app", "iroh"])), app("herdr-app", &["herdr-app", "iroh"]));
     }

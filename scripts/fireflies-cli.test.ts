@@ -2,7 +2,7 @@
 // window manual (src/SKILL.md, `fireflies --skill`) calls every command as
 // `fireflies …`, never `herdr-app …` or `hc …`; each `fireflies <word>` it
 // writes is a window command at the top level (src/cli.rs), `app`, `core`,
-// `iroh` (the phone's way in, its own route), or one of herdr-core's commands
+// `iroh` and `pair` (the phone's way in, its own route), or one of herdr-core's commands
 // (they pass through); `ls` is the core's, so the
 // window's list is written `fireflies app ls`. The installers link `ff`.
 import { test, expect } from "bun:test";
@@ -46,10 +46,15 @@ test("the manual calls every command fireflies", () => {
 test("each fireflies <word> in the manual goes where the manual means", () => {
   const words = code.flatMap((c) => [...c.matchAll(/(?:^|\s)fireflies\s+([a-z-]+)/gm)].map((m) => m[1]));
   expect(words.length).toBeGreaterThan(40);
-  const known = new Set([...WINDOW, ...FLAGS, "app", "core", "iroh", ...CORE]);
+  const known = new Set([...WINDOW, ...FLAGS, "app", "core", "iroh", "pair", ...CORE]);
   expect(words.filter((w) => !known.has(w))).toEqual([]);
   // The window's spaces > tabs > terminals list is `app ls`.
   expect(skill).toMatch(/fireflies app ls\s+# spaces > tabs > terminals/);
+});
+
+test("pair is the phone's own route and no core command", () => {
+  expect(CORE).not.toContain("pair");
+  expect(cli).toContain('Some("pair") => Route::Iroh(');
 });
 
 test("the installers link fireflies and ff beside herdr-app", () => {

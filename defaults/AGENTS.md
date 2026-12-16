@@ -38,13 +38,19 @@ core's (`fireflies core --skill`). `fireflies --help` lists both.
 `herdr-app`, `hc` and `herdr-core` still work as before, kept for older
 scripts and the Herdr iOS app, which runs `hc` over ssh; write `fireflies`.
 
-`fireflies iroh` is neither: it is this machine's way in for the Fireflies
-phone app from any network, over iroh, beside SSH to its address. `fireflies
-iroh serve` runs in the foreground and only pipes paired phones to this
-machine's sshd (SSH's key login still applies); `pair` prints a one-time
-pairing ticket, `list`, `unpair` and `status` show and change who may connect
-(`fireflies iroh --help`). Turning it on, pairing and unpairing are the
-person's decisions: never run `serve` or `pair` unasked.
+`fireflies pair` and `fireflies iroh` are neither: they are this machine's
+way in for the Fireflies phone app, over SSH on the LAN and over iroh from
+any network. `fireflies pair` (and the palette's "Pair a phone…") checks that
+sshd answers, starts the endpoint, shows a QR with both routes and a one-time
+code, and waits until the phone scanned it; the phone's SSH key then goes
+into `~/.ssh/authorized_keys` as one line ending in `fireflies-phone <id>`.
+The endpoint (`fireflies iroh serve --while-paired`, started by Fireflies)
+only pipes paired phones to this machine's sshd (SSH's key login still
+applies) and runs while a phone is paired; `fireflies iroh list`, `unpair`
+(its authorized_keys line goes too) and `status` show and change who may
+connect (`fireflies iroh --help`). settings.json `iroh: false` turns it off.
+Pairing and unpairing are the person's decisions: never run `pair`, `serve`
+or `unpair` unasked. A mod's `exec("fireflies", …)` runs this app's own CLI.
 
 ## What you can and can't do
 
@@ -2835,6 +2841,13 @@ list or a machine's rename first.
 - `core`: the herdr-core binary to use, when it isn't where Fireflies looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.
+- `iroh`: the phone's way in (`fireflies pair`). Absent or `true`: on, and
+  the endpoint starts with Fireflies while a phone is paired (never on a
+  fresh install); `false`: off (a running endpoint stops, pairing is
+  refused). An object sets it up: `{ "relay": "n0" | "off" | "<iroh-relay
+  URL>", "ssh": "127.0.0.1:22" (where sshd listens), "bind":
+  "<address[:port]>" (the endpoint's UDP socket), "lan": "auto" | "off" |
+  "<host:port>" (the LAN route the QR carries) }`. Changes apply live.
 - `worktrees`: `{ "directory": "~/Developer/worktrees" }` sets where the git
   window's Worktrees tab (New worktree) creates checkouts: `<directory>/<repo>/<branch>` (branch
   slashes become dashes). Default: `~/.herdr/worktrees`. Use an absolute path or

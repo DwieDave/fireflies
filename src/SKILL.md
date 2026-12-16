@@ -445,19 +445,26 @@ floats included, even when the window is covered or minimized. No screen
 capture or permissions. It needs a running window that has drawn a frame;
 `HERDR_APP_HOME` selects the window, as for `status`.
 
-## The phone's way in: `fireflies iroh`
+## The phone's way in: `fireflies pair`, `fireflies iroh`
 
 ```sh
+fireflies pair           # pair a phone: a QR with the LAN ssh route and the iroh address; waits for the scan
 fireflies iroh status    # whether the endpoint runs, its id, relay, addresses, how many phones are paired
 fireflies iroh list      # the paired phones
-fireflies iroh --help    # serve, pair, ticket, unpair
+fireflies iroh unpair <name|id-start>   # remove one and its authorized_keys line
+fireflies iroh --help    # serve, pair, ticket, cancel, stop
 ```
 
-`fireflies iroh serve` lets the Fireflies phone app reach this machine's sshd
-over iroh from any network; it pipes paired phones to sshd and does nothing
-else. Its files are in `<app home>/iroh`. Starting it, `pair` (a one-time
-ticket that lets a phone in) and `unpair` are the person's decisions: run them
-only when asked, and never print the secret key.
+`fireflies pair` (the palette: "Pair a phone…", a card with the same QR)
+checks that sshd answers (if not: where to turn Remote Login on), starts the
+endpoint, and shows a QR the Fireflies phone app scans: the machine is added
+with both routes, its sshd's host key pinned, and the phone's SSH key put into
+`~/.ssh/authorized_keys` as one line marked `fireflies-phone <id>`. The
+endpoint (`fireflies iroh serve --while-paired`) pipes paired phones to sshd
+and does nothing else; Fireflies starts it while a phone is paired and it
+stops after the last unpair. settings.json `iroh: false` turns it all off.
+Its files are in `<app home>/iroh`. Pairing, `serve` and `unpair` are the
+person's decisions: run them only when asked, and never print the secret key.
 
 ## Problems and safety
 

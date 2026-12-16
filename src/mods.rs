@@ -1148,8 +1148,20 @@ fn exec_limit(options: Option<&HostValue>) -> Result<Duration, HostError> {
 pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, limit: Duration) -> Result<(i32, String, String), String> {
     use std::io::Read;
     // The core may have no `hc` link beside it (a Windows zip has only herdr-core.exe).
-    let program = if command == "hc" { crate::core_bin::path() } else { PathBuf::from(command) };
-    let mut child = crate::spawn::command(program)
+    // `fireflies` is this app's own build (not whichever one is first on PATH).
+    let program = match command {
+        "hc" => crate::core_bin::path(),
+        "fireflies" => own_fireflies().unwrap_or_else(|| PathBuf::from(command)),
+        _ => PathBuf::from(command),
+    };
+    let mut cmd = crate::spawn::command(program);
+    // Called by its own path, the binary is the window (`herdr-app`): named
+    // `fireflies`, it answers as the CLI.
+    #[cfg(unix)]
+    if command == "fireflies" {
+        std::os::unix::process::CommandExt::arg0(&mut cmd, "fireflies");
+    }
+    let mut child = cmd
         .args(args)
         .current_dir(cwd.map(PathBuf::from).unwrap_or_else(home))
         .stdin(Stdio::null())
@@ -1202,6 +1214,12 @@ pub(crate) fn run_blocking(command: &str, args: &[String], cwd: Option<String>, 
     };
     let until = std::time::Instant::now() + AFTER_EXIT;
     Ok((status.code().unwrap_or(-1), collect(out, until), collect(err, until)))
+}
+
+/// This app's executable, for a mod's `exec("fireflies", …)` (unix: run under
+/// the name `fireflies`; elsewhere the `fireflies` on PATH).
+fn own_fireflies() -> Option<PathBuf> {
+    if cfg!(unix) { std::env::current_exe().ok() } else { None }
 }
 
 /// How long exec waits for a finished program's output pipes to close (something it started may
@@ -1988,6 +2006,16 @@ mod tests {
         let (code, stdout, stderr) = run_blocking("hc", &["ls".into()], None, Duration::from_secs(5)).unwrap();
         assert_eq!((code, stdout.trim()), (0, "the chosen core: ls"), "{stderr}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A mod's `exec("fireflies", …)` runs this very build (here: the test
+    /// binary, which lists its tests), not a `fireflies` from PATH.
+    #[cfg(unix)]
+    #[test]
+    fn exec_fireflies_is_this_build() {
+        let (code, stdout, stderr) = run_blocking("fireflies", &["--list".into(), "exec_fireflies_is_this_build".into()], None, Duration::from_secs(20)).unwrap();
+        assert_eq!(code, 0, "{stderr}");
+        assert!(stdout.contains("exec_fireflies_is_this_build: test"), "{stdout}");
     }
 
     #[cfg(unix)]

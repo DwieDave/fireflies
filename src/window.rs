@@ -1218,6 +1218,11 @@ impl AppWindow {
             let loaded = settings::load_person();
             match loaded {
                 Ok(p) => {
+                    // The phone's endpoint follows settings.json's `iroh` (off stops it).
+                    #[cfg(feature = "iroh")]
+                    if p.iroh != self.person.iroh {
+                        crate::iroh_setting::apply(p.iroh.clone());
+                    }
                     self.person = p;
                     let _ = std::fs::remove_file(file("settings.error"));
                 }

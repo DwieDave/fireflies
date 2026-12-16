@@ -413,6 +413,11 @@ pub struct Person {
     /// The herdr-core to use, when it isn't where Fireflies looks (core_bin.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
+    /// The phone's way in over iroh (crates/iroh-link, src/iroh_setting.rs):
+    /// `false` turns it off; an object sets its relay, ssh, bind and lan.
+    /// Absent: on, with the defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iroh: Option<serde_json::Value>,
     /// Fonts for layouts that don't set their own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
@@ -650,6 +655,7 @@ impl Default for Person {
             zoom: 1.0,
             sounds: Sounds::default(),
             core: None,
+            iroh: None,
             font: None,
             font_size: None,
             font_weight: None,
@@ -1340,7 +1346,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), ui_font: Some(String::new()), clipboard_write: false, copy_on_select: false, links: Links::System, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), editor: EditorSettings { all: EditorLanguage { tab_size: Some(2), ..Default::default() }, ..Default::default() }, files: FilesSettings { hidden: Some(false), ignored: None }, ..Person::default() };
+        let all = Person { core: Some(String::new()), iroh: Some(serde_json::Value::Bool(true)), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), ui_font: Some(String::new()), clipboard_write: false, copy_on_select: false, links: Links::System, appearance: Appearance::Light, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), editor: EditorSettings { all: EditorLanguage { tab_size: Some(2), ..Default::default() }, ..Default::default() }, files: FilesSettings { hidden: Some(false), ignored: None }, ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

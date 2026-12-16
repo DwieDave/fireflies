@@ -8,6 +8,8 @@ export interface ExecResult {
 }
 
 /** Runs a program with the user's real environment (HOME, PATH, auth). 8 MiB output.
+ *  `"fireflies"` runs this app's own build of the CLI (`exec("fireflies", ["iroh", "list", "--json"])`),
+ *  not whichever `fireflies` is first on PATH; `"hc"` the core the app uses.
  *  `timeout`: milliseconds, defaults to 30,000, capped at 600,000 (10 minutes).
  *  `on`: on that machine (a space's `machine`) through herdr-core, its home by default.
  *  Rejects when it can't start (not installed, no such folder, the machine is unreachable). */

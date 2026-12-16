@@ -28,6 +28,8 @@ mod persist;
 mod macos;
 #[cfg(target_os = "macos")]
 mod macos_check;
+#[cfg(feature = "iroh")]
+mod iroh_setting;
 mod mods;
 mod native_view;
 mod mod_files;
@@ -111,7 +113,14 @@ fn link_check_path(args: &[String]) -> Option<&std::path::Path> {
 /// `fireflies iroh`: the machine's endpoint for the phone (crates/iroh-link).
 #[cfg(feature = "iroh")]
 fn iroh(args: &[String]) -> i32 {
-    fireflies_iroh::cli::main(&paths::app_home(), args)
+    // settings.json's `iroh` gives the defaults (`false`: off).
+    match iroh_setting::config() {
+        Ok(config) => fireflies_iroh::cli::main(&paths::app_home(), &config, args),
+        Err(e) => {
+            eprintln!("fireflies iroh: {e:#}");
+            1
+        }
+    }
 }
 
 #[cfg(not(feature = "iroh"))]
@@ -218,6 +227,11 @@ fn main() {
     };
     #[cfg(target_os = "macos")]
     core_bin::install_cli_link();
+    // The phone's endpoint runs while a phone is paired (nothing on a fresh install).
+    #[cfg(feature = "iroh")]
+    if let Ok(p) = &person {
+        iroh_setting::apply(p.iroh.clone());
+    }
     if let Ok(core) = &core {
         update::after_update(core.clone());
     }
