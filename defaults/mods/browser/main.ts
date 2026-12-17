@@ -41,7 +41,10 @@
 // view is made with `tabs: true`, so what would open a window comes as web.newTab: a middle or
 // Cmd click on a link and the link menu's "Open Link in New Tab" behind (Shift:
 // in front), target=_blank / window.open in front, each after its page's
-// earlier links. The bar, zoom, picture in picture and the inspector act on the
+// earlier links; those two are the page's popup (web.newTab's `popup`: the
+// tab's view is the one made for it, so the page and the popup keep talking,
+// e.g. a login's hand-back), and a popup that closes itself (web.close)
+// takes its tab with it, showing its opener's again. The bar, zoom, picture in picture and the inspector act on the
 // shown tab. Closing the last tab leaves a blank one. Kept in localStorage
 // "tabs" (addresses, titles, zoom): after a restart only the shown tab loads,
 // the others when first shown, in the order last left. Commands tab_new,
