@@ -4,7 +4,9 @@
 //!
 //! - `from: "window"`: `target=_blank` and `window.open` (only user-initiated
 //!   ones reach WebKit's UI delegate: JavaScript can't open windows by itself).
-//!   In front.
+//!   In front, with `popup`: the token of the view made for it then, which
+//!   the tab takes (`crate::macos::Parked`), so the page keeps its window
+//!   reference and the popup its `window.opener` (a login's hand-back).
 //! - `from: "click"`: a middle click or a Cmd click on a link, seen in the
 //!   navigation policy (`crate::click_opens_tab`). In the background; Shift
 //!   brings it to the front.
@@ -66,18 +68,39 @@ pub(crate) fn click(key: &str, generation: u64, tabs: bool, action: &WKNavigatio
     true
 }
 
-/// A new window (`target=_blank`, `window.open`, the menu's item): a tab, when
-/// the mod keeps them. False: load it in place, as without tabs.
-pub(crate) fn new_window(key: &str, generation: u64, tabs: bool, action: &WKNavigationAction) -> bool {
+/// What a new window (`target=_blank`, `window.open`, the menu's item) becomes.
+pub(crate) enum NewWindow {
+    /// A plain tab, already asked for (the link menu's, behind), or nothing to open.
+    Opened,
+    /// A popup's tab, on this address (`about:blank`: its page gives it one
+    /// later): the caller makes its view and asks for the tab (`popup_tab`).
+    Popup(String),
+    /// No tabs: load it in place.
+    InPlace,
+}
+
+/// A new window, when the mod keeps tabs: the link menu's item a plain tab
+/// behind, anything else (`window.open`, `target=_blank`) a popup's tab.
+pub(crate) fn new_window(key: &str, generation: u64, tabs: bool, action: &WKNavigationAction) -> NewWindow {
     if !tabs {
-        return false;
+        return NewWindow::InPlace;
     }
     let menu = FROM_MENU.with(|m| m.borrow_mut().remove(key)).is_some_and(|t| t.elapsed() < MENU_WAIT);
-    // window.open("") and the like: nothing to load in a tab of its own.
-    let Some(url) = url_of(action) else { return true };
-    let from = if menu { "menu" } else { "window" };
-    emit_event(key, generation, "web.newTab", json!({ "url": url, "background": menu, "from": from }));
-    true
+    let url = url_of(action);
+    if menu {
+        if let Some(url) = url {
+            emit_event(key, generation, "web.newTab", json!({ "url": url, "background": true, "from": "menu" }));
+        }
+        return NewWindow::Opened;
+    }
+    // window.open("") and the like: the page gives it an address later
+    // (`popup.location = …`), through the window reference it now has.
+    NewWindow::Popup(url.unwrap_or_else(|| "about:blank".into()))
+}
+
+/// Asks the mod for a popup's tab, in front: its view waits under `token`.
+pub(crate) fn popup_tab(key: &str, generation: u64, url: &str, token: &str) {
+    emit_event(key, generation, "web.newTab", json!({ "url": url, "background": false, "from": "window", "popup": token }));
 }
 
 /// The view is disposed.

@@ -43,6 +43,20 @@ thread_local! {
     static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     static KEY_MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     static LOG: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    /// Popups waiting for their tab (`park_popup`), by token.
+    static PARKED: RefCell<HashMap<String, Parked>> = RefCell::new(HashMap::new());
+}
+
+/// A page's popup (`window.open`, a `target=_blank` link) in a tab: WebKit
+/// keeps the page's window reference and the popup's `window.opener` only
+/// for a web view made with the configuration it hands the UI delegate and
+/// returned from `createWebViewWithConfiguration`, there and then. The tab
+/// comes later (the mod hears `web.newTab { popup }` and draws it), so the
+/// view waits here until the tab's view takes it (`ensure` with the token in
+/// `popup`), or `crate::popup::WAIT` passes.
+struct Parked {
+    view: Retained<WKWebView>,
+    delegate: Retained<WebDelegate>,
 }
 
 /// Receives every view event (on the main thread).
@@ -210,6 +224,8 @@ pub fn ensure(key: &str, gpui_view: *mut c_void, props: &Value) -> Result<u64, S
         }
     }
     dispose(key);
+    // A popup's tab: its view was made when the page opened it (`Parked`).
+    let adopting = spec.popup.as_deref().is_some_and(crate::popup::waiting);
     // SAFETY: the pointer comes from raw-window-handle for a live GPUI window,
     // on the main thread; we only take a weak reference to it.
     let gpui: Retained<NSView> =
@@ -273,7 +289,8 @@ pub fn ensure(key: &str, gpui_view: *mut c_void, props: &Value) -> Result<u64, S
     };
     apply_zoom(&entry.renderer, spec.zoom);
     VIEWS.with(|v| v.borrow_mut().insert(key.to_owned(), entry));
-    let r = load_entry(mtm, key, generation);
+    // A popup's view loads what its page asked for already: not the address again.
+    let r = if adopting { Ok(()) } else { load_entry(mtm, key, generation) };
     emit(
         key,
         generation,
@@ -283,7 +300,31 @@ pub fn ensure(key: &str, gpui_view: *mut c_void, props: &Value) -> Result<u64, S
     if let Err(err) = r {
         emit(key, generation, "load.error", json!({ "message": err }));
     }
+    if adopting {
+        adopted(key);
+    }
     Ok(generation)
+}
+
+/// A popup's tab took its view: what it said before it had a tab, said again
+/// (where it is, and whether it has loaded).
+fn adopted(key: &str) {
+    VIEWS.with(|v| {
+        let v = v.borrow();
+        let Some(e) = v.get(key) else { return };
+        match &e.renderer {
+            Renderer::Web { view, delegate } => {
+                *delegate.ivars().location.borrow_mut() = None;
+                delegate.location(view);
+                if !unsafe { view.isLoading() } {
+                    delegate.report("load.finish", web_state(view));
+                }
+            }
+            #[cfg(feature = "chromium")]
+            Renderer::Chromium(c) => c.adopted(),
+            _ => {}
+        }
+    });
 }
 
 /// Opens an inspector's Web Inspector and moves its page in, retrying on a
@@ -444,6 +485,10 @@ fn make(
             let Source::Url(url) = &spec.source else {
                 return Err("Chromium views take a `url`".into());
             };
+            if let Some(adopted) = spec.popup.as_deref().and_then(|t| crate::chromium::adopt(t, key, parent, generation)) {
+                let (view, c) = adopted?;
+                return Ok((view, Renderer::Chromium(c)));
+            }
             let (view, c) = crate::chromium::create(mtm, key, parent, url, generation, spec.tabs)?;
             return Ok((view, Renderer::Chromium(c)));
         }
@@ -453,6 +498,10 @@ fn make(
     unsafe {
         match spec.kind {
             Kind::Web => {
+                if let Some(Parked { view, delegate }) = spec.popup.as_deref().and_then(take_parked) {
+                    delegate.rekey(key, generation);
+                    return Ok((Retained::into_super(view.clone()), Renderer::Web { view, delegate }));
+                }
                 let config = WKWebViewConfiguration::new(mtm);
                 // Never the person's Safari/Chrome data: a throwaway store, or
                 // (persist) this app's own one.
@@ -486,20 +535,7 @@ fn make(
                 // Web Inspector: right-click "Inspect Element", and `web.inspect`.
                 let yes = NSNumber::new_bool(true);
                 let _: () = msg_send![&*config.preferences(), setValue: &*yes, forKey: &*NSString::from_str("developerExtrasEnabled")];
-                // Its link menu says "in New Tab" when the mod keeps tabs (crate::tabs).
-                let view = crate::tabs::new_web_view(mtm, frame, &config);
-                let _: () = msg_send![&*view, setInspectable: true];
-                // A trackpad's two-finger swipe goes back and forward, as in Safari
-                // (off while its video is out in a player: crate::pip).
-                view.setAllowsBackForwardNavigationGestures(true);
-                let delegate = WebDelegate::new(mtm, key, generation);
-                if spec.pip {
-                    crate::pip::configure(mtm, &config, ProtocolObject::from_ref(&*delegate));
-                    crate::page::configure(mtm, &config, ProtocolObject::from_ref(&*delegate));
-                }
-                observe_location(&view, &delegate, true);
-                view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-                view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+                let (view, delegate) = web_view(mtm, key, generation, frame, &config, spec.pip);
                 Ok((
                     Retained::into_super(view.clone()),
                     Renderer::Web { view, delegate },
@@ -581,6 +617,75 @@ fn make(
                 ))
             }
         }
+    }
+}
+
+/// A web view on `config` with its delegate: the page scripts (`pip`), the
+/// location it reports, its navigation and new windows.
+fn web_view(
+    mtm: MainThreadMarker,
+    key: &str,
+    generation: u64,
+    frame: NSRect,
+    config: &WKWebViewConfiguration,
+    pip: bool,
+) -> (Retained<WKWebView>, Retained<WebDelegate>) {
+    let delegate = WebDelegate::new(mtm, key, generation);
+    unsafe {
+        if pip {
+            crate::pip::configure(mtm, config, ProtocolObject::from_ref(&*delegate));
+            crate::page::configure(mtm, config, ProtocolObject::from_ref(&*delegate));
+        }
+        // Its link menu says "in New Tab" when the mod keeps tabs (crate::tabs).
+        let view = crate::tabs::new_web_view(mtm, frame, config);
+        let _: () = msg_send![&*view, setInspectable: true];
+        // A trackpad's two-finger swipe goes back and forward, as in Safari
+        // (off while its video is out in a player: crate::pip).
+        view.setAllowsBackForwardNavigationGestures(true);
+        observe_location(&view, &delegate, true);
+        view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        view.setUIDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        (view, delegate)
+    }
+}
+
+/// The popup `opener`'s page asked for: a web view on the configuration
+/// WebKit handed over (its data store and process pool: the opener's
+/// cookies, storage and BroadcastChannel), parked under a new token until
+/// its tab takes it (`Parked`). Its own user content controller: the one in
+/// `config` is the opener's, whose script handlers (`pip`) answer to the
+/// opener's key and go when the opener's tab closes.
+fn park_popup(mtm: MainThreadMarker, opener: &str, config: &WKWebViewConfiguration) -> (String, Retained<WKWebView>) {
+    let token = crate::popup::token();
+    let pip = VIEWS.with(|v| v.try_borrow().ok().and_then(|v| v.get(opener).map(|e| e.spec.pip))).unwrap_or(false);
+    unsafe { config.setUserContentController(&WKUserContentController::new(mtm)) };
+    let zero = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+    let (view, delegate) = web_view(mtm, &token, 0, zero, config, pip);
+    PARKED.with(|p| p.borrow_mut().insert(token.clone(), Parked { view: view.clone(), delegate }));
+    let t = token.clone();
+    crate::popup::after(crate::popup::WAIT, move || drop_parked(&t));
+    (token, view)
+}
+
+/// Whether a popup's view waits under `token`.
+pub(crate) fn parked(token: &str) -> bool {
+    PARKED.with(|p| p.try_borrow().is_ok_and(|p| p.contains_key(token)))
+}
+
+fn take_parked(token: &str) -> Option<Parked> {
+    PARKED.with(|p| p.borrow_mut().remove(token))
+}
+
+/// A parked popup no tab took (or that closed itself first) goes: its page
+/// sees it closed.
+fn drop_parked(token: &str) {
+    let Some(Parked { view, delegate }) = take_parked(token) else { return };
+    unsafe {
+        observe_location(&view, &delegate, false);
+        crate::pip::unconfigure(&view.configuration().userContentController());
+        view.stopLoading();
+        view.setNavigationDelegate(None);
+        view.setUIDelegate(None);
     }
 }
 
@@ -1553,7 +1658,8 @@ fn install_key_monitor() {
 const ESCAPE_KEY_CODE: u16 = 53;
 
 pub struct WebIvars {
-    key: String,
+    /// Its view's key; a popup's token until its tab takes it (`rekey`).
+    key: RefCell<String>,
     generation: Cell<u64>,
     /// The address, history state and title `web.location` last reported.
     location: RefCell<Option<(Option<String>, bool, bool, Option<String>)>>,
@@ -1598,8 +1704,8 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit(&self, web: &WKWebView, _nav: Option<&WKNavigation>) {
             // A new page: the old one's video and frames are gone.
-            crate::pip::navigated(&self.ivars().key);
-            crate::page::navigated(&self.ivars().key, self.ivars().generation.get());
+            crate::pip::navigated(&self.key());
+            crate::page::navigated(&self.key(), self.ivars().generation.get());
             self.report("load.commit", web_state(web));
         }
 
@@ -1631,16 +1737,16 @@ define_class!(
             action: &WKNavigationAction,
             handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
-            let i = self.ivars();
-            let tab = crate::tabs::click(&i.key, i.generation.get(), tabs_of(&i.key), action);
+            let key = self.key();
+            let tab = crate::tabs::click(&key, self.ivars().generation.get(), tabs_of(&key), action);
             handler.call((if tab { WKNavigationActionPolicy::Cancel } else { WKNavigationActionPolicy::Allow },));
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn did_terminate(&self, _web: &WKWebView) {
             // The page's process is gone, and with it the video in the player.
-            crate::pip::navigated(&self.ivars().key);
-            crate::page::navigated(&self.ivars().key, self.ivars().generation.get());
+            crate::pip::navigated(&self.key());
+            crate::page::navigated(&self.key(), self.ivars().generation.get());
             self.report("web.processTerminated", json!({}));
         }
     }
@@ -1669,39 +1775,64 @@ define_class!(
                 let name = message.name().to_string();
                 let body = message.body();
                 let Some(body) = body.downcast_ref::<NSString>() else { return };
-                let i = self.ivars();
+                let (key, generation) = (self.key(), self.ivars().generation.get());
                 if name == crate::page::HANDLER {
-                    crate::page::on_message(&i.key, i.generation.get(), &body.to_string());
+                    crate::page::on_message(&key, generation, &body.to_string());
                     return;
                 }
-                crate::pip::on_message(&i.key, i.generation.get(), &name, &body.to_string(), message.frameInfo());
+                crate::pip::on_message(&key, generation, &name, &body.to_string(), message.frameInfo());
             }
         }
     }
 
     unsafe impl WKUIDelegate for WebDelegate {
-        // target=_blank and window.open: a tab when the mod keeps them
-        // (crate::tabs), else this same view rather than a new window. Only
-        // user-initiated ones reach here, since javaScriptCanOpenWindowsAutomatically is off.
+        // target=_blank and window.open. For a mod that keeps tabs, a tab: a
+        // popup's view, made here with the configuration WebKit hands over
+        // and returned, so the page and its popup keep talking (`Parked`);
+        // the link menu's "Open Link in New Tab", a plain tab behind. Without
+        // tabs, this same view rather than a new window. Only user-initiated
+        // ones reach here, since javaScriptCanOpenWindowsAutomatically is off.
         #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn create_web_view(
             &self,
             web: &WKWebView,
-            _config: &WKWebViewConfiguration,
+            config: &WKWebViewConfiguration,
             action: &WKNavigationAction,
             _features: &WKWindowFeatures,
         ) -> *mut WKWebView {
-            let i = self.ivars();
-            if crate::tabs::new_window(&i.key, i.generation.get(), tabs_of(&i.key), action) {
-                return std::ptr::null_mut();
-            }
-            unsafe {
-                if action.targetFrame().is_none() {
-                    web.loadRequest(&action.request());
-                    self.report("web.newWindowInPlace", json!({}));
+            let (key, generation) = (self.key(), self.ivars().generation.get());
+            match crate::tabs::new_window(&key, generation, tabs_of(&key), action) {
+                crate::tabs::NewWindow::Opened => std::ptr::null_mut(),
+                crate::tabs::NewWindow::Popup(url) => {
+                    let (token, view) = park_popup(self.mtm(), &key, config);
+                    crate::tabs::popup_tab(&key, generation, &url, &token);
+                    // PARKED holds it: WebKit takes its own reference.
+                    Retained::as_ptr(&view) as *mut WKWebView
+                }
+                crate::tabs::NewWindow::InPlace => {
+                    unsafe {
+                        if action.targetFrame().is_none() {
+                            web.loadRequest(&action.request());
+                            self.report("web.newWindowInPlace", json!({}));
+                        }
+                    }
+                    std::ptr::null_mut()
                 }
             }
-            std::ptr::null_mut()
+        }
+
+        // window.close() in a popup, or its page's popup.close(): its tab
+        // goes (`web.close`; the mod shows the tab that opened it). A popup
+        // still waiting for its tab just goes.
+        #[unsafe(method(webViewDidClose:))]
+        fn did_close(&self, _web: &WKWebView) {
+            let key = self.key();
+            if parked(&key) {
+                // Not while WebKit is in the middle of telling us.
+                crate::popup::after(0.0, move || drop_parked(&key));
+                return;
+            }
+            self.report("web.close", json!({}));
         }
     }
 );
@@ -1709,11 +1840,21 @@ define_class!(
 impl WebDelegate {
     fn new(mtm: MainThreadMarker, key: &str, generation: u64) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(WebIvars {
-            key: key.to_owned(),
+            key: RefCell::new(key.to_owned()),
             generation: Cell::new(generation),
             location: RefCell::new(None),
         });
         unsafe { msg_send![super(this), init] }
+    }
+
+    fn key(&self) -> String {
+        self.ivars().key.borrow().clone()
+    }
+
+    /// A popup's view taken by its tab: from now on its events are the tab's.
+    fn rekey(&self, key: &str, generation: u64) {
+        *self.ivars().key.borrow_mut() = key.to_owned();
+        self.ivars().generation.set(generation);
     }
 
     /// `web.location`: the page's address or history changed (also within a page).
@@ -1734,8 +1875,7 @@ impl WebDelegate {
     }
 
     fn report(&self, name: &'static str, data: Value) {
-        let i = self.ivars();
-        emit(&i.key, i.generation.get(), name, data);
+        emit(&self.key(), self.ivars().generation.get(), name, data);
     }
 }
 
