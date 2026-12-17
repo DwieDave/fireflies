@@ -1,0 +1,144 @@
+#!/bin/sh
+# orchestra: the batch log's writer (the orchestra desk's tier 2), one line
+# per event, appended and never rewritten. The desk reads the log its
+# orchestrator's terminal names in the label orchestra.log.
+#
+#   orchestra start [<log>]          begins a batch: makes the log (default
+#                                    ./batch-<date>.jsonl), labels this terminal
+#                                    orchestra.log=<log> and remembers the log
+#                                    for this terminal's later lines
+#   orchestra <event> key=value ... key:=json ...
+#                                    appends {"t":<now>,"ev":<event>,"from":<this terminal>,…};
+#                                    key=value is a string, key:=json goes in as
+#                                    it is (numbers, true, lists: queue:='["a","b"]')
+#   orchestra --log <log> <event> …  the same, to that log (the desk writes
+#                                    Developer's answers so)
+#   orchestra where                  the log this terminal writes to
+#
+# `spawn` with terminal=<t> also labels <t> orchestra.by=<this terminal> (and
+# orchestra.brief=<brief> when brief= is given): tier 1 with the same line.
+# The events and their fields: defaults/AGENTS.md, "The orchestra desk".
+#
+# The log a terminal writes to: --log, else $ORCHESTRA_LOG, else the one
+# `orchestra start` remembered for $HC_TERMINAL_ID under
+# ${XDG_STATE_HOME:-~/.local/state}/fireflies/orchestra/.
+
+set -u
+
+usage() {
+  sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
+}
+
+die() {
+  echo "orchestra: $*" >&2
+  exit 2
+}
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/fireflies/orchestra"
+me="${HC_TERMINAL_ID:-}"
+log="${ORCHESTRA_LOG:-}"
+
+case "$me" in
+  *[!A-Za-z0-9_/-]*) me="" ;;
+esac
+
+if [ "${1:-}" = "--log" ]; then
+  [ $# -ge 2 ] || die "--log needs a file"
+  log="$2"
+  shift 2
+fi
+
+[ $# -gt 0 ] || { usage; exit 2; }
+
+ev="$1"
+shift
+
+# A label on a terminal, through whichever command this machine has.
+label() {
+  if command -v fireflies >/dev/null 2>&1 && fireflies label "$@" >/dev/null 2>&1; then return 0; fi
+  if command -v hc >/dev/null 2>&1 && hc label "$@" >/dev/null 2>&1; then return 0; fi
+  return 1
+}
+
+case "$ev" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  start)
+    log="${1:-$PWD/batch-$(date +%Y-%m-%d).jsonl}"
+    case "$log" in /*) ;; *) log="$PWD/$log" ;; esac
+    mkdir -p "$(dirname "$log")" && touch "$log" || die "can't write $log"
+    if [ -n "$me" ]; then
+      mkdir -p "$state" && printf '%s\n' "$log" >"$state/$me" || die "can't remember the log under $state"
+      label "$me" "orchestra.log=$log" || echo "orchestra: couldn't label $me orchestra.log (no fireflies or hc here): the desk finds the log by that label" >&2
+    fi
+    printf '%s\n' "$log"
+    exit 0
+    ;;
+esac
+
+if [ -z "$log" ] && [ -n "$me" ] && [ -f "$state/$me" ]; then
+  log=$(cat "$state/$me")
+fi
+
+if [ "$ev" = "where" ]; then
+  [ -n "$log" ] || die "no batch log for this terminal: run 'orchestra start' first"
+  printf '%s\n' "$log"
+  exit 0
+fi
+
+case "$ev" in
+  "" | *[!a-z]*) die "an event is a lowercase word (spawn, send, report, wait, slot, merge, bar, ship, ask, answer, done): got '$ev'" ;;
+esac
+
+[ -n "$log" ] || die "no batch log: run 'orchestra start' in this terminal first, or pass --log <file>"
+
+tab=$(printf '\t')
+
+# A JSON string's inside: backslashes and quotes escaped, tabs and newlines
+# written as \t and \n, other control characters left out.
+esc() {
+  printf '%s' "$1" | tr -d '\000-\010\013-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e "s/$tab/\\\\t/g" |
+    awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }'
+}
+
+line="{\"t\":\"$(date +%Y-%m-%dT%H:%M:%S%z)\",\"ev\":\"$ev\""
+from_given=0
+terminal=""
+brief=""
+
+for arg in "$@"; do
+  case "$arg" in
+    *:=*) key="${arg%%:=*}" raw=1 value="${arg#*:=}" ;;
+    *=*) key="${arg%%=*}" raw=0 value="${arg#*=}" ;;
+    *) die "'$arg' isn't key=value or key:=json" ;;
+  esac
+  case "$key" in
+    "" | [!A-Za-z_]* | *[!A-Za-z0-9_]*) die "'$key' isn't a field name" ;;
+  esac
+  [ "$key" = "from" ] && from_given=1
+  [ "$key" = "terminal" ] && terminal="$value"
+  [ "$key" = "brief" ] && brief="$value"
+  if [ "$raw" = 1 ]; then
+    [ -n "$value" ] || die "$key:= needs a JSON value"
+    line="$line,\"$key\":$value"
+  else
+    line="$line,\"$key\":\"$(esc "$value")\""
+  fi
+done
+
+if [ "$from_given" = 0 ] && [ -n "$me" ]; then
+  line="$line,\"from\":\"$me\""
+fi
+
+printf '%s}\n' "$line" >>"$log" || die "can't append to $log"
+
+if [ "$ev" = "spawn" ] && [ -n "$terminal" ] && [ -n "$me" ]; then
+  label "$terminal" "orchestra.by=$me" || echo "orchestra: couldn't label $terminal (no fireflies or hc here)" >&2
+  if [ -n "$brief" ]; then
+    label "$terminal" "orchestra.brief=$brief" || echo "orchestra: couldn't label $terminal's brief" >&2
+  fi
+fi
+
+exit 0

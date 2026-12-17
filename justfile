@@ -381,6 +381,8 @@ test:
     bun test scripts/host-surface.test.ts
     # The orchestra desk's reading and fold (read.ts, batch.ts, events.ts) on this session's batch at four moments and with no convention (tier 0).
     bun test scripts/orchestra.test.ts
+    # bin/orchestra, the batch log's writer, run under sh with a fake fireflies: what it appends is what the desk reads.
+    bun test scripts/orchestra-log.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view
