@@ -15,6 +15,7 @@ import { rowAt } from "./tree.ts";
 import type { default as Files } from "./main.ts";
 import { ownPane } from "./opening.ts";
 import { startDraft } from "./file-ops.ts";
+import { parentsOf, relTo } from "./ops.ts";
 import type { NewKind, Stop } from "./fit.ts";
 
 /** Hits for the query, under their folders: fff's index of the root
@@ -175,6 +176,18 @@ export function reveal(v: Files, path: string, cx: Context): void {
   }
 
   v.want = path;
+}
+
+/** props.select (absolute: the phone's "show in files" on a path held in a
+ *  terminal): that file selected once its row shows, its folders unfolded. */
+export function selectGiven(v: Files, select: string | null | undefined): void {
+  const rel = select !== null && select !== undefined && select !== "" ? relTo(v.root, select) : null;
+
+  if (rel === null || rel === "") return;
+
+  for (const p of parentsOf(rel)) v.folders.add(p);
+
+  v.want = rel;
 }
 
 /** Enter: a hit opens (a folder shows in the tree); in the tree, a file opens and a folder folds. */

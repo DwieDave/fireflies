@@ -1551,7 +1551,9 @@ the highlighted line shows where it will land.
   already there); so do `files.open {path, in?, pane?, on?}` (`in: "tab"`: a tab
   of its own; `"system"`: the system's file manager) and the palette's "Files
   pane of this folder". It works as the panel (files open beside it) and closes
-  with `q` / `esc`. Opened with no folder (`mod.open {name: "file-tree"}`,
+  with `q` / `esc`. Its props may name a file to select once its row shows,
+  `select` (absolute, under its folder; its folders unfold): the iOS app's
+  "show in files" on a path held in a terminal opens it so. Opened with no folder (`mod.open {name: "file-tree"}`,
   `pane.split {mod: "file-tree"}`) it lists the shown space's folder and machine
   by the kit's one rule (`hereOf`: the space's own folder, else the focused
   terminal's, else a terminal's in the shown tab, else the space's), else home.

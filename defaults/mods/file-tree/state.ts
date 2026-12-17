@@ -57,10 +57,11 @@ export const MOD = "file-tree";
 export const ICONS = "mods/workspace-chrome";
 
 /** What a pane is opened with: the panel { folder, on, slot } (nocturne/files.ts), a pane of
- *  its own { path, on, slot } (files.open, a folder link). */
+ *  its own { path, on, slot } (files.open, a folder link); select: a file under it to select
+ *  (absolute; the phone's "show in files" on a path held in a terminal). */
 const optionalText = Schema.optionalKey(Schema.NullOr(Schema.String));
 
-export const FilesPropsSchema = Schema.Struct({ folder: optionalText, path: optionalText, on: optionalText, slot: optionalText });
+export const FilesPropsSchema = Schema.Struct({ folder: optionalText, path: optionalText, on: optionalText, slot: optionalText, select: optionalText });
 
 export const isFilesProps = Schema.is(FilesPropsSchema);
 

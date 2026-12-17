@@ -5,7 +5,7 @@
 // of following focus, and opening files in the editor instead of a preview.
 // Opened from Nocturne's tab strip files button (or cmd-e) with props { folder, on }:
 // the panel down the tab's right edge. A folder link (a terminal's cmd-click,
-// `files.open`, Nocturne's "+ new" > Files) opens a pane of its own instead, props { path, on, slot }:
+// `files.open`, Nocturne's "+ new" > Files) opens a pane of its own instead, props { path, on, slot, select? }:
 // beside the pane it came from, closed with q / esc, opening files beside itself.
 //
 // Each pane keeps its filters (dotfiles, git-ignored files: both left out
@@ -135,7 +135,7 @@ import { keptFor, refreshTree, reroot, shownRows, toggleFolder, treeRows, watchT
 import type { FilesFx } from "./fx.ts";
 import { attach, nowMs } from "./fx.ts";
 import { mountLook, scrollLookBy, toggleLook, placeLook } from "./look.ts";
-import { enterRow, reveal, runSearch } from "./search.ts";
+import { enterRow, reveal, runSearch, selectGiven } from "./search.ts";
 import { editPath, openFileAt, ownPane, publish } from "./opening.ts";
 import { menuBox, menuKey, openMenu, runAct } from "./menu.ts";
 import type { Anchor } from "@fireflies/menu-place";
@@ -332,6 +332,7 @@ export default class Files extends View {
     const found = shown !== null ? Option.flatMap(shown.folder, readFolder) : Option.none<string>();
 
     reroot(this, Option.getOrElse(Option.orElse(given, () => found), home), cx);
+    selectGiven(this, pr.select);
 
     // Opened as the focused pane (cmd-e, files.open): the keyboard comes here,
     // which the app leaves with the window for a mod pane. Again a little

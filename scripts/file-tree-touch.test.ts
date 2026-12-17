@@ -152,6 +152,41 @@ test("a tap folds a folder and opens a file (in the editor, as a double-click do
   expect(world.commands.length).toBeGreaterThan(before);
 });
 
+/** A phone's pane opened with `select` (files.open from a path held in a terminal), its folders listed. */
+const selecting = async (select: string) => {
+  await use("nocturne", PHONE);
+  const props = { path: "/repo", slot: "sel", select };
+  world.props = props;
+  world.panes = [{ pane: "pf", tab: "t1", mod: "file-tree", props }];
+  const v: any = new Files();
+  v.refresh = () => {};
+  v.init.call(v, props, cx);
+  t.forget();
+  for (const [k, list] of Object.entries(TREE)) v.entries.set(k, list.map(([name, dir]) => ({ name, dir })));
+  v.size = { ...PHONE_SIZE };
+  return v;
+};
+
+test("select: the file given is selected once its row shows, its folders unfolded (show in files from a terminal's path)", async () => {
+  const v = await selecting("/repo/src/main.rs");
+  expect(v.folders.has("src")).toBe(true);
+  expect(v.want).toBe("src/main.rs");
+  v.render(cx);
+  expect(v.sel).toBe("src/main.rs");
+  expect(v.want).toBe(null);
+  // At the root's top.
+  const w = await selecting("/repo/README.md");
+  w.render(cx);
+  expect(w.sel).toBe("README.md");
+  // Outside the root, or the root itself: nothing selected.
+  for (const off of ["/elsewhere/x.rs", "/repo", ""]) {
+    const u = await selecting(off);
+    u.render(cx);
+    expect(u.sel).toBe(null);
+    expect(u.want).toBe(null);
+  }
+});
+
 test("a hold opens the row's menu at the foot: Mark, then its entries without keys and without the preview split", async () => {
   const v = await onPhone("main");
   const drawn = v.render(cx);

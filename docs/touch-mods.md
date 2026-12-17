@@ -193,7 +193,9 @@ finger-driven tablet, the one-column layout to a phone).
 12. file-tree (no screen in the concept): rows by depth, tap folds or opens,
     hold its menu plus Mark, ⋯ the root's menu with the filters, ‹ back,
     the filter and + file / + folder in the bar, a new name typed there, the
-    delete question a sheet; no swipes; no preview split on a phone.
+    delete question a sheet; no swipes; no preview split on a phone;
+    opened with `select` (the iOS app's "show in files" on a path held in a
+    terminal), that file selected.
 13. procs: a tap folds a space or a tab, opens a port of the ports chip (as
     enter: a web pane on `http://localhost:<port>`, the deck closes; on
     Developer's phone the iOS app opens it through the machine) and picks
