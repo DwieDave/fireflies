@@ -875,6 +875,87 @@ the highlighted line shows where it will land.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
+- **The orchestra desk** (the `orchestra` mod): a window over the batch
+  an orchestrator runs (an agent that briefs other agents, the fireflies,
+  each in a git worktree, and merges and ships their work). Open it with
+  `mod.open {"name": "orchestra"}` (again: it closes). Six panels:
+  [1] needs you (a blocked firefly's prompt first, then what the log asks
+  of Developer, each with its keys), [2] the fireflies by repository (state,
+  branch, ahead / behind the integration branch, a track of stages brief →
+  work → report → merge → bar → ship, what it waits for in the colour of
+  whose move it is: yours, the orchestrator's (accent), a build slot's
+  (yellow), a firefly's (purple)), [3] the batch log, newest first, [4] the
+  selected firefly (its report, brief, diff against the integration
+  branch, screen, its part of the log), [5] each integration branch's test
+  bar (a cell per test), the merges in it or held by a red one, the ship
+  gate, [6] the disks (free space, a tick at the floor) and the build
+  slots. Keys: j k / ↓ ↑, g G, tab / shift-tab between [1] [2] [3], 1-9 the
+  nth thing that needs you; enter (a firefly: its tab; a blocked prompt:
+  the notifications overview on it; an ask's file: open it), r b d s l
+  [4]'s tabs, o what [4] shows in its mod (the report in markdown, the brief
+  in the editor, the diff in git's review against the integration branch,
+  the screen in a peek), p peek, v its shots in preview, f a follow-up
+  typed to it; y yes, n not now, c copy the command, x done; ] [ another
+  orchestrator's batch, R read again, ? keys, q esc close.
+  It never merges, pushes or ships. Its writes: y / n append
+  `{"ev":"answer","id","by":"Developer","yes"}` to the batch log and send
+  `Developer: yes to <id> (<title>)` (or `not now to`) to the
+  orchestrator's terminal; x appends `done` and says `Developer: done with
+  <id> (<title>)`; f sends the line to the firefly and appends a `send`;
+  enter on a blocked prompt writes shared `notifications.open` `{terminal,
+  at}` and runs `notifications.open`, as Fireflies' needs-you toast does
+  (without the notifications mod: the firefly's tab).
+  What it reads, three tiers, each useful without the next:
+  - 0, herdr-core and git alone: every agent whose folder is a linked
+    worktree is a firefly, grouped by its repository (the common git dir's
+    folder); its branch, ahead / behind `integrate` where that branch
+    exists (else the default branch); `df -kP` for the disks.
+  - 1, labels: `orchestra.by=<orchestrator's terminal>` and
+    `orchestra.brief=<path>` on each firefly, `orchestra.log=<path>` on
+    the orchestrator. A terminal named by an `orchestra.by` or carrying
+    `orchestra.log` is an orchestrator; the desk shows the one given as
+    props `{terminal}`, else the focused terminal when it is one, else the
+    first.
+  - 2, the batch log, one JSON object a line, appended and never
+    rewritten, by `~/.config/fireflies/app/mods/orchestra/bin/orchestra`:
+    `orchestra start [<log>]` (makes it, default `./batch-<date>.jsonl`,
+    labels this terminal `orchestra.log`, remembers it for
+    `$HC_TERMINAL_ID`), then `orchestra <event> key=value … key:=json …`
+    a line each (`--log <file>`: another log; `spawn` with `terminal=`
+    also labels that terminal `orchestra.by` and `orchestra.brief`). Every
+    line gets `t` (`2026-12-17T09:23:41+0100`), `ev` and `from` (the
+    terminal). The events and what each carries:
+    `spawn {name, terminal, repo, worktree, branch, base, brief, item}`,
+    `send {to, item, text}`, `report {name, item, line, file, shots, ok}`,
+    `wait {name, for: "you" | "orchestrator" | "slot:<s>" | "firefly:<n>" | words, text?}`,
+    `slot {slot, holder, queue: [names], why}`,
+    `merge {name, item, repo, into, commit}`,
+    `bar {repo, commit, state: "run" | "green" | "red", passed, failed: [tests], total?, log?}`
+    (a running bar with `log` counts that file's `… ok` / `… FAILED` and
+    bun's `(pass)` / `(fail)` lines), `ship {repo, what, commit}`,
+    `ask {id, kind: "push" | "yours" | …, title, detail, cmd?, yes?: "the yes button's word", path?}`,
+    `answer {id, by, yes?, choice?}`, `done {name}` (the batch is over for
+    a firefly) or `done {id}` (an ask is settled). Paths may be written
+    `~/…`. A line in another shape is counted in [3]'s foot and left out.
+  For other mods: shared `orchestra.request` `{kind: "open" | "focus" |
+  "answer", terminal?, name?, id?, yes?, at}` (`at`: ms now; acted on once,
+  within 10 s), then `mod.open {"name": "orchestra"}` when no desk is open
+  (shared `orchestra.window` `{id, beat, terminal}`, its `beat` older than
+  10 s) or the command of the same name for an open one (`orchestra.open`:
+  show that orchestrator's batch; `orchestra.focus`: select the firefly
+  `name`; `orchestra.answer`: y or n on the ask `id`, `yes: false` for
+  n); `orchestra.refresh` reads again. While open it keeps shared
+  `orchestra.batch`: `{orchestrator: {address, name} | null, tier,
+  fireflies: [{name, terminal, state, stage, mark, waits, text, repo,
+  branch}], asks: [{id, kind, title, terminal, answered}], bars: [{repo,
+  state, commit, passed, failed}], slots: [{slot, holder, queue}], ship:
+  {state, text}, at}`. settings.json's `orchestra` section: `base` (the
+  integration branch for all repositories), `stages` (the track's stages
+  shown, e.g. `["brief","work","report","merge"]` for a team without a bar
+  or a ship), `reports` (where a report is without the log: default
+  `"{worktreeParent}/{name}-report.md"`), `disks` (`[{"mount": "/",
+  "floor": 8, "name": "boot"}]`: floors in GB, a red gauge under twice
+  the floor). Desktop only.
 - **Links**: Ctrl-click (Cmd-click on macOS) a URL or OSC 8 hyperlink in a
   terminal, or click a link in a mod (`cx.open_url`, `Link` `href`, the update
   notes): an http(s) page opens in a new web pane (`browser`) split

@@ -195,6 +195,23 @@ sidebar top to bottom as drawn: the pinned agents in the jar, the shelf's tiles
 at its foot, then the other agents (awake, then done or idle), wrapping;
 the core's `agent.next` / `agent.prev` visit agents only.
 
+When you orchestrate (brief other agents in git worktrees, then merge and ship
+their work), the person's orchestra desk (`fireflies do mod.open
+'{"name":"orchestra"}'`) shows your batch: every agent in a linked worktree
+from the start, and more when you keep its log. Begin it once with
+`~/.config/fireflies/app/mods/orchestra/bin/orchestra start <dir>/batch-$(date +%F).jsonl`
+in your own terminal, then append one line per event with the same command:
+`orchestra spawn name=<n> terminal=<t> repo=<repo> worktree=<w> branch=<b> base=integrate brief=<path> item=<i>`
+(it also labels the agent's terminal for you), `orchestra send to=<n> item=<i> text=…`,
+`orchestra report name=<n> item=<i> line=… file=<report>`, `orchestra merge name=<n> item=<i> repo=<repo> commit=<c>`,
+`orchestra bar repo=<repo> commit=<c> state=red passed:=217 'failed:=["a_test"]'`,
+`orchestra ship repo=<repo> what=…`, `orchestra wait name=<n> for=slot:simulator`,
+`orchestra ask id=<id> kind=push title=… cmd=… yes=push` for what only the
+person can give. The desk never merges, pushes or ships: when the person says
+yes to an ask there, you receive `Developer: yes to <id> (<title>)` (or `not now
+to`, `done with`); that is the go-ahead for that ask. defaults/AGENTS.md ("The
+orchestra desk") has every event and its fields.
+
 For a remote space:
 
 ```sh
