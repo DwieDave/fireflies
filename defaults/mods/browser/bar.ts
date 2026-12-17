@@ -186,7 +186,9 @@ export function blankPage(view: Browser, t: Theme, title: string, hint: string |
 export function webView(view: Browser, t: Theme, tab: Tab, start: string): Element {
   const kind = viewKind(tab.engine, start);
   const chromium = kind === "chromium";
-  const el = herdr.nativeView.new(tab.id, { kind, ...Tabs.source(start), persist: true, zoom: tab.zoom, pip: true, tabs: true });
+  // A popup's tab: its view is the one made when its page opened it (`popup`).
+  const popup = tab.popup !== null && tab.popup !== "" ? { popup: tab.popup } : {};
+  const el = herdr.nativeView.new(tab.id, { kind, ...Tabs.source(start), persist: true, zoom: tab.zoom, pip: true, tabs: true, ...popup });
 
   if (view.away && tab === view.tab) return el.child(blankPage(view, t, "Playing in picture in picture", "↩ in the player brings it back here."));
 

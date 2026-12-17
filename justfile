@@ -386,7 +386,7 @@ test:
     # The desk's window in every state of the concept (working, a firefly blocked, a red bar, all idle, tier 0), nocturne and plain, its keys and hand-offs (its own process: stands in for gpui).
     bun test scripts/orchestra-view.test.ts
     cargo test --locked
-    # The native views' own tests (not a workspace member): picture in picture's live resize among them.
+    # The native views' own tests (not a workspace member): picture in picture's live resize among them; tests/popup.rs: a login popup keeps its opener (WebKit, off screen, a fake identity provider on loopback, as a launchd job of its own).
     cargo test --locked -p fireflies-native-view
     # Syntax colors (crates/syntax, the desktop's and the iOS app's): grammars, queries, spans.
     cargo test --locked -p fireflies-syntax

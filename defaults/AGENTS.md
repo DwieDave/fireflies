@@ -1001,7 +1001,12 @@ the highlighted line shows where it will land.
   (number, title, ×, and + for a blank one). A middle click or Cmd-click on a
   link, and the link menu's "Open Link in New Tab", open it in a tab behind
   (Shift: in front); `target=_blank` and `window.open` open one in front, after
-  the page's earlier links. A click shows a tab, × or a middle click closes it;
+  the page's earlier links. Such a tab is the page's popup, as in a browser: the
+  page keeps its window (`popup.closed`, `popup.location`, `popup.close()`), the
+  popup its `window.opener` (`postMessage`), so a "Sign in with Google" (or
+  Microsoft, GitHub, Auth0) popup hands its login back; when the popup closes
+  itself its tab goes and the page's tab shows again. A `rel=noopener` link's tab
+  has no opener; a page can't open one without a click. A click shows a tab, × or a middle click closes it;
   closing the last leaves a blank tab (the pane stays). Drag a tab along the
   strip to move it (a marker shows where it lands; the numbers follow), or `<` /
   `>` in the bar (the ringed tab, else the shown one); the order is kept. A
@@ -2770,8 +2775,17 @@ The main ones:
   A web view created with `tabs: true` is for a mod that keeps tabs: what would open a window
   (`target=_blank`, `window.open`, the link menu's "… in New Window" items, which then read
   "… in New Tab"), a middle click and a Cmd click on a link are not loaded but sent as
-  `web.newTab { url, background, from }` (`from`: `"window"` in front, `"click"` behind unless
+  `web.newTab { url, background, from, popup? }` (`from`: `"window"` in front, `"click"` behind unless
   Shift is held, `"menu"` behind), for the mod to open. Without it a new window loads in place.
+  A `"window"` one (`window.open`, `target=_blank`; only from a click) carries `popup`, a token:
+  its view was made then, in the page's browsing context group, and waits for the tab. The tab's
+  view passes it back (`nativeView.new(id, { kind, url, popup, … })`) and takes that view
+  instead of a new one (its address is not loaded again; `url` may be `about:blank` for a
+  `window.open("")` whose page sets the address later), so the page keeps its window reference
+  and the popup its `window.opener`: a login popup's hand-back. A view no tab takes within
+  30 s goes (the page sees it closed); a token nothing waits for any more loads `url` as without
+  it. `web.close` (WebKit and Chromium): the page closed itself (`window.close()`, or its
+  opener's `popup.close()`); the mod closes its tab (the browser mod shows the opener's tab again).
   Picture in picture (no macOS Picture in Picture): a web view
   created with `pip: true` can hand its page's video to a player. Its `web.pip` action marks the
   biggest (playing) `<video>` (main frame, else the frame that last played one), returns `{ of }`

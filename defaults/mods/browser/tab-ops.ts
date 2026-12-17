@@ -12,12 +12,13 @@ import { inspectorPane } from "./inspector.ts";
 import type Browser from "./main.ts";
 
 /** A new tab on `url` (null: blank, its address open). In front unless
- *  `background`; `opener`: the tab whose link opened it. */
-export function openTab(view: Browser, url: string | null, { background = false, opener = null, engine }: Tabs.OpenOptions, cx?: Context): Tab {
+ *  `background`; `opener`: the tab whose link opened it; `popup`: a page's
+ *  popup, its view's token (Tabs.open). */
+export function openTab(view: Browser, url: string | null, { background = false, opener = null, engine, popup = null }: Tabs.OpenOptions, cx?: Context): Tab {
   const before = view.tabs.active;
   // A page's tab takes its opener's engine (Tabs.open); any other, the pane's.
   const chosen = engine ?? (opener !== null && opener !== "" ? null : view.engine);
-  const [next, tab] = Tabs.open(view.tabs, url, chosen !== null ? { background, opener, engine: chosen } : { background, opener });
+  const [next, tab] = Tabs.open(view.tabs, url, chosen !== null ? { background, opener, engine: chosen, popup } : { background, opener, popup });
 
   view.tabs = next;
 
@@ -58,8 +59,9 @@ export function shownTab(view: Browser, before: string | null, cx?: Context) {
 }
 
 /** Closes tab `id` (the shown one by default): its view goes, and its
- *  inspector pane. The last tab leaves a blank one: the pane stays. */
-export function closeTab(view: Browser, id: string | null, cx?: Context) {
+ *  inspector pane. The last tab leaves a blank one: the pane stays. `back`:
+ *  the tab to show if it was the shown one (Tabs.close). */
+export function closeTab(view: Browser, id: string | null, cx?: Context, back: string | null = null) {
   const tab = Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === (id ?? view.tabs.active)));
 
   if (tab === undefined) return;
@@ -77,10 +79,19 @@ export function closeTab(view: Browser, id: string | null, cx?: Context) {
 
   const was = view.tabs.active;
 
-  [view.tabs] = Tabs.close(view.tabs, tab.id);
+  [view.tabs] = Tabs.close(view.tabs, tab.id, back);
 
   if (view.tabs.active !== was) shownTab(view, null, cx);
   else saveTabs(view);
+}
+
+/** The page in tab `id` closed itself (window.close(), or its opener's
+ *  popup.close(): web.close): the tab goes, as in a browser; a popup's shows
+ *  the tab whose page opened it again. */
+export function closedByPage(view: Browser, id: string, cx?: Context) {
+  const tab = Option.getOrUndefined(Arr.findFirst(view.tabs.list, (t) => t.id === id));
+
+  if (tab !== undefined) closeTab(view, id, cx, tab.popupOf);
 }
 
 /** Tab `id` to place `index` (Tabs.move), kept for the next start. */

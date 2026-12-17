@@ -10,7 +10,7 @@ import { shared, setShared, panes, openOverlay } from "herdr";
 import type { Tab } from "./tabs.ts";
 import { hostOf } from "./tabs.ts";
 import { decodeJsonOption, readShared, writeShared } from "@fireflies/kit";
-import { openTab } from "./tab-ops.ts";
+import { openTab, closedByPage } from "./tab-ops.ts";
 import { saveTabs, fetchIcon } from "./publish.ts";
 import { focusPage } from "./address.ts";
 import { toggleInspector, openInspector } from "./inspector.ts";
@@ -20,8 +20,9 @@ import type Browser from "./main.ts";
 /** Left out, or null. */
 const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(s));
 
-/** web.newTab: what would open a window. */
-export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean) });
+/** web.newTab: what would open a window; `popup`: a page's popup, the token of the
+ *  view made for it then, which its tab's view takes (tabs.ts). */
+export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean), popup: maybe(Schema.String) });
 
 /** web.inspector, pip.enter, pip.popIn: the web view meant; pip.popIn's `then` read as `after`
  *  (a field named then would make the decoded object look like a promise). */
@@ -76,6 +77,8 @@ export const WebEventSchema = Schema.Union([
   // A Chromium view waits for Chromium's start (the first in a run), then is made.
   eventOpt(["chromium.starting"], Schema.Struct({})),
   event(["chromium.started"], Schema.Struct({ ok: Schema.Boolean, error: maybe(Schema.String) })),
+  // The page closed itself (window.close(), or its opener's popup.close()).
+  eventOpt(["web.close"], Schema.Struct({})),
   eventOpt(["view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
 ]);
 
@@ -188,6 +191,24 @@ function chromiumStart(tab: Tab, e: Extract<WebEvent, { event: "chromium.startin
   if (e.event === "chromium.started" && !e.data.ok) tab.error = `Chromium didn't start: ${e.data.error ?? "no reason given"}`;
 }
 
+/** web.newTab, a new window, a middle or Cmd click, the link menu (native view
+ *  `tabs: true`): a tab. A page's popup (window.open, target=_blank) comes with its
+ *  view's token: the tab keeps talking to the page that opened it (a login's
+ *  hand-back). web.close: the page closed itself, and its tab goes (closedByPage). */
+function tabEvent(view: Browser, tab: Tab, e: Extract<WebEvent, { event: "web.newTab" | "web.close" }>, cx: Context) {
+  if (e.event === "web.close") {
+    closedByPage(view, tab.id, cx);
+
+    return;
+  }
+
+  if (e.data.url === "") return;
+
+  openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id, popup: e.data.popup ?? null }, cx);
+
+  if (e.data.background !== true) view.later(300, () => focusPage(view));
+}
+
 /** What a web view's event does to its tab, the bar and the pane. */
 export function onEvent(view: Browser, e: WebEvent, cx: Context) {
   // Each tab's view says its id; a closed tab's last words go nowhere.
@@ -206,13 +227,9 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       mediaUnsupported(view, tab, e.data, cx);
 
       return;
-    // A new window, a middle or Cmd click, the link menu (native view `tabs: true`).
     case "web.newTab":
-      if (e.data.url === "") return;
-
-      openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id }, cx);
-
-      if (e.data.background !== true) view.later(300, () => focusPage(view));
+    case "web.close":
+      tabEvent(view, tab, e, cx);
 
       return;
     case "view.click":

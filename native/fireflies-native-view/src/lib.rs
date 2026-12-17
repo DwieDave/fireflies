@@ -25,6 +25,9 @@ pub mod cef_layout;
 pub mod devtools;
 #[cfg(target_os = "macos")]
 mod tabs;
+// A page's popup in a tab that keeps its opener (both engines).
+#[cfg(target_os = "macos")]
+mod popup;
 // Picture in picture's live resize, its decisions pure (tested everywhere, used on macOS).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod resize;
@@ -326,6 +329,13 @@ pub struct Spec {
     /// "Open Link in New Tab" become `web.newTab { url, background, from }`
     /// for it to open; without it, a new window loads in place (as before).
     pub tabs: bool,
+    /// Web and Chromium: the tab of a page's popup (`window.open`, a
+    /// `target=_blank` link): the token its `web.newTab` carried. The view
+    /// made then for the page, in its browsing context group (the page's
+    /// window reference and the popup's `window.opener` hold), is taken
+    /// instead of a new one, and the address is not loaded again. A token
+    /// no view waits for any more: a new view on the address, as without it.
+    pub popup: Option<String>,
 }
 
 impl Spec {
@@ -334,6 +344,7 @@ impl Spec {
         let persist = v.get("persist").and_then(Value::as_bool).unwrap_or(false);
         let pip = v.get("pip").and_then(Value::as_bool).unwrap_or(false);
         let tabs = v.get("tabs").and_then(Value::as_bool).unwrap_or(false);
+        let popup = v.get("popup").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_owned);
         let zoom = match v.get("zoom") {
             None | Some(Value::Null) => 1.0,
             Some(z) => z
@@ -360,6 +371,7 @@ impl Spec {
                 zoom,
                 pip,
                 tabs,
+                popup: None,
             });
         }
         if kind == Kind::Pip {
@@ -368,13 +380,17 @@ impl Spec {
                 .and_then(Value::as_str)
                 .filter(|k| !k.is_empty())
                 .ok_or("a pip view needs `of`: the key `web.pip` returned")?;
-            return Ok(Spec { kind, source: Source::Pip(of.to_owned()), persist, zoom, pip, tabs });
+            return Ok(Spec { kind, source: Source::Pip(of.to_owned()), persist, zoom, pip, tabs, popup: None });
         }
         if let Some(url) = v.get("url").and_then(Value::as_str) {
             if kind != Kind::Web && kind != Kind::Chromium {
                 return Err("`url` is only for web views; local content uses `path`".into());
             }
-            let url = if kind == Kind::Chromium {
+            // A popup opened on nothing (`window.open("")`, its page sets
+            // its address later) waits on about:blank.
+            let url = if popup.is_some() && url == "about:blank" {
+                url.to_owned()
+            } else if kind == Kind::Chromium {
                 normalize_chromium_url(url)?
             } else {
                 normalize_url(url)?
@@ -386,6 +402,7 @@ impl Spec {
                 zoom,
                 pip,
                 tabs,
+                popup,
             });
         }
         let raw = v
@@ -425,6 +442,7 @@ impl Spec {
             zoom,
             pip,
             tabs,
+            popup: None,
         })
     }
 
@@ -886,6 +904,20 @@ mod tests {
         assert!(!Kind::Pip.allows("browser.navigate"));
         assert!(Kind::Web.allows("web.pip"));
         assert!(capabilities()["kinds"].as_array().unwrap().iter().any(|k| k["kind"] == "pip"));
+    }
+
+    #[test]
+    fn a_popups_tab_names_its_token_and_may_wait_on_about_blank() {
+        let s = Spec::parse(&json!({ "kind": "web", "url": "https://idp.example/auth", "tabs": true, "popup": "popup:3" })).unwrap();
+        assert_eq!(s.popup.as_deref(), Some("popup:3"));
+        // window.open(""): the page gives it an address later.
+        let blank = Spec::parse(&json!({ "kind": "chromium", "url": "about:blank", "popup": "popup:4" })).unwrap();
+        assert_eq!(blank.source, Source::Url("about:blank".into()));
+        // Without a token about:blank stays refused, and an empty token is none.
+        assert!(Spec::parse(&json!({ "kind": "web", "url": "about:blank" })).is_err());
+        assert_eq!(Spec::parse(&json!({ "kind": "web", "url": "https://a.b", "popup": "" })).unwrap().popup, None);
+        // A navigation keeps it (the same view; it is not taken again).
+        assert_eq!(s.navigated("c.d").unwrap().popup.as_deref(), Some("popup:3"));
     }
 
     #[test]

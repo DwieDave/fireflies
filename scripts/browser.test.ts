@@ -584,6 +584,64 @@ test("a middle click, a Cmd click and the link menu open a tab behind; a new win
   expect(mod.parseEvent(JSON.stringify({ id: "web", event: "web.newTab", data: { background: false } }))).toBeUndefined();
 }));
 
+test("a page's popup (window.open) is a tab whose view takes the popup's token; when it closes itself the opener's tab shows again", () => go(function* () {
+  reset();
+  const store = storage();
+  try {
+    const { view, cx, native, mod } = webPane({ slot: "b1", url: "https://app.example", copy: 1 });
+    // A link of the app's behind first, so the popup's left neighbor is not its opener.
+    view.onEvent({ id: "web", event: "web.newTab", data: { url: "https://link.example/", background: true, from: "click" } }, cx);
+    // "Sign in": the view made for the popup waits under its token (native-view popup.rs).
+    native.length = 0;
+    view.onEvent({ id: "web", event: "web.newTab", data: { url: "https://idp.example/auth", background: false, from: "window", popup: "popup:7" } }, cx);
+    expect(ids(view)).toEqual(["web", "web-2", "web-3"]);
+    expect(view.tabs.active).toBe("web-3");
+    expect(view.tabs.list[2]).toMatchObject({ popup: "popup:7", popupOf: "web", opener: "web" });
+    // Its view carries the token, the others none.
+    const views = viewsOf(view.render());
+    expect(views.find(([id]) => id === "web-3")?.[1]).toEqual({ kind: "web", url: "https://idp.example/auth", persist: true, zoom: 0.9, pip: true, tabs: true, popup: "popup:7" });
+    expect(views.filter(([, p]) => "popup" in p).map(([id]) => id)).toEqual(["web-3"]);
+    expect(native).toEqual([["web", "setVisible", { visible: false }], ["web-3", "setVisible", { visible: true }]]);
+    // The token is never kept: after a restart the tab loads its address as any other.
+    expect(store.m.get("tabs") ?? "").not.toContain("popup");
+    // The login hands back and closes itself (window.close()): the tab goes, and the app's tab shows, not the neighbor.
+    native.length = 0;
+    view.onEvent({ id: "web-3", event: "web.close", data: {} }, cx);
+    expect(ids(view)).toEqual(["web", "web-2"]);
+    expect(view.tabs.active).toBe("web");
+    expect(native).toEqual([["web-3", "dispose", {}], ["web", "setVisible", { visible: true }]]);
+    // web.close reads with no data at all; a popup token may be null.
+    expect(mod.parseEvent(JSON.stringify({ id: "web-3", event: "web.close" }))).toMatchObject({ event: "web.close" });
+    expect(mod.parseEvent(JSON.stringify({ id: "web", event: "web.newTab", data: { url: "https://x.example/", popup: null } }))).toMatchObject({ event: "web.newTab" });
+    yield* flush();
+  } finally {
+    store.done();
+  }
+}));
+
+test("a popup closing itself while another tab shows leaves that tab shown; the opener's tab closed first leaves the popup on its own", () => {
+  reset();
+  const store = storage();
+  try {
+    const { view, cx } = webPane({ slot: "b1", url: "https://app.example", copy: 1 });
+    view.onEvent({ id: "web", event: "web.newTab", data: { url: "https://idp.example/a", background: false, from: "window", popup: "popup:1" } }, cx);
+    // Back to the app by hand, then the popup closes: the app stays shown.
+    view.showTab("web", cx);
+    view.onEvent({ id: "web-2", event: "web.close", data: {} }, cx);
+    expect([ids(view), view.tabs.active]).toEqual([["web"], "web"]);
+    // Another popup; its opener's tab is closed while it is open: it stays, opener-less.
+    view.onEvent({ id: "web", event: "web.newTab", data: { url: "https://idp.example/b", background: false, from: "window", popup: "popup:2" } }, cx);
+    view.closeTab("web", cx);
+    expect(ids(view)).toEqual(["web-3"]);
+    expect(view.tabs.list[0]).toMatchObject({ popup: "popup:2", popupOf: null, opener: null });
+    // It closes itself now: the pane keeps a blank tab, as for the last tab closed by hand.
+    view.onEvent({ id: "web-3", event: "web.close", data: {} }, cx);
+    expect(view.tabs.list.map((t: any) => [t.start, t.popup])).toEqual([[null, null]]);
+  } finally {
+    store.done();
+  }
+});
+
 test("each tab's events go to that tab: a page loading behind changes its own title, not the shown one's", () => {
   reset();
   const store = storage();

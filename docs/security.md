@@ -44,6 +44,12 @@ On macOS the installer and updater verify certificate-signed bundles and preserv
 Apple notarization is tested separately; it is not required for publishing a release.
 Do not assume every download is notarized or signed.
 
+## Web panes: logins and popups
+
+A web pane keeps its logins in the app's own store (WebKit's for the app, or Chromium's profile below), never Safari's or Chrome's.
+A page's popup (`window.open`, a `target=_blank` link: "Sign in with Google", Microsoft, GitHub, Auth0) opens as a tab of the same pane and stays the page's popup, as in a browser: it shares the page's store, the page keeps its window reference and the popup its `window.opener`, so the login can hand its result back (`postMessage`, a redirect the page reads, BroadcastChannel) and close itself, which closes its tab.
+A `rel=noopener` link opens a tab with no opener, and a page can't open a popup without a click.
+
 ## Chromium web panes and their sandbox
 
 Chromium pages (web panes in the Chromium engine, macOS) run in Chromium's own processes, helpers beside its framework.
