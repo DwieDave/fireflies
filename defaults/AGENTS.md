@@ -956,7 +956,18 @@ the highlighted line shows where it will land.
   or a ship), `reports` (where a report is without the log: default
   `"{worktreeParent}/{name}-report.md"`), `disks` (`[{"mount": "/",
   "floor": 8, "name": "boot"}]`: floors in GB, a red gauge under twice
-  the floor). Desktop only.
+  the floor).
+  On a phone (the iOS app, home's "orchestra") the same desk is one
+  column in the order of whose move it is: needs you (a tap on a blocked
+  prompt opens the notifications overview on it; on a log ask, its
+  answers at the foot: yes, not now, copy, open, done, written and sent
+  as above), the fireflies by repository (a tap opens one in full: its
+  track and wait, the tabs as chips, a follow-up typed in the bar, its
+  terminal; a hold its acts), each repository's bar and the ship gate,
+  the disks and slots, the log's tail (a tap on a line opens its
+  firefly); ⋯ reads again, steps batches, opens the log in the editor.
+  It reads the log every 10 s while drawn, git and df every 30 s,
+  settings once, and nothing while another screen covers it.
 - **Links**: Ctrl-click (Cmd-click on macOS) a URL or OSC 8 hyperlink in a
   terminal, or click a link in a mod (`cx.open_url`, `Link` `href`, the update
   notes): an http(s) page opens in a new web pane (`browser`) split

@@ -417,6 +417,47 @@ finger-driven tablet, the one-column layout to a phone).
     shell on the machine). New space, Keybinds and the themes go: the phone
     makes no spaces, has no keys to list, and draws Nocturne's moonfly
     without following the app's theme (menu/phone.ts, PHONE_GLOBAL).
+76. orchestra (no screen in the concept): the six panels are one column
+    in the order of whose move it is: needs you, the fireflies by
+    repository, integrate (the bars and the ship gate), builds (disks,
+    slots), the log's last 8 lines. No chips on the list (the panels are
+    short enough to scroll through); the selected firefly's panel ([4]) is
+    a sheet of its own.
+77. orchestra: a tap on a blocked firefly's prompt opens the notifications
+    overview on its terminal at once (`mod.open`, props `{role:
+    "overview", terminal}`: no copy of it is open on a phone to hear
+    `notifications.open`); a tap on a log ask opens its answers at the foot
+    (yes and not now side by side, yes solid, not now in the blocked tone;
+    copy, open, done), not a one-tap yes: a slip mustn't send a push's yes.
+    Each answer is the window's key button (`press(key, i)`): the same
+    log line and message.
+78. orchestra: a tap on a firefly opens it in full (its track, what it
+    waits for in whose colour, item and last report, the tabs as chips,
+    the tab's lines); the bar holds follow-up… and terminal (solid), and
+    answer its prompt (solid) above them while it is blocked. A hold: in
+    full, its terminal, a follow-up…, its diff in git's review.
+79. orchestra: "terminal" runs `agent.focus {terminal}`, the desktop's
+    enter; on the phone it shows that terminal's pane (the iOS app's
+    meaning of agent.focus). p (peek) is the screen chip: a phone has no
+    floating peek.
+80. orchestra: a hand-off (the report in markdown, a file in the editor,
+    shots in preview, the terminal) leaves the desk open on a phone: the
+    mod or pane stacks over it and ‹ (or a swipe down) comes back; the
+    desktop closes the window so the pane behind shows.
+81. orchestra: ⋯ on the list reads again, steps to the next or previous
+    orchestrator's batch (with two or more) and opens the batch log in the
+    editor; on a firefly in full it opens the tab in its mod (the screen:
+    shown here), its diff in git's review, its shots, and reads again.
+82. orchestra's reads on a phone, each one a channel over SSH: the batch
+    log (and a running bar's log) every 10 s; git's probes (a folder each,
+    a repository each) and df every 30 s, or at once when the agents'
+    folders change; settings.json once; the terminals and statuses are the
+    app's window model (its own 10 s read). A firefly's tab is read only
+    while it is shown in full (the screen tab every 10 s with the rest).
+83. orchestra stops reading while it isn't drawn: a read waits until the
+    desk was drawn since the last one began, so a desk under another
+    screen (the editor it opened, a terminal's pane) or in a backgrounded
+    app reads nothing; drawn again, it reads within a second.
 
 ## The checklist, per mod
 
@@ -435,6 +476,7 @@ the tests included. Each firefly ticks its rows in its report.
 | done (touch-editor) | editor | no | done |
 | done (touch-agents) | notifications, agent-graph | alerts: yes (a-reach.html) | done |
 | done (touch-dialogs) | menu, confirm, prompt, toast, help | no | done |
+| done (ios-orchestra) | orchestra | no | done |
 | none | the rest | | desktop only |
 
 #### github (13469 lines; R3 H21 K1): done
@@ -560,6 +602,20 @@ desktop's key handler by scripts/<mod>-touch.test.ts (one stand-in,
 scripts/dialogs-host.ts; the desktop states in scripts/dialogs-states.ts);
 `forms` in each mod.json. They stay JavaScript (main.js) with a typed
 phone.ts beside it, handed what it draws.
+
+#### orchestra (3468 lines; K1): done
+
+- Draws: the batch's six panels (needs you, fireflies, log, the selected
+  firefly, integrate, builds) in one window with git's keys.
+- Key-only today: keytable.ts (every act; ? lists them); the asks' key
+  buttons are clickable.
+- Phone: one column by whose move it is; a firefly in full as a sheet;
+  an ask's answers at the foot. Decisions 76 to 83.
+- ✓ done (ios-orchestra): orchestra/phone.ts (the list, the pace),
+  phone-detail.ts (a firefly in full, an ask's answers, ⋯),
+  phone-acts.ts (`PLACES` by keytable.ts' BINDINGS),
+  scripts/orchestra-touch.test.ts (the desktop pinned: 22 states in both
+  looks, scripts/orchestra-touch.desktop.json); `forms` in mod.json.
 
 #### Desktop only (no `forms`, nothing to do)
 
