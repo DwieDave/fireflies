@@ -137,6 +137,15 @@ export function openPortAt(v: ProcsDeck, item: Item | undefined): void {
   v.dismissDeck();
 }
 
+/** A port's page over https (the phone's hold menu): a web pane on https://localhost:<port>, as
+ *  app.open_url opens a link in the app; the deck closes. */
+export function openPortHttps(v: ProcsDeck, item: Item | undefined): void {
+  if (item === undefined || !("port" in item)) return;
+
+  run("app.open_url", { url: `https://localhost:${item.port}`, in: "app" });
+  v.dismissDeck();
+}
+
 /** The terminal a row is: a terminal's own address, a process's terminal, none for a group. */
 function terminalAt(v: ProcsDeck, n: Row["node"]): string | null {
   if (n.kind === "term") return n.address;

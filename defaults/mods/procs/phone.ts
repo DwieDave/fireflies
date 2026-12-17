@@ -5,8 +5,9 @@
 // processes (⋯ the deck's own: whose, the sort, tree or flat, read again),
 // the readings as one line under it (a tap: every reading in full), the
 // chips processes · ports, rows of 56 indented by depth (a tap folds a group
-// or picks a row, the picked process's details under it; a hold opens the
-// row's menu, the desktop's right-click one), the find field and the picked
+// or picks a row, the picked process's details under it; a tap on a port
+// opens it, as enter does; a hold opens the row's menu, the desktop's
+// right-click one, a port's with "open over https" too), the find field and the picked
 // row's acts in the bar at the foot. Ending asks in a sheet at the foot, as
 // the desktop's band does. Every key's place: phone-acts.ts.
 // The desktop never comes here: main.ts draws this only when phone().
@@ -27,7 +28,7 @@ import { guardOf } from "./logic.ts";
 import type { Item } from "./state.ts";
 import { CONTEXT, ESCAPE, deckKeys, isProcRow } from "./state.ts";
 import { portList, procCount, procOf, procTree, moveTo } from "./listing.ts";
-import { begin, confirm, copyRow, escapeKey, foldRow, killHard, openPortAt, showTerminal, switchTab } from "./actions.ts";
+import { begin, confirm, copyRow, escapeKey, foldRow, killHard, openPortAt, openPortHttps, showTerminal, switchTab } from "./actions.ts";
 import { beginIn, goTo, goal, runningIn } from "./menu.ts";
 import { openMenu, pick, titleOf } from "./menu-view.ts";
 import { askTitle, askWhy } from "./procs-view.ts";
@@ -103,16 +104,19 @@ function readings(v: ProcsDeck, t: Theme, d: Density, touch: Touch): Element {
     .children(Arr.map(lines, (l) => div().truncate().child(l)));
 }
 
-/** A row's press: a tap folds a group (a space, a tab) or picks the row; a hold opens its menu at the foot. */
+/** A row's press: a tap folds a group (a space, a tab), opens a port (the ports chip's: a web pane on it, as
+ *  enter) or picks the row; a hold opens its menu at the foot. */
 function pressed(v: ProcsDeck, el: Element, items: readonly Item[], i: number, id: string, touch: Touch): Element {
   const item = items[i];
   const group = item !== undefined && !("port" in item) && (item.kind === "space" || item.kind === "tab");
+  const port = item !== undefined && "port" in item && v.tab === "ports";
 
   return pressable(el, touch.presses, id, {
     tap: () => {
       moveTo(v, items, i);
 
       if (group) foldRow(v, items, i, null);
+      else if (port) openPortAt(v, item);
     },
     hold: () => openMenu(v, items, i, null),
   });
@@ -138,7 +142,7 @@ function list(v: ProcsDeck, t: Theme, d: Density, touch: Touch, items: readonly 
     return more === null ? [row] : [row, more];
   });
 
-  const hint = v.tab === "ports" ? "tap: pick it · hold: its menu (open, copy, end)" : "tap: fold a group or pick a row · hold: its menu (end, copy, go to)";
+  const hint = v.tab === "ports" ? "tap: open it · hold: its menu (https, copy, end)" : "tap: fold a group or pick a row · hold: its menu (end, copy, go to)";
 
   return [...rows, hintLine(t, d, hint)];
 }
@@ -215,9 +219,13 @@ function over(v: ProcsDeck, t: Theme, d: Density, touch: Touch, items: readonly 
       pick(v, n, cx);
     } }));
 
-    const title = titleOf(v, Option.getOrUndefined(Arr.findFirst(items, (x) => x.key === m.key)));
+    const item = Option.getOrUndefined(Arr.findFirst(items, (x) => x.key === m.key));
+    const title = titleOf(v, item);
+    // A port's page over https too: the phone's (a tap opens http); after the first entry, open in a web pane.
+    const https: HeldItem[] = item !== undefined && "port" in item && v.tab === "ports" ? [{ id: "pp-mi-https", label: "open over https", go: () => openPortHttps(v, item) }] : [];
+    const all = [...Arr.take(entries, 1), ...https, ...Arr.drop(entries, 1)];
 
-    return heldMenu(t, d, { id: "pp-menu", title, items: entries, close: () => { v.menu = null; } }, touch.size);
+    return heldMenu(t, d, { id: "pp-menu", title, items: all, close: () => { v.menu = null; } }, touch.size);
   }
 
   const held = touch.held;

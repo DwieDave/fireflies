@@ -230,6 +230,39 @@ test("the ports chip: each port with its process and where it runs; open ↗ ope
   expect(JSON.stringify(host.runs)).toContain("5173");
 });
 
+test("a tap on a port opens it (a web pane on http://localhost, the deck closes); a hold's menu opens it over https too", async () => {
+  // From home, as the iOS app opens it: an overlay of its own.
+  const d = await onPhone("nocturne", { overlay: "w1" });
+
+  click(d, "pp-tab-ports");
+  expect(texts(d.render()).filter((w) => w.startsWith("tap: "))).toEqual(["tap: open it · hold: its menu (https, copy, end)"]);
+  host.runs.length = 0;
+  tap(d, "pp-row-5173:50118");
+  // As enter opens it: the focused tab's web pane if it has one (browser.open), else app.open_url.
+  expect(host.runs).toHaveLength(1);
+  expect(host.runs[0]![0]).toMatch(/^(app\.open_url$|browser\.open:)/);
+  expect(JSON.stringify(host.runs)).toContain("http://localhost:5173");
+  expect(host.closed).toContain("w1");
+
+  host.runs.length = 0;
+  hold(d, "pp-row-5173:50118");
+
+  const words = texts(byId(d.render(), "pp-menu-box")).filter((w) => w !== "");
+
+  expect(words.slice(1, 3)).toEqual(["open in a web pane", "open over https"]);
+  click(d, "pp-mi-https");
+  expect(host.runs).toContainEqual(["app.open_url", { url: "https://localhost:5173", in: "app" }]);
+  expect(d.menu).toBe(null);
+});
+
+test("on the processes chip a tap still only picks a row: no page opens", async () => {
+  const d = await onPhone("main");
+
+  host.runs.length = 0;
+  tap(d, "pp-row-p:52391");
+  expect(host.runs.some(([n]) => n === "app.open_url")).toBe(false);
+});
+
 test("⋯: whose processes, the sort by each column, read again; the find field filters as it's typed", async () => {
   const d = await onPhone("nocturne");
 

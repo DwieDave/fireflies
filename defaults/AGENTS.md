@@ -802,9 +802,10 @@ the highlighted line shows where it will land.
   with ⋯ for the deck's own (whose, sort by each column, tree or flat, read
   again), the readings as one line under it (a tap: every reading in full),
   the chips processes · ports, rows of 56 by depth (a tap folds a space or a
-  tab, else picks the row: a process shows its whole command, pid, parent
-  and uptime under it), a hold opens the row's menu at the foot (the
-  right-click one, without keys), and the bar holds the find field and the
+  tab, opens a port of the ports chip as enter does, else picks the row: a
+  process shows its whole command, pid, parent and uptime under it), a hold
+  opens the row's menu at the foot (the right-click one, without keys; a
+  port's has "open over https" too), and the bar holds the find field and the
   picked row's acts (end… and its terminal; a port's copy, end… and open ↗).
   Ending asks in a sheet at the foot. procs/phone-acts.ts places every key
   of `?`; scripts/procs-touch.test.ts walks them.

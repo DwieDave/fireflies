@@ -194,10 +194,12 @@ finger-driven tablet, the one-column layout to a phone).
     hold its menu plus Mark, ⋯ the root's menu with the filters, ‹ back,
     the filter and + file / + folder in the bar, a new name typed there, the
     delete question a sheet; no swipes; no preview split on a phone.
-13. procs: a tap folds a space or a tab and picks any other row (no tap
-    leaves the sheet: going to a terminal or opening a port is the bar's or
-    the hold's); the picked process's whole command, pid, parent and uptime
-    show under it. No swipes.
+13. procs: a tap folds a space or a tab, opens a port of the ports chip (as
+    enter: a web pane on `http://localhost:<port>`, the deck closes; on
+    Developer's phone the iOS app opens it through the machine) and picks
+    any other row (going to a terminal is the bar's or the hold's); a port's
+    hold menu has "open over https" too (the phone's only). The picked
+    process's whole command, pid, parent and uptime show under it. No swipes.
 14. procs: the readings are one line under the head (cpu, mem, net, disk
     now); a tap opens every reading in full (the desktop's line under the
     pointer). No graphs on a phone, a process's own neither.
