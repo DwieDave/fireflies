@@ -59,7 +59,54 @@ pub struct ChromiumView {
     pub devtools_token: Option<String>,
 }
 
+/// A browser's view key, shared by its handlers: a popup's token until its
+/// tab takes it (`adopt`), then the tab's key.
+#[derive(Clone)]
+pub struct ViewKey(Arc<Mutex<String>>);
+
+impl ViewKey {
+    fn new(key: &str) -> Self {
+        Self(Arc::new(Mutex::new(key.to_owned())))
+    }
+    pub fn get(&self) -> String {
+        self.0.lock().unwrap().clone()
+    }
+    fn set(&self, key: &str) {
+        *self.0.lock().unwrap() = key.to_owned();
+    }
+}
+
+/// The page that opened a popup, for the popup's `web.newTab` (said once
+/// its browser exists: `on_after_created`).
+#[derive(Clone)]
+struct Opener {
+    key: ViewKey,
+    generation: Arc<AtomicU64>,
+    url: String,
+    token: String,
+}
+
+/// A page's popup (crate::popup): CEF keeps the opener relation for a popup
+/// browser it creates itself (`on_before_popup` lets it, with the window
+/// info and client given there), not for a browser made later on its
+/// address. It is made as a child of a view out of any window (`PARKING`)
+/// and waits here until its tab's view takes it (`adopt`).
+struct Parked {
+    browser: Browser,
+    info: Arc<Mutex<Info>>,
+    generation: Arc<AtomicU64>,
+    key: ViewKey,
+}
+
 thread_local! {
+    /// Popups waiting for their tab, by token.
+    static PARKED: RefCell<HashMap<String, Parked>> = RefCell::new(HashMap::new());
+    /// Where a popup's browser is made: a view in no window.
+    static PARKING: RefCell<Option<Retained<NSView>>> = const { RefCell::new(None) };
+    /// The browsers (by identifier, never reused) this app is closing
+    /// (`ChromiumView::close`): their `do_close` goes on as before; any
+    /// other is the page's `window.close()`.
+    static CLOSING: RefCell<std::collections::HashSet<i32>> = RefCell::new(std::collections::HashSet::new());
     static STARTED: Cell<Option<bool>> = const { Cell::new(None) };
     static START_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
     static PUMP: RefCell<Option<Retained<NSTimer>>> = const { RefCell::new(None) };
@@ -304,8 +351,53 @@ fn sandbox_choice(framework: &std::path::Path, helper: &std::path::Path, trial: 
     cef_layout::sandbox_choice(main_bundle().as_deref(), framework, helper, Some(trial), std::env::var_os(NO_SANDBOX_ENV).is_some())
 }
 
-fn report(key: &str, generation: &AtomicU64, name: &'static str, data: Value) {
-    crate::macos::emit_event(key, generation.load(Ordering::Relaxed), name, data);
+fn report(key: &ViewKey, generation: &AtomicU64, name: &'static str, data: Value) {
+    crate::macos::emit_event(&key.get(), generation.load(Ordering::Relaxed), name, data);
+}
+
+/// Whether a popup's browser waits under `token`.
+pub(crate) fn parked(token: &str) -> bool {
+    PARKED.with(|p| p.try_borrow().is_ok_and(|p| p.contains_key(token)))
+}
+
+/// The popup `token`'s browser, for the tab `key` (its view goes into
+/// `parent`, the tab's host, as `ensure` places any view). None: no popup
+/// waits under that token.
+pub fn adopt(token: &str, key: &str, parent: &NSView, generation: u64) -> Option<Result<(Retained<NSView>, ChromiumView), String>> {
+    let Parked { browser, info, generation: g, key: k } = PARKED.with(|p| p.borrow_mut().remove(token))?;
+    k.set(key);
+    g.store(generation, Ordering::Relaxed);
+    Some(browser_view(&browser).map(|view| {
+        view.removeFromSuperview();
+        parent.addSubview(&view);
+        (view, ChromiumView { key: key.to_owned(), browser, info, generation: g, devtools_token: None })
+    }))
+}
+
+/// A parked popup no tab took (or that closed itself first) goes: its page
+/// sees it closed.
+fn drop_parked(token: &str) {
+    let Some(p) = PARKED.with(|m| m.borrow_mut().remove(token)) else { return };
+    CLOSING.with(|c| c.borrow_mut().insert(p.browser.identifier()));
+    if let Some(h) = p.browser.host() {
+        h.close_browser(1);
+    }
+    if let Ok(view) = browser_view(&p.browser) {
+        view.removeFromSuperview();
+    }
+}
+
+/// The view popups are made in, out of any window.
+fn parking_view() -> Option<Retained<NSView>> {
+    let mtm = MainThreadMarker::new()?;
+    Some(PARKING.with(|p| {
+        p.borrow_mut()
+            .get_or_insert_with(|| {
+                let frame = objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(0.0, 0.0), objc2_foundation::NSSize::new(800.0, 600.0));
+                NSView::initWithFrame(<NSView as objc2::MainThreadOnly>::alloc(mtm), frame)
+            })
+            .clone()
+    }))
 }
 
 fn pump() {
@@ -577,7 +669,7 @@ pub fn create(
     );
     // A browser with a native parent is always Alloy style on macOS.
     window_info.runtime_style = RuntimeStyle::ALLOY;
-    let mut client = FirefliesClient::new(key.to_owned(), info.clone(), gen_cell.clone(), tabs);
+    let mut client = FirefliesClient::new(ViewKey::new(key), info.clone(), gen_cell.clone(), tabs, None);
     let browser = browser_host_create_browser_sync(
         Some(&window_info),
         Some(&mut client),
@@ -703,8 +795,22 @@ impl ChromiumView {
         Ok(Value::Null)
     }
 
+    /// A popup's tab took this view: what it said before then, said again.
+    pub fn adopted(&self) {
+        let (state, loading) = {
+            let i = self.info.lock().unwrap();
+            (page_state(&i), i.loading)
+        };
+        let g = self.generation.load(Ordering::Relaxed);
+        crate::macos::emit_event(&self.key, g, "web.location", state.clone());
+        if !loading {
+            crate::macos::emit_event(&self.key, g, "load.finish", state);
+        }
+    }
+
     pub fn close(&self) {
         forget(&self.key);
+        CLOSING.with(|c| c.borrow_mut().insert(self.browser.identifier()));
         if let Some(t) = &self.devtools_token {
             OBSERVERS.with(|o| o.borrow_mut().remove(t));
             crate::devtools::forget(t);
@@ -804,10 +910,12 @@ const PAINT_SCRIPT: &str = r#"(() => {
 
 wrap_client! {
     struct FirefliesClient {
-        key: String,
+        key: ViewKey,
         info: Arc<Mutex<Info>>,
         generation: Arc<AtomicU64>,
         tabs: bool,
+        // A popup's browser: the page that opened it.
+        opener: Option<Opener>,
     }
 
     impl Client {
@@ -818,7 +926,7 @@ wrap_client! {
             Some(FirefliesLoad::new(self.key.clone(), self.info.clone(), self.generation.clone()))
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(FirefliesLifeSpan::new(self.key.clone(), self.generation.clone(), self.tabs))
+            Some(FirefliesLifeSpan::new(self.key.clone(), self.info.clone(), self.generation.clone(), self.tabs, self.opener.clone()))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(FirefliesRequest::new(self.key.clone(), self.generation.clone(), self.tabs))
@@ -840,7 +948,7 @@ fn page_state(info: &Info) -> Value {
 
 wrap_display_handler! {
     struct FirefliesDisplay {
-        key: String,
+        key: ViewKey,
         info: Arc<Mutex<Info>>,
         generation: Arc<AtomicU64>,
     }
@@ -880,7 +988,7 @@ wrap_display_handler! {
             let Some(rest) = text.strip_prefix(MARK) else { return 0 };
             let Ok(v) = serde_json::from_str::<Value>(rest) else { return 1 };
             if v["type"] == "paint" {
-                reveal(&self.key);
+                reveal(&self.key.get());
                 return 1;
             }
             if v["type"] == "video" {
@@ -902,7 +1010,7 @@ wrap_display_handler! {
 
 wrap_load_handler! {
     struct FirefliesLoad {
-        key: String,
+        key: ViewKey,
         info: Arc<Mutex<Info>>,
         generation: Arc<AtomicU64>,
     }
@@ -917,7 +1025,7 @@ wrap_load_handler! {
                 page_state(&i)
             };
             if is_loading == 0 {
-                reveal(&self.key);
+                reveal(&self.key.get());
             }
             report(&self.key, &self.generation, if is_loading != 0 { "load.start" } else { "load.finish" }, state);
         }
@@ -953,7 +1061,7 @@ wrap_load_handler! {
             if code == -3 {
                 return;
             }
-            reveal(&self.key);
+            reveal(&self.key.get());
             let mut state = page_state(&self.info.lock().unwrap());
             state["message"] = json!(error_text.map(|t| t.to_string()).unwrap_or_default());
             state["code"] = json!(code);
@@ -973,14 +1081,22 @@ const NEW_BACKGROUND_TAB: i32 = 4;
 
 wrap_life_span_handler! {
     struct FirefliesLifeSpan {
-        key: String,
+        key: ViewKey,
+        info: Arc<Mutex<Info>>,
         generation: Arc<AtomicU64>,
         tabs: bool,
+        opener: Option<Opener>,
     }
 
     impl LifeSpanHandler {
-        // target=_blank and window.open (user-initiated): a new tab in front
-        // for a mod that keeps tabs (web.newTab, from "window"), else in place.
+        // target=_blank and window.open (user-initiated), for a mod that keeps
+        // tabs: a popup's tab in front. CEF creates the popup's browser (so
+        // the page keeps its window reference and the popup its opener), as
+        // a child of the parking view, with a client of ours; its tab takes
+        // it (`adopt`) once the mod heard `web.newTab { popup }`, said when
+        // the browser exists (`on_after_created`). A background disposition
+        // (a modifier click): a plain tab behind. No user gesture: blocked,
+        // as WebKit does. Without tabs: in place.
         fn on_before_popup(
             &self,
             browser: Option<&mut Browser>,
@@ -991,22 +1107,76 @@ wrap_life_span_handler! {
             target_disposition: WindowOpenDisposition,
             user_gesture: i32,
             _popup_features: Option<&PopupFeatures>,
-            _window_info: Option<&mut WindowInfo>,
-            _client: Option<&mut Option<Client>>,
+            window_info: Option<&mut WindowInfo>,
+            client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            let Some(url) = target_url.map(|u| u.to_string()) else { return 1 };
-            if self.tabs {
-                let background = disposition(&target_disposition) == NEW_BACKGROUND_TAB;
-                report(&self.key, &self.generation, "web.newTab", json!({ "url": url, "background": background, "from": "window" }));
-            } else if user_gesture != 0
-                && let Some(f) = browser.and_then(|b| b.main_frame())
-            {
-                f.load_url(Some(&CefString::from(url.as_str())));
-                report(&self.key, &self.generation, "web.newWindowInPlace", json!({}));
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            if !self.tabs {
+                if user_gesture != 0
+                    && !url.is_empty()
+                    && let Some(f) = browser.and_then(|b| b.main_frame())
+                {
+                    f.load_url(Some(&CefString::from(url.as_str())));
+                    report(&self.key, &self.generation, "web.newWindowInPlace", json!({}));
+                }
+                return 1;
             }
+            if disposition(&target_disposition) == NEW_BACKGROUND_TAB {
+                if !url.is_empty() {
+                    report(&self.key, &self.generation, "web.newTab", json!({ "url": url, "background": true, "from": "window" }));
+                }
+                return 1;
+            }
+            if user_gesture == 0 {
+                return 1;
+            }
+            let (Some(window_info), Some(client), Some(parking)) = (window_info, client, parking_view()) else { return 1 };
+            let token = crate::popup::token();
+            let mut info = WindowInfo::default().set_as_child(
+                Retained::as_ptr(&parking) as *mut c_void as _,
+                &Rect { x: 0, y: 0, width: 800, height: 600 },
+            );
+            info.runtime_style = RuntimeStyle::ALLOY;
+            *window_info = info;
+            let opener = Opener {
+                key: self.key.clone(),
+                generation: self.generation.clone(),
+                url: if url.is_empty() { "about:blank".into() } else { url },
+                token: token.clone(),
+            };
+            *client = Some(FirefliesClient::new(ViewKey::new(&token), Arc::new(Mutex::new(Info::default())), Arc::new(AtomicU64::new(0)), true, Some(opener)));
+            0
+        }
+
+        // A popup's browser exists: it waits for its tab, which the mod is asked for now.
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            let (Some(o), Some(browser)) = (&self.opener, browser) else { return };
+            watch_media(browser);
+            PARKED.with(|p| p.borrow_mut().insert(o.token.clone(), Parked { browser: browser.clone(), info: self.info.clone(), generation: self.generation.clone(), key: self.key.clone() }));
+            let t = o.token.clone();
+            crate::popup::after(crate::popup::WAIT, move || drop_parked(&t));
+            report(&o.key, &o.generation, "web.newTab", json!({ "url": o.url, "background": false, "from": "window", "popup": o.token }));
+        }
+
+        // A close this app started goes on as before. Any other is the page's
+        // window.close() (or its opener's popup.close()): its tab goes
+        // (`web.close`), and the close stays ours, so CEF never sends the
+        // Fireflies window a close of its own (what returning false does for
+        // a windowed browser). A popup still waiting for its tab just goes.
+        fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
+            let id = browser.map(|b| b.identifier());
+            if id.is_some_and(|id| CLOSING.with(|c| c.borrow_mut().remove(&id))) {
+                return 0;
+            }
+            let key = self.key.get();
+            if parked(&key) {
+                crate::popup::after(0.0, move || drop_parked(&key));
+                return 1;
+            }
+            report(&self.key, &self.generation, "web.close", json!({}));
             1
         }
     }
@@ -1014,7 +1184,7 @@ wrap_life_span_handler! {
 
 wrap_request_handler! {
     struct FirefliesRequest {
-        key: String,
+        key: ViewKey,
         generation: Arc<AtomicU64>,
         tabs: bool,
     }
