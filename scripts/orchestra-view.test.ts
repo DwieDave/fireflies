@@ -237,6 +237,22 @@ test("an answered ask says it was sent, without keys; another mod's request answ
   fresh.v.command("answer");
   await until(() => host.hc.some((c) => c[0] === "send"));
   expect(host.hc).toContainEqual(["send", "t2d4", "Developer: yes to switch (darwin-rebuild switch, then restart Fireflies)"]);
+  // Read again, the same request is not answered twice.
+  fresh.v.command("answer");
+  await until(() => fresh.v.fx?.running() === 2);
+  expect(host.hc.filter((c) => c[0] === "send")).toHaveLength(1);
+
+  // A desk opening on a request (mod.open after it): it waits for the batch, then selects the firefly.
+  host.store.clear();
+  setSystemTime(new Date(F.ms("12:40")));
+  const s = services(IDLE, host);
+  desk.useServices(s.layer);
+  host.store.set("orchestra.request", { kind: "focus", name: "iroh", terminal: "t2d4", at: F.ms("12:40") });
+  const { cx } = context(host);
+  const opened = new desk.default();
+  opened.init(undefined, cx);
+  await until(() => opened.batch.fireflies.length > 0 && opened.focus === "flies" && opened.shown()?.name === "iroh");
+  expect(opened.shown()?.name).toBe("iroh");
 });
 
 test("tier 0: no labels and no log: every agent in a linked worktree, from herdr-core and git alone", async () => {

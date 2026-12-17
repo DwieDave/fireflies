@@ -97,8 +97,9 @@ export default class OrchestraDesk extends View {
   /** A line in the foot: what the last action did. */
   note: string | null = null;
   now = 0;
-  /** The last request acted on (its `at`). */
+  /** The last request read (its `at`), and what it asks once the batch is read. */
   asked = 0;
+  pending: Request | null = null;
   bin = "";
 
   override init(p: Props | undefined, cx: AsyncContext) {
@@ -153,6 +154,7 @@ export default class OrchestraDesk extends View {
 
       if (this.overlay !== null) writeShared(setShared, WINDOW_KEY, { id: this.overlay, beat: seen.now, terminal: this.batch.orchestrator?.address ?? null });
 
+      this.settle();
       yield* redraw;
       this.reload();
     });
@@ -192,19 +194,30 @@ export default class OrchestraDesk extends View {
 
     if (r.terminal !== undefined) this.want = r.terminal;
 
+    // Acted on once the batch it names is read (a desk just opening has none yet).
+    this.pending = r;
+    this.fx?.run(this.refresh(), { key: "refresh" });
+  }
+
+  /** The request read last, on the batch now read: a firefly to select, an ask to answer. */
+  settle(): void {
+    const r = this.pending;
+
+    this.pending = null;
+
+    if (r === null) return;
+
     if (r.kind === "focus" && r.name !== undefined) this.focusName(r.name);
 
-    if (r.kind === "answer" && r.id !== undefined) {
-      const at = Arr.findFirstIndex(this.batch.asks, (a) => a.id === r.id);
+    if (r.kind !== "answer" || r.id === undefined) return;
 
-      if (Option.isSome(at)) {
-        this.focus = "asks";
-        this.sel.asks = at.value;
-        this.act(r.yes === false ? "no" : "yes", 0);
-      }
-    }
+    const at = Arr.findFirstIndex(this.batch.asks, (a) => a.id === r.id);
 
-    this.fx?.run(this.refresh(), { key: "refresh" });
+    if (Option.isNone(at)) return this.say(`nothing asks ${r.id}`);
+
+    this.focus = "asks";
+    this.sel.asks = at.value;
+    this.act(r.yes === false ? "no" : "yes", 0);
   }
 
   focusName(name: string): void {
