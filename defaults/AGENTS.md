@@ -49,8 +49,11 @@ only pipes paired phones to this machine's sshd (SSH's key login still
 applies) and runs while a phone is paired; `fireflies iroh list`, `unpair`
 (its authorized_keys line goes too) and `status` show and change who may
 connect (`fireflies iroh --help`). settings.json `iroh: false` turns it off.
-Pairing and unpairing are the person's decisions: never run `pair`, `serve`
-or `unpair` unasked. A mod's `exec("fireflies", …)` runs this app's own CLI.
+The same endpoint sends the phone's notifications (an agent blocked, failed,
+or done after 2 min of work) through Apple once the person put their APNs key
+here (`fireflies phone apns`) and the phone registered; `fireflies phone
+status` says what is missing. Pairing, unpairing and the key are the person's
+decisions: never run `pair`, `serve`, `unpair` or `phone apns` unasked. A mod's `exec("fireflies", …)` runs this app's own CLI.
 
 ## What you can and can't do
 

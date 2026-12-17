@@ -453,6 +453,7 @@ fireflies iroh status    # whether the endpoint runs, its id, relay, addresses, 
 fireflies iroh list      # the paired phones
 fireflies iroh unpair <name|id-start>   # remove one and its authorized_keys line
 fireflies iroh --help    # serve, pair, ticket, cancel, start, stop
+fireflies phone status   # notifications: the APNs key (ids only), the sender, each phone's setting
 ```
 
 `fireflies pair` (the palette: "Pair a phone…", a card with the same QR)
@@ -465,8 +466,14 @@ and does nothing else; Fireflies starts it while a phone is paired and it
 stops after the last unpair. settings.json `iroh: false` turns it all off.
 An endpoint that does not start is said with the last lines of
 `<app home>/iroh/serve.log` (the card: "did not start", **Try again**).
-Its files are in `<app home>/iroh`. Pairing, `serve` and `unpair` are the
-person's decisions: run them only when asked, and never print the secret key.
+The endpoint also sends the phone's notifications through Apple (an agent
+blocked or failed, or done after 2 minutes of work; per phone: all, blocked
+only, off) once the person's APNs key is in place (`fireflies phone apns
+<AuthKey.p8> --key-id … --team-id …`) and the phone registered when it
+connected; `fireflies phone status` says what is missing, `fireflies phone
+test` sends one now. Its files are in `<app home>/iroh`. Pairing, `serve`,
+`unpair` and the APNs key are the person's decisions: run them only when
+asked, and never print the secret key or the APNs key.
 
 ## Problems and safety
 

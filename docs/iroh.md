@@ -157,6 +157,9 @@ fireflies iroh pair <endpoint-id> [--name NAME]              # let that phone in
 fireflies iroh ticket [--no-qr]                              # the address alone
 fireflies iroh list [--json] | unpair <id-start|name> | status [--json]
 fireflies iroh cancel <code-id> | start | stop
+fireflies phone status [--json] | apns <AuthKey.p8> --key-id ID --team-id ID | apns --remove
+fireflies phone register --id PHONE --token HEX|- --env development|production --topic BUNDLE [--events all|blocked|off] [--machine NAME]
+fireflies phone unregister --id PHONE | test [--id PHONE]
 ```
 
 `pair --start` starts the endpoint, `--wait` waits for the phone, `--json`
@@ -165,6 +168,61 @@ prints one line for the window's card: `{"state":"open","ticket","qr":{"width",
 `{"state":"sshd-off","ssh","hint","why"}`, or `{"state":"off","why"}`.
 `fireflies pair` shadows a `pair` command herdr-core might add one day;
 `fireflies core pair` would still reach it.
+
+## Notifications
+
+The phone gets a notification when an agent here needs it, while the app is
+closed: APNs, sent by this machine straight to Apple (no server of ours).
+The sender is a task inside `serve` (crates/iroh-link/src/notify.rs), so it
+starts and stops with the pairing (`--while-paired`); there is no second
+process. It runs nothing until both are here:
+
+1. Developer's APNs key (`fireflies phone apns <AuthKey_ID.p8> --key-id
+   ID --team-id ID`, into `apns.json`, mode 600; how to make it in his Apple
+   account: fireflies-ios docs/ios-push.md). Only a JWT signed with it
+   (ES256, renewed every 40 minutes) goes to Apple; the key never leaves.
+2. A paired phone's registration: the app runs `fireflies phone register`
+   over its SSH session when it connects (its device token on stdin, its
+   setting: `all`, `blocked` or `off`). It goes on the phone's entry in
+   `paired.json`, so `fireflies iroh unpair` drops it; one machine knows
+   any number of phones.
+
+Then it follows the core (`fireflies events --json`, through this binary,
+so it finds the core as every `fireflies` word does) and notifies by the
+desktop's rule (src/model.rs `alert`): an agent entering `blocked` or
+`error`, and one leaving busy for `idle` or `done` after at least 2 minutes
+of work in that turn (one per stop). Sub-agents (a terminal with a parent)
+and other machines' terminals (`rohan/t3`) send nothing. A change waits 3 s:
+a newer one of the same terminal replaces it, one that no longer holds
+(blocked, then answered at the desk) is dropped. `apns-collapse-id` is the
+machine and the terminal, so the phone shows one notification per terminal.
+A token Apple calls gone (410, `BadDeviceToken`) leaves the entry.
+`fireflies phone status` says what is there and what is missing; `fireflies
+phone test` sends one now.
+
+What a notification carries, through Apple to the phone:
+
+```json
+{"aps": {"alert": {"title": "fix-login", "subtitle": "studio · api", "body": "Needs you: Which database?"},
+         "sound": "default", "thread-id": "<machine id>", "category": "ff.blocked"},
+ "ff": {"v": 1, "machine": "<this endpoint's id>", "terminal": "t9", "event": "blocked", "space": "api"}}
+```
+
+The title is the agent's name (its label, its 7501 title, the terminal's
+title, the program); the subtitle the machine's name as the phone calls it
+and the space; the body what happened: for `blocked` the agent's own 7501
+message, else Claude Code's AskUserQuestion question (its hook record),
+else "asks to use <tool>: <the tool's description>" (never the command),
+capped at 160 characters; for `error` its message; for `done` how long it
+worked. Never the screen. `ff` is the contract with the phone app (it opens
+that terminal on a tap).
+
+Tested against a fake APNs (tests/notify.rs: HTTP/2 on loopback checking
+each JWT's signature; `examples/fake_apns.rs` for trying it by hand with
+`FIREFLIES_APNS_URL=http://127.0.0.1:2320`) and a fake core; Apple's servers
+are untried. The client is reqwest (HTTP/2) on rustls with ring and the
+system's certificate check, all already in the app through iroh: no new
+crate.
 
 ## Settings
 
@@ -200,10 +258,14 @@ file renamed over.
 | `status.json` | what a running `serve` says about itself: pid, id, relay, address, `--ssh`, start time |
 | `serve.lock` | held by the running `serve` (one per app home) |
 | `serve.log`, `serve.plist` | a `serve` Fireflies started: its output; its launchd job (macOS) |
+| `apns.json` | Developer's APNs key for notifications: `{"version":1,"key_id","team_id","key":"<the .p8's PEM>"}` (`fireflies phone apns`) |
+| `notify.json` | what the running sender says: pid, since, `watching`, `why` (when not), `sent`, `last` |
 
 `paired.json` entries paired by a code also have `"code"` (the code's id: the
 first 8 hex digits of its SHA-256, which a waiting `fireflies pair` and the
 card look for) and `"key_file"` (the authorized_keys file their line went into).
+A phone that asked for notifications has `"push"`: `{"token","env","topic",
+"events","machine","at"}` (unpairing takes it along).
 
 A `paired.json` of a newer version than this build reads is never written
 over, and counts as "nobody is paired".
@@ -286,6 +348,10 @@ IPv6).
   inside) and cannot pose as the machine (the endpoint id is its key).
 - **Anyone who knows the endpoint id**: can complete a QUIC handshake and is
   closed before sshd; at most a nuisance.
+- **Notifications**: what one carries (above) passes through Apple, and
+  sits on the lock screen. The APNs key in `apns.json` lets whoever reads it
+  send notifications to Developer's app (not read anything); it is his to
+  revoke in his Apple account.
 
 ## Build and features
 
