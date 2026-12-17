@@ -59,7 +59,7 @@ types:
 
 # The files written on Effect (docs/effect-mods.md): the kit, and each mod converted to it. A
 # converted mod joins this list in its conversion's commit.
-effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/usage/phone.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs defaults/mods/menu/phone.ts defaults/mods/confirm/phone.ts defaults/mods/prompt/phone.ts defaults/mods/toast/phone.ts defaults/mods/help/phone.ts"
+effect_sources := "defaults/lib defaults/mods/usage/main.ts defaults/mods/usage/phone.ts defaults/mods/nocturne defaults/mods/git defaults/mods/github defaults/mods/github/card-menu.ts defaults/mods/notifications defaults/mods/preview defaults/mods/agent-graph defaults/mods/databases defaults/mods/diff defaults/mods/equalize-panes defaults/mods/finder defaults/mods/markdown defaults/mods/file-tree defaults/mods/pip defaults/mods/browser defaults/mods/scripts defaults/mods/editor defaults/mods/procs defaults/mods/orchestra defaults/mods/menu/phone.ts defaults/mods/confirm/phone.ts defaults/mods/prompt/phone.ts defaults/mods/toast/phone.ts defaults/mods/help/phone.ts"
 
 # oxlint with anti-slop (oxlint.config.ts) on the same files (mods, frame and the kit); `just lint --fix`
 # adds the blank lines require-readable-spacing asks for. Then the Effect pass (oxlint.effect.config.ts):
@@ -379,6 +379,8 @@ test:
     bun test scripts/brew-cask.test.ts
     # The host surface in docs/ios-submodule.md (scripts/host-surface.ts): per mod and library the herdr functions it calls, the kit services and libraries it uses; every declared function placed as window, machine or desktop; the table current.
     bun test scripts/host-surface.test.ts
+    # The orchestra desk's reading and fold (read.ts, batch.ts, events.ts) on this session's batch at four moments and with no convention (tier 0).
+    bun test scripts/orchestra.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view
