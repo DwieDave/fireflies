@@ -248,6 +248,28 @@ test("review: the Files panel's Review tab marks and hides like diff", async () 
   sh("rm review.txt review2.txt");
 });
 
+test("review against a given base: props { review, scope: \"branch\", base } diff since that branch, and a pane keeps it", async () => {
+  const opened = (props: any): Promise<any> => runFx(Effect.gen(function* () {
+    host.shared = {};
+    const v = new GitView();
+    v.init(props, cx);
+    yield* drained(v);
+    v.render();
+    return v;
+  }));
+  // Since main (main itself): main's own commits aren't in it.
+  const own = await opened({ folder: repo, review: true, scope: "branch" });
+  expect(own.review.base).toBeNull();
+  expect(own.review.files.map((f: any) => f.path)).not.toContain("m.txt");
+  // Since side (the orchestra desk's integrate): main's work since side left it is.
+  const v = await opened({ folder: repo, review: true, scope: "branch", base: "side" });
+  expect(v.review.base).toBe("side");
+  expect(v.review.since).toBe("side");
+  expect(v.review.scopeName()).toBe("since side");
+  expect(v.review.files.map((f: any) => f.path)).toContain("m.txt");
+  expect(v.showNow()).toMatchObject({ kind: "review", scope: "branch", base: "side" });
+});
+
 test("keys: ? opens the keys overview (keyhelp.ts), its rows run; the bar follows the context; right-click has the row's actions", async () => {
   const v = await open();
   v.setPanel("commits"); await settle(v);

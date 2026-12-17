@@ -519,7 +519,9 @@ Review (`nocturne.diff`, the git button's ▾ > Diff) is what diff was:
 uncommitted / the branch since its base / a PR's `gh pr diff`, reviewed marks
 (space, `a`) and hidden tests / config / assets / docs (ctrl-b). Open it in a
 pane or tab yourself with `pane.split` / `tab.new {mod: "git", props:
-{folder, on?, review?, scope?: "work" | "branch", pr?, repo?}}`. A
+{folder, on?, review?, scope?: "work" | "branch", pr?, repo?, base?}}`
+(`base`: the branch "branch" reviews against, in place of the repo's main;
+the orchestra desk's `d` gives its integrate). A
 `diff` pane or window (old saved tabs) hands over to it.
 The whole window also lives in a normal pane, beside terminals: props
 `{slot, folder, on?}` (`slot` unique, so the pane finds itself and keeps what
@@ -538,7 +540,7 @@ window. That pane is `git` with props `{folder, on?, paneId, show}`,
 hash, path?}`, `{kind: "stash", ref, path?}`, `{kind: "range", a, b}`,
 `{kind: "log", ref}` (a branch's, remote branch's or tag's log: what the main
 view shows for the Branches panel, lazygit's `git log --graph` on the lane graph),
-`{kind: "review", scope, pr?, repo?, path?}`; it refreshes on changes and its
+`{kind: "review", scope, pr?, repo?, path?, base?}`; it refreshes on changes and its
 q / esc close it. keys.json can bind any of the window's actions as
 `git.<action>` (`open-pane`, `screen-next`, `panel-commits`…).
 Worktrees (the Files panel's third tab; `nocturne.worktrees`, the git

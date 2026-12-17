@@ -50,11 +50,13 @@ export interface ReviewHost {
   menu(o: MenuOptions): void;
 }
 
-/** Where a review starts: its scope, or a pull request (`pr`, of `repo` "owner/name"). */
+/** Where a review starts: its scope, or a pull request (`pr`, of `repo` "owner/name");
+ *  `base`: the branch "branch" reviews against (else the repo's main). */
 export interface ReviewOptions {
   readonly scope?: Scope;
   readonly pr?: number | null;
   readonly repo?: string | null;
+  readonly base?: string | null;
 }
 
 /** A review's state: loading its files, ready, or failed (`error`). */
@@ -64,6 +66,8 @@ export class Review {
   readonly v: ReviewHost;
   readonly pr: number | null;
   readonly prRepo: string | null;
+  /** The branch "branch" reviews against, given when opened (null: the repo's main). */
+  readonly base: string | null;
   scope: Scope;
   files: readonly ReviewFile[] = [];
   since: string | null = null;
@@ -71,9 +75,10 @@ export class Review {
   error = "";
 
   constructor(v: ReviewHost, options: ReviewOptions = {}) {
-    const { scope = "work", pr = null, repo = null } = options;
+    const { scope = "work", pr = null, repo = null, base = null } = options;
 
     this.v = v;
+    this.base = base;
     this.pr = pr;
     this.prRepo = repo;
     this.scope = pr === null ? scope : "pr";
@@ -81,7 +86,7 @@ export class Review {
 
   scopes(): Scope[] { return this.pr === null ? ["work", "branch"] : ["pr", "work", "branch"]; }
 
-  scopeName(s: Scope = this.scope, base: string | null | undefined = this.v.data.main): string {
+  scopeName(s: Scope = this.scope, base: string | null | undefined = this.base ?? this.v.data.main): string {
     if (s === "pr") return `#${this.pr ?? ""}`;
 
     return s === "work" ? "uncommitted" : `since ${base ?? "base"}`;
@@ -97,7 +102,7 @@ export class Review {
       this.state = this.files.length > 0 ? "ready" : "loading";
 
       const head = (this.v.data.status?.oid ?? null) !== null;
-      const { files, since } = this.scope === "pr" && this.pr !== null ? yield* g.prReview(this.pr, this.prRepo) : yield* g.review(this.scope, this.v.data.main ?? null, head);
+      const { files, since } = this.scope === "pr" && this.pr !== null ? yield* g.prReview(this.pr, this.prRepo) : yield* g.review(this.scope, this.base ?? this.v.data.main ?? null, head);
 
       this.files = Arr.map(files, (f) => ({ ...f, kind: kind(f), key: diffKey(f) }));
       this.since = since;

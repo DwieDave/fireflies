@@ -127,7 +127,7 @@ export const ShowSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("commit"), hash: Schema.String, path: Schema.optionalKey(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("stash"), ref: Schema.String, path: Schema.optionalKey(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("range"), a: Schema.String, b: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("review"), scope: ScopeSchema, pr: Schema.optionalKey(Schema.Finite), repo: Schema.optionalKey(Schema.NullOr(Schema.String)), path: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({ kind: Schema.Literal("review"), scope: ScopeSchema, pr: Schema.optionalKey(Schema.Finite), repo: Schema.optionalKey(Schema.NullOr(Schema.String)), path: Schema.optionalKey(Schema.String), base: Schema.optionalKey(Schema.String) }),
   Schema.Struct({ kind: Schema.Literal("log"), ref: Schema.String }),
 ]);
 
@@ -161,6 +161,8 @@ export const GitPropsSchema = Schema.Struct({
   pr: Schema.optionalKey(Schema.Finite),
   repo: Schema.optionalKey(Schema.NullOr(Schema.String)),
   scope: Schema.optionalKey(ScopeSchema),
+  // The branch "branch" reviews against (the orchestra desk's integrate), in place of main.
+  base: Schema.optionalKey(Schema.String),
 });
 
 export type GitProps = typeof GitPropsSchema.Type;

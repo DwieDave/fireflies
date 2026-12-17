@@ -46,7 +46,9 @@ export function showNow(v: GitView): Show | null {
     }
 
     case "review": {
-      const review: Show = v.review.pr !== null ? { kind: "review", scope: v.review.scope, pr: v.review.pr, repo: v.review.prRepo } : { kind: "review", scope: v.review.scope };
+      const own: Show = v.review.pr !== null ? { kind: "review", scope: v.review.scope, pr: v.review.pr, repo: v.review.prRepo } : { kind: "review", scope: v.review.scope };
+      // A review against a given base keeps it in the pane.
+      const review: Show = v.review.base === null ? own : { ...own, base: v.review.base };
       const path = pathOf(x);
 
       return path === null ? review : { ...review, path };

@@ -31,13 +31,14 @@
 // ctrl-shift-p in a new tab, and closes the window. That pane is this mod
 // with props { show }: { kind: "file", path } (the working diff), "commit"
 // { hash, path? }, "stash" { ref, path? }, "range" { a, b } (diff mode), or
-// "review" { scope, pr?, repo?, path? } (the review list beside its diff),
+// "review" { scope, pr?, repo?, path?, base? } (the review list beside its diff),
 // "log" { ref } (a branch's, remote branch's or tag's log, as the main view
 // shows it for the Branches panel: lazygit's git log --graph on our lanes).
 // It reads again on changes like the window; q / esc close the pane.
 //
 // Props: { folder?, on? } (the shown space's when missing), { review: true,
-// scope? } to start on Review (diff's props land here), { pr, repo,
+// scope?, base? } to start on Review (diff's props land here; base: the
+// branch "branch" reviews against, the orchestra desk's integrate), { pr, repo,
 // back } a pull request's diff opened from the GitHub window: esc / q puts
 // that window back. As an overlay window it says so in shared(WINDOW), so
 // the toggle (nocturne's git.ts) closes it.
@@ -262,7 +263,7 @@ export default class GitView extends View {
 
     const rv = this.show?.kind === "review" ? this.show : pr;
 
-    this.review = new Review(this, { scope: rv.scope ?? "work", pr: rv.pr ?? null, repo: rv.repo ?? null });
+    this.review = new Review(this, { scope: rv.scope ?? "work", pr: rv.pr ?? null, repo: rv.repo ?? null, base: rv.base ?? null });
 
     if (pr.review === true || pr.pr !== undefined || pr.scope !== undefined || this.show?.kind === "review") {
       this.panel = "files";
