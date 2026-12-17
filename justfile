@@ -383,6 +383,8 @@ test:
     bun test scripts/orchestra.test.ts
     # bin/orchestra, the batch log's writer, run under sh with a fake fireflies: what it appends is what the desk reads.
     bun test scripts/orchestra-log.test.ts
+    # The desk's window in every state of the concept (working, a firefly blocked, a red bar, all idle, tier 0), nocturne and plain, its keys and hand-offs (its own process: stands in for gpui).
+    bun test scripts/orchestra-view.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them.
     cargo test --locked -p fireflies-native-view

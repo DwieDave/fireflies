@@ -4,7 +4,7 @@
 // list them from here, since no prefix tells them apart from the stock mods.
 export const NOCTURNE_MODS = [
   "agent-graph", "browser", "databases", "diff", "editor", "equalize-panes", "file-tree", "finder", "git", "github",
-  "markdown", "notifications", "pip", "preview", "procs", "scripts", "usage",
+  "markdown", "notifications", "orchestra", "pip", "preview", "procs", "scripts", "usage",
 ] as const;
 
 /** Old name → name now: src/layout.rs RENAMED_MODS. */
@@ -16,6 +16,7 @@ delete RENAMED_MODS["nocturne-agent-graph"];
 delete RENAMED_MODS["nocturne-file-tree"];
 delete RENAMED_MODS["nocturne-finder"];
 delete RENAMED_MODS["nocturne-databases"]; // born after the rename: it never had the old name
+delete RENAMED_MODS["nocturne-orchestra"]; // the same
 
 /** An action as the app reads it (src/keys.rs current()): a renamed mod's
  *  `nocturne-editor.save` is `editor.save`. */

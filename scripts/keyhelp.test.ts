@@ -60,7 +60,7 @@ test("no mod carries a copy of keyhelp.ts: every mod with a ? overview imports @
   // The viewer's ? overview (preview's, the files pane's, the editor's drawn tabs') is keyhelp's.
   expect(readFileSync(`${MODS}/../lib/@fireflies/viewer/viewer-bars.ts`, "utf8")).toContain('from "@fireflies/keyhelp"');
   expect(users.sort()).toEqual(["agent-graph", "browser", "databases", "editor", "file-tree", "git", "github",
-    "markdown", "nocturne", "notifications", "pip", "preview", "procs", "scripts", "usage"]);
+    "markdown", "nocturne", "notifications", "orchestra", "pip", "preview", "procs", "scripts", "usage"]);
 });
 
 const kh = await import("@fireflies/keyhelp");

@@ -4,61 +4,23 @@
 // notifications mod's items are the kit's test layers, answering what the real
 // ones answered (scripts/fixtures/orchestra.ts).
 import { expect, test } from "bun:test";
-import { Effect, Layer } from "effect";
-import { execTest, filesTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { Effect } from "effect";
 import { fold, STAGES } from "../defaults/mods/orchestra/batch.ts";
 import type { Batch } from "../defaults/mods/orchestra/batch.ts";
 import { clock, parseLog, timeOf, waitFor } from "../defaults/mods/orchestra/events.ts";
-import { DEFAULTS, GIT_PROBE, REPO_PROBE, disksOf, placeOf, progressOf, readSeen, settingsOf } from "../defaults/mods/orchestra/read.ts";
+import { DEFAULTS, disksOf, placeOf, progressOf, readSeen, settingsOf } from "../defaults/mods/orchestra/read.ts";
+import { BLOCKED, IDLE, MAIN, RED, services } from "./orchestra-host.ts";
+import type { Moment } from "./orchestra-host.ts";
 import * as F from "./fixtures/orchestra.ts";
 
-type Status = "working" | "blocked" | "done" | "idle";
-
-interface Moment {
-  readonly events: Record<string, unknown>[];
-  readonly status: Readonly<Record<string, Status>>;
-  readonly labelled?: boolean | "by";
-  readonly notes?: unknown[];
-  readonly now: string;
-  readonly files?: Record<string, string>;
-}
-
-/** The services as the machine answered at that moment. */
-export function services(m: Moment) {
-  const terms = F.terminals({ ...m.status }, m.labelled ?? true, { iroh: F.ms("10:05") });
-  const exec = execTest((command, args) => {
-    if (command === "sh" && args[1] === GIT_PROBE) {
-      const out = F.GIT[args[3] ?? ""];
-
-      return out === undefined ? { code: 4, stdout: "", stderr: "not a git repository" } : { code: 0, stdout: out, stderr: "" };
-    }
-
-    if (command === "sh" && args[1] === REPO_PROBE) return { code: 0, stdout: F.REPOS[args[3] ?? ""] ?? "", stderr: "" };
-
-    if (command === "df") return { code: 0, stdout: F.DF, stderr: "" };
-
-    return { code: 1, stdout: "", stderr: `${command}: not faked` };
-  });
-  const files = filesTest(new Map(Object.entries({ [F.LOG]: F.logText(m.events), [`${F.APP_HOME}/settings.json`]: F.SETTINGS, ...m.files })));
-  const shared = sharedTest(new Map(Object.entries({ "notifications.items": (m.notes ?? []) as any })));
-  const ws = workspaceTest({ terminals: () => terms, agents: () => F.agentsOf(terms) as any });
-
-  return { layer: Layer.mergeAll(exec.layer, files.layer, shared.layer, ws.layer), exec, files };
-}
-
 /** The batch of t2d4 at that moment, read and folded. */
-export async function batchAt(m: Moment, want: string | null = "t2d4"): Promise<Batch> {
+async function batchAt(m: Moment, want: string | null = "t2d4"): Promise<Batch> {
   const s = services(m);
   const settings = settingsOf(F.SETTINGS);
   const seen = await Effect.runPromise(Effect.provide(readSeen(want, { home: F.HOME, now: F.ms(m.now), settings }), s.layer));
 
   return fold(seen, want);
 }
-
-const MAIN: Moment = { events: F.MAIN, status: F.AT_MAIN, now: "09:58", files: { [F.BAR_LOG]: F.BAR_RUNNING } };
-const BLOCKED: Moment = { events: F.BLOCKED, status: F.AT_BLOCKED, now: "10:07", notes: [F.IROH_NOTE] };
-const RED: Moment = { events: F.RED, status: F.AT_RED, now: "10:31" };
-const IDLE: Moment = { events: F.IDLE, status: F.AT_IDLE, now: "12:40" };
 
 const row = (b: Batch, name: string) => {
   const f = b.fireflies.find((x) => x.name === name);
@@ -123,11 +85,11 @@ test("09:58: six fireflies in two repositories, their tracks and what each waits
   ]);
   expect(b.fireflies.map((f) => [f.name, f.state, f.now, f.mark, f.wait.who])).toEqual([
     ["brew", "idle", 2, null, "you"],
+    ["orch-concept", "working", 1, null, "none"],
     ["herdr-host", "idle", 5, null, "none"],
     ["ios-look", "working", 1, null, "slot"],
     ["iroh", "working", 1, null, "slot"],
     ["ios-connect", "working", 1, null, "slot"],
-    ["orch-concept", "working", 1, null, "none"],
   ]);
   expect(row(b, "ios-look").wait.text).toBe("holds the simulator build · 14 min");
   expect(row(b, "iroh").wait.text).toBe("next for the simulator");
@@ -137,9 +99,9 @@ test("09:58: six fireflies in two repositories, their tracks and what each waits
   expect(row(b, "ios-look")).toMatchObject({ branch: "feat/ios-look", ahead: 1, behind: 0, item: "4", terminal: "t2dx", worktree: "/Volumes/data/coding/fireflies-ios-wt/ios-look" });
   expect(row(b, "ios-look").report?.line).toBe("3b done: the Nerd Font fallback, look-proof l14");
   expect(row(b, "herdr-host").behind).toBe(42);
-  // The bar runs: its log's count so far, the merge in it.
+  // The bar runs: its log's count so far (of the last bar's 201), the merge in it.
   const ios = b.repos[1];
-  expect(ios?.bar).toMatchObject({ state: "run", passed: 118, commit: "7e1a0c2", total: null });
+  expect(ios?.bar).toMatchObject({ state: "run", passed: 118, commit: "7e1a0c2", total: 201 });
   expect(ios?.merges).toEqual([{ name: "ios-look", item: "3b", commit: "7e1a0c2", held: false }]);
   expect(b.asks.map((a) => [a.id, a.kind, a.yes, a.since])).toEqual([["brew-secrets", "yours", null, "16:42"], ["push-ios", "push", "push", "11:02"]]);
   expect(b.slots).toEqual([{ slot: "simulator", holder: "ios-look", queue: ["iroh", "ios-connect"], why: "boot disk 12 GB free, floor 8", since: F.ms("09:44") }]);
@@ -221,6 +183,7 @@ test("tier 1: labels without a log: the orchestrator's fireflies, their briefs, 
 
   expect(s.tier).toBe(1);
   expect(s.events).toEqual([]);
+  // Repository by repository, in the order the terminals list them.
   expect(s.fireflies.map((f) => f.name)).toEqual(["ios-look", "iroh", "ios-connect", "herdr-host", "orch-concept", "brew"]);
   expect(s.fireflies[0]?.brief).toBe("/Volumes/data/coding/fireflies-ios-wt/briefs/ios-look.md");
 });

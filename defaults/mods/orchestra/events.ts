@@ -7,7 +7,7 @@
 //
 //   spawn   a firefly started: name, terminal, repo, worktree, branch, base, brief, item
 //   send    a follow-up: to, item, text
-//   report  a firefly reported: name, item, line, file, ok
+//   report  a firefly reported: name, item, line, file, shots (a folder of screenshots), ok
 //   wait    what a firefly waits for: name, for ("you", "orchestrator", "slot:<s>", "firefly:<n>", words)
 //   slot    a build slot: slot, holder, queue, why
 //   merge   a branch merged: name, item, repo, into, commit
@@ -40,6 +40,7 @@ export const EventSchema = Schema.Struct({
   text,
   line: text,
   file: text,
+  shots: text,
   ok: Schema.optionalKey(Schema.Boolean),
   for: text,
   slot: text,

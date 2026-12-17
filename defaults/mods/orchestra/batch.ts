@@ -82,6 +82,8 @@ export interface Seen {
   readonly places: ReadonlyMap<string, Place>;
   readonly repos: ReadonlyMap<string, RepoFacts>;
   readonly log: Log;
+  /** The batch log's path (its orchestrator's orchestra.log), or null. */
+  readonly logPath: string | null;
   readonly notes: readonly Note[];
   readonly disks: readonly Disk[];
   /** A running bar's progress, by its log's path (read.ts barProgress). */
@@ -106,6 +108,7 @@ export interface Reported {
   readonly t: string;
   readonly line: string;
   readonly file: string | null;
+  readonly shots: string | null;
   readonly ok: boolean | null;
 }
 
@@ -205,11 +208,13 @@ export interface Batch {
   readonly ship: Ship;
   readonly events: readonly Event[];
   readonly unread: number;
+  /** Where the log is (tier 2): Developer's answers go there too. */
+  readonly logPath: string | null;
   readonly disks: readonly Disk[];
   readonly since: string;
 }
 
-export const EMPTY: Batch = { orchestrator: null, tier: 0, fireflies: [], repos: [], asks: [], slots: [], ship: { state: "none", text: "nothing to ship" }, events: [], unread: 0, disks: [], since: "" };
+export const EMPTY: Batch = { orchestrator: null, tier: 0, fireflies: [], repos: [], asks: [], slots: [], ship: { state: "none", text: "nothing to ship" }, events: [], unread: 0, logPath: null, disks: [], since: "" };
 
 /** "~/x" with the home written out; other paths as they are. */
 export const expand = (path: string, home: string): string => (Str.startsWith("~/")(path) ? `${home}${Str.slice(1)(path)}` : path);
@@ -244,8 +249,10 @@ export function fold(seen: Seen, want: string | null): Batch {
   const tier = orch === null ? 0 : term?.log === null || term === null ? 1 : 2;
   const events = tier === 2 ? seen.log.events : [];
   const slots = slotsOf(events);
-  const flies = Arr.map(members(seen, orch, events), (m) => firefly(seen, m, events, slots, orch));
-  const repos = reposOf(seen, flies, events);
+  const found = Arr.map(members(seen, orch, events), (m) => firefly(seen, m, events, slots, orch));
+  const repos = reposOf(seen, found, events);
+  // As [2] draws them: repository by repository, then those in none.
+  const flies = [...Arr.flatMap(repos, (r) => Arr.filter(found, (f) => f.repo === r.root)), ...Arr.filter(found, (f) => f.repo === null)];
   const working = Arr.filter(flies, (f) => f.state === "working").length;
 
   return {
@@ -258,9 +265,19 @@ export function fold(seen: Seen, want: string | null): Batch {
     ship: shipOf(seen, repos, events, working),
     events,
     unread: tier === 2 ? seen.log.unread : 0,
+    logPath: tier === 2 ? seen.logPath : null,
     disks: seen.disks,
-    since: clock(Option.getOrUndefined(Option.flatMapNullishOr(Arr.head(events), (e) => e.t))),
+    since: sinceOf(events),
   };
+}
+
+/** When the batch began: its first event's time, with its day when that isn't the newest event's ("12-08 10:12"). */
+function sinceOf(events: readonly Event[]): string {
+  const first = Option.getOrUndefined(Option.flatMapNullishOr(Arr.head(events), (e) => e.t));
+  const last = Option.getOrUndefined(Option.flatMapNullishOr(Arr.last(events), (e) => e.t));
+  const day = (t: string | undefined) => (t !== undefined && Str.charAt(t, 10).pipe(Option.getOrElse(() => "")) === "T" ? Str.slice(5, 10)(t) : "");
+
+  return day(first) === day(last) ? clock(first) : `${day(first)} ${clock(first)}`;
 }
 
 /** One firefly before folding: its name, its terminal, its spawn event. */
@@ -318,7 +335,7 @@ function step(s: Standing, e: Event, i: number, name: string, home: string): Sta
   switch (e.ev) {
     case "spawn": return e.name === name ? { ...START, stage: 1, item: e.item ?? null, fresh: i } : s;
     case "send": return e.to === name ? { ...s, stage: 1, fail: false, item: e.item ?? s.item, fresh: i } : s;
-    case "report": return e.name === name ? { ...s, stage: Math.max(s.stage, 2), item: e.item ?? s.item, fresh: i, report: { t: clock(e.t), line: e.line ?? e.text ?? "", file: e.file ?? null, ok: e.ok ?? null } } : s;
+    case "report": return e.name === name ? { ...s, stage: Math.max(s.stage, 2), item: e.item ?? s.item, fresh: i, report: { t: clock(e.t), line: e.line ?? e.text ?? "", file: e.file ?? null, shots: e.shots ?? null, ok: e.ok ?? null } } : s;
     case "merge": return e.name === name ? { ...s, stage: 3, fail: false, item: e.item ?? s.item, mergeRepo: repoOf(e.repo), fresh: i } : s;
     case "bar": {
       if (s.stage !== 3 || s.mergeRepo === null || s.mergeRepo !== repoOf(e.repo)) return s;
@@ -460,7 +477,11 @@ function reposOf(seen: Seen, flies: readonly Firefly[], events: readonly Event[]
 
   return Arr.map(roots, (root) => {
     const mine = (r: string | undefined) => r !== undefined && expand(r, seen.home) === root;
-    const bar = Option.getOrNull(Option.map(Arr.findLast(events, (e) => e.ev === "bar" && mine(e.repo)), (e) => barOf(seen, e)));
+    const bars = Arr.filter(events, (e) => e.ev === "bar" && mine(e.repo));
+    // A running bar's size: the last finished one's.
+    const done = Arr.findLast(bars, (e) => e.state === "green" || e.state === "red");
+    const before = Option.getOrNull(Option.map(done, (e) => e.total ?? (e.passed ?? 0) + (e.failed ?? []).length));
+    const bar = Option.getOrNull(Option.map(Arr.last(bars), (e) => barOf(seen, e, before)));
     const lastGreen = Arr.findLastIndex(events, (e) => e.ev === "bar" && e.state === "green" && mine(e.repo));
     const since = Option.getOrElse(lastGreen, () => -1);
 
@@ -474,7 +495,7 @@ function reposOf(seen: Seen, flies: readonly Firefly[], events: readonly Event[]
   });
 }
 
-function barOf(seen: Seen, e: Event): Bar {
+function barOf(seen: Seen, e: Event, before: number | null): Bar {
   const state = e.state === "red" || e.state === "green" ? e.state : "run";
   const progress = state === "run" && e.log !== undefined ? seen.running.get(expand(e.log, seen.home)) : undefined;
   const failed = e.failed ?? [];
@@ -484,7 +505,7 @@ function barOf(seen: Seen, e: Event): Bar {
     state,
     passed: progress?.passed ?? e.passed ?? 0,
     failed: progress === undefined ? failed : Arr.makeBy(progress.failed, (i) => failed[i] ?? "a test"),
-    total: e.total ?? (state === "run" ? null : (e.passed ?? 0) + failed.length),
+    total: e.total ?? (state === "run" ? before : (e.passed ?? 0) + failed.length),
     t: clock(e.t),
     log: e.log === undefined ? null : expand(e.log, seen.home),
   };

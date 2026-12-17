@@ -282,6 +282,7 @@ export const readSeen = (want: string | null, ask: Ask): Effect.Effect<Seen, nev
     places,
     repos,
     log,
+    logPath,
     notes: yield* readNotes,
     disks: yield* readDisks([...worktreeDirs, ...Array.from(bases.keys())], ask.settings),
     running: yield* readProgress(Arr.takeRight(running, 1)),

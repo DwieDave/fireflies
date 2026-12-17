@@ -53,7 +53,7 @@ export const MAIN: Ev[] = [
   { t: at("09:31"), ev: "report", name: "ios-connect", item: "c", line: "merged integrate; designing the proxy on direct-tcpip", file: `${IOS_WT}/ios-connect-report.md`, ok: true },
   { t: at("09:44"), ev: "slot", from: "t2d4", slot: "simulator", holder: "ios-look", queue: ["iroh", "ios-connect"], why: "boot disk 12 GB free, floor 8" },
   { t: at("09:49"), ev: "wait", name: "iroh", for: "slot:simulator" },
-  { t: at("09:51"), ev: "report", name: "ios-look", item: "3b", line: "3b done: the Nerd Font fallback, look-proof l14", file: `${IOS_WT}/ios-look-report.md`, ok: true },
+  { t: at("09:51"), ev: "report", name: "ios-look", item: "3b", line: "3b done: the Nerd Font fallback, look-proof l14", file: `${IOS_WT}/ios-look-report.md`, shots: `${IOS_WT}/ios-look-shots/nerd`, ok: true },
   { t: at("09:52"), ev: "merge", from: "t2d4", name: "ios-look", item: "3b", repo: IOS, into: "integrate", commit: "7e1a0c2" },
   { t: at("09:52"), ev: "bar", from: "t2d4", repo: IOS, commit: "7e1a0c2", state: "run", log: BAR_LOG },
   { t: at("09:53"), ev: "send", from: "t2d4", to: "ios-look", item: "4", text: "Item 4: the pane map" },
