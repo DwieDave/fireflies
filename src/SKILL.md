@@ -20,14 +20,11 @@ fireflies commands    # available commands, arguments and descriptions
 ```
 
 `fireflies ls` is the core's list of terminals; the window's is `fireflies app ls`
-(`fireflies app <command>` reaches every window command). `herdr-app` still
-runs the window's commands alone.
-
-`app ls` and `status` talk to the running window, not a new app. `commands`
-prints the built-in command list even without an open window. Do not launch bare
-`fireflies` to inspect it: that opens or raises the window. Do not stop,
-signal or restart the person's app or core. A window closing does not kill
-its terminals.
+(`fireflies app <command>` reaches every window command; `herdr-app` still runs
+them alone). `app ls` and `status` talk to the running window; `commands` works
+without one. Do not launch bare `fireflies` to inspect it: that opens or raises the
+window. Do not stop, signal or restart the person's app or core. A window closing
+does not kill its terminals.
 
 `app.check_updates` checks for newer releases. Settings reports "Up to date"
 only after a successful check; on failure, check the connection and retry.
@@ -86,17 +83,14 @@ and back.
 To show them a database (`nocturne.databases`, or `mod.open
 '{"name":"databases"}'` in any layout): open it on a connection with
 `fireflies do 'nocturne.databases:{"kind":"sqlite","path":"/abs/app.db"}'`
-(`"kind":"postgres","host":…,"port":…,"database":…,"user":…`; never a
-password: the window asks for it, or, for a port-forward on 127.0.0.1, reads
-it itself from the Kubernetes secret `"secret":{"from":"kubernetes","context":…,"namespace":…,"name":…,"key":…}`
-names, and `"forward":{"context":…,"namespace":…,"target":"pod/…","remote":5432,"local":15432}`
-the port-forward it came from, started again when the person says so if its
-port is down; `"sslmode":"disable"` (libpq's names, "disable" … "verify-full")
-how it asks for TLS: defaults/AGENTS.md has the whole contract; without a
-`"database"` a Postgres connection is in the server's default, `postgres`, and
-`fireflies do databases.databases` shows them the server's databases to pick
-from), then `fireflies do
-databases.table:lanterns` shows a table's rows and structure,
+(`"kind":"postgres","host":…,"port":…,"database":…,"user":…`; never a password:
+the window asks for it, or, for a port-forward on 127.0.0.1, reads it from the Kubernetes secret
+`"secret":{"from":"kubernetes","context":…,"namespace":…,"name":…,"key":…}` names;
+`"forward":{"context":…,"namespace":…,"target":"pod/…","remote":5432,"local":15432}` is the
+port-forward it came from, started again on the person's say if its port is down; `"sslmode"`
+takes libpq's names, "disable" … "verify-full"; the whole contract is in defaults/AGENTS.md;
+without `"database"` it opens the server's default, `postgres`, and `fireflies do
+databases.databases` lists the others), then `fireflies do databases.table:lanterns` shows a table's rows and structure,
 `fireflies do 'databases.sql:select count(*) from lanterns;'` puts a query in
 a tab (`databases.run` runs it; a write asks the person first, so don't
 expect it to run unattended). A change to a table's cell
@@ -118,11 +112,10 @@ PDF or CSV you generated, a patch, a SQLite database), `fireflies do
 preview.open --path /abs/path/shot.png` opens it beside the focused pane in the
 preview: pictures fitted (zoom with + - 0 1, the mouse wheel, pinch or
 Cmd-scroll; the bar shows the zoom), PDFs paged, CSV/TSV and database tables as tables, patches
-colored (on macOS fonts and audio/video too; `image.open` is the same). A
-preview pane already in that tab shows it instead of a new pane opening (the
-one they last looked at; `--in pane` opens another), so opening several files
-one after another doesn't fill the tab. It shows the file again when you
-overwrite it, so open it once and keep saving to the same path. Cmd/Ctrl-click
+colored (on macOS fonts and audio/video too; `image.open` is the same). A preview
+pane already in that tab (the one they last looked at) shows it instead of a new
+one (`--in pane` opens another), and shows the file again when you overwrite it:
+open it once and keep saving to the same path. Cmd/Ctrl-click
 on a picture, PDF, database, font or clip path in terminal output, their file
 picker and their files pane open it in that preview pane too; a table, a patch
 or a Markdown file goes to their editor as a tab, drawn (Markdown in the
@@ -173,17 +166,13 @@ When the person wants to keep an eye on an agent (an orchestrator, say),
 `fireflies do terminal.pin '{"terminal":"t7","pinned":true}'` pins it to the
 top of the sidebar's agent list (`false` unpins). The pin stays with the
 terminal and ends with it. In the nocturne layout any pane can be pinned to the
-jar at the top of the sidebar: a plain terminal the same way (it sits as a tile
-on the jar's shelf), a web, editor or files pane from its right-click menu,
-the palette or `fireflies do nocturne.pin` with that pane focused (kept in the
-mods' shared `nocturne.pinned-panes`; it ends when the pane closes). One tab of
-a web pane can have a tile of its own, its only tab too (its tab's menu, a
-right-click on the web pane's bar for the shown tab, or `fireflies do
-browser.pin_tab` for the web pane's shown tab); the tile shows that tab and
-wears its favicon, as the web pane's tab strip does. A whole tab of a space
-can be pinned as one tile too (`fireflies do nocturne.pin-tab` for the shown
-tab, or the tab's right-click menu; kept in `nocturne.pinned-tabs`): its tile
-shows the tab, wherever it is. For a pane
+jar at the top of the sidebar: a plain terminal the same way (a tile on the jar's
+shelf), a web, editor or files pane from its right-click menu, the palette or
+`fireflies do nocturne.pin` with it focused (kept in shared `nocturne.pinned-panes`;
+it ends when the pane closes). A web pane's shown tab gets a tile of its own with its
+favicon (its tab's menu, a right-click on the web pane's bar, `fireflies do
+browser.pin_tab`); a whole tab of a space one showing it wherever it is (`fireflies do
+nocturne.pin-tab`, or the tab's menu; kept in `nocturne.pinned-tabs`). For a pane
 that belongs to no project (a docs page, a dashboard), `fireflies do
 nocturne.dock-web` opens a web pane in the dock, a space tied to no folder (no
 repo for git or GitHub, terminals start in ~), pinned to the shelf (`nocturne.dock-shell` a shell in ~, `nocturne.dock-files`
@@ -195,22 +184,15 @@ sidebar top to bottom as drawn: the pinned agents in the jar, the shelf's tiles
 at its foot, then the other agents (awake, then done or idle), wrapping;
 the core's `agent.next` / `agent.prev` visit agents only.
 
-When you orchestrate (brief other agents in git worktrees, then merge and ship
-their work), the person's orchestra desk (`fireflies do mod.open
-'{"name":"orchestra"}'`) shows your batch: every agent in a linked worktree
-from the start, and more when you keep its log. Begin it once with
+When you orchestrate (brief agents in git worktrees, then merge and ship their
+work), the person's orchestra desk (`fireflies do mod.open '{"name":"orchestra"}'`)
+shows every agent in a linked worktree, and more from your batch log: run
 `~/.config/fireflies/app/mods/orchestra/bin/orchestra start <dir>/batch-$(date +%F).jsonl`
-in your own terminal, then append one line per event with the same command:
-`orchestra spawn name=<n> terminal=<t> repo=<repo> worktree=<w> branch=<b> base=integrate brief=<path> item=<i>`
-(it also labels the agent's terminal for you), `orchestra send to=<n> item=<i> text=…`,
-`orchestra report name=<n> item=<i> line=… file=<report>`, `orchestra merge name=<n> item=<i> repo=<repo> commit=<c>`,
-`orchestra bar repo=<repo> commit=<c> state=red passed:=217 'failed:=["a_test"]'`,
-`orchestra ship repo=<repo> what=…`, `orchestra wait name=<n> for=slot:simulator`,
-`orchestra ask id=<id> kind=push title=… cmd=… yes=push` for what only the
-person can give. The desk never merges, pushes or ships: when the person says
-yes to an ask there, you receive `Developer: yes to <id> (<title>)` (or `not now
-to`, `done with`); that is the go-ahead for that ask. defaults/AGENTS.md ("The
-orchestra desk") has every event and its fields.
+once, then that command with `<event> key=value … key:=json …` per event: `spawn name=
+terminal= repo= worktree= branch= base= brief= item=` (it labels the agent too), `send`,
+`report`, `wait`, `slot`, `merge`, `bar`, `ship`, `ask id= kind= title= cmd= yes=`, `done`
+(every field: defaults/AGENTS.md, "The orchestra desk"). The desk never merges, pushes or
+ships; its `Developer: yes to <id> (<title>)` (or `not now to`, `done with`) is the go-ahead for that ask.
 
 For a remote space:
 
@@ -218,23 +200,18 @@ For a remote space:
 fireflies do space.new --name "remote api" --machine vps --folder /srv/api
 ```
 
-The folder is on that machine; tabs and splits in the space stay there.
-A space made with `--folder` is attached to it: its GitHub and git windows use
-that repo. `fireflies do space.folder --id <space> --folder <path>` attaches a
-space to another folder later. A person in the Nocturne layout makes spaces
-from a folder list instead (`fireflies do nocturne.space-new` opens it for
-them: recent and nearby folders, a path field, "no folder" for a space in ~);
-scripts keep using `space.new --folder`.
-New-space keys and clicks follow the focused space's machine. Script commands
-without `--machine` still use this computer; `--machine ''` explicitly chooses it.
-The agent menu checks and starts agents in the remote Unix user's
-login/interactive shell (sh, bash, zsh, dash, ksh or fish), including its
-configured PATH. Other shells keep the sh launcher.
-`terminal.open --folder /path --place down` starts the split in that folder,
-including when `--argv` supplies a program. Without `--folder`, it follows the
-focused terminal's folder. If an inherited local folder was deleted, new spaces,
-tabs and splits retry in that machine's home. An explicit invalid folder
-still fails.
+The folder is on that machine, and so are its tabs and splits; its git and GitHub windows
+use that repo; `fireflies do space.folder --id <space> --folder <path>` attaches it to
+another folder later. A person in the Nocturne layout makes spaces from a folder list
+(`fireflies do nocturne.space-new` opens it: recent and nearby folders, a path field,
+"no folder" for a space in ~); scripts keep using `space.new --folder`.
+New-space keys and clicks follow the focused space's machine; script commands without
+`--machine` use this computer (`--machine ''` says so). The agent menu checks and starts
+agents in the remote Unix user's login/interactive shell (sh, bash, zsh, dash, ksh or
+fish), with its PATH; other shells keep the sh launcher.
+`terminal.open --folder /path --place down` starts the split in that folder (with
+`--argv` too); without it, the focused terminal's folder. An inherited folder that was
+deleted falls back to that machine's home; an explicit invalid folder fails.
 `fireflies machine ls` lists machines. Use `fireflies run --on vps ...`, `fireflies exec --on vps ...`
 and `fireflies file ... --on vps ...` for remote work, not your local file tools.
 
@@ -346,20 +323,16 @@ terminal's screen and scrollback; Enter and Shift-Enter move between matches,
 Escape closes the bar while its find field has focus, and each terminal keeps its own query (reopening selects it, so typing replaces it).
 Clicking the terminal while the bar is open puts typing, including Escape, back in the program; the bar and its matches stay.
 
-It prints the created IDs (for example `{ "pane": "...", "terminal": "..." }`)
-or `{ "error": "..." }` and exits 1. Read the result, then inspect `ls` or
-`status` to confirm. Commands invoked by an agent never open a missing-argument
-dialog: supply all required arguments. A successful launch reply means the
-terminal was created, not that its program started correctly. If it exits
-with a nonzero code within two seconds, the window shows an error toast with
-the exit code and last output lines.
+It prints the created IDs (`{ "pane": "...", "terminal": "..." }`) or `{ "error": "..." }`
+and exits 1; read it, then confirm with `ls` or `status`. An agent's command never opens
+a missing-argument dialog: supply every required argument. A launch reply means the
+terminal was created, not that its program started: one that exits nonzero within two
+seconds shows an error toast with its code and last lines.
 
-A terminal started with `fireflies run` opts into the window with `herdr.space=<id>`.
-`herdr.tab=<id>` chooses its tab; without it, Fireflies creates a tab in that space.
-Unlabeled workers stay hidden. Do not add labels just to run a background
-worker. Use app commands when the
-user wants to see a new tab or split, the core's (`fireflies run`, `send`, `wait`) for orchestration that need not change
-the screen.
+A terminal started with `fireflies run` opts into the window with `herdr.space=<id>`
+(`herdr.tab=<id>` its tab; else a new tab there); unlabeled workers stay hidden, so don't
+label a background worker. App commands are for what the person should see; the core's
+(`fireflies run`, `send`, `wait`) for orchestration that need not change the screen.
 
 ## Customize layouts, keys, or mods
 
@@ -446,13 +419,11 @@ fireflies shot /tmp/mod.png   # then look at the picture
 
 `check` loads and renders the mod's view if it has one. It validates link rules
 and checks the `handleLink` export in `link.js` without running the module.
-It exits nonzero with the exact error. Its shared state starts empty and stays
-in memory, leaving shared.json untouched. Its `init()` still runs: import
-`checking` from `"herdr"` and guard
-process side effects with `if (checking()) return;`. It is true throughout a
-check and false in a live window; `exec`, `hc` and `writeTextFile` still run
-and warn during checks. Never call a mod done without a passing check.
-Then confirm it is shown correctly in the running window with `shot`; don't claim a visual
+It exits nonzero with the exact error. Its shared state starts empty and stays in
+memory (shared.json untouched). Its `init()` still runs: guard process side effects with
+`if (checking()) return;` (`checking` from `"herdr"`, true only during a check; `exec`,
+`hc` and `writeTextFile` still run there and warn). Never call a mod done without a
+passing check, then confirm it in the running window with `shot`; don't claim a visual
 check you haven't made.
 
 `fireflies shot [file.png]` saves the window's current frame and prints its
