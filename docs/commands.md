@@ -103,17 +103,18 @@ Rename a tab (asks the person when no name; an empty name: called by its number 
 
 ## `tab.move`
 
-Move a tab (the active one if no id) to a position in its space (1 = first), or `by` places left (-) or right (+), wrapping.
+Move a tab (the active one if no id) to a position in its space (index: 1 = first), or `by` places left (-) or right (+), wrapping. With space (another space on its machine): the whole tab goes there (every pane, its arrangement and sizes, parked panes, focus; terminals keep running), at index (default: last), and is shown there; the space it leaves closes when that was its last tab.
 
 | Argument | Required |
 |---|---|
 | `id` | no |
 | `index` | no |
 | `by` | no |
+| `space` | no |
 
 ## `pane.split`
 
-Split a pane (default: the focused one) "right", "down", "left", "up" or "auto" (below a pane beside others, right of one stacked or alone) with a new terminal (in folder), or with a mod (`mod`, its `props`) beside it. Or edge ("right", "left", "top", "bottom") instead of direction: the new pane along that side of a whole tab (default: the shown one), px wide or tall if given.
+Split a pane (default: the focused one) "right", "down", "left", "up" or "auto" (below a pane beside others, right of one stacked or alone) with a new terminal (in folder), or with a mod (`mod`, its `props`) beside it. Or edge ("right", "left", "top", "bottom") instead of direction: the new pane along that side of a whole tab (default: the shown one), px wide or tall if given. A mod with park: true is a chip in the parked row from the start, never laid out in the tab: its mod runs out of sight, and unparking the chip sends its mod `unpark` (nextCommand) instead of placing it.
 
 | Argument | Required |
 |---|---|
@@ -126,6 +127,7 @@ Split a pane (default: the focused one) "right", "down", "left", "up" or "auto" 
 | `edge` | no |
 | `px` | no |
 | `tab` | no |
+| `park` | no |
 
 ## `pane.close`
 
@@ -310,6 +312,7 @@ Put a parked pane back into its tab and focus it (default: the shown tab's last 
 | `pane` | no |
 | `target` | no |
 | `edge` | no |
+
 ## `pane.rename`
 
 Name a pane (default: the focused one; asks the person when no name; an empty name: unnamed again).
@@ -335,16 +338,6 @@ Focus the pane or focusable mod to the "left", "right", "up" or "down".
 | Argument | Required |
 |---|---|
 | `direction` | yes |
-
-## `pane.resize`
-
-Move the border of a pane (default: the focused one) "left", "right", "up" or "down" by px (default 40), like dragging the divider.
-
-| Argument | Required |
-|---|---|
-| `direction` | yes |
-| `pane` | no |
-| `px` | no |
 
 ## `pane.swap`
 
@@ -380,13 +373,14 @@ Give panes even shares of their tab (default: the focused pane's): scope "all" (
 
 ## `pane.resize`
 
-Move a pane's divider one step (default: the focused pane; step: a share of the tab, default 0.05) "left", "right", "up" or "down": with a neighbor that way the pane grows, at the tab's edge its other divider moves and it shrinks. Panes keep a drag's minimum; a zoomed or one-pane tab stays.
+Move a pane's divider one step (default: the focused pane; step: a share of the tab, default 0.05, or px: that many px) "left", "right", "up" or "down": with a neighbor that way the pane grows, at the tab's edge its other divider moves and it shrinks. Panes keep a drag's minimum; a zoomed or one-pane tab stays.
 
 | Argument | Required |
 |---|---|
 | `direction` | yes |
 | `step` | no |
 | `pane` | no |
+| `px` | no |
 
 ## `terminal.peek`
 
@@ -636,6 +630,16 @@ Move a window by dx/dy px and, when it resizes, size it by dw/dh (its right and 
 | `dw` | no |
 | `dh` | no |
 
+## `overlay.snap`
+
+A window's snapping: on (true/false) makes it magnetic to the shown tab's pane grid's corners and edge middles; to (top-left, top, top-right, right, bottom-right, bottom, bottom-left, left, or left/right/up/down: the next place that way) puts it on one, anchored there while snapping is on. Default: the window holding the keyboard, else the top one.
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+| `on` | no |
+| `to` | no |
+
 ## `overlay.resizable`
 
 Change how a window resizes (min, aspect, chrome); a new aspect refits its height now.
@@ -660,6 +664,26 @@ Run one whitelisted action on a native view (key: <copy>:<id>).
 | `key` | yes |
 | `action` | yes |
 | `args` | no |
+
+## `chromium.install`
+
+Download and unpack the pinned Chromium (CEF) build into the app's data folder, checked against its pinned hash; resumes a cut download. Progress: nativeViewCapabilities().chromium.
+
+No arguments.
+
+## `chromium.cancel`
+
+Stop a running Chromium download (what came so far is kept for the next chromium.install).
+
+No arguments.
+
+## `chromium.remove`
+
+Delete the downloaded Chromium; data: true also deletes its logins and cache (its profile).
+
+| Argument | Required |
+|---|---|
+| `data` | no |
 
 ## `app.help`
 
@@ -710,7 +734,7 @@ Open a file in the editor (the editor mod) beside the pane (default: the focused
 
 ## `preview.open`
 
-Open a file you look at but don't edit (a picture, PDF, CSV/TSV, SQLite database, patch; on macOS also fonts, audio, video) in the preview (the preview mod) beside the pane (default: the focused one), or the preview already showing it there; in "system": the system's app. A relative path is the pane's folder's; on: the machine the file is on.
+Open a file you look at but don't edit (a picture, PDF, CSV/TSV, SQLite database, patch; on macOS also fonts, audio, video) in the preview (the preview mod) beside the pane (default: the focused one); a preview pane already in that tab shows it instead (the one showing it, else the one asked from, the one that last had the keyboard, the first; in "pane": a new one); in "system": the system's app. A relative path is the pane's folder's; on: the machine the file is on.
 
 | Argument | Required |
 |---|---|
