@@ -43,7 +43,7 @@ function row(t: Theme, h: LeftHost, focus: Focus, i: number, el: Element): Eleme
 }
 
 /** An ask's colour by its kind. */
-function kindColor(t: Theme, kind: string): Color {
+export function kindColor(t: Theme, kind: string): Color {
   switch (kind) {
     case "blocked": return t.blocked;
     case "push": return t.ansi4;

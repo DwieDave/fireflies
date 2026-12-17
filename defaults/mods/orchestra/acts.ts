@@ -8,7 +8,9 @@
 //   enter     a blocked firefly's prompt: the notifications mod's overview on
 //             its request (shared notifications.open, then notifications.open:
 //             Fireflies' needs-you toast's way), which reads the screen and
-//             answers it; without that mod, the firefly's tab
+//             answers it; without that mod, the firefly's tab. On a phone the
+//             overview opens over the desk on that terminal (mod.open: nothing
+//             else would hear notifications.open there)
 //   f         a follow-up: sent to the firefly, `send` logged
 //
 // Everything else hands the row to the mod that does it (each offered only
@@ -20,6 +22,7 @@ import { Array as Arr, Effect, Option, Schema, String as Str } from "effect";
 import { Files, execOk, hcOk, sharedKey, writeShared } from "@fireflies/kit";
 import type { ExecError, ExitError, FileError } from "@fireflies/kit";
 import { openOverlay, run, setShared } from "herdr";
+import { phone } from "@fireflies/look";
 import type { Ask, Batch, Firefly } from "./batch.ts";
 import type { DeskApp } from "./fx.ts";
 import { nowMs } from "./fx.ts";
@@ -68,6 +71,12 @@ export function goTo(h: ActHost, f: Firefly): void {
 export function answerPrompt(h: ActHost, terminal: string, f: Firefly | null): void {
   if (!h.installed.has("notifications")) {
     if (f !== null) goTo(h, f);
+
+    return;
+  }
+
+  if (phone()) {
+    run("mod.open", { mod: "notifications", props: { role: "overview", terminal } });
 
     return;
   }

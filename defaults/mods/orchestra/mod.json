@@ -1,5 +1,6 @@
 {
   "place": "none",
+  "forms": ["desktop", "phone"],
   "focusable": true,
   "title": "Orchestra",
   "overlay": { "kind": "window", "key": "orchestra", "frame": "none", "scrim": true, "width": 0.9, "height": 0.9, "resizable": { "min": [720, 420] } }

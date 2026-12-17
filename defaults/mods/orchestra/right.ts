@@ -48,7 +48,7 @@ function tabs(t: Theme, h: RightHost): Element {
 }
 
 /** The line over the tab's content: what it shows, of which firefly. */
-function meta(f: Firefly, tab: Tab, d: Detail | null): string {
+export function meta(f: Firefly, tab: Tab, d: Detail | null): string {
   switch (tab) {
     case "report": return f.report === null ? "no report in the log yet" : `${f.report.t} · item ${f.item ?? "?"} · ${f.report.line}`;
     case "brief": return f.brief ?? "no brief known";

@@ -27,6 +27,8 @@ export interface Moment {
   readonly notes?: unknown[];
   readonly now: string;
   readonly files?: Record<string, string>;
+  /** The terminals herdr-core lists, in place of the batch's (an empty machine). */
+  readonly terms?: unknown[];
 }
 
 export const MAIN: Moment = { events: F.MAIN, status: F.AT_MAIN, now: "09:58", files: { [F.BAR_LOG]: F.BAR_RUNNING } };
@@ -129,7 +131,7 @@ export class FakeInput {
 
 /** The services as the machine answered at that moment; `host` records what the desk ran. */
 export function services(m: Moment, host: Host = newHost()) {
-  const terms = F.terminals({ ...m.status }, m.labelled ?? true, { iroh: F.ms("10:05") });
+  const terms = m.terms ?? F.terminals({ ...m.status }, m.labelled ?? true, { iroh: F.ms("10:05") });
 
   host.terminals = terms;
 

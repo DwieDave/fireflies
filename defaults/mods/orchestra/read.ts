@@ -263,30 +263,55 @@ export interface Ask {
   readonly settings: Settings;
 }
 
-/** Everything a fold reads, for the batch of `want` (its log is the one its terminal names). */
-export const readSeen = (want: string | null, ask: Ask): Effect.Effect<Seen, never, Exec | Files | Shared | Workspace> => Effect.gen(function* () {
+/** The slower facts (git in each folder and repository, the disks), for the folders they were read for. */
+export interface Facts {
+  /** The terminals' folders they were read for, one per line. */
+  readonly folders: string;
+  readonly places: ReadonlyMap<string, Place>;
+  readonly repos: ReadonlyMap<string, RepoFacts>;
+  readonly disks: readonly Disk[];
+}
+
+/** The agents' folders: what git is asked about. */
+const foldersOf = (terms: readonly Term[]): readonly string[] => Arr.flatMap(terms, (t) => (t.cwd === null || t.status === null ? [] : [t.cwd]));
+
+/** git's facts and the disks for the agents' folders; `keep` again when it was read for the same folders. */
+export const readFacts = (terms: readonly Term[], settings: Settings, keep: Facts | null): Effect.Effect<Facts, never, Exec> => Effect.gen(function* () {
+  const folders = foldersOf(terms);
+  const key = Arr.join(Arr.dedupe(folders), "\n");
+
+  if (keep !== null && keep.folders === key) return keep;
+
+  const places = yield* readPlaces(folders, settings.base);
+  const bases = new Map(Arr.map(Array.from(places.values()), (p) => [p.repo, p.base] as const));
+  const repos = yield* readRepos(bases);
+  const worktreeDirs = Arr.dedupe(Arr.map(Arr.filter(Array.from(places.values()), (p) => p.linked), (p) => dirName(p.top)));
+
+  return { folders: key, places, repos, disks: yield* readDisks([...worktreeDirs, ...Array.from(bases.keys())], settings) };
+});
+
+/** Everything a fold reads, for the batch of `want` (its log is the one its terminal names); git's
+ *  facts and the disks read again unless `keep` holds them for the same folders (the phone's pace). */
+export const readSeen = (want: string | null, ask: Ask, keep: Facts | null = null): Effect.Effect<Seen & { readonly facts: Facts }, never, Exec | Files | Shared | Workspace> => Effect.gen(function* () {
   const terms = yield* readTerms;
-  const folders = Arr.flatMap(terms, (t) => (t.cwd === null || t.status === null ? [] : [t.cwd]));
-  const places = yield* readPlaces(folders, ask.settings.base);
+  const facts = yield* readFacts(terms, ask.settings, keep);
   const orch = pick(terms, want);
   const term = Arr.findFirst(terms, (t) => t.address === orch?.address);
   const logPath = Option.getOrNull(Option.flatMapNullishOr(term, (t) => (t.log === null ? null : expand(t.log, ask.home))));
   const log = yield* readLog(logPath);
-  const bases = new Map(Arr.map(Array.from(places.values()), (p) => [p.repo, p.base] as const));
-  const repos = yield* readRepos(bases);
   const running = Arr.flatMap(log.events, (e) => (e.ev === "bar" && e.state === "run" && e.log !== undefined ? [expand(e.log, ask.home)] : []));
-  const worktreeDirs = Arr.dedupe(Arr.map(Arr.filter(Array.from(places.values()), (p) => p.linked), (p) => dirName(p.top)));
 
   return {
     terms,
-    places,
-    repos,
+    places: facts.places,
+    repos: facts.repos,
     log,
     logPath,
     notes: yield* readNotes,
-    disks: yield* readDisks([...worktreeDirs, ...Array.from(bases.keys())], ask.settings),
+    disks: facts.disks,
     running: yield* readProgress(Arr.takeRight(running, 1)),
     home: ask.home,
     now: ask.now,
+    facts,
   };
 });

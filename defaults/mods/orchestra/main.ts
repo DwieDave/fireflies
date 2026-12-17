@@ -26,6 +26,9 @@
 // another mod through shared("orchestra.request") (state.ts). Props:
 // { terminal? } the orchestrator to show (else the focused terminal when it is
 // one, else the first). Keys: keytable.ts; ? lists them.
+//
+// On a phone the same desk is one column for a finger (phone.ts, phone-detail.ts):
+// the same batch, reads and acts, at a slower pace while it is drawn.
 
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
@@ -37,7 +40,7 @@ import type { ViewServices } from "@fireflies/kit";
 import type { ActFailure } from "./acts.ts";
 import { toast } from "@fireflies/kit/live";
 import { keysKey, keysView, hintBar } from "@fireflies/keyhelp";
-import { boxed, canvas, dithered, frameBox, pick, titleBar } from "@fireflies/look";
+import { boxed, canvas, dithered, frameBox, phone, pick, titleBar } from "@fireflies/look";
 import { appHome, closeOverlay, focused, home, props, setShared, shared, theme } from "herdr";
 import type { Theme } from "herdr";
 import { EMPTY, fold, orchestrators } from "./batch.ts";
@@ -56,6 +59,7 @@ import type { Settings } from "./read.ts";
 import { BATCH_KEY, DeskPropsSchema, FOCUSES, FRESH_MS, REQUEST_KEY, WINDOW_KEY, noteOf } from "./state.ts";
 import type { Focus, Request, Tab } from "./state.ts";
 import { size, text } from "./parts.ts";
+import { phoneDesk, phoneLoop, phoneOpen, phoneSeen } from "./phone.ts";
 
 export { useServices } from "./fx.ts";
 
@@ -127,7 +131,7 @@ export default class OrchestraDesk extends View {
     fx.run(Effect.flatMap(Files.use((f) => f.list(`${appHome()}/mods`)), (names) => Effect.sync(() => {
       this.installed = new Set(Option.getOrElse(names, (): readonly string[] => []));
     })));
-    fx.run(Effect.forever(Effect.andThen(this.refresh(), Effect.sleep(EVERY))), { redraw: false });
+    fx.run(phone() ? phoneLoop(this) : Effect.forever(Effect.andThen(this.refresh(), Effect.sleep(EVERY))), { redraw: false });
     fx.run(Effect.forever(Commands.use((c) => c.next).pipe(
       Effect.tap((c) => Effect.sync(() => this.command(Str.replace(/^orchestra\./, "")(c)))),
       Effect.andThen(redraw),
@@ -143,9 +147,7 @@ export default class OrchestraDesk extends View {
   /** One read: the batch folded, other mods told, [4] read again. */
   refresh(): Effect.Effect<void, never, DeskApp | ViewServices> {
     return Effect.gen({ self: this }, function* () {
-      this.settings = yield* readSettings(appHome());
-
-      const seen = yield* readSeen(this.want, { home: home(), now: nowMs(), settings: this.settings });
+      const seen = phone() ? yield* phoneSeen(this) : yield* this.read();
 
       this.orchs = orchestrators(seen.terms);
       this.batch = fold(seen, this.want);
@@ -160,6 +162,15 @@ export default class OrchestraDesk extends View {
     });
   }
 
+  /** The settings, then everything the fold reads. */
+  read() {
+    return Effect.gen({ self: this }, function* () {
+      this.settings = yield* readSettings(appHome());
+
+      return yield* readSeen(this.want, { home: home(), now: nowMs(), settings: this.settings });
+    });
+  }
+
   /** Each panel's selection inside its rows. */
   clamp(): void {
     const fit = (i: number, n: number) => Math.max(0, Math.min(i, n - 1));
@@ -171,7 +182,8 @@ export default class OrchestraDesk extends View {
   reload(): void {
     const f = this.shown();
 
-    if (f === null) return;
+    // A phone reads it only while a firefly is shown in full.
+    if (f === null || (phone() && phoneOpen(this) === null)) return;
 
     this.fx?.run(loadDetail(f, this.tab, this.batch.events, this.settings.reports).pipe(Effect.tap((d) => Effect.sync(() => { this.detail = d; }))), { key: "detail" });
   }
@@ -246,6 +258,10 @@ export default class OrchestraDesk extends View {
 
   /** The firefly [4] shows: the selected ask's, the selected event's, else the selected firefly. */
   shown(): Firefly | null {
+    const open = phoneOpen(this);
+
+    if (open !== null) return open;
+
     const flies = this.batch.fireflies;
     const byTerminal = (t: string | null) => Option.getOrNull(Arr.findFirst(flies, (f) => t !== null && f.terminal === t));
     const byName = (n: string | undefined) => Option.getOrNull(Arr.findFirst(flies, (f) => n !== undefined && f.name === n));
@@ -312,7 +328,12 @@ export default class OrchestraDesk extends View {
     this.fx?.run(Effect.andThen(effect, this.refresh()));
   }
 
+  /** A hand-off's close: the desktop's pane behind shows; a phone's mods stack, ‹ comes back to the desk. */
   closeDesk(): void {
+    if (!phone()) this.closeWindow();
+  }
+
+  closeWindow(): void {
     if (this.overlay !== null) closeOverlay(this.overlay);
   }
 
@@ -428,7 +449,7 @@ export default class OrchestraDesk extends View {
       case "keys": this.help = !this.help;
 
  return true;
-      case "close": this.closeDesk();
+      case "close": this.closeWindow();
 
  return true;
       default: return false;
@@ -535,6 +556,8 @@ export default class OrchestraDesk extends View {
   // ---- the window
 
   override render(_cx: Context) {
+    if (phone()) return phoneDesk(this);
+
     const t = theme();
 
     this.now = nowMs();
