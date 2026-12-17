@@ -280,7 +280,7 @@ impl Server {
                         if let Some((outcome, _)) = &key {
                             (self.events)(Event::Key { peer, outcome: outcome.clone() });
                         }
-                        let entry = Peer { id: peer.to_string(), name, added: now(), via: "code".into(), code: Some(code_id), key_file: key.as_ref().and_then(|k| k.1.clone()) };
+                        let entry = Peer { id: peer.to_string(), name, added: now(), via: "code".into(), code: Some(code_id), key_file: key.as_ref().and_then(|k| k.1.clone()), push: None };
                         match self.store.add_peer(entry) {
                             Ok(peer_entry) => {
                                 (self.events)(Event::Paired { peer, name: peer_entry.name });

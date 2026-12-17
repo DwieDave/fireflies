@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(route.host_key, None, "nothing answered the key scan");
         // Waiting: a phone that used the code is found by it.
         let phone = crate::new_secret_key().public();
-        store.add_peer(Peer { id: phone.to_string(), name: "iPhone".into(), added: 0, via: "code".into(), code: Some(opened.code_id.clone()), key_file: None }).unwrap();
+        store.add_peer(Peer { id: phone.to_string(), name: "iPhone".into(), added: 0, via: "code".into(), code: Some(opened.code_id.clone()), key_file: None, push: None }).unwrap();
         assert!(matches!(wait(&store, &opened.code_id, opened.expires, Duration::from_millis(10), &|| false), Some(Outcome::Paired(p)) if p.name == "iPhone"));
         assert_eq!(wait(&store, "00000000", 0, Duration::from_millis(10), &|| false), Some(Outcome::Expired));
     }

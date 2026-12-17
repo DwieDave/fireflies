@@ -34,7 +34,8 @@ pub enum Route {
     Help,
     /// `fireflies iroh <args>`: the phone's way in over iroh
     /// (crates/iroh-link), without a window. `fireflies pair` is
-    /// `fireflies iroh pair --start --wait`: the one-QR pairing.
+    /// `fireflies iroh pair --start --wait`: the one-QR pairing; `fireflies
+    /// phone <word>` is `fireflies iroh phone <word>`: the phone's notifications.
     Iroh(Vec<String>),
 }
 
@@ -72,6 +73,8 @@ pub fn route(args: &[OsString]) -> Route {
         Some("-h" | "--help" | "help") => Route::Help,
         Some("iroh") => Route::Iroh(lossy(&args[2..])),
         Some("pair") => Route::Iroh(["pair", "--start", "--wait"].into_iter().map(String::from).chain(lossy(&args[2..])).collect()),
+        // The phone's notifications: the sender lives in the iroh endpoint.
+        Some("phone") => Route::Iroh(lossy(&args[1..])),
         Some(w) if SHARED.contains(&w) => Route::Core(args[1..].to_vec()),
         Some(w) if WINDOW.contains(&w) || WINDOW_FLAGS.contains(&w) => Route::App { name: "fireflies", args: app(&args[1..]) },
         // The app's own re-launches (the mod checker's job) never come by these
@@ -158,6 +161,8 @@ fireflies (short: ff): the Fireflies window and herdr-core in one command.
                                    (starts the endpoint; waits until the phone has paired)
   fireflies iroh <word>            this machine's endpoint for the phone app over iroh
                                    (`fireflies iroh --help`)
+  fireflies phone <word>           the phone app's notifications from this machine
+                                   (`fireflies phone --help`)
   `ls` is hc's (terminals); the window's is `fireflies app ls`.
 
 "
@@ -237,6 +242,7 @@ mod tests {
         // `fireflies pair`: the integrated pairing, its own options after.
         assert_eq!(route(&os(&["fireflies", "pair", "--minutes", "5"])), Route::Iroh(os_strings(&["pair", "--start", "--wait", "--minutes", "5"])));
         assert_eq!(route(&os(&["fireflies", "core", "pair"])), Route::Core(os(&["pair"])), "hc's own `pair`, should it get one");
+        assert_eq!(route(&os(&["fireflies", "phone", "status"])), Route::Iroh(os_strings(&["phone", "status"])));
         // Under its old name the binary is the window's alone.
         assert_eq!(route(&os(&["herdr-app", "iroh"])), app("herdr-app", &["herdr-app", "iroh"]));
     }

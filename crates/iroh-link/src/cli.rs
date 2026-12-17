@@ -2,6 +2,7 @@
 
 use crate::launch::NotStarted;
 use crate::machine::{Options, Server};
+use crate::notify;
 use crate::pairing::{Config, Off, Outcome, bind_addr};
 use crate::relay::Relay;
 use crate::store::{CODE_TTL, Store, date};
@@ -41,6 +42,7 @@ fireflies iroh: reach this machine's sshd from the Fireflies phone app over iroh
                          is paired and settings.json does not turn it off (a machine
                          without the window: a login script)
   fireflies iroh stop    stop the running serve
+  fireflies phone ...    the phone's notifications (fireflies phone --help)
 
 Files: <app home>/iroh (secret.key, paired.json, pending.json, status.json), mode 600.
 A phone paired by a code sends its SSH key: it goes into ~/.ssh/authorized_keys as one
@@ -61,7 +63,8 @@ pub fn main(app_home: &Path, config: &Config, args: &[String]) -> i32 {
             3
         }
         Err(e) => {
-            eprintln!("fireflies iroh: {e:#}");
+            let word = if args.first().map(String::as_str) == Some("phone") { "phone" } else { "iroh" };
+            eprintln!("fireflies {word}: {e:#}");
             1
         }
     }
@@ -72,7 +75,7 @@ struct Args {
     flags: Vec<(String, Option<String>)>,
 }
 
-const VALUED: &[&str] = &["--ssh", "--relay", "--bind", "--name", "--minutes"];
+const VALUED: &[&str] = &["--ssh", "--relay", "--bind", "--name", "--minutes", "--key-id", "--team-id", "--id", "--token", "--env", "--topic", "--events", "--machine"];
 
 fn parse(args: &[String]) -> Result<Args> {
     let mut out = Args { words: vec![], flags: vec![] };
@@ -120,6 +123,10 @@ fn run(store: &Store, config: &Config, args: &[String]) -> Result<i32> {
         None | Some("help") => {
             print!("{HELP}");
             Ok(if word.is_none() && !a.has("--help") && !a.has("-h") { 2 } else { 0 })
+        }
+        Some("phone") => {
+            a.check(&["--json", "--remove", "--key-id", "--team-id", "--id", "--token", "--env", "--topic", "--events", "--machine", "--help"])?;
+            crate::phone_cli::run(store, &a.words[1..], &|k| a.get(k).map(String::from), &|k| a.has(k))
         }
         _ if a.has("--help") => {
             print!("{HELP}");
@@ -458,7 +465,15 @@ fn serve(store: &Store, options: Options) -> Result<i32> {
             let _ = tokio::signal::ctrl_c().await;
             eprintln!("fireflies iroh: stopping");
         };
+        // The phone's notifications (crate::notify): it waits, running nothing,
+        // until the APNs key and a phone's registration are here.
+        let sender = notify::CoreCommand::this_fireflies().map(|core| {
+            tokio::spawn(notify::run(store.clone(), server.id().to_string(), notify::Options::new(core), |line| eprintln!("fireflies iroh: {line}")))
+        });
         server.run(stop).await?;
+        if let Some(s) = sender {
+            s.abort();
+        }
         Ok(0)
     })
 }

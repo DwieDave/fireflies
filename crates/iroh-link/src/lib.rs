@@ -17,6 +17,9 @@
 //! - [`pairing`]: the one-QR pairing (`fireflies pair`, the window's card),
 //!   [`launch`]: starting `serve` so it outlives its starter, [`authorized`]:
 //!   the phone's line in `~/.ssh/authorized_keys` (feature `machine`);
+//! - [`notify`]: the sender of the phone's notifications, run inside
+//!   `serve`, [`apns`]: Apple's push service, [`phone_cli`]: `fireflies
+//!   phone` (feature `machine`);
 //! - [`phone`]: dialing and pairing (feature `phone`).
 //!
 //! docs/iroh.md has the design, the threat model and how to turn it on.
@@ -42,6 +45,15 @@ pub mod launch;
 
 #[cfg(feature = "machine")]
 pub mod pairing;
+
+#[cfg(feature = "machine")]
+pub mod apns;
+
+#[cfg(feature = "machine")]
+pub mod notify;
+
+#[cfg(feature = "machine")]
+pub mod phone_cli;
 
 #[cfg(feature = "phone")]
 pub mod phone;
@@ -69,7 +81,6 @@ pub fn secret_key_from_text(text: &str) -> anyhow::Result<SecretKey> {
     Ok(SecretKey::from_bytes(&bytes))
 }
 
-/// An endpoint id shortened for screens and logs: its first 10 characters.
 /// The path a connection runs on now: `direct`, `relay`, or `none` (no
 /// path selected: it is looking for one).
 pub fn path_kind(conn: &iroh::endpoint::Connection) -> &'static str {
@@ -81,8 +92,14 @@ pub fn path_kind(conn: &iroh::endpoint::Connection) -> &'static str {
     }
 }
 
+/// An endpoint id shortened for screens and logs: its first 10 characters.
 pub fn short_id(id: &EndpointId) -> String {
     id.to_string().chars().take(10).collect()
+}
+
+/// [`short_id`] of an id kept as text.
+pub fn short_id_text(id: &str) -> String {
+    id.chars().take(10).collect()
 }
 
 /// An endpoint id from its text (as `fireflies iroh status` and the phone print it).

@@ -9,6 +9,8 @@
 //! | `status.json` | what a running `serve` says about itself (pid, id, relay, addresses) |
 //! | `serve.lock` | held by the one running `serve` |
 //! | `serve.log`, `serve.plist` | a `serve` that Fireflies started: its output, its launchd job (macOS) |
+//! | `apns.json` | Developer's APNs key for notifications (`fireflies phone apns`): key id, team id, the key ([`crate::apns`]) |
+//! | `notify.json` | what the running sender says about itself ([`crate::notify`]) |
 //!
 //! Nothing here is made before the first pairing or `serve`: reading the
 //! paired list of a fresh install creates no folder.
@@ -56,6 +58,28 @@ pub struct Peer {
     /// The authorized_keys file its SSH key went into (taken out at unpair).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
+    /// Where its notifications go (`fireflies phone register`, sent by the
+    /// phone over its SSH session): kept with the entry, so unpairing drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<Push>,
+}
+
+/// A phone's APNs registration on this machine.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Push {
+    /// The APNs device token, lowercase hex.
+    pub token: String,
+    /// The app's `aps-environment`: `development` (APNs' sandbox) or `production`.
+    pub env: String,
+    /// The app's bundle id: the APNs topic.
+    pub topic: String,
+    /// Which events it wants: `all`, `blocked` or `off` ([`crate::notify::Wants`]).
+    pub events: String,
+    /// What the phone calls this machine (a notification's subtitle).
+    #[serde(default)]
+    pub machine: String,
+    /// When it registered, in seconds since 1970.
+    pub at: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -113,7 +137,7 @@ impl Store {
         &self.dir
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.dir.join(name)
     }
 
@@ -123,7 +147,7 @@ impl Store {
     }
 
     /// Holds the folder's lock while `f` runs.
-    fn locked<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    pub(crate) fn locked<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
         self.ensure_dir()?;
         let mut opts = std::fs::OpenOptions::new();
         opts.create(true).truncate(false).write(true);
@@ -136,7 +160,7 @@ impl Store {
         out
     }
 
-    fn read_json<T: for<'de> Deserialize<'de> + Default>(&self, name: &str) -> Result<T> {
+    pub(crate) fn read_json<T: for<'de> Deserialize<'de> + Default>(&self, name: &str) -> Result<T> {
         match std::fs::read_to_string(self.path(name)) {
             Ok(text) => serde_json::from_str(&text).with_context(|| format!("reading {}", self.path(name).display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
@@ -144,7 +168,7 @@ impl Store {
         }
     }
 
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn write(&self, name: &str, bytes: &[u8]) -> Result<()> {
         self.ensure_dir()?;
         let tmp = self.path(&format!(".{name}.tmp"));
         {
@@ -161,7 +185,7 @@ impl Store {
         std::fs::rename(&tmp, self.path(name)).with_context(|| format!("writing {}", self.path(name).display()))
     }
 
-    fn write_json<T: Serialize>(&self, name: &str, value: &T) -> Result<()> {
+    pub(crate) fn write_json<T: Serialize>(&self, name: &str, value: &T) -> Result<()> {
         let mut text = serde_json::to_string_pretty(value)?;
         text.push('\n');
         self.write(name, text.as_bytes())
@@ -198,7 +222,7 @@ impl Store {
 
     /// Adds `id` (or renames it, when it is there already).
     pub fn add(&self, id: &EndpointId, name: &str, via: &str) -> Result<Peer> {
-        self.add_peer(Peer { id: id.to_string(), name: name.into(), added: now(), via: via.into(), code: None, key_file: None })
+        self.add_peer(Peer { id: id.to_string(), name: name.into(), added: now(), via: via.into(), code: None, key_file: None, push: None })
     }
 
     /// Adds `peer` (or updates its name, code and key file, when its id is there already).
@@ -235,6 +259,34 @@ impl Store {
             p.version = VERSION;
             self.write_json("paired.json", &p)?;
             Ok(gone)
+        })
+    }
+
+    /// Sets (or with None, drops) the push registration of paired endpoint
+    /// `id`; false when `id` is not on the paired list.
+    pub fn set_push(&self, id: &str, push: Option<Push>) -> Result<bool> {
+        self.locked(|| {
+            let mut p = self.paired()?;
+            let Some(q) = p.paired.iter_mut().find(|q| q.id == id) else { return Ok(false) };
+            if q.push == push {
+                return Ok(true);
+            }
+            q.push = push;
+            p.version = VERSION;
+            self.write_json("paired.json", &p)?;
+            Ok(true)
+        })
+    }
+
+    /// Drops endpoint `id`'s push registration if it still holds `token`
+    /// (Apple said the token is gone; a newer one stays).
+    pub fn drop_push(&self, id: &str, token: &str) -> Result<bool> {
+        self.locked(|| {
+            let mut p = self.paired()?;
+            let Some(q) = p.paired.iter_mut().find(|q| q.id == id && q.push.as_ref().is_some_and(|x| x.token == token)) else { return Ok(false) };
+            q.push = None;
+            self.write_json("paired.json", &p)?;
+            Ok(true)
         })
     }
 

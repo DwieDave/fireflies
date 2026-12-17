@@ -8,7 +8,7 @@ description = "Reaching a machine's sshd over iroh: the ALPNs, the ticket, the p
 
 [features]
 # The machine's side: `fireflies iroh serve` and the pairing words.
-machine = ["dep:qrcode"]
+machine = ["dep:qrcode", "dep:reqwest", "dep:rustls", "dep:rustls-platform-verifier", "dep:ring"]
 # The phone's side: dialing and pairing.
 phone = []
 # Port mapping (UPnP, NAT-PMP, PCP) at home routers: somewhat better direct
@@ -24,7 +24,7 @@ portmapper = ["iroh/portmapper"]
 iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring"] }
 iroh-tickets = "=1.0.0"
 postcard = { version = "1.1.3", default-features = false, features = ["use-std"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "signal", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -33,14 +33,33 @@ base64 = "0.22"
 getrandom = "0.3"
 tracing = "0.1"
 qrcode = { version = "0.14", default-features = false, optional = true }
+# The phone's notifications (notify.rs, apns.rs): HTTP/2 to Apple with
+# rustls on ring and the system's certificate check, an ES256 JWT signed
+# with ring. All already in the app through iroh: no new crate.
+reqwest = { version = "0.13", default-features = false, features = ["http2", "rustls-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
+rustls-platform-verifier = { version = "0.7", optional = true }
+ring = { version = "0.17", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# notify.rs's fake APNs (tests/notify.rs): an HTTP/2 server on loopback.
+hyper = { version = "1", features = ["server", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 qrcode = { version = "0.14", default-features = false }
 
 [[test]]
 name = "link"
 required-features = ["machine", "phone"]
+
+[[test]]
+name = "notify"
+required-features = ["machine"]
+
+[[example]]
+name = "fake_apns"
+required-features = ["machine"]
