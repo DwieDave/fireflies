@@ -10,7 +10,7 @@ import { shared, setShared, panes, openOverlay } from "herdr";
 import type { Tab } from "./tabs.ts";
 import { hostOf } from "./tabs.ts";
 import { decodeJsonOption, readShared, writeShared } from "@fireflies/kit";
-import { openTab } from "./tab-ops.ts";
+import { openTab, closedByPage } from "./tab-ops.ts";
 import { saveTabs, fetchIcon } from "./publish.ts";
 import { focusPage } from "./address.ts";
 import { toggleInspector, openInspector } from "./inspector.ts";
@@ -20,8 +20,9 @@ import type Browser from "./main.ts";
 /** Left out, or null. */
 const maybe = <A, I>(s: Schema.Codec<A, I>) => Schema.optionalKey(Schema.NullOr(s));
 
-/** web.newTab: what would open a window. */
-export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean) });
+/** web.newTab: what would open a window; `popup`: a page's popup, the token of the
+ *  view made for it then, which its tab's view takes (tabs.ts). */
+export const NewTabSchema = Schema.Struct({ url: Schema.String, background: Schema.optionalKey(Schema.Boolean), popup: maybe(Schema.String) });
 
 /** web.inspector, pip.enter, pip.popIn: the web view meant; pip.popIn's `then` read as `after`
  *  (a field named then would make the decoded object look like a promise). */
@@ -76,7 +77,7 @@ export const WebEventSchema = Schema.Union([
   // A Chromium view waits for Chromium's start (the first in a run), then is made.
   eventOpt(["chromium.starting"], Schema.Struct({})),
   event(["chromium.started"], Schema.Struct({ ok: Schema.Boolean, error: maybe(Schema.String) })),
-  eventOpt(["view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
+  eventOpt(["view.click", "view.escapeKey", "web.close", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
 ]);
 
 export type WebEvent = typeof WebEventSchema.Type;
@@ -207,16 +208,23 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
 
       return;
     // A new window, a middle or Cmd click, the link menu (native view `tabs: true`).
+    // A page's popup (window.open, target=_blank) comes with its view's token:
+    // the tab keeps talking to the page that opened it (a login's hand-back).
     case "web.newTab":
       if (e.data.url === "") return;
 
-      openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id }, cx);
+      openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id, popup: e.data.popup ?? null }, cx);
 
       if (e.data.background !== true) view.later(300, () => focusPage(view));
 
       return;
     case "view.click":
       view.claim();
+
+      return;
+    // The page closed itself (window.close(), or its opener's popup.close()).
+    case "web.close":
+      closedByPage(view, tab.id, cx);
 
       return;
     // cmd+esc in the page: the keyboard is the bar's again.

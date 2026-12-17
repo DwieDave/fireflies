@@ -11,6 +11,11 @@
 //           failed  { url }: its last load failed (error says how); r retries url
 //           live    its view exists: a restored tab gets one when first shown
 //           opener  the tab whose link opened it (it goes after its siblings)
+//           popup   a page's popup (window.open, target=_blank): the token of
+//                   the view made when the page opened it, which its view takes
+//                   (the page and the popup keep talking); never saved
+//           popupOf the tab whose page opened it as a popup: shown again
+//                   when the popup closes itself (web.close)
 
 import { Array as Arr, Option, Schema, String as Str } from "effect";
 import type { Engine } from "./engine.ts";
@@ -62,6 +67,10 @@ export interface Tab {
   engine: Engine;
   /** Chromium is starting for its view (chromium.starting until chromium.started): the placeholder says so. */
   starting: boolean;
+  /** A page's popup: the token of its view, made when the page opened it (see the top). */
+  popup: string | null;
+  /** The tab whose page opened it as a popup (see the top). */
+  popupOf: string | null;
 }
 
 /** A pane's tabs: the list in strip order, the shown one, the next tab's number. */
@@ -80,12 +89,14 @@ export interface TabOptions {
   readonly live?: boolean;
   readonly opener?: string | null;
   readonly engine?: Engine;
+  readonly popup?: string | null;
 }
 
 /** A tab on `url` (null: blank). */
-export function makeTab(id: string, url: string | null | undefined, zoom: number, { title = null, live = true, opener = null, engine = "webkit" }: TabOptions = {}): Tab {
+export function makeTab(id: string, url: string | null | undefined, zoom: number, { title = null, live = true, opener = null, engine = "webkit", popup = null }: TabOptions = {}): Tab {
   return { id, start: url ?? null, page: { href: url ?? null, title, loading: false, progress: 0, canGoBack: false, canGoForward: false },
-    error: null, failed: null, video: false, zoom, live, opener, of: null, engine, starting: false };
+    error: null, failed: null, video: false, zoom, live, opener, of: null, engine, starting: false,
+    popup, popupOf: popup !== null && popup !== "" ? opener : null };
 }
 
 /** One tab on `url`, in `engine`. */
@@ -105,15 +116,17 @@ export interface OpenOptions {
   readonly zoom?: number;
   /** Default: the opener's engine, else WebKit. */
   readonly engine?: Engine;
+  /** A page's popup: its view's token (web.newTab's `popup`); `opener` is the tab of that page. */
+  readonly popup?: string | null;
 }
 
 /** A new tab on `url` (null: blank). From a link (`opener`): after the shown
  *  tab and the tabs it opened already, as a browser does; else at the end.
  *  `background`: the shown tab stays. Returns `[tabs, tab]`. */
-export function open(m: Tabs, url: string | null, { background = false, opener = null, zoom, engine }: OpenOptions = {}): [Tabs, Tab] {
+export function open(m: Tabs, url: string | null, { background = false, opener = null, zoom, engine, popup = null }: OpenOptions = {}): [Tabs, Tab] {
   const from = activeTab(m);
   const by = opener !== null && opener !== "" ? Option.getOrUndefined(Arr.findFirst(m.list, (t) => t.id === opener)) : undefined;
-  const tab = makeTab(tabId(m.next), url, zoom ?? from?.zoom ?? 0.9, { opener, engine: engine ?? by?.engine ?? "webkit" });
+  const tab = makeTab(tabId(m.next), url, zoom ?? from?.zoom ?? 0.9, { opener, engine: engine ?? by?.engine ?? "webkit", popup });
   let at = m.list.length;
 
   if (opener !== null && opener !== "") {
@@ -127,18 +140,19 @@ export function open(m: Tabs, url: string | null, { background = false, opener =
   return [{ list, active: background ? m.active : tab.id, next: m.next + 1 }, tab];
 }
 
-/** Closes tab `id`. The shown one: its right neighbor shows, else its left.
+/** Closes tab `id`. The shown one: tab `back` shows (a popup that closed
+ *  itself: the tab that opened it), else its right neighbor, else its left.
  *  The last tab: a blank one takes its place (the pane stays). Returns
  *  `[tabs, closed]`; closed is null when there was no such tab. */
-export function close(m: Tabs, id: string): [Tabs, Tab | null] {
+export function close(m: Tabs, id: string, back: string | null = null): [Tabs, Tab | null] {
   const i = indexOf(m, id);
   const closed = m.list[i];
 
   if (closed === undefined) return [m, null];
 
-  const list = Arr.map(Arr.filter(m.list, (t) => t.id !== id), (t) => (t.opener === id ? { ...t, opener: null } : t));
+  const list = Arr.map(Arr.filter(m.list, (t) => t.id !== id), (t) => (t.opener === id || t.popupOf === id ? { ...t, opener: t.opener === id ? null : t.opener, popupOf: t.popupOf === id ? null : t.popupOf } : t));
 
-  const after = list[i] ?? list[i - 1];
+  const after = Option.getOrUndefined(Arr.findFirst(list, (t) => back !== null && t.id === back)) ?? list[i] ?? list[i - 1];
 
   if (after === undefined) {
     const fresh = makeTab(tabId(m.next), null, closed.zoom, { engine: closed.engine });
