@@ -129,6 +129,7 @@ const WORDS: ReadonlyMap<string, Words> = new Map<string, Words>([
   ["mod.open:databases", "Databases window"],
   ["mod.open:procs", "Processes and ports"],
   ["mod.open:scripts", "Script runner"],
+  ["mod.open:orchestra", "Orchestra: the batch of fireflies, what needs you"],
   ["nocturne.lazygit", "Git window"],
   ["nocturne.diff", "Git window, on its review"],
   ["nocturne.worktrees", "Git window, on its worktrees"],
