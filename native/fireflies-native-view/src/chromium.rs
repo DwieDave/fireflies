@@ -374,6 +374,20 @@ pub fn adopt(token: &str, key: &str, parent: &NSView, generation: u64) -> Option
     }))
 }
 
+/// Runs `script` in `key`'s page as a click would start it (DevTools'
+/// Runtime.evaluate with `userGesture`, on CEF's in-process channel): for
+/// examples/chromium_popup.rs, whose pages open their popup from a button.
+#[doc(hidden)]
+pub fn evaluate_as_click(key: &str, script: &str) -> Result<(), String> {
+    let browser = crate::macos::chromium_browser(key).ok_or("no Chromium view by that key")?;
+    let host = browser.host().ok_or("browser has no host")?;
+    let mut params = dictionary_value_create().ok_or("no dictionary")?;
+    params.set_string(Some(&CefString::from("expression")), Some(&CefString::from(script)));
+    params.set_bool(Some(&CefString::from("userGesture")), 1);
+    host.execute_dev_tools_method(0, Some(&CefString::from("Runtime.evaluate")), Some(&mut params));
+    Ok(())
+}
+
 /// A parked popup no tab took (or that closed itself first) goes: its page
 /// sees it closed.
 fn drop_parked(token: &str) {

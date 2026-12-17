@@ -23,6 +23,13 @@ name = "chromium-harness"
 path = "examples/chromium_harness.rs"
 required-features = ["chromium"]
 
+# The popup cases of tests/popup.rs on Chromium, run as an app of its own
+# (CEF needs an app bundle with its helpers), with no window.
+[[example]]
+name = "chromium-popup"
+path = "examples/chromium_popup.rs"
+required-features = ["chromium"]
+
 # A login popup keeps its opener (WebKit, off screen, a fake identity provider on loopback).
 [[test]]
 name = "popup"
