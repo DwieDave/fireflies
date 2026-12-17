@@ -14,7 +14,7 @@ Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
 ## Inspect before acting
 
 ```sh
-fireflies app ls      # spaces > tabs > terminals, including pane IDs
+fireflies app ls      # spaces > tabs > terminals, including pane IDs; each tab's `focused` pane
 fireflies status      # current layout, focus, overlays, zoom and file/mod errors
 fireflies commands    # available commands, arguments and descriptions
 ```

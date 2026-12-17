@@ -5645,50 +5645,7 @@ impl AppWindow {
     /// Spaces, their tabs and terminals, for `herdr-app ls`. Sub-agents are listed
     /// under the terminal that started them.
     fn world(&self) -> Value {
-        let m = &self.model;
-        let children = |addr: &str| -> Vec<String> {
-            let mut out: Vec<String> = self
-                .live
-                .iter()
-                .filter(|(_, r)| r.get("parent").and_then(Value::as_str) == Some(addr))
-                .map(|(a, _)| a.clone())
-                .collect();
-            out.sort();
-            out
-        };
-        let terminal = |pane: &str, addr: &str| {
-            let rec = self.live.get(addr);
-            json!({
-                "terminal": addr, "pane": pane, "status": m.status(addr),
-                "app": m.agents.get(addr).and_then(|a| a.app.clone()),
-                "name": rec.and_then(|r| r.get("name")).cloned(),
-                "sub_agents": children(addr),
-            })
-        };
-        let spaces: Vec<Value> = m
-            .spaces
-            .iter()
-            .map(|p| {
-                let active = p.active_tab().map(|c| c.id.clone());
-                let tabs: Vec<Value> = p
-                    .tabs
-                    .iter()
-                    .map(|c| {
-                        let terms: Vec<Value> = c.root.terminals().iter().filter_map(|n| Some(terminal(&n.id, n.terminal()?))).collect();
-                        // Parked panes (pane.park): terminals and mods, in the row's order.
-                        let parked: Vec<Value> = c.parked.iter().map(|pk| match pk.pane.terminal() {
-                            Some(addr) => terminal(&pk.pane.id, addr),
-                            None => json!({ "pane": pk.pane.id, "mod": match pk.pane.content() { Some(Content::Mod { name, .. }) => Some(name.clone()), _ => None } }),
-                        }).collect();
-                        let mut tab = json!({ "id": c.id, "name": Model::tab_name(p, c), "active": Some(&c.id) == active.as_ref(), "settled": c.settled.is_some(), "terminals": terms });
-                        if !parked.is_empty() { tab["parked"] = Value::Array(parked); }
-                        tab
-                    })
-                    .collect();
-                json!({ "id": p.id, "name": m.space_name(p, &home()), "folder": p.folder, "attached": p.attached, "machine": p.machine, "active": m.active.as_deref() == Some(&p.id), "tabs": tabs })
-            })
-            .collect();
-        json!({ "spaces": spaces, "recent": m.recent })
+        crate::model::world_json(&self.model, &self.live, &home())
     }
 
     // ---- mods on disk ----------------------------------------------------

@@ -2808,7 +2808,7 @@ From a shell:
 ```sh
 fireflies do tab.new --name "fix login" --argv '["claude"]' --task "look at the login bug"
 fireflies do pane.split:right
-fireflies app ls      # spaces, their tabs and terminals (sub-agents under their parent)
+fireflies app ls      # spaces, their tabs (each with its focused pane) and terminals (sub-agents under their parent)
 fireflies status      # what's on screen: layout, focus, overlays, zoom, errors from files and mods
 fireflies commands    # every command and its arguments
 ```

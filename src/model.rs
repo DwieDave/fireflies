@@ -1085,6 +1085,61 @@ pub struct FolderInfo {
     pub branch: Option<String>,
 }
 
+/// The window's world as `fireflies app ls` prints it: spaces > tabs >
+/// terminals (with their pane ids and sub-agents) and the recent list.
+/// `live` holds the core's terminal records by address. Each tab says which
+/// pane is `focused` in it (absent when it has none): only the window knows,
+/// and the phone's pane map marks it.
+pub fn world_json(m: &Model, live: &HashMap<String, Value>, home: &str) -> Value {
+    let children = |addr: &str| -> Vec<String> {
+        let mut out: Vec<String> = live.iter().filter(|(_, r)| r.get("parent").and_then(Value::as_str) == Some(addr)).map(|(a, _)| a.clone()).collect();
+        out.sort();
+        out
+    };
+    let terminal = |pane: &str, addr: &str| {
+        let rec = live.get(addr);
+        json!({
+            "terminal": addr, "pane": pane, "status": m.status(addr),
+            "app": m.agents.get(addr).and_then(|a| a.app.clone()),
+            "name": rec.and_then(|r| r.get("name")).cloned(),
+            "sub_agents": children(addr),
+        })
+    };
+    let spaces: Vec<Value> = m
+        .spaces
+        .iter()
+        .map(|p| {
+            let active = p.active_tab().map(|c| c.id.clone());
+            let tabs: Vec<Value> = p
+                .tabs
+                .iter()
+                .map(|c| {
+                    let terms: Vec<Value> = c.root.terminals().iter().filter_map(|n| Some(terminal(&n.id, n.terminal()?))).collect();
+                    // Parked panes (pane.park): terminals and mods, in the row's order.
+                    let parked: Vec<Value> = c
+                        .parked
+                        .iter()
+                        .map(|pk| match pk.pane.terminal() {
+                            Some(addr) => terminal(&pk.pane.id, addr),
+                            None => json!({ "pane": pk.pane.id, "mod": match pk.pane.content() { Some(Content::Mod { name, .. }) => Some(name.clone()), _ => None } }),
+                        })
+                        .collect();
+                    let mut tab = json!({ "id": c.id, "name": Model::tab_name(p, c), "active": Some(&c.id) == active.as_ref(), "settled": c.settled.is_some(), "terminals": terms });
+                    if let Some(pane) = c.focused_pane() {
+                        tab["focused"] = pane.into();
+                    }
+                    if !parked.is_empty() {
+                        tab["parked"] = Value::Array(parked);
+                    }
+                    tab
+                })
+                .collect();
+            json!({ "id": p.id, "name": m.space_name(p, home), "folder": p.folder, "attached": p.attached, "machine": p.machine, "active": m.active.as_deref() == Some(&p.id), "tabs": tabs })
+        })
+        .collect();
+    json!({ "spaces": spaces, "recent": m.recent })
+}
+
 /// A space as mods see it. `name` is what to call it; `named`: someone gave it
 /// (else it's Fireflies' automatic name, which a mod may show its own way).
 pub fn space_json(m: &Model, p: &Space, index: usize, branch: Option<&str>, home: &str) -> Value {
@@ -1754,6 +1809,23 @@ mod tests {
         assert_eq!(m.focused_pane().as_deref(), Some("x1"));
         // The arrangement keeps the tab's id with one pane left.
         assert_eq!(m.active_tab().unwrap().root.id, "c1");
+    }
+
+    #[test]
+    fn app_ls_says_each_tabs_focused_pane() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Row, "x2", "t2");
+        m.focus_pane("x1");
+        m.add_tab("p1", Tab::new("c2", "", "x7", "t7"));
+        let live: HashMap<String, Value> = [("t1".into(), json!({"name": "shell"})), ("t8".into(), json!({"parent": "t1"}))].into();
+        let w = world_json(&m, &live, "/home/me");
+        let tabs = w["spaces"][0]["tabs"].as_array().unwrap();
+        assert_eq!(tabs[0]["focused"], "x1", "{w}");
+        assert_eq!(tabs[0]["terminals"][0], json!({"terminal": "t1", "pane": "x1", "status": null, "app": null, "name": "shell", "sub_agents": ["t8"]}));
+        // A tab not looked at yet: its first pane, as the window would focus it.
+        assert_eq!(tabs[1]["focused"], "x7");
+        m.focus_pane("x2");
+        assert_eq!(world_json(&m, &live, "/home/me")["spaces"][0]["tabs"][0]["focused"], "x2");
     }
 
     #[test]
