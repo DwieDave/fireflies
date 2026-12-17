@@ -77,7 +77,9 @@ export const WebEventSchema = Schema.Union([
   // A Chromium view waits for Chromium's start (the first in a run), then is made.
   eventOpt(["chromium.starting"], Schema.Struct({})),
   event(["chromium.started"], Schema.Struct({ ok: Schema.Boolean, error: maybe(Schema.String) })),
-  eventOpt(["view.click", "view.escapeKey", "web.close", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
+  // The page closed itself (window.close(), or its opener's popup.close()).
+  eventOpt(["web.close"], Schema.Struct({})),
+  eventOpt(["view.click", "view.escapeKey", "web.inspectKey", "web.reloadKey", "web.backButton", "web.forwardButton", "pip.leave", "pip.moved"], Schema.Struct({})),
 ]);
 
 export type WebEvent = typeof WebEventSchema.Type;
@@ -189,6 +191,24 @@ function chromiumStart(tab: Tab, e: Extract<WebEvent, { event: "chromium.startin
   if (e.event === "chromium.started" && !e.data.ok) tab.error = `Chromium didn't start: ${e.data.error ?? "no reason given"}`;
 }
 
+/** web.newTab, a new window, a middle or Cmd click, the link menu (native view
+ *  `tabs: true`): a tab. A page's popup (window.open, target=_blank) comes with its
+ *  view's token: the tab keeps talking to the page that opened it (a login's
+ *  hand-back). web.close: the page closed itself, and its tab goes (closedByPage). */
+function tabEvent(view: Browser, tab: Tab, e: Extract<WebEvent, { event: "web.newTab" | "web.close" }>, cx: Context) {
+  if (e.event === "web.close") {
+    closedByPage(view, tab.id, cx);
+
+    return;
+  }
+
+  if (e.data.url === "") return;
+
+  openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id, popup: e.data.popup ?? null }, cx);
+
+  if (e.data.background !== true) view.later(300, () => focusPage(view));
+}
+
 /** What a web view's event does to its tab, the bar and the pane. */
 export function onEvent(view: Browser, e: WebEvent, cx: Context) {
   // Each tab's view says its id; a closed tab's last words go nowhere.
@@ -207,24 +227,13 @@ export function onEvent(view: Browser, e: WebEvent, cx: Context) {
       mediaUnsupported(view, tab, e.data, cx);
 
       return;
-    // A new window, a middle or Cmd click, the link menu (native view `tabs: true`).
-    // A page's popup (window.open, target=_blank) comes with its view's token:
-    // the tab keeps talking to the page that opened it (a login's hand-back).
     case "web.newTab":
-      if (e.data.url === "") return;
-
-      openTab(view, e.data.url, { background: Boolean(e.data.background), opener: tab.id, popup: e.data.popup ?? null }, cx);
-
-      if (e.data.background !== true) view.later(300, () => focusPage(view));
+    case "web.close":
+      tabEvent(view, tab, e, cx);
 
       return;
     case "view.click":
       view.claim();
-
-      return;
-    // The page closed itself (window.close(), or its opener's popup.close()).
-    case "web.close":
-      closedByPage(view, tab.id, cx);
 
       return;
     // cmd+esc in the page: the keyboard is the bar's again.
