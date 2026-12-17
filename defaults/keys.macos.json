@@ -85,6 +85,7 @@
     "cmd-shift-g": "mod.open:github",
     "cmd-shift-b": "mod.open:databases",
     "cmd-shift-o": "mod.open:procs",
+    "cmd-shift-y": "mod.open:orchestra",
     "cmd-shift-r": "mod.open:scripts"
   },
   "layout:nocturne": {
@@ -118,6 +119,7 @@
     "cmd-alt-shift-n": "nocturne.toast-close",
     "cmd-shift-n": "nocturne.space-new",
     "cmd-shift-o": "nocturne.procs",
+    "cmd-shift-y": "mod.open:orchestra",
     "cmd-shift-;": "nocturne.scratchpad",
     "cmd-shift-b": "nocturne.databases",
     "cmd-]": "nocturne.agent-next",

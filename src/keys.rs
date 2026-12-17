@@ -96,6 +96,8 @@ const SHIPPED_MACOS_KEYS: &[&str] = &[
     // With the default layout's window keys, before Herdr 0.1.16's cmd-m (window.minimize) and the terminal's
     // cmd-a (terminal.select_all) came in with the upstream merge.
     include_str!("keys/shipped/fireflies-upstream0116-keys.macos.json"),
+    // With upstream 0.1.16's keys, before cmd-shift-y opened the orchestration desk.
+    include_str!("keys/shipped/fireflies-orchestra-keys.macos.json"),
 ];
 
 #[derive(serde::Deserialize)]
