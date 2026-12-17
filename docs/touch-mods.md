@@ -440,10 +440,11 @@ finger-driven tablet, the one-column layout to a phone).
     enter; on the phone it shows that terminal's pane (the iOS app's
     meaning of agent.focus). p (peek) is the screen chip: a phone has no
     floating peek.
-80. orchestra: a hand-off (the report in markdown, a file in the editor,
-    shots in preview, the terminal) leaves the desk open on a phone: the
-    mod or pane stacks over it and ‹ (or a swipe down) comes back; the
-    desktop closes the window so the pane behind shows.
+80. orchestra: a hand-off to a mod (the report in markdown, a file in the
+    editor, shots in preview, git's review) leaves the desk open on a
+    phone: that mod stacks over it and ‹ (or a swipe down) comes back; the
+    desktop closes the window so the pane behind shows. The terminal is
+    the iOS app's own way to a pane: its sheets go and the pane shows.
 81. orchestra: ⋯ on the list reads again, steps to the next or previous
     orchestrator's batch (with two or more) and opens the batch log in the
     editor; on a firefly in full it opens the tab in its mod (the screen:
