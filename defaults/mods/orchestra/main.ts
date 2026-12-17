@@ -25,7 +25,7 @@
 // Opened by `mod.open {"name": "orchestra"}` (a key such as cmd-shift-y), or by
 // another mod through shared("orchestra.request") (state.ts). Props:
 // { terminal? } the orchestrator to show (else the focused terminal when it is
-// one, else the first). Keys: keys.ts; ? lists them.
+// one, else the first). Keys: keytable.ts; ? lists them.
 
 import { View, div } from "gpui-kit";
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
@@ -47,8 +47,8 @@ import type { Detail } from "./detail.ts";
 import { nowMs, runtime } from "./fx.ts";
 import type { DeskApp, DeskFx } from "./fx.ts";
 import { answer, answerPrompt, followUp, goTo, markDone, opener, openTab, peek, shots } from "./acts.ts";
-import { hints, keySections, named, pressed } from "./keys.ts";
-import type { Action } from "./keys.ts";
+import { hints, keySections, named, pressed } from "./keytable.ts";
+import type { Action } from "./keytable.ts";
 import { asksPanel, flyChild, fliesPanel, logPanel } from "./left.ts";
 import { buildsPanel, detailPanel, integratePanel } from "./right.ts";
 import { DEFAULTS, readSeen, readSettings } from "./read.ts";
