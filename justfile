@@ -385,6 +385,8 @@ test:
     bun test scripts/orchestra-log.test.ts
     # The desk's window in every state of the concept (working, a firefly blocked, a red bar, all idle, tier 0), nocturne and plain, its keys and hand-offs (its own process: stands in for gpui).
     bun test scripts/orchestra-view.test.ts
+    # The orchestra desk on a phone (docs/touch-mods.md): the desktop's trees as recorded before (scripts/orchestra-touch.desktop.json, 22 states in both looks). Its own process: it stands in for herdr, gpui-kit and gpui-base.
+    bun test scripts/orchestra-touch.test.ts
     cargo test --locked
     # The native views' own tests (not a workspace member): picture in picture's live resize among them; tests/popup.rs: a login popup keeps its opener (WebKit, off screen, a fake identity provider on loopback, as a launchd job of its own).
     cargo test --locked -p fireflies-native-view

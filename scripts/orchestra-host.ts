@@ -12,6 +12,8 @@ import { Effect, Layer, Queue } from "effect";
 import type { Schema } from "effect";
 import { Commands, Notify } from "@fireflies/kit";
 import { execTest, filesTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
+import { DESKTOP } from "@fireflies/kit";
+import type { DeviceInfo } from "@fireflies/kit";
 import { layouts, make } from "./draw-record.ts";
 import * as F from "./fixtures/orchestra.ts";
 
@@ -54,11 +56,13 @@ export interface Host {
   /** hc's calls (read, send). */
   readonly hc: string[][];
   readonly clip: string[];
+  /** What herdr's device() answers (a phone in the touch tests). */
+  device: DeviceInfo;
 }
 
 export const newHost = (): Host => ({
   props: { overlay: "w1" }, layout: layouts.nocturne, layoutName: "nocturne", store: new Map(), terminals: [], focused: { terminal: "t2d4" },
-  opened: [], closed: [], runs: [], notes: [], calls: [], hc: [], clip: [],
+  opened: [], closed: [], runs: [], notes: [], calls: [], hc: [], clip: [], device: DESKTOP,
 });
 
 /** Every status its own colour, so a test can tell whose move a colour says. */
@@ -83,6 +87,7 @@ export function standIn(host: Host) {
     theme: () => theme,
     props: () => host.props,
     layout: () => host.layout,
+    device: () => host.device,
     settings: () => ({ zoom: 0.9, ui_font_family: "Departure Mono" }),
     window: () => ({ platform: "macos" }),
     shared: (k: string) => (k === "layout" ? host.layoutName : host.store.get(k) ?? null),
