@@ -168,7 +168,8 @@ function headSub(t: Theme, b: Batch): Element {
   const open = Arr.filter(b.asks, (a) => a.answered === null).length;
   const part = (color: Color, words: string) => div().flex_none().text_color(color).child(words);
 
-  return h_flex().gap(6).min_w(0)
+  // Whole parts wrap onto a second line (a narrow phone): the dot leads a part, never ends a line.
+  return h_flex().flex_wrap().gap_x(6).min_w(0)
     .child(part(b.orchestrator === null ? t.muted : t.accent, b.orchestrator?.name ?? "no orchestrator"))
     .child(part(t.working, `· ${working} working`))
     .when(blocked > 0, (el) => el.child(part(t.blocked, `· ${blocked} blocked`)))
@@ -185,7 +186,7 @@ function askRow(v: OrchestraDesk, t: Theme, d: Density, tc: Touch, a: Ask): Elem
   const sub = answered === null ? Arr.join(Arr.filter([a.kind === "blocked" ? "" : a.kind, a.detail], Str.isNonEmpty), " · ") : `${answered.yes === false ? "not now" : "sent"} ${answered.t} · waiting for ${orch}`;
 
   const row = touchRow(t, d, {
-    id, mark: "◆", markColor: answered === null ? kindColor(t, a.kind) : t.dim, title: a.title, titleColor: answered === null ? null : t.muted,
+    id, mark: "◆", markColor: answered === null ? kindColor(t, a.kind) : t.dim, title: a.title, titleColor: answered === null ? null : t.muted, wrap: true,
     sub, trail: a.since, trailColor: t.dim, lit: tc.ask === a.id,
   });
 
@@ -270,7 +271,7 @@ function fliesGroups(v: OrchestraDesk, t: Theme, d: Density, tc: Touch): Element
 
 /** A line of words at the list's sides, in `color`. */
 const line = (d: Density, color: Color, words: string, id: string | null = null): Element => {
-  const el = div().px(d.gutter).py(4).text_size(d.small).text_color(color).truncate().child(words);
+  const el = div().flex_none().px(d.gutter).py(4).text_size(d.small).text_color(color).truncate().child(words);
 
   return id === null ? el : el.id(id);
 };
@@ -283,7 +284,7 @@ function integrateGroup(v: OrchestraDesk, t: Theme, d: Density): Element[] {
 
   const repo = (r: Repo): Element[] => [
     line(d, t.foreground, `${r.name} ${r.facts?.base ?? "integrate"}${r.facts?.head === null || r.facts === null ? "" : ` ${r.facts.head}`}`),
-    ...(r.bar === null ? [] : [div().px(d.gutter).py(2).child(cells(t, `op-cells-${r.name}`, r.bar)), line(d, barColor(t, r.bar.state), barWords(r.bar))]),
+    ...(r.bar === null ? [] : [div().flex_none().px(d.gutter).py(2).child(cells(t, `op-cells-${r.name}`, r.bar)), line(d, barColor(t, r.bar.state), barWords(r.bar))]),
     ...Arr.map(r.merges, (m) => line(d, m.held ? t.ansi1 : t.muted, `${m.held ? "held" : "merged"} ${m.name} ${m.item} ${m.commit}`)),
   ];
 
@@ -301,7 +302,7 @@ function buildsGroup(v: OrchestraDesk, t: Theme, d: Density): Element[] {
 
   return [
     groupHead(t, d, "builds"),
-    ...Arr.map(b.disks, (x) => div().px(d.gutter).py(4).text_size(d.small).child(gauge(t, x))),
+    ...Arr.map(b.disks, (x) => div().flex_none().px(d.gutter).py(4).text_size(d.small).child(gauge(t, x))),
     ...Arr.map(b.slots, slot),
   ];
 }

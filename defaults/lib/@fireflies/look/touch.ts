@@ -129,6 +129,8 @@ export interface RowSpec {
   readonly markColor?: Color | null;
   readonly title: string | Element;
   readonly titleColor?: Color | null;
+  /** The title wraps onto more lines instead of ending in an ellipsis (a question a person reads). */
+  readonly wrap?: boolean;
   /** Its second line (the folder, the hash and age), dim. */
   readonly sub?: string | null;
   /** A value at the end (+214, bin), in `trailColor`. */
@@ -155,7 +157,7 @@ export function touchRow(t: Theme, d: Density, r: RowSpec): Element {
     .when(slide !== 0, (el) => el.left(slide))
     .when(mark !== null, (el) => el.child(div().w(18).flex_none().flex().justify_center().text_size(d.text).text_color(r.markColor ?? t.muted).child(mark ?? "")))
     .child(v_flex().flex_1().min_w(0).gap(2)
-      .child(div().truncate().text_size(d.text).text_color(r.titleColor ?? t.foreground).child(r.title))
+      .child((r.wrap === true ? div().whitespace_normal() : div().truncate()).text_size(d.text).text_color(r.titleColor ?? t.foreground).child(r.title))
       .when(sub !== null, (el) => el.child(div().truncate().text_size(d.small - 1).text_color(t.dim).child(sub ?? ""))))
     .when(trail !== null, (el) => el.child(div().flex_none().text_size(d.small).text_color(r.trailColor ?? t.muted).child(trail ?? "")));
 

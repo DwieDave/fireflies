@@ -397,7 +397,7 @@ function waitOf(seen: Seen, m: Member, st: Standing, state: Status | "gone", eve
   if (state === "blocked") {
     const note = Arr.findFirst(seen.notes, (n) => n.address === m.term?.address);
 
-    return { who: "you", text: Option.match(note, { onNone: () => `a prompt on its screen · ${minutes(seen.now, m.term?.since ?? null)}`, onSome: (n) => n.title }) };
+    return { who: "you", text: Option.match(note, { onNone: () => Arr.join(Arr.filter(["a prompt on its screen", minutes(seen.now, m.term?.since ?? null)], Str.isNonEmpty), " · "), onSome: (n) => n.title }) };
   }
 
   const stated = Option.getOrNull(Arr.findLast(events, (e) => e.ev === "wait" && e.name === m.name));

@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DESKTOP } from "@fireflies/kit";
 import { PHONE, PHONE_SIZE } from "@fireflies/kit/testing";
-import { byId, callOf, texts, tree } from "./draw-record.ts";
+import { byId, callOf, kids, texts, tree } from "./draw-record.ts";
 import { handler } from "./views-record.ts";
 import { BLOCKED, IDLE, MAIN, RED, TIER0, context, key, newHost, services, standIn, theme, until, use } from "./orchestra-host.ts";
 import type { Moment } from "./orchestra-host.ts";
@@ -259,6 +259,25 @@ test("10:31 on the phone: the red cell, the held merge, the held ship gate in re
   expect(said(drawn)).toMatch(/held ios-look .* 5d02e9a/);
   expect(callOf(byId(drawn, "op-ship"), "text_color")).toEqual([[theme.ansi1]]);
   expect(words(byId(drawn, "op-ship"))[0]).toStartWith("ship · held: fireflies-ios integrate is red");
+  await d.v.close();
+});
+
+test("every line on the phone is drawn whole: lines keep their height in the scrolling list, the head's parts wrap, an ask's title wraps, a prompt without a time ends on its words", async () => {
+  // iroh's prompt with no time on its terminal and no note: its words alone, no dangling dot.
+  const terms = F.terminals({ ...F.AT_BLOCKED }).map((x) => (x.labels?.["nocturne.name"] === "iroh" ? { ...x, status_ms: null } : x));
+  const d = await onPhone({ ...BLOCKED, notes: [], terms });
+  const drawn = draw(d);
+  const list = byId(drawn, "op-list");
+
+  // A line with no height of its own (truncate: overflow hidden) would shrink to a sliver as the list overflows.
+  for (const el of kids(list)) expect(callOf(el, "flex_none").length + callOf(el, "min_h").length).toBeGreaterThan(0);
+  expect(words(byId(drawn, "op-fly-iroh"))).toContain("a prompt on its screen");
+  expect(words(drawn).some((w) => /·\s*$/.test(w))).toBe(false);
+  // The head's counts wrap as whole parts on a narrow phone.
+  expect(JSON.stringify(tree(byId(drawn, "op-head")))).toContain('["flex_wrap",[]]');
+  // A question is read in full: its title wraps (no ellipsis), a firefly's name stays one line.
+  expect(JSON.stringify(tree(byId(drawn, "op-ask-push-ios") ?? byId(drawn, "op-ask-blocked:t2j6")))).toContain('["whitespace_normal",[]]');
+  expect(JSON.stringify(tree(byId(drawn, "op-fly-iroh")))).not.toContain('["whitespace_normal",[]]');
   await d.v.close();
 });
 
