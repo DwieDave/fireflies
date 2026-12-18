@@ -3497,7 +3497,11 @@ the same state, reads and actions; no second copy of a mod.
   `chipRow`, `groupHead`, `touchRow`, `slideUnder`, `actionBar`,
   `barButton`, `field`, `hintLine`, `heldMenu`, `footSheet`, and `pressable` /
   `pressRoot` for a row's tap, hold and sideways swipe. Keep your desktop draw
-  as it is and branch on `phone()` to the phone's.
+  as it is and branch on `phone()` to the phone's. In a scrolling column,
+  give a line of your own `flex_none()`: a `truncate`d line has no minimum
+  height and shrinks to a sliver once the column overflows. Words a person
+  must read whole (a question, a gate) wrap (`whitespace_normal()`,
+  `touchRow`'s `wrap`) instead of ending in an ellipsis.
 - What a finger sends: `pressable` reads both kinds of host. GPUI's gesture
   arena (docs/ios-submodule.md, Touch): a tap as a down and an up at once, a
   swipe from the `on_scroll_wheel` touch phases (a vertical one is left to the

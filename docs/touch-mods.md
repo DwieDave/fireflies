@@ -69,7 +69,7 @@ the device's density: `density()` gives the sizes (rows 56, text 14, targets
 | `sheetHead(t, d, {id, title, sub, art, plain, back, more})` | the title over its second line; ‹ back one level inside the mod, ⋯ the actions that belong to no row |
 | `chipRow(t, d, id, tabs)` | the tabs as chips, scrolling sideways; each chip's target is 44 tall |
 | `groupHead(t, d, label, act)` | a group's caps name and its one action ("stage all") |
-| `touchRow(t, d, row)` | a row: mark, title, second line, value; `lit`, `indent`, `slide` + `under` |
+| `touchRow(t, d, row)` | a row: mark, title, second line, value; `lit`, `indent`, `slide` + `under`; `wrap`: the title wraps instead of an ellipsis (a question a person reads) |
 | `slideUnder(t, d, slide, right, left, ready)` | what a swiped row uncovers (stage ✓ in the done tone, discard in the blocked one) |
 | `actionBar(t, d, id, rows)`, `barButton`, `field` | the bar at the foot: a field, a line of buttons, the main one solid |
 | `hintLine(t, d, text)` | the dim line that says what a finger can do there |
@@ -617,6 +617,11 @@ phone.ts beside it, handed what it draws.
   phone-acts.ts (`PLACES` by keytable.ts' BINDINGS),
   scripts/orchestra-touch.test.ts (the desktop pinned: 22 states in both
   looks, scripts/orchestra-touch.desktop.json); `forms` in mod.json.
+- Whole lines on a phone (t2d4's look at the first shot): a line in the
+  scrolling list keeps its height (`flex_none`: a `truncate`d line has no
+  minimum and shrank to a sliver); the head's counts wrap as whole parts;
+  an ask's title, integrate's and builds' lines wrap; a row taller than a
+  row keeps 8 px above and under its lines.
 
 #### Desktop only (no `forms`, nothing to do)
 
