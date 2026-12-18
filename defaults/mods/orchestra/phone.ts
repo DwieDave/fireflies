@@ -282,9 +282,9 @@ function fliesGroups(v: OrchestraDesk, t: Theme, d: Density, tc: Touch): Element
   ];
 }
 
-/** A line of words at the list's sides, in `color`. */
+/** A line of words at the list's sides, in `color`: it wraps, never cut (the ship gate, a held merge, a slot's queue). */
 const line = (d: Density, color: Color, words: string, id: string | null = null): Element => {
-  const el = div().flex_none().px(d.gutter).py(4).text_size(d.small).text_color(color).truncate().child(words);
+  const el = div().flex_none().px(d.gutter).py(4).text_size(d.small).text_color(color).whitespace_normal().child(words);
 
   return id === null ? el : el.id(id);
 };
