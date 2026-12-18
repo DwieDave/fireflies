@@ -178,6 +178,12 @@ function headSub(t: Theme, b: Batch): Element {
 
 const flyOf = (b: Batch, a: Ask): Firefly | null => Option.getOrNull(Arr.findFirst(b.fireflies, (f) => (a.terminal !== null && f.terminal === a.terminal) || f.name === a.from));
 
+/** A row taller than the look's row keeps this much room above and under its lines (px). */
+const ROOM = 8;
+
+/** A row's dim second line, as the look's rows draw it (touchRow's `sub`). */
+const subLine = (t: Theme, d: Density, words: string): Element => div().truncate().text_size(d.small - 1).text_color(t.dim).child(words);
+
 /** One thing that needs you: a tap answers (a prompt through notifications, an ask at the foot), a hold its acts. */
 function askRow(v: OrchestraDesk, t: Theme, d: Density, tc: Touch, a: Ask): Element {
   const id = `op-ask-${a.id}`;
@@ -185,9 +191,14 @@ function askRow(v: OrchestraDesk, t: Theme, d: Density, tc: Touch, a: Ask): Elem
   const orch = v.batch.orchestrator?.name ?? "the orchestrator";
   const sub = answered === null ? Arr.join(Arr.filter([a.kind === "blocked" ? "" : a.kind, a.detail], Str.isNonEmpty), " · ") : `${answered.yes === false ? "not now" : "sent"} ${answered.t} · waiting for ${orch}`;
 
+  // The question wraps (it is what Developer reads); the row's own room above and under it once it is taller than a row.
+  const title = v_flex().py(ROOM).gap(2)
+    .child(div().child(a.title))
+    .when(Str.isNonEmpty(sub), (el) => el.child(subLine(t, d, sub)));
+
   const row = touchRow(t, d, {
-    id, mark: "◆", markColor: answered === null ? kindColor(t, a.kind) : t.dim, title: a.title, titleColor: answered === null ? null : t.muted, wrap: true,
-    sub, trail: a.since, trailColor: t.dim, lit: tc.ask === a.id,
+    id, mark: "◆", markColor: answered === null ? kindColor(t, a.kind) : t.dim, title, titleColor: answered === null ? null : t.muted, wrap: true,
+    trail: a.since, trailColor: t.dim, lit: tc.ask === a.id,
   });
 
   const prompt = () => {
@@ -226,14 +237,16 @@ function flyRow(v: OrchestraDesk, t: Theme, d: Density, tc: Touch, f: Firefly): 
   const last = f.report === null ? "no report yet" : `${f.report.t} ${f.report.line}`;
   const waits = Str.isEmpty(f.wait.text) ? f.state : f.wait.text;
 
-  const title = v_flex().w_full().min_w(0).gap(2)
+  // Three lines: taller than a row, so its own room above and under them.
+  const title = v_flex().w_full().min_w(0).py(ROOM).gap(2)
     .child(h_flex().w_full().gap(10).items_center()
       .child(div().flex_1().min_w(0).truncate().child(f.name))
       .child(track(t, f, v.stages)))
-    .child(div().truncate().text_size(d.small).text_color(whoColor(t, f.wait.who)).child(waits));
+    .child(div().truncate().text_size(d.small).text_color(whoColor(t, f.wait.who)).child(waits))
+    .child(subLine(t, d, Str.trim(`${f.item ?? ""} ${last}`)));
 
   const row = touchRow(t, d, {
-    id, mark: "●", markColor: stateColor(t, f.state), title, sub: Str.trim(`${f.item ?? ""} ${last}`), lit: tc.open === f.name,
+    id, mark: "●", markColor: stateColor(t, f.state), title, lit: tc.open === f.name,
   });
 
   return pressable(row, tc.presses, id, {

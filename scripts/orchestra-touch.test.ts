@@ -278,6 +278,8 @@ test("every line on the phone is drawn whole: lines keep their height in the scr
   // A question is read in full: its title wraps (no ellipsis), a firefly's name stays one line.
   expect(JSON.stringify(tree(byId(drawn, "op-ask-push-ios") ?? byId(drawn, "op-ask-blocked:t2j6")))).toContain('["whitespace_normal",[]]');
   expect(JSON.stringify(tree(byId(drawn, "op-fly-iroh")))).not.toContain('["whitespace_normal",[]]');
+  // Taller than a row (three lines, a wrapped question): room above and under the lines, off the hairlines.
+  for (const id of ["op-fly-iroh", "op-ask-push-ios"]) expect(JSON.stringify(tree(byId(drawn, id)))).toContain('["py",[8]]');
   await d.v.close();
 });
 
