@@ -1,6 +1,8 @@
+diff --git a/grammar.js b/grammar.js
+index 3e1db88..8b1fc0c 100644
 --- a/grammar.js
 +++ b/grammar.js
-@@ -789,6 +789,7 @@
+@@ -789,6 +789,7 @@ module.exports = grammar({
        $.block_string,
        $.bytes_string,
        $.c_string,
@@ -8,31 +10,30 @@
        $.char,
        $.boolean,
        $.unit,
-@@ -1139,10 +1140,26 @@
+@@ -1139,6 +1140,26 @@ module.exports = grammar({
        '"',
      ),
  
-+    // `sql"select ${id}"`: a name directly before the quote.
-+    prefixed_string: $ => seq(
-+      field('prefix', $.identifier),
-+      alias(token.immediate(prec(1, '"')), '"'),
-+      repeat(choice(
-+        $.interpolation_name,
-+        $.interpolation_expression,
-+        $.escape_sequence,
-+        $.string_dollar,
-+        $.string_dollar_raw,
-+        $.string_content,
-+      )),
-+      '"',
-+    ),
++    // `sql"select ${id}"`, `std.url"""`: a path directly before the quote.
++    prefixed_string: $ => prec.dynamic(1, seq(
++      field('prefix', $.path),
++      choice(
++        alias(token.immediate(prec(1, /"""([^"]|"[^"]|""[^"])*"""/)), $.block_string),
++        seq(
++          alias(token.immediate(prec(1, '"')), '"'),
++          repeat(choice(
++            $.interpolation_name,
++            $.interpolation_expression,
++            $.escape_sequence,
++            $.string_dollar,
++            $.string_dollar_raw,
++            $.string_content,
++          )),
++          '"',
++        ),
++      ),
++    )),
 +
      // `$$` is a literal dollar; a `$` starting nothing else is raw text.
      string_dollar: _ => token('$$'),
- 
--    string_dollar_raw: _ => token(prec(-1, /\$/)),
-+    // `${...}` is text: it holds no expression.
-+    string_dollar_raw: _ => choice(token(prec(-1, /\$/)), token('${...}')),
- 
-     interpolation_name: _ => token(seq('$', /[A-Za-z_][A-Za-z0-9_]*/)),
  

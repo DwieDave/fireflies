@@ -42,8 +42,10 @@ Of 6050 files (anomalyco/blood at 5aa0703, fireflies-core), 7 don't parse clean:
   without parentheses that something follows, `std.os.filter { s => .. }?` (2), and
   `Option.None<E>` alone (1): upstream leaves the last two out on purpose. Allowing
   the block call made 53 files fail: `match a.b { x => .. }` reads the same.
-- `sql"..."`, a name directly before the quote (1), and `${...}` in a test's name
-  (1), which the compiler takes as plain text there and only there.
-  `patches/strings.patch` makes both parse; it is not applied. Its `${...}` rule is
-  too wide: it holds in every string, where the compiler rejects it. Upstream takes
-  issues, not outside pull requests.
+- `sql"..."`, a name directly before the quote (1). `patches/strings.patch` fixes
+  it; it is not applied.
+- `${...}` in a test's name (1), which the compiler takes as plain text there and
+  rejects in any other string. No fix yet.
+
+Both string gaps are reported as github.com/anomalyco/blood/issues/2195 (upstream
+takes issues, not outside pull requests).
