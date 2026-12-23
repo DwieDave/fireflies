@@ -18,7 +18,8 @@ By Anomaly, MIT (`LICENSE`), unchanged: `grammar.js`, `src/scanner.c`,
 - `src/parser.c` and the rest of `src/`: `tree-sitter generate --abi 15`, CLI 0.27.1.
 
 To take a newer version, copy those files over, generate again, write the new
-revisions here and run `tree-sitter test` and `test/parse-corpus.sh`.
+revisions here and run `tree-sitter test`, `test/parse-corpus.sh` and
+`test/check-queries.sh` (every query in Neovim's own loader).
 
 ## Ours
 
