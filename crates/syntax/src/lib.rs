@@ -64,6 +64,7 @@ pub static LANGS: &[Lang] = &[
     Lang { id: "html", aliases: &["htm", "xml", "svg"], extensions: &["html", "htm", "xhtml", "xml", "svg", "plist"], files: &[], grammar: Some(|| (tree_sitter_html::LANGUAGE.into(), tree_sitter_html::HIGHLIGHTS_QUERY.into())) },
     Lang { id: "c", aliases: &["h", "cpp", "c++", "objc"], extensions: &["c", "h", "cc", "cpp", "cxx", "hpp", "hh", "m", "mm"], files: &[], grammar: Some(|| (tree_sitter_c::LANGUAGE.into(), tree_sitter_c::HIGHLIGHT_QUERY.into())) },
     Lang { id: "zig", aliases: &[], extensions: &["zig", "zon"], files: &[], grammar: Some(|| (tree_sitter_zig::LANGUAGE.into(), tree_sitter_zig::HIGHLIGHTS_QUERY.into())) },
+    Lang { id: "blood", aliases: &[], extensions: &["blood"], files: &[], grammar: Some(|| (tree_sitter_blood::LANGUAGE.into(), tree_sitter_blood::HIGHLIGHTS_QUERY.into())) },
     Lang { id: "sql", aliases: &["postgres", "postgresql", "mysql", "sqlite", "libsql"], extensions: &["sql"], files: &[], grammar: Some(|| (tree_sitter_sequel::LANGUAGE.into(), sql())) },
     Lang { id: "csv", aliases: &["tsv"], extensions: &["csv", "tsv"], files: &[], grammar: None },
     Lang { id: "text", aliases: &["txt", "plain", "plaintext"], extensions: &["txt", "log"], files: &["LICENSE", "COPYING"], grammar: None },
@@ -467,6 +468,48 @@ mod tests {
     }
 
     #[test]
+    fn blood_spans_name_the_language_and_a_body_folds() {
+        let text = r#"/// A line of the cart.
+@derive(Copy) pub struct Line { sku: str, qty: u64 }
+// the total
+pub fn Line.total(l: Line) -> str needs { std.sys.Clock } {
+    let t = l.qty.max(MAX_LINES)
+    "${l.qty} of $t\n"
+}
+"#;
+        let spans: Vec<_> = highlight(text, "blood").into_iter().map(|(s, e, n)| (&text[s..e], n)).collect();
+        for want in [
+            ("/// A line of the cart.", "comment.documentation"),
+            ("// the total", "comment"),
+            ("struct", "keyword"),
+            ("pub", "keyword"),
+            ("needs", "keyword"),
+            ("Line", "type"),
+            ("Clock", "type"),
+            ("u64", "type.builtin"),
+            ("total", "function"),
+            ("max", "function.call"),
+            ("MAX_LINES", "constant"),
+            ("qty", "property"),
+            ("$t", "string.special"),
+            ("\\n", "string.escape"),
+        ] {
+            assert!(spans.contains(&want), "{want:?} in {spans:?}");
+        }
+        assert!(spans.iter().any(|(t, n)| t.starts_with("@derive") && *n == "attribute"), "{spans:?}");
+        assert!(spans.iter().any(|(t, n)| t.contains(" of ") && *n == "string"), "{spans:?}");
+        // What stands in ${…} is code, not string.
+        let inside = text.find("${l").unwrap() + 2;
+        assert!(highlight(text, "blood").contains(&(inside, inside + 1, "variable")), "{spans:?}");
+
+        assert_eq!(lang("app/package.blood").unwrap().id, "blood");
+        let g = grammar("blood").unwrap();
+        let tree = parser(&g).unwrap().parse(text, None).unwrap();
+        assert!(!tree.root_node().has_error(), "{}", tree.root_node().to_sexp());
+        assert!(folds(&tree).iter().any(|f| (f.start_line, f.end_line) == (3, 6)), "the fn's body folds");
+    }
+
+    #[test]
     fn spans_are_ordered_and_never_overlap() {
         for (text, lang) in [
             ("const a = { b: [1, 'x', `t${y}`] }; // c\nfunction f() { return a?.b }", "tsx"),
@@ -474,6 +517,7 @@ mod tests {
             ("# T\n\nsome *text*\n\n```rs\nfn x(){}\n```\n", "markdown"),
             ("{ pkgs, ... }: { x = pkgs.hello; y = \"${pkgs.z}/bin\"; }", "nix"),
             ("with t as (select 1 as a) select a, 'x' from t; -- c\ninsert into u values ($1, 2.5);", "sql"),
+            ("test \"t\" { assert std.sys.Clock.now() == 0 && f(x: \"${a.b(c)} $d\") is .Some(_) }", "blood"),
         ] {
             let spans = highlight(text, lang);
             assert!(!spans.is_empty(), "{lang} had no spans");

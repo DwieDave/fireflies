@@ -31,3 +31,5 @@ tree-sitter-c = "0.24"
 tree-sitter-zig = "1.1"
 # SQL (the Databases window's query editor, .sql files): DerekStride's tree-sitter-sql.
 tree-sitter-sequel = "0.3"
+# Blood (.blood files): its authors' grammar, vendored (it isn't on crates.io).
+tree-sitter-blood = { path = "../tree-sitter-blood" }

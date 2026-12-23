@@ -2943,6 +2943,7 @@ dependencies = [
  "tracing",
  "tree-sitter",
  "tree-sitter-bash",
+ "tree-sitter-blood",
  "tree-sitter-c",
  "tree-sitter-css",
  "tree-sitter-go",

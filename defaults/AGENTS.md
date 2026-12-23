@@ -1256,7 +1256,7 @@ the highlighted line shows where it will land.
   gpui-kit (undo / redo cmd-z / cmd-shift-z, selection, multiple carets, copy /
   paste, folding) colored by tree-sitter in moonfly's roles (a curated set of
   grammars: Rust, TypeScript / TSX / JavaScript, Python, Go, Nix, Lua, Bash,
-  JSON, YAML, TOML, Markdown, CSS, HTML, C, Zig, SQL; other text plain). Its bar
+  JSON, YAML, TOML, Markdown, CSS, HTML, C, Zig, SQL, Blood; other text plain). Its bar
   (under the tabs): the file's folder, the problems'
   counts (the shown tab's name and unsaved `●` in the pane header) (click: the problems drawer), the language server, language and
   indent, line:col. Saving writes only over what was read: a file changed
@@ -3060,7 +3060,7 @@ list or a machine's rename first.
   Top-level values apply to every language; `languages` overrides them per
   language id (`languageOf(path)`: `rust`, `typescript`, `tsx`, `javascript`,
   `python`, `go`, `nix`, `lua`, `bash`, `json`, `yaml`, `toml`, `markdown`,
-  `css`, `html`, `c`, `zig`, `sql`, `csv`, `text`). Each takes `tab_size` (1–16),
+  `css`, `html`, `c`, `zig`, `sql`, `blood`, `csv`, `text`). Each takes `tab_size` (1–16),
   `insert_spaces`, `soft_wrap` (where an editor's wrap starts: off, on for
   `markdown` and `text`; cmd-k z switches it in one editor tab), `format` (an argv that reads the file on stdin
   and prints it formatted), `format_on_save` (off unless set), `server` (the
