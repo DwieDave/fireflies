@@ -1,0 +1,1889 @@
+==================
+namespaces, visibility and the comments
+==================
+
+namespace shop.cart
+/// A line.
+// a note
+pub struct Line { sku: str, priv qty: u64 = 1 }
+priv fn hidden() { }
+
+---
+
+(source_file
+  (namespace_item
+    (identifier)
+    (identifier))
+  (doc_comment)
+  (line_comment)
+  (struct_item
+    (visibility)
+    (identifier)
+    (field
+      (identifier)
+      (scalar_type))
+    (field
+      (visibility)
+      (identifier)
+      (scalar_type)
+      (primary
+        (number))))
+  (fn_item
+    (visibility)
+    (identifier)
+    (parameters)
+    (block)))
+
+==================
+derive, enums and their payloads
+==================
+
+@derive(Copy, Eq) pub enum Status { Open, Paid { at: u64 }, Pt(u64, u64) }
+
+---
+
+(source_file
+  (enum_item
+    (attribute
+      (identifier)
+      (attribute_argument
+        (primary
+          (path
+            (path_segment
+              (identifier)))))
+      (attribute_argument
+        (primary
+          (path
+            (path_segment
+              (identifier))))))
+    (visibility)
+    (identifier)
+    (variant
+      (identifier))
+    (variant
+      (identifier)
+      (field
+        (identifier)
+        (scalar_type)))
+    (variant
+      (identifier)
+      (scalar_type)
+      (scalar_type))))
+
+==================
+a method and a constant
+==================
+
+pub fn Line.total(l: Line) -> u64 { l.qty * 3 }
+const MAX: u64 = 1_000u64
+
+---
+
+(source_file
+  (fn_item
+    (visibility)
+    (identifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_path
+          (type_segment
+            (identifier)))))
+    (scalar_type)
+    (block
+      (statement
+        (binary_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))
+              (path_segment
+                (identifier))))
+          (primary
+            (number))))))
+  (const_item
+    (identifier)
+    (scalar_type)
+    (primary
+      (number))))
+
+==================
+types
+==================
+
+struct T { a: [u8], b: [u8; 4], c: Vec<Option<str>>, d: (u64, f32), e: view str, f: u64 -> u64, g: () -> bool, h: (mut T, u8) -> T }
+
+---
+
+(source_file
+  (struct_item
+    (identifier)
+    (field
+      (identifier)
+      (slice_type
+        (scalar_type)))
+    (field
+      (identifier)
+      (array_type
+        (scalar_type)
+        (primary
+          (number))))
+    (field
+      (identifier)
+      (type_path
+        (type_segment
+          (identifier)
+          (type_arguments
+            (type_path
+              (type_segment
+                (identifier)
+                (type_arguments
+                  (scalar_type))))))))
+    (field
+      (identifier)
+      (tuple_type
+        (scalar_type)
+        (scalar_type)))
+    (field
+      (identifier)
+      (view_type
+        (scalar_type)))
+    (field
+      (identifier)
+      (single_closure_type
+        (scalar_type)
+        (scalar_type)))
+    (field
+      (identifier)
+      (closure_type
+        (scalar_type)))
+    (field
+      (identifier)
+      (closure_type
+        (closure_type_parameter
+          (type_path
+            (type_segment
+              (identifier))))
+        (closure_type_parameter
+          (scalar_type))
+        (type_path
+          (type_segment
+            (identifier)))))))
+
+==================
+refined type
+==================
+
+type Percent = u64 where self <= 100
+
+---
+
+(source_file
+  (type_item
+    (identifier)
+    (scalar_type)
+    (binary_expr
+      (primary
+        (self))
+      (primary
+        (number)))))
+
+==================
+struct values: update, shorthand, inferred
+==================
+
+fn f() {
+    let a = Row { n: 6, ..old }
+    let b = Row { next, n: 0 }
+    g(.{ name: "x" })
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (construct_expr
+            (path
+              (path_segment
+                (identifier)))
+            (field_initializer
+              (identifier)
+              (primary
+                (number)))
+            (field_initializer
+              (spread
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (construct_expr
+            (path
+              (path_segment
+                (identifier)))
+            (field_initializer
+              (identifier))
+            (field_initializer
+              (identifier)
+              (primary
+                (number))))))
+      (statement
+        (call_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (argument
+            (construct_expr
+              (field_initializer
+                (identifier)
+                (primary
+                  (string
+                    (string_content)))))))))))
+
+==================
+enum values
+==================
+
+fn f() {
+    let a = Shape.Pt(3, 4)
+    let b: Shape = .Pt(3, 4)
+    let c = .Note { tag: "ok" }
+    let d = Option.None
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (call_expr
+            (member_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (identifier))
+            (argument
+              (primary
+                (number)))
+            (argument
+              (primary
+                (number))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (type_path
+            (type_segment
+              (identifier)))
+          (call_expr
+            (primary
+              (implicit_variant
+                (identifier)))
+            (argument
+              (primary
+                (number)))
+            (argument
+              (primary
+                (number))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (construct_expr
+            (implicit_variant
+              (identifier))
+            (field_initializer
+              (identifier)
+              (primary
+                (string
+                  (string_content)))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (path
+              (path_segment
+                (identifier))
+              (path_segment
+                (identifier)))))))))
+
+==================
+tuples, indexing and conversion
+==================
+
+fn f() { let (a, b) = (1, 2.5); t.0 + xs[0] + n.to_u64() }
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (tuple_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))))
+          (primary
+            (tuple_expr
+              (primary
+                (number))
+              (primary
+                (number))))))
+      (statement
+        (binary_expr
+          (binary_expr
+            (member_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (tuple_index))
+            (index_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (primary
+                (number))))
+          (call_expr
+            (member_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (identifier))))))))
+
+==================
+linear struct and discard bounds
+==================
+
+pub linear struct Handle { fd: i32 }
+struct Box2<T: ?Discard + std.Portable> { v: T }
+
+---
+
+(source_file
+  (struct_item
+    (visibility)
+    (identifier)
+    (field
+      (identifier)
+      (scalar_type)))
+  (struct_item
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (identifier)
+        (type_path
+          (type_segment
+            (identifier)))
+        (type_path
+          (type_segment
+            (identifier))
+          (type_segment
+            (identifier)))))
+    (field
+      (identifier)
+      (type_path
+        (type_segment
+          (identifier))))))
+
+==================
+is, let else and match
+==================
+
+fn f() -> u64 {
+    if x is .Some(v) { return v }
+    let ok = k is .A | .B
+    let .Some(w) = x else { return 0 }
+    match x { .Some(v) if v > 0 => v, .Some(_) => 0, Row { a, .. } => a, .None => 0 }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (scalar_type)
+    (block
+      (statement
+        (if_expr
+          (binary_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (call_expr
+              (primary
+                (implicit_variant
+                  (identifier)))
+              (argument
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))))
+          (block
+            (statement
+              (return_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (binary_expr
+              (primary
+                (implicit_variant
+                  (identifier)))
+              (primary
+                (implicit_variant
+                  (identifier)))))))
+      (statement
+        (let_statement
+          (call_expr
+            (primary
+              (implicit_variant
+                (identifier)))
+            (argument
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))))
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (block
+            (statement
+              (return_expr
+                (primary
+                  (number)))))))
+      (statement
+        (match_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (match_arm
+            (call_expr
+              (primary
+                (implicit_variant
+                  (identifier)))
+              (argument
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))))
+            (binary_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (primary
+                (number)))
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (match_arm
+            (call_expr
+              (primary
+                (implicit_variant
+                  (identifier)))
+              (argument
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))))
+            (primary
+              (number)))
+          (match_arm
+            (construct_expr
+              (path
+                (path_segment
+                  (identifier)))
+              (field_initializer
+                (identifier))
+              (field_initializer
+                (spread)))
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (match_arm
+            (primary
+              (implicit_variant
+                (identifier)))
+            (primary
+              (number))))))))
+
+==================
+for loops
+==================
+
+fn f() {
+    for i in 0..n { }
+    for i in 1..=n { }
+    for x in xs { }
+    for x in mut xs { }
+    for x in move xs { } else { }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (for_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (primary
+              (number))
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (block)))
+      (statement
+        (for_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (primary
+              (number))
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (block)))
+      (statement
+        (for_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (block)))
+      (statement
+        (for_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (block)))
+      (statement
+        (for_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (block)
+          (block))))))
+
+==================
+stateful loop, while, break and continue
+==================
+
+fn f() -> u64 {
+    while a < b { a += 1 }
+    loop (i: u64 = 0, acc: u64 = 0) {
+        if i > n { break acc }
+        continue(i + 1, acc + i)
+    }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (scalar_type)
+    (block
+      (statement
+        (while_expr
+          (binary_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (block
+            (statement
+              (assignment_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (primary
+                  (number)))))))
+      (statement
+        (loop_expr
+          (loop_state
+            (identifier)
+            (scalar_type)
+            (primary
+              (number)))
+          (loop_state
+            (identifier)
+            (scalar_type)
+            (primary
+              (number)))
+          (block
+            (statement
+              (if_expr
+                (binary_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))))
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier)))))
+                (block
+                  (statement
+                    (break_expr
+                      (primary
+                        (path
+                          (path_segment
+                            (identifier)))))))))
+            (statement
+              (continue_expr
+                (argument
+                  (binary_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))
+                    (primary
+                      (number))))
+                (argument
+                  (binary_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))))))))))))
+
+==================
+generics and a callable parameter
+==================
+
+fn twice<T>(x: T, f: T -> T from { f }) -> T { f(f(x)) }
+fn g() { Vec.new<Line>() }
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (identifier)))
+    (parameters
+      (parameter
+        (identifier)
+        (type_path
+          (type_segment
+            (identifier))))
+      (parameter
+        (identifier)
+        (single_closure_type
+          (type_path
+            (type_segment
+              (identifier)))
+          (type_path
+            (type_segment
+              (identifier)))
+          (from_clause
+            (brace_list
+              (identifier))))))
+    (type_path
+      (type_segment
+        (identifier)))
+    (block
+      (statement
+        (call_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (argument
+            (call_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (argument
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))))))))
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (generic_call_expr
+          (member_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (identifier))
+          (type_arguments
+            (type_path
+              (type_segment
+                (identifier)))))))))
+
+==================
+trait and impl
+==================
+
+trait Show<T> { fn show(x: T) -> str; }
+impl<T> Show<T> for Vec<T> { fn show(x: Vec<T>) -> str { "v" } }
+
+---
+
+(source_file
+  (trait_item
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (identifier)))
+    (fn_item
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_path
+            (type_segment
+              (identifier)))))
+      (scalar_type)))
+  (impl_item
+    (type_parameters
+      (type_parameter
+        (identifier)))
+    (type_path
+      (type_segment
+        (identifier)
+        (type_arguments
+          (type_path
+            (type_segment
+              (identifier))))))
+    (type_path
+      (type_segment
+        (identifier)
+        (type_arguments
+          (type_path
+            (type_segment
+              (identifier))))))
+    (fn_item
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_path
+            (type_segment
+              (identifier)
+              (type_arguments
+                (type_path
+                  (type_segment
+                    (identifier))))))))
+      (scalar_type)
+      (block
+        (statement
+          (primary
+            (string
+              (string_content))))))))
+
+==================
+needs, fails, requires and ensures
+==================
+
+fn f(x: u64) -> u64 needs { std.sys.Fs, Log } fails { Bad } requires x > 0 ensures { r => r > x } { x + 1 }
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (scalar_type)))
+    (scalar_type)
+    (needs_clause
+      (brace_list
+        (identifier)
+        (identifier)
+        (identifier)
+        (identifier)))
+    (fails_clause
+      (brace_list
+        (identifier)))
+    (requires_clause
+      (binary_expr
+        (primary
+          (path
+            (path_segment
+              (identifier))))
+        (primary
+          (number))))
+    (ensures_clause
+      (block
+        (block_params
+          (identifier))
+        (statement
+          (binary_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (primary
+              (path
+                (path_segment
+                  (identifier))))))))
+    (block
+      (statement
+        (binary_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (number)))))))
+
+==================
+fail, question mark and default
+==================
+
+fn f() fails { Bad } {
+    fail .Bad { code: 42 }
+    let a = g()? + (h() ?? 1)
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (fails_clause
+      (brace_list
+        (identifier)))
+    (block
+      (statement
+        (fail_expr
+          (construct_expr
+            (implicit_variant
+              (identifier))
+            (field_initializer
+              (identifier)
+              (primary
+                (number))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (question_expr
+              (call_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))))
+            (primary
+              (tuple_expr
+                (binary_expr
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier)))))
+                  (primary
+                    (number)))))))))))
+
+==================
+try and catch
+==================
+
+fn f() {
+    let a = try { g()? } catch { TooBig { .. } => 100, .A | .B => 1, _ => ? }
+    let b = g() catch { e => 0 }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (try_expr
+            (block
+              (statement
+                (question_expr
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))))))
+            (catch_arm
+              (construct_expr
+                (path
+                  (path_segment
+                    (identifier)))
+                (field_initializer
+                  (spread)))
+              (primary
+                (number)))
+            (catch_arm
+              (binary_expr
+                (primary
+                  (implicit_variant
+                    (identifier)))
+                (primary
+                  (implicit_variant
+                    (identifier))))
+              (primary
+                (number)))
+            (catch_arm
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (catch_expr
+            (call_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier)))))
+            (catch_arm
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (primary
+                (number)))))))))
+
+==================
+closures
+==================
+
+fn f() {
+    xs.map() { x => x + 1 }
+    xs.sort({ (a: T, b: T) -> Ordering => b.n.cmp(a.n) })
+    retry({ => refresh() })
+    xs.each(|x: u64| -> u64 { x })
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (call_block_expr
+          (call_expr
+            (member_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (identifier)))
+          (block
+            (block_params
+              (identifier))
+            (statement
+              (binary_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (primary
+                  (number)))))))
+      (statement
+        (call_expr
+          (member_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (identifier))
+          (argument
+            (block
+              (block_params
+                (identifier)
+                (type_path
+                  (type_segment
+                    (identifier)))
+                (identifier)
+                (type_path
+                  (type_segment
+                    (identifier))))
+              (type_path
+                (type_segment
+                  (identifier)))
+              (statement
+                (call_expr
+                  (member_expr
+                    (member_expr
+                      (primary
+                        (path
+                          (path_segment
+                            (identifier))))
+                      (identifier))
+                    (identifier))
+                  (argument
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))
+                        (path_segment
+                          (identifier)))))))))))
+      (statement
+        (call_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (argument
+            (block
+              (statement
+                (call_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))))))))))
+      (statement
+        (call_expr
+          (member_expr
+            (primary
+              (path
+                (path_segment
+                  (identifier))))
+            (identifier))
+          (argument
+            (closure
+              (closure_parameter
+                (identifier)
+                (scalar_type))
+              (scalar_type)
+              (block
+                (statement
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier)))))))))))))
+
+==================
+borrow markers at call sites
+==================
+
+fn f(mut a: T, move b: U) { g(mut a, move b, by: 2) }
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_path
+          (type_segment
+            (identifier))))
+      (parameter
+        (identifier)
+        (type_path
+          (type_segment
+            (identifier)))))
+    (block
+      (statement
+        (call_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (argument
+            (primary
+              (path
+                (path_segment
+                  (identifier)))))
+          (argument
+            (unary_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))))
+          (argument
+            (identifier)
+            (primary
+              (number))))))))
+
+==================
+strings
+==================
+
+fn f() {
+    let a = "qty ${l.qty * 2} of $name, $$5\n\u{1F600}"
+    let b = r#"raw "quoted""#
+    let c = """
+block
+"""
+    let d = b"bytes"
+    let e = c"cstr"
+    let g = 'x'
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (string
+              (string_content)
+              (interpolation_expression
+                (binary_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))
+                      (path_segment
+                        (identifier))))
+                  (primary
+                    (number))))
+              (string_content)
+              (interpolation_name)
+              (string_content)
+              (string_dollar)
+              (string_content)
+              (escape_sequence)
+              (escape_sequence)))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (raw_string))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (block_string))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (bytes_string))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (c_string))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (char)))))))
+
+==================
+numbers and operators
+==================
+
+fn f() { let a = !b && c || d == 0xFFu8 | 0b10 ^ 1 << 2 & ~3; x <<= 1; y = -1.5e3 % 2 }
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (binary_expr
+              (unary_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))
+              (primary
+                (path
+                  (path_segment
+                    (identifier)))))
+            (binary_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (binary_expr
+                (primary
+                  (number))
+                (binary_expr
+                  (primary
+                    (number))
+                  (binary_expr
+                    (binary_expr
+                      (primary
+                        (number))
+                      (primary
+                        (number)))
+                    (unary_expr
+                      (primary
+                        (number))))))))))
+      (statement
+        (assignment_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (number))))
+      (statement
+        (assignment_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (binary_expr
+            (unary_expr
+              (primary
+                (number)))
+            (primary
+              (number))))))))
+
+==================
+lists, repeats and comprehensions
+==================
+
+fn f() {
+    let a = [1, 2]
+    let b = [0u8; 16]
+    let c = [x * 2 for x in xs if x > 1]
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (list_expr
+              (primary
+                (number))
+              (primary
+                (number))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (repeat_expr
+              (primary
+                (number))
+              (primary
+                (number))))))
+      (statement
+        (let_statement
+          (primary
+            (path
+              (path_segment
+                (identifier))))
+          (primary
+            (list_expr
+              (comprehension
+                (binary_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))))
+                  (primary
+                    (number)))
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (binary_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))))
+                  (primary
+                    (number)))))))))))
+
+==================
+tests, properties and provide
+==================
+
+test "clock" {
+    provide { std.sys.Clock.Fixed } { assert std.sys.Clock.now() == 0 }
+}
+prop "adds" (a: u64) where a < 10 { assert a + 1 > a }
+
+---
+
+(source_file
+  (test_item
+    (string
+      (string_content))
+    (block
+      (statement
+        (provide_expr
+          (primary
+            (path
+              (path_segment
+                (identifier))
+              (path_segment
+                (identifier))
+              (path_segment
+                (identifier))
+              (path_segment
+                (identifier))))
+          (block
+            (statement
+              (assert_expr
+                (binary_expr
+                  (call_expr
+                    (member_expr
+                      (member_expr
+                        (member_expr
+                          (primary
+                            (path
+                              (path_segment
+                                (identifier))))
+                          (identifier))
+                        (identifier))
+                      (identifier)))
+                  (primary
+                    (number))))))))))
+  (test_item
+    (string
+      (string_content))
+    (parameters
+      (parameter
+        (identifier)
+        (scalar_type)))
+    (binary_expr
+      (primary
+        (path
+          (path_segment
+            (identifier))))
+      (primary
+        (number)))
+    (block
+      (statement
+        (assert_expr
+          (binary_expr
+            (binary_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (primary
+                (number)))
+            (primary
+              (path
+                (path_segment
+                  (identifier))))))))))
+
+==================
+services, layers and bundles
+==================
+
+service Log default Log.Std { fn say(s: str) }
+layer Log.Std(out: view Out): Log needs { std.sys.Stdio } {
+    let n: u64 = 0
+    defer close(n)
+    fn say(s: str) { out.write(s) }
+}
+bundle Host = { Log.Std, std.sys.Clock }
+
+---
+
+(source_file
+  (service_item
+    (identifier)
+    (type_path
+      (type_segment
+        (identifier))
+      (type_segment
+        (identifier)))
+    (fn_item
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (scalar_type)))))
+  (layer_item
+    (identifier)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (view_type
+          (type_path
+            (type_segment
+              (identifier))))))
+    (type_path
+      (type_segment
+        (identifier)))
+    (needs_clause
+      (brace_list
+        (identifier)
+        (identifier)
+        (identifier)))
+    (let_member
+      (identifier)
+      (scalar_type)
+      (primary
+        (number)))
+    (defer_statement
+      (call_expr
+        (primary
+          (path
+            (path_segment
+              (identifier))))
+        (argument
+          (primary
+            (path
+              (path_segment
+                (identifier)))))))
+    (fn_item
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (scalar_type)))
+      (block
+        (statement
+          (call_expr
+            (member_expr
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))
+              (identifier))
+            (argument
+              (primary
+                (path
+                  (path_segment
+                    (identifier))))))))))
+  (bundle_item
+    (identifier)
+    (brace_list
+      (identifier)
+      (identifier)
+      (identifier)
+      (identifier)
+      (identifier))))
+
+==================
+defer and errdefer
+==================
+
+fn f() {
+    defer std.sys.Fs.close_quiet(move fd)
+    errdefer { undo() }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (defer_statement
+          (call_expr
+            (member_expr
+              (member_expr
+                (member_expr
+                  (primary
+                    (path
+                      (path_segment
+                        (identifier))))
+                  (identifier))
+                (identifier))
+              (identifier))
+            (argument
+              (unary_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier)))))))))
+      (statement
+        (defer_statement
+          (block
+            (statement
+              (call_expr
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))))))))))
+
+==================
+structured concurrency
+==================
+
+fn f() {
+    scope(max_concurrency = 4) {
+        let t = fork { load(1) }
+        let (a, b) = all { load(x)?, y + 3u64 }
+        let c = race { p(), q() }
+        let d = race_ok { p(), q() }
+        with_timeout(std.time.seconds(1)) { slow() }
+    }
+}
+
+---
+
+(source_file
+  (fn_item
+    (identifier)
+    (parameters)
+    (block
+      (statement
+        (scope_expr
+          (identifier)
+          (number)
+          (block
+            (statement
+              (let_statement
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (fork_expr
+                  (block
+                    (statement
+                      (call_expr
+                        (primary
+                          (path
+                            (path_segment
+                              (identifier))))
+                        (argument
+                          (primary
+                            (number)))))))))
+            (statement
+              (let_statement
+                (primary
+                  (tuple_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))))
+                (all_expr
+                  (question_expr
+                    (call_expr
+                      (primary
+                        (path
+                          (path_segment
+                            (identifier))))
+                      (argument
+                        (primary
+                          (path
+                            (path_segment
+                              (identifier)))))))
+                  (binary_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))
+                    (primary
+                      (number))))))
+            (statement
+              (let_statement
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (race_expr
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier)))))
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))))))
+            (statement
+              (let_statement
+                (primary
+                  (path
+                    (path_segment
+                      (identifier))))
+                (race_expr
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier)))))
+                  (call_expr
+                    (primary
+                      (path
+                        (path_segment
+                          (identifier))))))))
+            (statement
+              (with_timeout_expr
+                (call_expr
+                  (member_expr
+                    (member_expr
+                      (primary
+                        (path
+                          (path_segment
+                            (identifier))))
+                      (identifier))
+                    (identifier))
+                  (argument
+                    (primary
+                      (number))))
+                (block
+                  (statement
+                    (call_expr
+                      (primary
+                        (path
+                          (path_segment
+                            (identifier)))))))))))))))
+
+==================
+foreign functions
+==================
+
+extern service Nb { fn open(@ptr p: [u8]) -> i32 = "nb_open"; }
+@export("nb_len") pub fn nb_len(title: [u8]) -> i32 { 0 }
+@repr(C) @derive(abi.C, Copy) pub struct Quad { rect: simd<f32, 4> }
+
+---
+
+(source_file
+  (service_item
+    (identifier)
+    (fn_item
+      (identifier)
+      (parameters
+        (parameter
+          (attribute
+            (identifier))
+          (identifier)
+          (slice_type
+            (scalar_type))))
+      (scalar_type)
+      (primary
+        (string
+          (string_content)))))
+  (fn_item
+    (attribute
+      (identifier)
+      (attribute_argument
+        (primary
+          (string
+            (string_content)))))
+    (visibility)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (slice_type
+          (scalar_type))))
+    (scalar_type)
+    (block
+      (statement
+        (primary
+          (number)))))
+  (struct_item
+    (attribute
+      (identifier)
+      (attribute_argument
+        (primary
+          (path
+            (path_segment
+              (identifier))))))
+    (attribute
+      (identifier)
+      (attribute_argument
+        (primary
+          (path
+            (path_segment
+              (identifier))
+            (path_segment
+              (identifier)))))
+      (attribute_argument
+        (primary
+          (path
+            (path_segment
+              (identifier))))))
+    (visibility)
+    (identifier)
+    (field
+      (identifier)
+      (type_path
+        (type_segment
+          (identifier)
+          (type_arguments
+            (scalar_type)
+            (number)))))))
+
+==================
+workspace manifest
+==================
+
+Workspace { members: ["app", "pkg/*"] }
+
+---
+
+(source_file
+  (manifest_item
+    (field_initializer
+      (identifier)
+      (primary
+        (list_expr
+          (primary
+            (string
+              (string_content)))
+          (primary
+            (string
+              (string_content))))))))

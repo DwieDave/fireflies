@@ -18,4 +18,29 @@ By Anomaly, MIT (`LICENSE`), unchanged: `grammar.js`, `src/scanner.c`,
 - `src/parser.c` and the rest of `src/`: `tree-sitter generate --abi 15`, CLI 0.27.1.
 
 To take a newer version, copy those files over, generate again, write the new
-revisions here and run `tree-sitter test`.
+revisions here and run `tree-sitter test` and `test/parse-corpus.sh`.
+
+## Ours
+
+- `Cargo.toml`, `bindings/rust/`: the crate, not published.
+- `queries/highlights-extra.scm`: what `highlights.scm` leaves uncolored or names
+  as only Zed does. It goes before `highlights.scm` for a reader that takes the
+  earliest pattern (`HIGHLIGHTS_QUERY`), after it for Neovim
+  (`after/queries/blood/highlights.scm`, or both files joined in that order).
+- `queries/{folds,indents,injections,textobjects}.scm`: for Neovim. `indents.scm`
+  replaces upstream's, which has Zed's capture names; `textobjects.scm` is read by
+  nvim-treesitter-textobjects.
+- `test/corpus/guide.txt`: a test per construct of `blood guide language` and the
+  guides it leads to; `test/parse-corpus.sh [folder…]` lists the .blood files that
+  don't parse clean.
+
+## Known gaps
+
+Of 6050 files (anomalyco/blood at 5aa0703, fireflies-core), 7 don't parse clean:
+
+- `f(..) |x: T| -> U { .. }`, a pipe closure after a call (2 files), a block call
+  without parentheses that something follows, `std.os.filter { s => .. }?` (2), and
+  `Option.None<E>` alone (1): upstream leaves the last two out on purpose. Allowing
+  the block call made 53 files fail: `match a.b { x => .. }` reads the same.
+- The text `${...}` in a string and `sql"..."` (1 each): `patches/strings.patch`
+  fixes both, for upstream; it is not applied here.

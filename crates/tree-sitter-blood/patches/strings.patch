@@ -1,0 +1,38 @@
+--- a/grammar.js
++++ b/grammar.js
+@@ -789,6 +789,7 @@
+       $.block_string,
+       $.bytes_string,
+       $.c_string,
++      $.prefixed_string,
+       $.char,
+       $.boolean,
+       $.unit,
+@@ -1139,10 +1140,26 @@
+       '"',
+     ),
+ 
++    // `sql"select ${id}"`: a name directly before the quote.
++    prefixed_string: $ => seq(
++      field('prefix', $.identifier),
++      alias(token.immediate(prec(1, '"')), '"'),
++      repeat(choice(
++        $.interpolation_name,
++        $.interpolation_expression,
++        $.escape_sequence,
++        $.string_dollar,
++        $.string_dollar_raw,
++        $.string_content,
++      )),
++      '"',
++    ),
++
+     // `$$` is a literal dollar; a `$` starting nothing else is raw text.
+     string_dollar: _ => token('$$'),
+ 
+-    string_dollar_raw: _ => token(prec(-1, /\$/)),
++    // `${...}` is text: it holds no expression.
++    string_dollar_raw: _ => choice(token(prec(-1, /\$/)), token('${...}')),
+ 
+     interpolation_name: _ => token(seq('$', /[A-Za-z_][A-Za-z0-9_]*/)),
+ 

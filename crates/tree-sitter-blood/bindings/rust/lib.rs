@@ -8,7 +8,14 @@ unsafe extern "C" {
 
 pub const LANGUAGE: LanguageFn = unsafe { LanguageFn::from_raw(tree_sitter_blood) };
 
-pub const HIGHLIGHTS_QUERY: &str = include_str!("../../queries/highlights.scm");
+/// For a reader that takes a node's earliest pattern: our additions, upstream's
+/// query, and last a plain name for what stands in a string's `${…}` (it would
+/// take the string's color).
+pub const HIGHLIGHTS_QUERY: &str = concat!(
+    include_str!("../../queries/highlights-extra.scm"),
+    include_str!("../../queries/highlights.scm"),
+    "\n(path_segment (identifier) @variable)\n",
+);
 
 #[cfg(test)]
 mod tests {
