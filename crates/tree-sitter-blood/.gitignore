@@ -1,0 +1,9 @@
+# build output
+build/
+dist/
+node_modules/
+.DS_Store
+*.wasm
+*.so
+*.dylib
+*.dll

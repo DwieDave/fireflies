@@ -11130,6 +11130,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-blood"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "tree-sitter",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-c"
 version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
