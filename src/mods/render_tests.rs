@@ -274,8 +274,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     Some(json!({"code":1,"stdout":"{\"error\":{\"kind\":\"host_key\",\"message\":\"unknown host key\"}}","stderr":""}))
                 }
                 // machine-add asks where the app's hc is, to name it by its full path.
-                "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "command -v hc"])) => {
-                    Some(json!({"code":0,"stdout":"/fixture/bin/hc\n","stderr":""}))
+                "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "command -v ffc"])) => {
+                    Some(json!({"code":0,"stdout":"/fixture/bin/ffc\n","stderr":""}))
                 }
                 // phone-pair opens a pairing with this app's CLI: sshd off here (no code, no endpoint).
                 "exec" if first == "fireflies" && a.get(1).map(from_host) == Some(json!(["iroh", "pair", "--start", "--json"])) => {
@@ -1003,7 +1003,7 @@ fn machine_add_needing_input_keeps_the_picker_and_shows_instructions(cx: &mut Te
         let tree = session.describe(window, cx).unwrap();
         assert!(tree.contains("machine-add"), "{tree}");
         assert!(tree.contains("ma-message-host"), "{tree}");
-        assert!(tree.contains("/fixture/bin/hc machine add host"), "{tree}");
+        assert!(tree.contains("/fixture/bin/ffc machine add host"), "{tree}");
         assert!(tree.contains("ma-tab-host"), "{tree}");
         window.remove_window();
     }).unwrap();
