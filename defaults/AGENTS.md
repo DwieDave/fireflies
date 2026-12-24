@@ -23,20 +23,26 @@ paths with the new name.
 ## Two programs, one command
 
 - **The window**: spaces, tabs, layouts, panels.
-- **herdr-core**, which runs every terminal and agent. They keep
+- **The core**, which runs every terminal and agent: fireflies-core (`ffc`)
+  when it is installed, else herdr-core (`hc`). They keep
   running when the window closes or updates. You can use it yourself:
   start a terminal, read its screen, send it text, wait for an agent.
   The Fireflies app is one client of it.
 
 `fireflies` (or `ff`) drives both. The window's commands (`do`, `status`,
 `commands`, `feedback`, `shot`, `check`, `types`, `--skill`, `--version`)
-answer at the top; every other command goes to herdr-core exactly as `hc`
-would run it (`fireflies run …`, `fireflies send …`, `fireflies ls` lists the
-core's terminals). `fireflies app <command>` is the window's side alone
+answer at the top; every other command goes to the core exactly as `ffc` or
+`hc` would run it, in a terminal to the core that runs that terminal
+(`fireflies run …`, `fireflies send …`, `fireflies ls` lists the core's
+terminals). `fireflies app <command>` is the window's side alone
 (`fireflies app ls` lists its spaces and tabs), `fireflies core <args>` the
 core's (`fireflies core --skill`). `fireflies --help` lists both.
 `herdr-app`, `hc` and `herdr-core` still work as before, kept for older
 scripts and the Herdr iOS app, which runs `hc` over ssh; write `fireflies`.
+The core names its variables and its messages after itself: a terminal's own
+address is `$FF_TERMINAL_ID` or `$HC_TERMINAL_ID`, a message from another
+terminal arrives as `<ffc from="t5">` or `<hc from="t5">`. Read both; label
+keys (`herdr.pinned`, …) are the same under both.
 
 `fireflies pair` and `fireflies iroh` are neither: they are this machine's
 way in for the Fireflies phone app, over SSH on the LAN and over iroh from
@@ -439,7 +445,7 @@ Pinned (`P`), the connection keeps them with its secret's place. Connecting to
 it looks at 127.0.0.1:<local> first; nothing there, the window asks, showing
 the context, the namespace, the target and its port → localhost:<local> and the
 command, and only when told starts the forward the way the Kubernetes mod
-starts its own: `hc run --bg --no-parent --no-notify --json --label
+starts its own: `fireflies run --bg --no-parent --no-notify --json --label
 k8s.forward=<{"context", "namespace", "target", "local", "remote", "db", "web":
 null, "name"} as JSON, in that order> --label "nocturne.name=forward <name>
 :<local>" -- <kubectl> --context <context> -n <namespace> port-forward
@@ -656,7 +662,7 @@ the highlighted line shows where it will land.
   `working`, `blocked`, `idle`, or `done` = finished while the user wasn't
   looking (it becomes `idle` once they look). A space's and a tab's
   status is the most urgent of its agents: blocked > done > working > idle.
-- **Sub-agents** are terminals an agent started with `fireflies run` (`hc run`): the core
+- **Sub-agents** are terminals an agent started with `fireflies run`: the core
   records the starter as `parent` (see `terminals()`). Parent addresses use
   the app's machine names, or a bare ID for this computer, when they can be
   mapped; otherwise they stay as the core reported them. They belong to their
@@ -708,12 +714,12 @@ the highlighted line shows where it will land.
   sudo takes it, stays for "Sorry, try again.", and its cancel (or ctrl-c) ends the
   run as "cancelled". A run you already float keeps its float (type there); with Touch ID
   for sudo, its own dialog asks, and a cached sudo doesn't ask. If nix-darwin still says "permission denied when trying to
-  update apps", Herdr Core lacks App Management (the core runs the terminals, not
+  update apps", the core lacks App Management (it runs the terminals, not
   Fireflies): the toast and output say so, with a button that opens System Settings >
   Privacy & Security > App Management and shows
-  `~/.local/share/herdr-core/active/Herdr Core.app` in Finder; if it's on already,
+  `~/.local/share/herdr-core/active/Herdr Core.app` (or fireflies-core's binary) in Finder; if it's on already,
   remove it and add it again. A picked script runs in a pane-less
-  terminal (`hc run --bg --no-parent`), one dithered cell per run beside ▶; the deck watches (floats it),
+  terminal (`fireflies run --bg --no-parent`), one dithered cell per run beside ▶; the deck watches (floats it),
   restarts, stops and removes runs (the cursor's and the hovered row show them as framed chips with their keys: watch, again and, set apart, remove or stop; they take the runner's badge's place, the status and time keep their columns; a right-click on a run opens the same actions as a menu at the pointer, `m` under the cursor's run), and shows an ended run's output; a failure
   toasts. A run is any terminal labeled `nocturne.script=<id>` (with
   `nocturne.script.name`, `.runner`, `.cmd`, `.folder`), so a script you start
@@ -759,7 +765,7 @@ the highlighted line shows where it will land.
   pane (a group folds), `x` ends the process (`X` with everything under it):
   it asks in the deck, sends TERM, and two seconds on names what still runs,
   where `K` sends KILL; `c` copies a process's command line, `/` finds, `r`
-  reads again, `?` lists the keys, `q`/esc close. The app itself, herdr-core,
+  reads again, `?` lists the keys, `q`/esc close. The app itself, the core,
   its holders, launchd and other users' processes carry a shield and can't be
   ended there. It reads `ps` and `lsof` every 2 s while open. Every key has
   its pointer twin: the wheel scrolls the processes and the ports (the cursor
@@ -848,7 +854,7 @@ the highlighted line shows where it will land.
   `down`, `enter`, `space`, `tab`, `back`, `yes-but`, `no-but`, `peek`,
   `goto`, `put-away`, `menu`, `close`, `keys` (its ? overview), `1`…`9`. Claude Code's exact requests and its
   questions come from its PermissionRequest hook, which only records them and
-  never answers (it prints nothing; outside a herdr-core terminal it does
+  never answers (it prints nothing; outside a core's terminal it does
   nothing). Turn it on in `~/.claude/settings.json` (on each machine its
   agents run on; elsewhere, copy the script there):
   ```json
@@ -858,7 +864,7 @@ the highlighted line shows where it will land.
   It writes `${XDG_STATE_HOME:-~/.local/state}/fireflies/notify/<terminal>.claude.json`
   (Herdr's copy of the hook wrote `.../herdr-app/notify/`; the app reads both).
   Without it, and for other agents (Codex, pi, opencode, ...), a request shows
-  herdr-core's words for it and the end of the agent's screen, with peek and
+  the core's words for it and the end of the agent's screen, with peek and
   go to; an agent family gets exact answers by an adapter in the mod's
   `model.ts` (`describe` the request from its screen, `step` the keys).
   On a phone (`phone()`, notifications/phone.ts; docs/touch-mods.md) the
@@ -907,7 +913,7 @@ the highlighted line shows where it will land.
   at}` and runs `notifications.open`, as Fireflies' needs-you toast does
   (without the notifications mod: the firefly's tab).
   What it reads, three tiers, each useful without the next:
-  - 0, herdr-core and git alone: every agent whose folder is a linked
+  - 0, the core and git alone: every agent whose folder is a linked
     worktree is a firefly, grouped by its repository (the common git dir's
     folder); its branch, ahead / behind `integrate` where that branch
     exists (else the default branch); `df -kP` for the disks.
@@ -921,7 +927,7 @@ the highlighted line shows where it will land.
     rewritten, by `~/.config/fireflies/app/mods/orchestra/bin/orchestra`:
     `orchestra start [<log>]` (makes it, default `./batch-<date>.jsonl`,
     labels this terminal `orchestra.log`, remembers it for
-    `$HC_TERMINAL_ID`), then `orchestra <event> key=value … key:=json …`
+    `$FF_TERMINAL_ID` or `$HC_TERMINAL_ID`), then `orchestra <event> key=value … key:=json …`
     a line each (`--log <file>`: another log; `spawn` with `terminal=`
     also labels that terminal `orchestra.by` and `orchestra.brief`). Every
     line gets `t` (`2026-12-17T09:23:41+0100`), `ev` and `from` (the
@@ -1717,7 +1723,7 @@ the highlighted line shows where it will land.
   show only then: terminal ones on a terminal; pin, right-clicks to the
   program, Send back to the parent for the focused agent or sub-agent; Move
   this pane to a new tab beside another pane; Restart into / Update
-  herdr-core once an update waits. Commands that need an id, index, path or
+  the core once an update waits. Commands that need an id, index, path or
   URL (`tab.select`, `pane.focus`, `editor.open`, ...) stay out: the
   palette's `OUT` list names each with its reason, and a test fails when a
   command, a shipped key's action or a Nocturne mod command is neither in it
@@ -2694,7 +2700,7 @@ The main ones:
   Selection endpoints are inclusive: start is the anchor, end is the moving end, even when reversed.
   Selection is null when absent or when no terminal view is attached.
   `terminal.pin {terminal, pinned}` (pins an agent to the top of the agent lists;
-  kept on the terminal as `herdr.pinned`, so every herdr-core client shows it, and
+  kept on the terminal as `herdr.pinned`, so every client of the core shows it, and
   gone when the terminal ends; read it as `agents()` `pinned`). Copy, paste, paste-image and implicit
   right-click targeting follow keyboard focus, including peek and floating terminals;
   with no terminal holding keyboard focus, they use the focused pane or block.
@@ -2870,7 +2876,7 @@ The main ones:
 - App: `mod.clone {name, as?}` (duplicate; default `<name>-copy`), `mod.open {name}` (again: closes it), `overlay.close {id?}`, `overlay.resizable {id, resizable}` (a window's `resizable`, see Windows), `overlay.focus {dir?, id?}` (`overlay.focus:prev` in keys.json), `overlay.move {id?, dx?, dy?, dw?, dh?}` (a window by keyboard, see Windows) and `overlay.snap {id?, on?, to?}` (a window's snapping to the pane grid's corners and edge middles, see Windows), `app.help` (again: closes it), `app.palette` (again: closes it), `app.settings {section?}`
   (sections: `look`, `editor`, `machines`, `alerts`, `updates`; Machines lists, updates, renames and removes ssh machines; settings edit the same files you do).
   `app.check_updates` (only a successful check reports Up to date; a failed check clears the checked time and can be retried), `app.update_core` (a newer herdr-core of this generation, terminals kept;
-  never one a package manager owns), `app.welcome`, `app.whats_new`,
+  never one a package manager owns, nor a fireflies-core), `app.welcome`, `app.whats_new`,
   `app.open_url {url, in?}` (an http(s) page: `in: "app"` a web pane beside the focused one,
   `"system"` the system's browser; default: the `links` setting; the reply says `opened`),
   `editor.open {path, line?, col?, look?, in?, pane?, on?}` (a file in the editor beside `pane`,
@@ -2889,15 +2895,15 @@ The main ones:
   `files.open {path, in?, pane?, on?}` (a folder in a new files pane beside `pane`, or the one
   there already rooted at it; `in: "tab"` a tab of its own, `"system"` the system's file manager;
   see Files panes),
-  `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window that drafts a GitHub issue with the message and the app, herdr-core and OS versions; Open on GitHub opens the prefilled new-issue page like `app.open_url`, where the person adds screenshots and submits; Fireflies sends nothing itself), `app.reset`,
+  `app.feedback {message?, from?}` (from `"person"` or `"agent"`; opens a review window that drafts a GitHub issue with the message and the app, core and OS versions; Open on GitHub opens the prefilled new-issue page like `app.open_url`, where the person adds screenshots and submits; Fireflies sends nothing itself), `app.reset`,
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`,
   `app.update` (restart into a downloaded update).
   Add machine lists all named ssh-config hosts in a scrollable list. Machines
-  that need a password, a new host key or herdr-core installed offer Run in a
+  that need a password, a new host key or the core installed offer Run in a
   tab (the add in a terminal tab on this computer, where you answer it; the
   dialog closes) and the command to copy; the picker updates once it is added.
-  Other machines are added quietly. The command names the hc the app runs by its
-  full path (`command -v hc` through `exec`, whose PATH has the core's folder
+  Other machines are added quietly. The command names the core the app runs by its
+  full path (`command -v` its command through `exec`, whose PATH has the core's folder
   first), since a shell's PATH may have none; Settings > Machines' login line
   If a Linux server reports that programs stop at logout, its
   added card warns that agents stop when you disconnect and offers the administrator's
@@ -2952,9 +2958,14 @@ list or a machine's rename first.
   goes there when clicked. `done` / `blocked` replace the bundled MP3s
   (path absolute or relative to `~/.config/fireflies/app`). Changes apply live,
   including the Play buttons in Settings > Alerts.
-- `core`: the herdr-core binary to use, when it isn't where Fireflies looks
-  (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
-  cargo). Read at start.
+- `core`: the core's binary to use, a fireflies-core or a herdr-core, by its
+  path (`"~/.local/bin/hc"`; the bare word `hc` doesn't work). Left out,
+  Fireflies looks on PATH, the login shell's PATH, `~/.local/bin`, Homebrew,
+  mise, Nix and cargo, and takes a fireflies-core (`ffc`) before a herdr-core
+  (`hc`). Naming your hc is the way back to it once ffc is installed: each core
+  has its own terminals, machines and window layout, and those of the other
+  keep running. A path that is gone counts as left out. Read at start:
+  restart Fireflies after a change.
 - `iroh`: the phone's way in (`fireflies pair`). Absent or `true`: on, and
   the endpoint starts with Fireflies while a phone is paired (never on a
   fresh install); `false`: off (a running endpoint stops, pairing is
@@ -2989,9 +3000,10 @@ list or a machine's rename first.
 - Updates: an installed app downloads them by itself and offers Restart and
   What changed. If the app crashes or is killed with a verified newer update
   waiting, the next launch installs it before opening a window. The first
-  start after an app update also updates herdr-core
+  start after an app update also updates a herdr-core
   to the latest release of the same generation, keeping terminals running.
   Package-managed cores stay with their package manager; Settings shows available releases.
+  Fireflies never updates a fireflies-core.
   A core update error can be dismissed with its × or `overlay.close {id:"core-update-error"}`
   until the error changes or the update recovers.
   Settings → Updates keeps app and core actions together;
@@ -3440,7 +3452,8 @@ the source); a mod of yours may use it or not.
   `runtime.now(effect)` reads in a render. `Effect.sleep` and schedules run
   on `cx.timer` (there is no `setTimeout`).
 - Its services stand for the app: `Exec` (`execOk`, `execJson(schema)`),
-  `Hc` for herdr-core (`hcOk`, `hcJson(schema)`), `Files` (`read`, `write`,
+  `Hc` for the core in use (`hcOk`, `hcJson(schema)`; `hcName` names a run in a
+  message: `ffc send`), `Files` (`read`, `write`,
   `list` a folder), `Shared` with `sharedKey(name, schema)`, `Commands`,
   `Workspace` (`focused`, `agents`, …), `Notify`; tests provide
   `@fireflies/kit/testing`'s layers instead. A list or map other mods write
@@ -3462,7 +3475,7 @@ the source); a mod of yours may use it or not.
   herdr-core `"hc"`, `"herdr-core"`, `"HC_"`. Use it for what a person reads
   and for its folders; to run the core, `hc(args)` is always the one in use.
   A script in a terminal needs none of it: its own address is
-  `${FF_TERMINAL_ID:-$HC_TERMINAL_ID}`, and `fireflies <command>` reaches the
+  `${FF_TERMINAL_ID:-${HC_TERMINAL_ID:-}}`, and `fireflies <command>` reaches the
   core that terminal belongs to. (An older Fireflies has no such library.)
 - The shipped mods' shared parts are libraries too, served the same way and
   open to your mods: `@fireflies/tones` (`edge`, `tone`, `over`),
@@ -3582,7 +3595,7 @@ All of it is in `herdr.d.ts`. In short:
   the first read even if it fails, and offline machines are unavailable),
   `agents()` (status, app, space, tab, pinned, focused, command: working but
   waiting on a shell command it started; "done" turns "idle"
-  once someone looks at it on any herdr-core client), `terminals()`
+  once someone looks at it on any client of the core), `terminals()`
   (every core terminal), `focused()`, `layout()`, `theme()` (every color by
   name: background (the terminals', cards), canvas (behind cards), chrome
   (sidebars, bars), surface, popover, raised, hover, selected, border,
@@ -3682,7 +3695,7 @@ All of it is in `herdr.d.ts`. In short:
   not `process.run`; `on: space.machine` runs there, omitted means local).
   `timeout` is milliseconds, defaults to 30,000 and is capped at 600,000 (10 minutes),
   locally and remotely. It rejects on timeout, if the program cannot start or the machine cannot be reached.
-  `hc(args)` (`hc read <t>` gives a terminal's text),
+  `hc(args)` (the core in use, `ffc` too: `hc(["read", t])` gives a terminal's text),
   `home()`, `appHome()`, `playSound("done" | "blocked" | file)`.
   `device()`: `{ form, pointer, insets }`, the desktop's `{ form: "desktop", pointer: "fine" }`
   with 0 insets; a phone host answers `"phone"`, `"coarse"` and its safe-area insets.
@@ -3739,11 +3752,11 @@ Other built-ins: `localStorage` (per mod and props, shared by its copies with th
 opened again with the same props, in any key order, after a restart too, finds what it kept), `console.log`, `fetch`,
 `import * as fs from "fs/promises"` (read in home, write under `~/.config/fireflies/app`).
 
-## herdr-core (`fireflies`, also `hc`)
+## The core (`fireflies`, also `ffc` or `hc`)
 
 `fireflies --skill` prints the manual for driving this window;
-`fireflies core --skill` (`hc --skill`) prints the manual for running and coordinating programs and agents,
-including a small herdr-core skill you can install with the user's permission.
+`fireflies core --skill` prints the manual for running and coordinating programs and agents,
+including a small skill you can install with the user's permission.
 `fireflies commands` lists app commands and arguments without needing an open window.
 
 - `fireflies ls --json`, `fireflies read t3 --lines 50`, `fireflies run --json --cwd <dir> --label k=v -- <cmd>`,
@@ -3751,7 +3764,7 @@ including a small herdr-core skill you can install with the user's permission.
 - Other machines: `fireflies machine ls`; `fireflies run --on <machine> ...` starts a
   terminal there (`vps/t7`), `fireflies exec --on <machine> git status` runs one
   command there and prints exactly its output. `fireflies` is this machine's
-  command: on the other machine the core is `hc`.
+  command: on the other machine the core is `ffc` or `hc`, the same one as here.
 
 ## Keep in mind
 

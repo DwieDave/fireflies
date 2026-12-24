@@ -1,15 +1,19 @@
 # fireflies: drive the person's window
 
-Fireflies shows spaces, tabs and panes. herdr-core runs their terminals and
-keeps them alive when the window closes. `fireflies` (short: `ff`) is one
-command for both: the window's commands below, and every herdr-core command
+Fireflies shows spaces, tabs and panes. Its core (fireflies-core, `ffc`, or
+herdr-core, `hc`) runs their terminals and keeps them alive when the window
+closes. `fireflies` (short: `ff`) is one
+command for both: the window's commands below, and every core command
 passed to the core unchanged (`fireflies run`, `fireflies send`, `fireflies
-wait`, `fireflies ls`: same arguments, output and exit codes as `hc`). Use the
+wait`, `fireflies ls`: same arguments, output and exit codes as the core's
+own). Use the
 window's commands only to change what the person sees. For starting, reading,
 messaging, waiting on or cleaning up agents and programs, read
-`fireflies core --skill` (the core's manual; where it writes `hc <command>`,
+`fireflies core --skill` (the core's manual; where it writes `ffc <command>` or `hc <command>`,
 run `fireflies <command>`).
 Your terminal address is `$FF_TERMINAL_ID` or, under herdr-core, `$HC_TERMINAL_ID`; it is not a pane ID.
+A message from another terminal arrives as `<ffc from="t5">` or, under
+herdr-core, `<hc from="t5">`; answer either with `fireflies send t5 "…"`.
 
 ## Inspect before acting
 

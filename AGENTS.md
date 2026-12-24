@@ -1,8 +1,9 @@
 # Fireflies
 
 Fireflies, Developer's fork of the Herdr 2 desktop app (command `fireflies`,
-short `ff`): a native GPUI client of
-[herdr-core](https://github.com/herdrdev/herdr-core). `fireflies` drives the
+short `ff`): a native GPUI client of its core, fireflies-core (`ffc`) when it
+is installed, else [herdr-core](https://github.com/herdrdev/herdr-core)
+(`hc`). `fireflies` drives the
 window and hands every other command to the core (`fireflies run`, `send`,
 `ls`; `fireflies app ls` is the window's list). Write `fireflies` and
 `~/.config/fireflies/app`; Herdr's names (`herdr-app`, `hc`, `herdr-core`,
@@ -81,7 +82,7 @@ talk.
 
 On Linux, test UI changes in the sandbox: `scripts/sandbox up`, then `do
 <command> [json]`, `status`, `shot` (screenshot), `move|click|drag`
-(pointer input, window px), `type`, `key <keysym> [Control_L ...]`, `hc
+(pointer input, window px), `type`, `key <keysym> [Control_L ...]`, `core
 ...`, `restart`, `down`. It has its own core, home and a headless display
 (Weston + Xwayland) under `/var/tmp/herdr-app-sandbox`, so nothing pops up
 on your screen. Never fake input on a real display. Run `scripts/sandbox

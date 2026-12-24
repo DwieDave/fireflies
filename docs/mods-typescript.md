@@ -219,9 +219,9 @@ what the owner drops.
 - A call that answers `unknown` (`lspRequest`): the method that asks takes
   the guard (`request<T>(method, guard, …)`), so no `unknown` local and no
   `unknown` return.
-- `terminals()` is herdr-core's listing, `readonly unknown[]`: a guard for the
+- `terminals()` is the core's listing, `readonly unknown[]`: a guard for the
   fields you read (`@fireflies/usage-limits` decodes them with a Schema). An entry's `pid` is
-  `number | null` (herdr-core sends null).
+  `number | null` (the core sends null).
 - A `then` field in outside data: `unicorn(no-thenable)` refuses it as a key
   of a guard object; read it with `Object.getOwnPropertyDescriptor(v,
   "then")?.value` into a guard.
@@ -431,7 +431,7 @@ Not yet sound, and what the app would need to expose to make it so:
   generated from the app's command table (today `Record<string, unknown>`).
 - `nativeViewCall()` and `nextNativeViewEvent()`: result and event types per
   action, generated from the native library's action table.
-- `terminals()`: a typed listing, if herdr-core published its JSON's schema.
+- `terminals()`: a typed listing, if the core published its JSON's schema.
 - `theme()` and `settings()` are typed from the app's own structs, written by
   hand in `herdr.d.ts`; generating them from those structs would keep them in
   step, and a theme file's colour overrides aren't validated as `#hex` today.

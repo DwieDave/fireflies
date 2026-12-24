@@ -64,9 +64,10 @@ Open work from the last batch, if any, is in [.claude/HANDOFF.md](.claude/HANDOF
    fireflies label $T nocturne.name=<name>
    ```
    Agents run on Opus 5.5 at high effort (the `--model` and `--effort` above).
-   herdr-core's commands run as `fireflies <command>`, exactly as `hc`
-   (`hc` is at `~/.local/bin/hc`, off the Bash tool's PATH, and stays for the
-   Herdr iOS app); `fireflies app ls` is the window's list. Without
+   The core's commands (`ffc`, or `hc` under herdr-core) run as `fireflies
+   <command>`, which reaches the core your terminal belongs to (`hc` is at
+   `~/.local/bin/hc`, off the Bash tool's PATH, and stays for the Herdr iOS
+   app); `fireflies app ls` is the window's list. Without
    `space`, the tab lands in whatever space is focused. Then start its
    watcher (Notify Developer), and tell Developer every choice the brief made
    for him, so he can overrule it while the agent is early.
@@ -97,7 +98,7 @@ Push to his phone with the `pushover` skill on two events:
   answer. Read its screen first (`fireflies read --lines 0 <t>`); the push names the
   agent and quotes what it asks.
 
-Agent tabs aren't your children, so herdr-core tells you nothing when one stops or
+Agent tabs aren't your children, so the core tells you nothing when one stops or
 blocks. A **watcher** per agent does: run it as a background command once the
 agent shows `working`, after its launch and after each follow-up to an agent
 that had stopped (its status stays `done` for a few seconds after the send).
@@ -112,7 +113,7 @@ It ends when the agent leaves `working` and prints why: `blocked` (push);
 
 ## Review and merge
 
-Reports arrive as `<hc from="tNN">`. An agent that reports success is merged
+Reports arrive as `<ffc from="tNN">` (`<hc from="tNN">` under herdr-core). An agent that reports success is merged
 right away: Developer's go-ahead for the merge loop is standing. First **look**:
 open the agent's screenshots and check them against what Developer asked; send
 back anything off (clipped text, leftover F-keys, wrong state) instead of

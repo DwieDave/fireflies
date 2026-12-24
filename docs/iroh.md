@@ -40,14 +40,14 @@ ctrl-c (or closing the card) before the scan closes the code.
 ### Who serves, and when
 
 The endpoint is its own process, `fireflies iroh serve --while-paired`,
-started the way herdr-core starts itself so it outlives what started it: on
+started the way the core starts itself so it outlives what started it: on
 macOS a one-shot launchd job in the GUI session
 (`<app home>/iroh/serve.plist`, label `dev.fireflies.iroh.<8 hex>`; not a
 login item, not kept alive; gone at logout), on Linux a process in a process
 group of its own that ignores hangups (spawned without a fork); its output
 goes to `<app home>/iroh/serve.log` (mode 600; the job's umask is 077). It
 does not live in the window (it must outlive it, like the phone's terminals
-in the core) nor in the core (herdr-core is upstream's).
+in the core) nor in the core (whichever runs, fireflies-core or upstream's herdr-core).
 
 The program is the executable of whatever starts it (the window's
 `Fireflies` in the bundle, `target/debug/herdr-app`, a `fireflies` link),
@@ -166,7 +166,7 @@ fireflies phone unregister --id PHONE | test [--id PHONE]
 prints one line for the window's card: `{"state":"open","ticket","qr":{"width",
 "rows":["0101…"]},"code","expires","id","lan","authorized_keys",…}`, or
 `{"state":"sshd-off","ssh","hint","why"}`, or `{"state":"off","why"}`.
-`fireflies pair` shadows a `pair` command herdr-core might add one day;
+`fireflies pair` shadows a `pair` command a core might add one day;
 `fireflies core pair` would still reach it.
 
 ## Notifications

@@ -71,6 +71,7 @@ Folders). On top of Herdr it adds:
 | the machine's cache (usage-limits records) | `~/.cache/fireflies` | `~/.cache/herdr-app` |
 | the notifications hook's records | `~/.local/state/fireflies/notify` | none: the app reads `~/.local/state/herdr-app/notify` too |
 | herdr-core's install and state | `~/.local/share/herdr-core`, `~/.local/state/herdr-core` | they stay |
+| fireflies-core's state | `~/.local/state/fireflies-core` | none: a core of its own, it shares nothing with herdr-core's |
 
 The first window start moves the two Herdr folders (`src/paths.rs`, a rename,
 never a copy) and leaves a link at each old name, so the Herdr iOS app over
@@ -81,7 +82,7 @@ real, nothing moves and the old one stays in use (the log says so).
 
 herdr-core's folders are the core's own, and they don't move:
 
-- The core is upstream's binary (a pinned release, not built here). Its
+- That core is upstream's binary (a pinned release, not built here). Its
   manual names no folder setting of its own (`HC_INSTALL_DIR` moves only the
   links); tests move it with the XDG variables, which every program it starts
   would inherit.
@@ -142,7 +143,9 @@ The `v*` tags stay Herdr's: they run Herdr's `release.yml`, which publishes to
 Herdr's bucket. The packed app is built without `HERDR_APP_RELEASE`, so it
 never checks Herdr's bucket for app updates; `brew upgrade --cask fireflies`
 is its updater. The core isn't in the cask: the app's setup window installs
-herdr-core's own release (`releases.herdr.dev/core/install.sh`), as for Herdr.
+herdr-core's own release (`releases.herdr.dev/core/install.sh`), as for Herdr,
+when it finds no core. A fireflies-core (`ffc`) is used first when it is
+installed; `core` in settings.json names another.
 
 ## Development shell
 

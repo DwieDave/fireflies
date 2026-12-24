@@ -242,11 +242,13 @@ an entry its own schema can't encode on write, fails as any schema does.
 
 ### The app beyond programs and files
 
-- **herdr-core**: `Hc` runs `hc` (herdr's `hc(args)`: the app finds the
+- **The core**: `Hc` runs the one in use, `hc` or `ffc` (herdr's `hc(args)`: the app finds the
   binary, which isn't on every PATH), its own service so an effect's type
   says it talks to the core. `hcOk(args)` asks exit 0 (an `ExitError`
-  names the subcommand: `hc read`), `hcJson(schema, what)(args)` decodes
-  (pass `--json`). Tests: `hcTest((args) => result)`, `calls` records each.
+  names the subcommand: `hc read`, `ffc read`; `hcName(hc, args)` for a
+  message of your own), `hcJson(schema, what)(args)` decodes
+  (pass `--json`). Tests: `hcTest((args) => result)`, `calls` records each
+  (`hcTest(handler, "ffc")`: on fireflies-core).
 - **Folders**: `Files.list(dir)`, a folder's names sorted, `Option.none()`
   when it isn't there, a `FileError` for a file or a path the mod may not
   read (the engine's fs/promises behind it, so a mod imports no node

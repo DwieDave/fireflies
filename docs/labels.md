@@ -1,7 +1,7 @@
 # Shared state in labels
 
-Clients of herdr-core (Fireflies, Herdr's desktop app, the phone app, a terminal UI) share two
-things through herdr-core terminal labels: which agents a person has seen,
+Clients of the core, fireflies-core or herdr-core (Fireflies, Herdr's desktop app, the phone app, a terminal UI) share two
+things through its terminals' labels (the same `herdr.*` keys under both): which agents a person has seen,
 and which are pinned. Look at an agent on one client and it stops being
 "done" on all of them; pin it on one and it's pinned everywhere.
 

@@ -13,9 +13,9 @@ It is a fork of [Herdr](https://github.com/herdrdev/herdr-app), the desktop app,
 - **More from panes**: splits left, up or along a tab's edge, font zoom per pane, and floating terminals.
 - **Layout roles for the dialogs**, so a layout can draw the prompt, confirm, palette, peek, toasts, the welcome and the update note in its own look.
 
-Under the name it is still Herdr: the same [herdr-core](https://github.com/herdrdev/herdr-core) and the same mod API. Mods written for Herdr run here. Its home is `~/.config/fireflies/app`: the first start moves Herdr's `~/.config/herdr-app` there and leaves a link at the old name.
+Under the name it is still Herdr: it runs on the same [herdr-core](https://github.com/herdrdev/herdr-core), or on fireflies-core (`ffc`) when that is installed, with the same mod API. Mods written for Herdr run here. Its home is `~/.config/fireflies/app`: the first start moves Herdr's `~/.config/herdr-app` there and leaves a link at the old name.
 
-The command is `fireflies` (short: `ff`). It drives the window and hands every herdr-core command to the core as `hc` would run it (`fireflies run`, `fireflies send`, `fireflies ls`); `fireflies app ls` lists the window's spaces. Herdr's names keep working: `herdr-app` (the window's commands), `hc` and `herdr-core` (the core's), for scripts, setups and the Herdr iOS app, which runs `hc` over ssh. [FIREFLIES.md](FIREFLIES.md) lists what the fork changes and how it follows Herdr.
+The command is `fireflies` (short: `ff`). It drives the window and hands every other command to the core as `hc` (or `ffc`) would run it (`fireflies run`, `fireflies send`, `fireflies ls`); `fireflies app ls` lists the window's spaces. Herdr's names keep working: `herdr-app` (the window's commands), `hc` and `herdr-core` (that core's), for scripts, setups and the Herdr iOS app, which runs `hc` over ssh. [FIREFLIES.md](FIREFLIES.md) lists what the fork changes and how it follows Herdr.
 
 ## What it looks like
 
@@ -81,7 +81,7 @@ brew install --cask dwiedave/tap/fireflies
 
 That puts `Fireflies.app` in `/Applications` and links `fireflies` and `ff` into Homebrew's `bin`. The app doesn't update itself: `brew upgrade --cask fireflies` does. Herdr's install scripts and its Homebrew cask (`herdr-app`) install Herdr, not Fireflies; both apps can stay installed side by side.
 
-You need [herdr-core](https://github.com/herdrdev/herdr-core). If Fireflies can't find it, its setup window offers to install it for you (herdr-core's own release, into `~/.local/bin`).
+You need a core: fireflies-core (`ffc`, used first when both are there) or [herdr-core](https://github.com/herdrdev/herdr-core). If Fireflies finds neither, its setup window offers to install herdr-core for you (herdr-core's own release, into `~/.local/bin`).
 
 If macOS says it can't verify Fireflies when you first open it (a release that isn't notarized), open System Settings → Privacy & Security and click Open Anyway, once.
 
@@ -150,7 +150,7 @@ Fireflies collects no usage data. Send feedback opens a prefilled GitHub issue o
 fireflies --skill
 ```
 
-This prints the agent guide for driving the window. The herdr-core skill points agents here. Use herdr-core for running and coordinating programs; use the app to change what you see.
+This prints the agent guide for driving the window. The core's skill (`fireflies core --skill`) points agents here. Use the core for running and coordinating programs; use the app to change what you see.
 
 ```sh
 fireflies app ls
@@ -170,7 +170,7 @@ To compare drawing performance between builds, run the same fixed workloads agai
 python scripts/bench.py --bin <app executable> --set spinners --seconds 20
 ```
 
-The runner needs `hc` on PATH. It prints a folder with the run's settings, counters and results, then stops its private app, terminals and core. `python scripts/bench_compare.py ghostty --root <artifact folder>` compares against Ghostty on macOS.
+The runner needs a core Fireflies finds (fireflies-core or herdr-core). It prints a folder with the run's settings, counters and results, then stops its private app, terminals and core. `python scripts/bench_compare.py ghostty --root <artifact folder>` compares against Ghostty on macOS.
 
 ## License
 

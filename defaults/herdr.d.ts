@@ -11,11 +11,11 @@ export interface ExecResult {
  *  `"fireflies"` runs this app's own build of the CLI (`exec("fireflies", ["iroh", "list", "--json"])`),
  *  not whichever `fireflies` is first on PATH; `"hc"` the core the app uses.
  *  `timeout`: milliseconds, defaults to 30,000, capped at 600,000 (10 minutes).
- *  `on`: on that machine (a space's `machine`) through herdr-core, its home by default.
+ *  `on`: on that machine (a space's `machine`) through the core, its home by default.
  *  Rejects when it can't start (not installed, no such folder, the machine is unreachable). */
 export function exec(command: string, args?: string[], options?: { cwd?: string; on?: string | null; timeout?: number }): Promise<ExecResult>;
 
-/** Runs `hc` (herdr-core) with the given arguments. Add "--json" for machine output. */
+/** Runs the core the window uses (`core()`: herdr-core's `hc` or fireflies-core's `ffc`) with the given arguments. Add "--json" for machine output. */
 export function hc(args: string[]): Promise<ExecResult>;
 
 /** The user's home directory. */
@@ -238,7 +238,7 @@ export interface SpaceInfo {
    *  there. Otherwise it's only where the space was made; go by its terminals'
    *  live folders. */
   attached: boolean;
-  /** The machine it lives on (`hc machine ls`), null for this one. */
+  /** The machine it lives on (`fireflies machine ls`), null for this one. */
   machine: string | null;
   /** The git branch of the terminal it shows first, if any. */
   branch: string | null;
@@ -283,7 +283,7 @@ export interface AgentInfo {
   tab_index: number;
   tab_name: string;
   /** "done" means it finished while you weren't looking; it becomes "idle" once you look
-   *  (here or on another herdr-core client). */
+   *  (here or on another client of the core). */
   status: Status;
   /** What the agent reported (OSC 7501 `app`), e.g. "claude-code", "pi", "codex". */
   app: string | null;
@@ -294,10 +294,10 @@ export interface AgentInfo {
   pane_name: string | null;
   /** Higher = changed more recently. */
   seq: number;
-  /** Pinned with `terminal.pin`, on any herdr-core client. */
+  /** Pinned with `terminal.pin`, on any client of the core. */
   pinned: boolean;
   focused: boolean;
-  /** Working, but waiting on a shell command it started (a long build, `hc wait`):
+  /** Working, but waiting on a shell command it started (a long build, `fireflies wait`):
    *  a shell under its process that began with its current step. Only for agents on
    *  this machine (macOS, Linux); false elsewhere. */
   command: boolean;
@@ -380,7 +380,7 @@ export function panes(): PaneInfo[];
  *  are appended in model order. Without a supplied order, navigation uses model order. */
 export function setAgentOrder(addresses: string[]): null;
 
-/** Every core terminal as `hc ls --json` describes it (address, argv, name, template, parent,
+/** Every core terminal as `fireflies ls --json` describes it (address, argv, name, template, parent,
  *  labels, state, ...), with `status` as a plain word, the agent's report in `report`,
  *  `program` (see Program), and `floating`: true for the one floating over the tab now
  *  (terminal.open {place: "float"}, pane.float), else false. The floating one also has
@@ -529,9 +529,9 @@ export function themes(): readonly { readonly name: string; readonly light: bool
 /** The font families on this machine, by name. */
 export function fonts(): string[];
 
-/** Fireflies' and herdr-core's versions and what's waiting. `app.updates`: false for a build from
- *  source (it never updates). `core.managed`: the package manager that owns the core (homebrew,
- *  nix, mise), which the app never updates. `checked`: unix seconds of the last successful
+/** Fireflies' and its core's versions and what's waiting. `app.updates`: false for a build from
+ *  source (it never updates). `core.managed`: who updates the core instead of the app: the package manager that
+ *  owns it (homebrew, nix, mise), or "its own builds" for a fireflies-core. `checked`: unix seconds of the last successful
  *  check; null before success or after a failed check.
  *  `checks`: anything is checked at all (not in a build from source); `checking`: looking now
  *  (`app.check_updates` starts a look). */
@@ -548,7 +548,7 @@ export function updates(): {
 export function presentUpdateNotes(versions: string[]): null;
 
 /** The feedback form's GitHub issue: `title` (the given one, else the message's first line),
- *  `body` (the message plus app, herdr-core and OS versions) and `url`, the prefilled
+ *  `body` (the message plus app, core and OS versions) and `url`, the prefilled
  *  new-issue page (cut to fit a link). Nothing is sent: open `url` with `app.open_url`. */
 export function feedbackIssue(title: string, message: string): { title: string; body: string; url: string };
 
