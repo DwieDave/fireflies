@@ -22,6 +22,17 @@ export function hc(args: string[]): Promise<ExecResult>;
 export function home(): string;
 /** The app's folder (`~/.config/fireflies/app`, or `$HERDR_APP_HOME`): settings.json, keys.json, layouts/. */
 export function appHome(): string;
+/** The core this window runs on, fireflies-core or herdr-core. `command`: what a person
+ *  types; `name`: what they read, and its folder under `~/.config` and `~/.local/state`;
+ *  `env`: what its variables in a terminal start with (`FF_TERMINAL_ID`); `path`: the
+ *  binary in use. To run it, `hc(args)` is always this one, and so is `fireflies <command>`
+ *  in a script. Its version is `updates().core.version`. */
+export function core(): {
+  command: "ffc" | "hc";
+  name: "fireflies-core" | "herdr-core";
+  env: "FF_" | "HC_";
+  path: string;
+};
 /** True while `herdr-app check` loads this mod: `init()` runs for real there
  *  (exec and writeTextFile included), so guard process side effects. */
 export function checking(): boolean;

@@ -32,6 +32,12 @@ describe("the host surface", () => {
     expect([...herdrCalls(source, functions)].sort()).toEqual(["device", "exec", "notify", "panes", "window"]);
   });
 
+  test("the same module by its other name, fireflies, counts too", () => {
+    const source = 'import * as fireflies from "fireflies";\nimport { exec } from "fireflies";\nfireflies.core(); readDevice(fireflies);';
+    expect([...herdrCalls(source, functions)].sort()).toEqual(["core", "exec"]);
+    expect([...forwardedCalls(source, new Map([["readDevice", new Set(["device"])]]))]).toEqual(["device"]);
+  });
+
   test("an import written in a comment counts for nothing", () => {
     const source = code('// import { exec } from "herdr";\n/* import * as h from "herdr"; h.panes() */\nconst url = "https://example.org";');
     expect(herdrCalls(source, functions).size).toBe(0);

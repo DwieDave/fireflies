@@ -74,6 +74,26 @@ fn committed_mod_typings_are_current() {
     }
 }
 
+/// `import * as fireflies from "fireflies"` in a mod outside the repo, against what
+/// `fireflies types <mod folder>` wrote there: found, and with the host's own types.
+#[test]
+fn a_mod_outside_the_repo_type_checks_against_fireflies() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let Some(tsc) = tool(root, "tsc") else { return eprintln!("CI: the type check is skipped") };
+    let out = std::env::temp_dir().join(format!("herdr-app-fireflies-types-{}", std::process::id()));
+    passes(Command::new(env!("CARGO_BIN_EXE_herdr-app")).arg("types").arg(&out), "herdr-app types");
+    std::fs::write(out.join("tsconfig.json"), r#"{"compilerOptions": {"target": "ES2022", "module": "ES2022", "moduleResolution": "bundler", "lib": ["ES2022"], "types": [], "strict": true, "noEmit": true}, "include": ["*.ts"]}"#).unwrap();
+    let check = |command: &str| {
+        std::fs::write(out.join("main.ts"), format!("import * as fireflies from \"fireflies\";\nexport const command: {command} = fireflies.core().command;\n")).unwrap();
+        Command::new(&tsc).arg("-p").arg(&out).args(["--pretty", "false"]).output().unwrap()
+    };
+    let right = check(r#""ffc" | "hc""#);
+    let wrong = check("number");
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(right.status.success(), "{}", String::from_utf8_lossy(&right.stdout));
+    assert!(String::from_utf8_lossy(&wrong.stdout).contains("not assignable to type 'number'"), "{}", String::from_utf8_lossy(&wrong.stdout));
+}
+
 /// Where `text`'s top-level `declare module "<name>" { … }` block starts (the
 /// newline before it) and ends (just past its closing line): it ends at the first `}` at the
 /// start of a line.

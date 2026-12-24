@@ -31,14 +31,14 @@ pub fn export_libraries() {
 
 /// `herdr-app types <dir>` for a mod that uses the libraries (a mod in a
 /// repository of its own, docs/effect-mods.md "Mods outside this repository"):
-/// the `@fireflies/*` libraries, every file as this build serves them (and
-/// their package.json and .d.ts files), into `<dir>/node_modules/@fireflies/`,
+/// the `@fireflies/*` libraries and `fireflies`, every file as this build serves
+/// them (and their package.json and .d.ts files), into `<dir>/node_modules/`,
 /// where tsc, oxlint and bun find them by name. `effect` itself isn't written:
 /// the mod installs it from npm, at the version the kit's package.json names
 /// as its peer. Answers how many files it wrote.
 pub fn write_library_types(dir: &Path) -> std::io::Result<usize> {
     let mut written = 0;
-    for (path, bytes) in MOD_LIBRARIES.iter().filter(|(path, _)| path.starts_with("@fireflies/")) {
+    for (path, bytes) in MOD_LIBRARIES.iter().filter(|(path, _)| path.starts_with("@fireflies/") || path.starts_with("fireflies/")) {
         let to = dir.join("node_modules").join(path);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent)?;
@@ -211,7 +211,7 @@ fn home_tsconfig(mods: &[String]) -> String {
             "allowImportingTsExtensions": true,
             "erasableSyntaxOnly": true,
             "verbatimModuleSyntax": true,
-            "paths": { "herdr": ["./herdr.d.ts"] },
+            "paths": { "herdr": ["./herdr.d.ts"], "fireflies": ["./herdr.d.ts"] },
         },
         "include": include,
         "exclude": ["mods/**/gpui-kit.d.ts"],
@@ -1383,6 +1383,10 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
         .function("device", |_| Ok(to_host(&desktop_device())))
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
+        .function("core", |_| {
+            let kind = crate::core_bin::kind();
+            Ok(to_host(&json!({ "command": kind.command, "name": kind.name, "env": kind.env, "path": crate::core_bin::path() })))
+        })
         .function("updates", |_| Ok(to_host(&crate::update::status())))
         .function("presentUpdateNotes", |a| {
             crate::update_notes::presented(&strings(a.get(0)));
@@ -1875,6 +1879,7 @@ mod tests {
         want.push("gpui-kit.d.ts");
         assert_eq!(written["include"], serde_json::json!(want));
         assert_eq!(written["compilerOptions"]["paths"]["herdr"], serde_json::json!(["./herdr.d.ts"]));
+        assert_eq!(written["compilerOptions"]["paths"]["fireflies"], serde_json::json!(["./herdr.d.ts"]));
 
         // The person's own is kept.
         file("tsconfig.json", "{ \"compilerOptions\": {} }\n");

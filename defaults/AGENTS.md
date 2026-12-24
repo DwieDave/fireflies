@@ -3455,6 +3455,15 @@ the source); a mod of yours may use it or not.
   reads (it reaches curl on stdin, never a command line). Wrap it in
   `policy({ timeout, retries })`: a timeout per attempt, retries of
   idempotent requests only, Retry-After honored.
+- `fireflies` is the `herdr` module by the app's own name, every function of
+  it: `import * as fireflies from "fireflies"`. `fireflies.core()` says which
+  core the window runs on: `{ command, name, env, path }`, for
+  fireflies-core `"ffc"`, `"fireflies-core"`, `"FF_"` and the binary, for
+  herdr-core `"hc"`, `"herdr-core"`, `"HC_"`. Use it for what a person reads
+  and for its folders; to run the core, `hc(args)` is always the one in use.
+  A script in a terminal needs none of it: its own address is
+  `${FF_TERMINAL_ID:-$HC_TERMINAL_ID}`, and `fireflies <command>` reaches the
+  core that terminal belongs to. (An older Fireflies has no such library.)
 - The shipped mods' shared parts are libraries too, served the same way and
   open to your mods: `@fireflies/tones` (`edge`, `tone`, `over`),
   `@fireflies/layout-look` (`flat`, `dithered`, `square`, `radius`),
@@ -3466,7 +3475,7 @@ the source); a mod of yours may use it or not.
   `@fireflies/envrc` (a folder's direnv environment), `@fireflies/scratch`
   (the scratchpad's note), `@fireflies/toolground`, `@fireflies/usage-limits`.
 - A mod in a repository of its own: `fireflies types <dir>` also writes the
-  `@fireflies/*` libraries into `<dir>/node_modules/@fireflies/` (types and
+  `@fireflies/*` libraries and `fireflies` into `<dir>/node_modules/` (types and
   test code); install `effect` from npm at the version the kit's
   package.json names as its peer. Keep the entry (`main.ts`) free of these
   imports and bring the rest in with `import("./app.ts")` in `init`, so a

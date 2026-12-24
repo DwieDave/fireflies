@@ -73,7 +73,7 @@ function importedNames(clause: string): string[] {
  * call copies them too, its stand-ins put in for those imports.
  */
 /** A library the app serves every mod by name (defaults/lib). */
-const isLibrary = (spec: string) => spec === "effect" || spec.startsWith("effect/") || spec.startsWith("@fireflies/");
+const isLibrary = (spec: string) => spec === "fireflies" || spec === "effect" || spec.startsWith("effect/") || spec.startsWith("@fireflies/");
 
 /**
  * A library loaded as it is (it imports none of the app's modules at run
@@ -87,8 +87,9 @@ const LIB = new URL("../defaults/lib/", import.meta.url).pathname;
 
 /** A library's name and the file its entry names: "@fireflies/tones" -> ["@fireflies/tones", "index.ts"]. */
 function libraryEntry(spec: string): [string, string] {
-  const [scope = "", name = "", ...sub] = spec.split("/");
-  const lib = `${scope}/${name}`;
+  const parts = spec.split("/");
+  const lib = parts.splice(0, spec.startsWith("@") ? 2 : 1).join("/");
+  const sub = parts;
   const exports: Record<string, string> = JSON.parse(readFileSync(join(LIB, lib, "package.json"), "utf8")).exports;
   const file = exports[sub.length ? `./${sub.join("/")}` : "."];
   if (!file) throw new Error(`importMod: ${lib} exports no ${spec}`);

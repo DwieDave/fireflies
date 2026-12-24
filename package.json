@@ -23,11 +23,13 @@
     "@oxlint/plugins": "1.93.0",
     "@types/bun": "1.4.4",
     "effect": "4.1.4",
+    "fireflies": "workspace:*",
     "oxlint": "1.93.0",
     "oxlint-tsgolint": "7.0.2007",
     "typescript": "7.0.2"
   },
   "workspaces": [
-    "defaults/lib/@fireflies/*"
+    "defaults/lib/@fireflies/*",
+    "defaults/lib/fireflies"
   ]
 }

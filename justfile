@@ -241,6 +241,8 @@ test:
     bun test scripts/usage-look.test.ts
     # The mods' Effect kit (@fireflies/kit): decoding, exec, shared keys, the HTTP policy (fake server; curl against a local one), a view's runs and close.
     bun test scripts/effect-kit.test.ts scripts/envrc-cache.test.ts scripts/scratch-autosave.test.ts
+    # "fireflies", the app's module for mods by its own name: a mod importing it gets core().
+    bun test scripts/fireflies-module.test.ts
     # The Effect the app serves the mods (defaults/lib/effect) is a fresh build of the pinned package.
     bun test scripts/effect-bundle.test.ts
     # TypeScript mods: no mod carries guard.ts (they decode with Schema) or a hand-written .d.ts.

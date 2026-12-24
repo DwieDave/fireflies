@@ -277,6 +277,31 @@ fn every_fireflies_library_resolves_from_a_mod_by_its_name(cx: &mut TestAppConte
     cx.run_until_parked();
 }
 
+/// `fireflies` is the `herdr` module by the app's own name. The library is evaluated once
+/// for all mods, yet each mod's calls answer for that mod (its own `props()`).
+#[gpui::test]
+fn a_mod_imports_fireflies_and_its_calls_stay_its_own(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    export_libraries();
+    let runtime = ShellRuntime::new_isolated().unwrap();
+    let window = cx.add_window(|_, _| Empty);
+    window.update(cx, |_, window, cx| {
+        let trees = [Tree::new(), Tree::new()];
+        let mut sessions: Vec<_> = trees.iter().zip(["one", "two"]).zip(1..).map(|((tree, who), copy)| {
+            tree.write("main.ts", "import { View, div } from \"gpui-kit\";\nimport * as fireflies from \"fireflies\";\n\
+                export default class P extends View { render() { const c = fireflies.core(); return div().child(`${JSON.stringify(fireflies.props())} ${c.command} ${c.name} ${c.env} ${typeof c.path}`); } }\n");
+            let policy = Policy::new().with_host_module(module(Instance { name: who.into(), props: json!({ "who": who }) }, copy)).unwrap();
+            DescriptionSession::load(runtime.clone(), &tree.0, policy, window, cx).unwrap_or_else(|e| panic!("{e:#}"))
+        }).collect();
+        for (session, who) in sessions.iter_mut().zip(["one", "two"]) {
+            let tree = session.describe(window, cx).unwrap_or_else(|e| panic!("{e:#}"));
+            assert!(tree.contains(who) && tree.contains("hc herdr-core HC_ string"), "{who}: {tree}");
+        }
+    }).unwrap();
+    window.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+}
+
 /// `herdr-app types <dir>` writes the @fireflies/* libraries where a mod in a
 /// repository of its own resolves them (node_modules), never Effect itself
 /// (that comes from npm at the kit's peer version).
@@ -291,6 +316,7 @@ fn types_write_the_fireflies_libraries_for_a_mod_outside_the_repo() {
     }
     let manifest = std::fs::read_to_string(kit.join("package.json")).unwrap();
     assert!(manifest.contains("\"peerDependencies\"") && manifest.contains("\"effect\""), "{manifest}");
+    assert!(tree.0.join("node_modules/fireflies/index.ts").is_file());
     assert!(!tree.0.join("node_modules/effect").exists());
     // Nor anything bun linked beside a library (its peer, Effect): build.rs never embeds a node_modules.
     assert!(!kit.join("node_modules").exists(), "a library's node_modules was embedded");

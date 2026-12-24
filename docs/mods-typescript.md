@@ -314,6 +314,7 @@ build on (read the file's top and its `export type`s):
 
 | library | importers | test | what it types |
 |---|---|---|---|
+| `fireflies` (`defaults/lib/fireflies`) | none yet | `fireflies-module.test.ts` | the `herdr` module (herdr.d.ts) by the app's own name |
 | `@fireflies/kit` | the mods on Effect | `effect-kit.test.ts` | services, errors, schema helpers, the runtime, HTTP (docs/effect-mods.md) |
 | `@fireflies/tones` | nocturne and its mods | `themes.test.ts` | `edge(t)`, `tone(t, k)`, `over(c, under)` |
 | `@fireflies/layout-look` | nocturne and its mods (their dithers), keyhelp, toolground | `themes.test.ts` | `Look`, `LookRoot`, `lookOf`, `lookNow`, `flat`, `dithered`, `square`, `radius` |

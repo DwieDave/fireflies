@@ -20,7 +20,7 @@ export const KINDS: Record<string, Kind> = {
   // The machine's processes, files, folder watch and search.
   exec: "machine", hc: "machine", readTextFile: "machine", writeTextFile: "machine",
   watchFolder: "machine", findFiles: "machine", grep: "machine", knownAgents: "machine",
-  home: "machine", appHome: "machine",
+  home: "machine", appHome: "machine", core: "machine",
   // The window's model, look and state: answered by the host itself (on a phone,
   // from the machine's window through a cache the connection keeps current).
   checking: "window", device: "window", highlight: "window", languageOf: "window",
@@ -43,18 +43,18 @@ export const KINDS: Record<string, Kind> = {
 export const declared = (dts: string): string[] =>
   [...dts.matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]!);
 
-/** One file's direct `herdr` calls: named value imports, and `NS.name` or
+/** One file's direct `herdr` calls (`fireflies` is the same module): named value imports, and `NS.name` or
  *  `"name" in NS` for a namespace import. Type-only imports call nothing. */
 export const herdrCalls = (source: string, functions: ReadonlySet<string>): Set<string> => {
   const found = new Set<string>();
-  for (const m of source.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s*from\s*["']herdr["']/g)) {
+  for (const m of source.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s*from\s*["'](?:herdr|fireflies)["']/g)) {
     if (m[1]) continue;
     for (const spec of m[2]!.split(",")) {
       const name = spec.trim().split(/\s+as\s+/)[0]!.trim();
       if (name && !name.startsWith("type ") && functions.has(name)) found.add(name);
     }
   }
-  for (const m of source.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*["']herdr["']/g)) {
+  for (const m of source.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*["'](?:herdr|fireflies)["']/g)) {
     const ns = m[1]!;
     for (const use of source.matchAll(new RegExp(`\\b${ns}\\??\\.(\\w+)|["'](\\w+)["']\\s+in\\s+${ns}\\b`, "g"))) {
       const name = use[1] ?? use[2]!;
@@ -87,7 +87,7 @@ export const forwarders = (files: string[], functions: ReadonlySet<string>): Map
 /** What a file reaches by handing its `herdr` namespace to one of `index`'s functions. */
 export const forwardedCalls = (source: string, index: ReadonlyMap<string, Set<string>>): Set<string> => {
   const found = new Set<string>();
-  for (const m of source.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*["']herdr["']/g)) {
+  for (const m of source.matchAll(/import\s+\*\s+as\s+(\w+)\s+from\s*["'](?:herdr|fireflies)["']/g)) {
     for (const call of source.matchAll(new RegExp(`\\b(\\w+)\\(\\s*${m[1]}\\s*[,)]`, "g"))) {
       for (const f of index.get(call[1]!) ?? []) found.add(f);
     }
