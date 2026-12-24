@@ -1624,7 +1624,7 @@ fn put_answer(stdout: &[u8], stderr: &[u8]) -> Result<String, String> {
         return Err(why.to_owned());
     }
     let text = String::from_utf8_lossy(stderr).trim().to_owned();
-    Err(if text.is_empty() { "hc put gave no path".to_owned() } else { text })
+    Err(if text.is_empty() { format!("{} put gave no path", crate::core_bin::kind().command) } else { text })
 }
 
 fn refusal_notice(refused: &[(String, String)]) -> Option<(String, String)> {

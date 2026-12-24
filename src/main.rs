@@ -7,6 +7,7 @@ mod cli;
 mod commands;
 mod control;
 mod core_bin;
+mod core_kind;
 mod equalize;
 mod files;
 mod hc;
@@ -72,10 +73,10 @@ Usage:
   {cmd} --skill                Agent Skill: driving the window, and where the core fits
   {cmd} --version
 
-The terminals run in herdr-core, which keeps them alive when the window
-closes. `fireflies` (short: `ff`) is this command and hc's in one: the
+The terminals run in a core, which keeps them alive when the window
+closes. `fireflies` (short: `ff`) is this command and the core's in one: the
 window's commands as above (`fireflies app ls` for the window's ls),
-every other one hc's (`fireflies run`, `fireflies send`, `fireflies ls`).
+every other one the core's (`fireflies run`, `fireflies send`, `fireflies ls`).
 `fireflies --help` lists both.
 
 Home: {home} (HERDR_APP_HOME picks another).
@@ -135,7 +136,7 @@ fn main() {
     if raw.len() > 1 {
         attach_console();
     }
-    // `fireflies` / `ff`: hc's commands go to the core as they are.
+    // `fireflies` / `ff`: the core's commands go to it as they are.
     let (name, args) = match cli::route(&raw) {
         cli::Route::Core(args) => std::process::exit(cli::exec_core(&args)),
         cli::Route::Help => std::process::exit(cli::help(&help("fireflies app"))),
@@ -211,10 +212,10 @@ fn main() {
     // The core people installed; without one, the setup screen installs it.
     let person = settings::load_person();
     let configured = person.as_ref().ok().and_then(|p| p.core.clone());
-    let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::find(configured.as_deref()) {
+    let core: Result<std::sync::Arc<hc::Core>, setup::Need> = match core_bin::locate(configured.as_deref(), None) {
         None => Err(setup::Need::Install),
-        Some(bin) => {
-            core_bin::use_core(bin);
+        Some((bin, kind)) => {
+            core_bin::use_found(bin, kind);
             match hc::Core::connect() {
                 // One that can't serve this app gets the screen that fixes it.
                 Ok(core) => hc::check(&core.hello).map(|()| core).map_err(setup::Need::Fix),

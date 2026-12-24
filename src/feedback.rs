@@ -19,7 +19,7 @@ pub struct Issue {
 
 /// A release version (`0.2.0`, `0.2.0-rc.1`), else `other`: never a free string.
 pub(crate) fn release_version(v: &str) -> String {
-    let v = v.trim().trim_start_matches("hc ").trim_start_matches('v');
+    let v = crate::core_kind::bare_version(v).trim_start_matches('v');
     let number = |s: &str| !s.is_empty() && s.len() <= 4 && s.bytes().all(|b| b.is_ascii_digit());
     let (core, pre) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
     let parts: Vec<&str> = core.split('.').collect();
@@ -53,7 +53,7 @@ fn footer(from: &str, core: Option<&str>) -> String {
         f.push_str("_Drafted by an agent._\n");
     }
     f.push_str(&format!("- Fireflies: {}\n", env!("CARGO_PKG_VERSION")));
-    f.push_str(&format!("- herdr-core: {}\n", core.map(release_version).unwrap_or_else(|| "unknown".into())));
+    f.push_str(&format!("- {}: {}\n", crate::core_bin::kind().name, core.map(release_version).unwrap_or_else(|| "unknown".into())));
     f.push_str(&format!("- OS: {} {}\n", std::env::consts::OS, std::env::consts::ARCH));
     f.push_str("\nScreenshots help: paste or drop them into this issue.");
     f

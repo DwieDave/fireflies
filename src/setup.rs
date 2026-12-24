@@ -3,10 +3,12 @@
 //! - none found (core_bin.rs): install it for me (the core's own installer),
 //!   or point at one;
 //! - too old (or missing a method the app calls): update it (`hc update`,
-//!   terminals kept);
+//!   terminals kept), or say so for a core that isn't the app's to update;
 //! - a newer generation than this app speaks: update the app.
 //! Then the main window opens.
 
+use crate::core_bin::kind;
+use crate::core_kind::{FFC, HC};
 use crate::hc::{Core, Mismatch};
 use crate::mods::Request;
 use crate::settings::{self, color as c};
@@ -33,6 +35,8 @@ impl Need {
     pub fn connection(error: anyhow::Error) -> Self {
         match error.downcast_ref::<crate::hc::ConnectError>() {
             Some(error) => Self::Connect(error.to_string()),
+            // The one chosen is there: herdr-core installed beside it wouldn't be used.
+            None if kind().managed.is_some() => Self::Connect(format!("{error:#}")),
             None => Self::Install,
         }
     }
@@ -155,13 +159,13 @@ impl Setup {
     }
 
     fn choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this herdr-core".into()) });
+        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this core".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(bin) = paths.into_iter().next() else { return };
             let _ = this.update_in(cx, |this, window, cx| {
                 if crate::core_bin::version(&bin).is_none() {
-                    this.state = State::Failed(format!("{} isn't herdr-core (it should answer `--version` with `hc …`)", bin.display()));
+                    this.state = State::Failed(format!("{} is no core (it should answer `--version` with `{} …` or `{} …`)", bin.display(), HC.command, FFC.command));
                     cx.notify();
                     return;
                 }
@@ -178,6 +182,12 @@ impl Setup {
 
     /// Title, what's going on, and the line under the buttons.
     fn words(&self) -> (String, String, String) {
+        let core = kind();
+        let name = core.name;
+        let (updating, by_hand) = match core.managed {
+            None => ("Updating keeps your terminals running.", format!("Or update it yourself: {} update", core.command)),
+            Some(_) => ("Fireflies doesn't update it.", format!("Put a newer {} at {}, then try again.", core.command, crate::paths::shown(&crate::core_bin::path()))),
+        };
         match &self.need {
             Need::Install => (
                 "Fireflies needs herdr-core".into(),
@@ -185,23 +195,23 @@ impl Setup {
                 format!("Install it for me puts it in {CORE_PLACE} (with hc), like its own installer: {CORE_INSTALL}"),
             ),
             Need::Connect(error) => (
-                "Fireflies can't connect to herdr-core".into(),
+                format!("Fireflies can't connect to {name}"),
                 error.clone(),
                 "Once you've resolved this, try again.".into(),
             ),
             Need::Fix(Mismatch::TooOld { have, need }) => (
-                "Fireflies needs a newer herdr-core".into(),
-                format!("Yours is {have}; this Fireflies needs {need} or newer. Updating keeps your terminals running."),
-                "Or update it yourself: hc update".into(),
+                format!("Fireflies needs a newer {name}"),
+                format!("Yours is {have}; this Fireflies needs {need} or newer. {updating}"),
+                by_hand,
             ),
             Need::Fix(Mismatch::Missing(methods)) => (
-                "Fireflies needs a newer herdr-core".into(),
-                format!("Your herdr-core can't do everything this Fireflies needs ({}). Updating keeps your terminals running.", methods.join(", ")),
-                "Or update it yourself: hc update".into(),
+                format!("Fireflies needs a newer {name}"),
+                format!("Your {name} can't do everything this Fireflies needs ({}). {updating}", methods.join(", ")),
+                by_hand,
             ),
             Need::Fix(Mismatch::Newer { generation }) => (
-                "This Fireflies is older than your herdr-core".into(),
-                format!("Your herdr-core speaks a newer protocol (generation {generation}) than this Fireflies understands. Build a newer one; your terminals keep running."),
+                format!("This Fireflies is older than your {name}"),
+                format!("Your {name} speaks a newer protocol (generation {generation}) than this Fireflies understands. Build a newer one; your terminals keep running."),
                 // Upstream Herdr's installer would replace this fork with upstream Herdr, and the fork has no releases.
                 "Fireflies has no releases yet: pull and build it again (just install).".into(),
             ),
@@ -229,17 +239,20 @@ impl Render for Setup {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = matches!(self.state, State::Busy(_));
         let (title, body, foot) = self.words();
+        let retry = |cx: &mut Context<Self>| button("retry", "Retry", true).on_click(cx.listener(|this, _, w, cx| this.start(w, cx)));
         let actions = match &self.need {
             Need::Install => div()
                 .flex()
                 .gap(px(10.0))
                 .child(button("install", "Install it for me", true).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.install(w, cx)))))
                 .child(button("choose", "I have it somewhere…", false).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.choose(w, cx))))),
-            Need::Connect(_) => div().child(button("retry", "Retry", true).on_click(cx.listener(|this, _, w, cx| this.start(w, cx)))),
+            Need::Connect(_) => div().child(retry(cx)),
             Need::Fix(Mismatch::Newer { .. }) => div()
                 .flex()
                 .gap(px(10.0))
                 .child(button("quit", "Quit", false).on_click(cx.listener(|_, _, _, cx| cx.quit()))),
+            // Not the app's to update: try again once it is newer.
+            Need::Fix(_) if kind().managed.is_some() => div().child(retry(cx)),
             Need::Fix(_) => div()
                 .flex()
                 .gap(px(10.0))

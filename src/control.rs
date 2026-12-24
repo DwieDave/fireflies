@@ -100,7 +100,11 @@ pub fn client(args: &[String]) -> i32 {
         Ok(s) => s,
         Err(_) if args.first().is_some_and(|v| v == "feedback") => {
             // No window to review it in: GitHub's new-issue page is the review.
-            let core = crate::core_bin::find(None).and_then(|bin| crate::core_bin::version(&bin));
+            let core = crate::cli::core().ok().and_then(|(bin, kind)| {
+                let version = crate::core_bin::version(&bin);
+                crate::core_bin::use_found(bin, kind);
+                version
+            });
             let issue = crate::feedback::issue("", &args[1], "agent", core.as_deref());
             println!("{}", issue.url);
             crate::links::open(&crate::links::Target::Url(issue.url));

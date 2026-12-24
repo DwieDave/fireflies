@@ -1,4 +1,5 @@
-//! `fireflies` (and `ff`): one command over the window and herdr-core.
+//! `fireflies` (and `ff`): one command over the window and the core
+//! (herdr-core, or fireflies-core: core_kind.rs).
 //!
 //! Called by one of those names, the window's commands answer as they do
 //! under `herdr-app`, and everything else goes to the core unchanged, as if
@@ -10,11 +11,16 @@
 //! `fireflies core <args>` is hc with exactly those arguments (its own
 //! `--help`, `--version`, `--skill`, and no arguments: its terminal picker).
 //!
+//! In a terminal the core is that terminal's own, whatever settings.json says:
+//! both cores call their terminals t1, t2, …, and `fireflies send t5` must not
+//! reach a stranger's.
+//!
 //! Called as `herdr-app` (or the bundle's own executable name), nothing
 //! changes: only window commands.
 
+use crate::core_kind::{CoreKind, SEARCH};
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The window's commands at the top level of `fireflies`.
 const WINDOW: &[&str] = &["do", "status", "commands", "feedback", "shot", "check", "types"];
@@ -84,34 +90,46 @@ pub fn route(args: &[OsString]) -> Route {
     }
 }
 
-/// The core binary for `fireflies`: the one the app would run.
-fn core() -> Option<std::path::PathBuf> {
+/// The core for `fireflies`: this terminal's, else the one the app would run.
+/// Err: what to tell the person.
+pub fn core() -> Result<(PathBuf, &'static CoreKind), String> {
+    let own = crate::core_bin::terminal_kind();
     // settings.json's `core`, read without writing a default file.
     let configured = std::fs::read_to_string(crate::settings::path())
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("core").and_then(|c| c.as_str()).map(str::to_owned));
-    let bin = crate::core_bin::find(configured.as_deref())?;
     // Never this program itself (an `hc` linked to fireflies would loop).
     let me = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
-    (bin.canonicalize().ok() != me || me.is_none()).then_some(bin)
+    crate::core_bin::locate(configured.as_deref(), own).filter(|(bin, _)| bin.canonicalize().ok() != me || me.is_none()).ok_or_else(|| match own {
+        // Never the other core instead: the same address is another terminal there.
+        Some(k) => format!(
+            "this terminal runs in {name} ({command}), and no {command} was found: put it on PATH, or set `core` in settings.json",
+            name = k.name,
+            command = k.command
+        ),
+        None => format!("{} ({}) was not found: open Fireflies once to install it, or set `core` in settings.json", SEARCH[0].name, SEARCH[0].command),
+    })
 }
 
-fn missing() -> i32 {
-    eprintln!("fireflies: herdr-core (hc) was not found: open Fireflies once to install it, or set `core` in settings.json");
+fn missing(why: &str) -> i32 {
+    eprintln!("fireflies: {why}");
     127
 }
 
-/// Runs hc with these arguments in this process's place; returns only when
+/// Runs the core with these arguments in this process's place; returns only when
 /// it can't (the exit code to leave with).
 pub fn exec_core(args: &[OsString]) -> i32 {
-    let Some(bin) = core() else { return missing() };
+    let (bin, kind) = match core() {
+        Ok(found) => found,
+        Err(why) => return missing(&why),
+    };
     let mut cmd = std::process::Command::new(&bin);
     cmd.args(args);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let e = cmd.arg0("hc").exec();
+        let e = cmd.arg0(kind.command).exec();
         eprintln!("fireflies: cannot run {}: {e}", bin.display());
         126
     }
@@ -127,15 +145,20 @@ pub fn exec_core(args: &[OsString]) -> i32 {
 
 /// `fireflies --help`: the window's commands, then the core's own help.
 pub fn help(app_help: &str) -> i32 {
-    print!("{}", combined_head());
+    let found = core();
+    let kind = found.as_ref().map_or(crate::core_bin::terminal_kind().unwrap_or(SEARCH[0]), |(_, kind)| kind);
+    print!("{}", combined_head(kind));
     print!("{app_help}");
     println!();
-    println!("Terminals and agents: herdr-core (`fireflies core --help`, every command below runs as `fireflies <command>`)");
+    println!("Terminals and agents: {} (`fireflies core --help`, every command below runs as `fireflies <command>`)", kind.name);
     println!();
-    let Some(bin) = core() else { return missing() };
+    let bin = match found {
+        Ok((bin, _)) => bin,
+        Err(why) => return missing(&why),
+    };
     let mut cmd = std::process::Command::new(&bin);
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::arg0(&mut cmd, "hc");
+    std::os::unix::process::CommandExt::arg0(&mut cmd, kind.command);
     match cmd.arg("--help").stdin(std::process::Stdio::null()).output() {
         Ok(out) => {
             print!("{}", String::from_utf8_lossy(&out.stdout));
@@ -148,14 +171,16 @@ pub fn help(app_help: &str) -> i32 {
     }
 }
 
-fn combined_head() -> &'static str {
-    "\
-fireflies (short: ff): the Fireflies window and herdr-core in one command.
+fn combined_head(kind: &CoreKind) -> String {
+    let CoreKind { command, name, .. } = kind;
+    let any = format!("fireflies <{command} command> [args]");
+    format!("\
+fireflies (short: ff): the Fireflies window and {name} in one command.
 
   fireflies                        open the window
-  fireflies <hc command> [args]    a herdr-core command, exactly as `hc` runs it (list below)
+  {any:<33}a {name} command, exactly as `{command}` runs it (list below)
   fireflies app <command> [args]   a window command, exactly as `herdr-app` runs it
-  fireflies core [args]            hc itself: `fireflies core --skill`, `--version`, no
+  fireflies core [args]            {command} itself: `fireflies core --skill`, `--version`, no
                                    arguments to pick a terminal
   fireflies pair                   pair a phone: a QR with this machine's ssh and iroh routes
                                    (starts the endpoint; waits until the phone has paired)
@@ -163,9 +188,10 @@ fireflies (short: ff): the Fireflies window and herdr-core in one command.
                                    (`fireflies iroh --help`)
   fireflies phone <word>           the phone app's notifications from this machine
                                    (`fireflies phone --help`)
-  `ls` is hc's (terminals); the window's is `fireflies app ls`.
+  `ls` is {command}'s (terminals); the window's is `fireflies app ls`.
+  In a terminal these go to the core that runs it, else to the one Fireflies uses.
 
-"
+")
 }
 
 #[cfg(test)]

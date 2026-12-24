@@ -13,7 +13,10 @@
 //! The core is checked on the same clock (`core/latest.json`): a newer core
 //! of the same generation is offered (also applied after an app update), unless
 //! a package manager owns it. Within a generation a newer core only adds.
+//! A core that isn't Fireflies' to update (`CoreKind::managed`) counts as
+//! managed elsewhere, and isn't looked up: the release list is herdr-core's.
 
+use crate::core_kind::bare_version;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -113,7 +116,7 @@ pub fn set_core(version: Option<String>, managed: Option<String>) {
         c.ready = None;
     }
     c.version = version;
-    c.managed = managed;
+    c.managed = managed.or(crate::core_bin::kind().managed.map(str::to_owned));
     if c.managed.is_some() {
         c.error = None;
     }
@@ -203,6 +206,9 @@ fn checked_at(succeeded: bool, now: u64) -> Option<u64> {
 
 /// Looks for a newer core of this app's generation.
 fn check_core() -> Result<(), String> {
+    if crate::core_bin::kind().managed.is_some() {
+        return Ok(());
+    }
     let have = CORE.lock().unwrap().version.clone();
     let Some(have) = have else { return Ok(()) };
     let latest = latest_core()?;
@@ -236,7 +242,7 @@ fn after_update_target<'a>(have: &str, latest: Option<&'a CoreRelease>, generati
 pub fn update_core() {
     {
         let mut c = CORE.lock().unwrap();
-        if c.updating || c.managed.is_some() {
+        if c.updating || c.managed.is_some() || crate::core_bin::kind().managed.is_some() {
             return;
         }
         c.updating = true;
@@ -248,7 +254,7 @@ pub fn update_core() {
         c.updating = false;
         match result {
             Ok(now) => {
-                c.version = Some(now.trim_start_matches("hc ").to_owned());
+                c.version = Some(bare_version(&now).to_owned());
                 c.ready = None;
             }
             Err(e) => {
@@ -591,7 +597,7 @@ fn marker() -> PathBuf {
 /// Cores before 0.1.5 lack `--version`: they keep their same-generation update
 /// path. A core a package manager owns is left alone.
 pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
-    if std::fs::remove_file(marker()).is_err() {
+    if std::fs::remove_file(marker()).is_err() || crate::core_bin::kind().managed.is_some() {
         return;
     }
     std::thread::spawn(move || {
@@ -601,7 +607,7 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
         let have = crate::core_bin::version(&crate::core_bin::path()).unwrap_or_default();
         CORE.lock().unwrap().updating = true;
         let latest = latest_core().map_err(|e| tracing::warn!("core release check after app update: {e}")).ok();
-        let target = after_update_target(have.trim_start_matches("hc "), latest.as_ref(), crate::hc::GENERATION, crate::hc::core_min());
+        let target = after_update_target(bare_version(&have), latest.as_ref(), crate::hc::GENERATION, crate::hc::core_min());
         let result = crate::core_bin::update_to(target);
         let mut core = CORE.lock().unwrap();
         core.updating = false;
@@ -611,7 +617,7 @@ pub fn after_update(connected: std::sync::Arc<crate::hc::Core>) {
                     let _ = std::fs::remove_dir_all(beside(&root, ".old"));
                 }
                 tracing::info!("herdr-core is {now}");
-                core.version = Some(now.trim_start_matches("hc ").to_owned());
+                core.version = Some(bare_version(&now).to_owned());
                 core.error = None;
             }
             Err(e) => {
@@ -626,7 +632,7 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
     match status {
         Ok(status) => {
             let text = |key: &str| status[key].as_str().map(str::to_owned);
-            set_core(text("version").map(|v| v.trim_start_matches("hc ").to_owned()), text("installed_by"));
+            set_core(text("version").map(|v| bare_version(&v).to_owned()), text("installed_by"));
             core().managed.is_some()
         }
         Err(e) => {
@@ -634,6 +640,17 @@ fn after_update_managed(status: Result<serde_json::Value, String>) -> bool {
             false
         }
     }
+}
+
+/// With an ffc in use (core_bin.rs's test): reported as managed, nothing looked up, nothing run.
+#[cfg(test)]
+pub fn ffc_is_managed_elsewhere() {
+    set_core(Some("0.1.23".into()), None);
+    check_core().unwrap();
+    update_core();
+    let core = core();
+    assert_eq!(core.managed.as_deref(), crate::core_kind::FFC.managed);
+    assert!(core.ready.is_none() && core.error.is_none() && !core.updating);
 }
 
 #[cfg(test)]

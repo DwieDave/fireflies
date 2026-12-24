@@ -50,12 +50,42 @@ impl Scratch {
             .env("HERDR_CORE_DIRS", self.dir.join("core"))
             .env("HC_SESSION", "fireflies-cli-test")
             .env_remove("FAKE_EXIT")
+            // The tests themselves may run in a core's terminal.
+            .env_remove("HC_TERMINAL_ID")
+            .env_remove("FF_TERMINAL_ID")
             .stdin(Stdio::null());
         cmd
     }
 
     fn run(&self, name: &str, args: &[&str]) -> Output {
         self.command(name).args(args).output().unwrap()
+    }
+}
+
+impl Scratch {
+    /// A second core beside the fake hc, an ffc, at the returned path.
+    fn ffc(&self) -> PathBuf {
+        let ffc = self.dir.join("other/ffc");
+        std::fs::create_dir_all(ffc.parent().unwrap()).unwrap();
+        std::fs::write(&ffc, FAKE_CORE.replace("hc 9.9.9", "ffc 0.1.23").replace("FAKE CORE", "FAKE FFC")).unwrap();
+        std::fs::set_permissions(&ffc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        ffc
+    }
+
+    fn choose(&self, core: &Path) {
+        std::fs::write(self.dir.join("app/settings.json"), format!("{{\"core\": {:?}}}", core.to_str().unwrap())).unwrap();
+    }
+
+    /// Which core `fireflies core --version` reaches, or what it says instead.
+    fn reached(&self, env: &[(&str, &str)], dirs: &[&Path]) -> (Option<i32>, String) {
+        let out = self
+            .command("fireflies")
+            .args(["core", "--version"])
+            .env("HERDR_CORE_DIRS", std::env::join_paths(dirs).unwrap())
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        (out.status.code(), text(&out.stdout) + &text(&out.stderr))
     }
 }
 
@@ -156,6 +186,49 @@ fn herdr_app_is_unchanged() {
     let out = s.run("fireflies", &["app", "run"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).starts_with("fireflies app: unknown argument \"run\""));
+}
+
+#[test]
+fn settings_choose_an_ffc_and_help_calls_it_by_its_name() {
+    let s = Scratch::new("ffc");
+    let (hc, ffc) = (s.dir.join("core"), s.ffc());
+    let other = ffc.parent().unwrap();
+    assert_eq!(s.reached(&[], &[other, &hc]), (Some(0), "hc 9.9.9\n".into()), "never by itself");
+    s.choose(&ffc);
+    assert_eq!(s.reached(&[], &[&hc]), (Some(0), "ffc 0.1.23\n".into()));
+    let help = text(&s.run("fireflies", &["--help"]).stdout);
+    for part in ["window and fireflies-core in one command", "fireflies <ffc command> [args]   a fireflies-core command, exactly as `ffc` runs it", "FAKE FFC HELP"] {
+        assert!(help.contains(part), "{part}: {help}");
+    }
+    assert!(!help.contains("herdr-core"), "{help}");
+}
+
+/// Both cores have a t5: a command typed in a terminal goes to the core that runs it.
+#[test]
+fn a_terminals_own_core_comes_before_settings() {
+    let s = Scratch::new("own");
+    let (hc, ffc) = (s.dir.join("core"), s.ffc());
+    let (other, empty) = (ffc.parent().unwrap(), s.dir.join("empty"));
+    let (in_hc, in_ffc) = (("HC_TERMINAL_ID", "t5"), ("FF_TERMINAL_ID", "t5"));
+
+    // Fireflies uses ffc; an agent still lives in an hc terminal.
+    s.choose(&ffc);
+    assert_eq!(s.reached(&[in_hc], &[other, &hc]), (Some(0), "hc 9.9.9\n".into()));
+    let (code, said) = s.reached(&[in_hc], &[other]);
+    assert_eq!(code, Some(127), "{said}");
+    assert!(said.contains("this terminal runs in herdr-core (hc), and no hc was found"), "{said}");
+    assert_eq!(s.reached(&[in_ffc], &[&hc]), (Some(0), "ffc 0.1.23\n".into()));
+
+    // Fireflies uses hc; the terminal is ffc's.
+    s.choose(&hc.join("hc"));
+    assert_eq!(s.reached(&[in_ffc], &[&hc, other]), (Some(0), "ffc 0.1.23\n".into()));
+    let (code, said) = s.reached(&[in_ffc], &[&hc]);
+    assert_eq!(code, Some(127), "{said}");
+    assert!(said.contains("this terminal runs in fireflies-core (ffc), and no ffc was found"), "{said}");
+
+    // FF_ first; an empty variable is none.
+    assert_eq!(s.reached(&[in_hc, in_ffc], &[&hc, other]), (Some(0), "ffc 0.1.23\n".into()));
+    assert_eq!(s.reached(&[("FF_TERMINAL_ID", "")], &[&empty]), (Some(0), "hc 9.9.9\n".into()));
 }
 
 #[test]

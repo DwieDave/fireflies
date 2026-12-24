@@ -9,7 +9,7 @@ window's commands only to change what the person sees. For starting, reading,
 messaging, waiting on or cleaning up agents and programs, read
 `fireflies core --skill` (the core's manual; where it writes `hc <command>`,
 run `fireflies <command>`).
-Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
+Your terminal address is `$FF_TERMINAL_ID` or, under herdr-core, `$HC_TERMINAL_ID`; it is not a pane ID.
 
 ## Inspect before acting
 

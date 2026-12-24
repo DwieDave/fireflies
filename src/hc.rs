@@ -1,4 +1,4 @@
-//! One framed connection to herdr-core through `hc connect`: JSON-RPC on
+//! One framed connection to the core through `hc connect` (`ffc connect`): JSON-RPC on
 //! channel 0, terminal byte streams on their own channels.
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -244,7 +244,7 @@ pub fn core_min() -> &'static str {
 }
 
 fn semver(v: &str) -> (u64, u64, u64) {
-    let mut p = v.trim().trim_start_matches("hc ").split(['.', '-']).map(|n| n.parse::<u64>().unwrap_or(0));
+    let mut p = crate::core_kind::bare_version(v).split(['.', '-']).map(|n| n.parse::<u64>().unwrap_or(0));
     (p.next().unwrap_or(0), p.next().unwrap_or(0), p.next().unwrap_or(0))
 }
 
@@ -329,7 +329,7 @@ impl Core {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .context("cannot run `hc connect`: is herdr-core installed?")?;
+            .with_context(|| format!("cannot run `{} connect`: is {} installed?", crate::core_bin::kind().command, crate::core_bin::kind().name))?;
         let mut stderr = child.stderr.take().unwrap();
         let (error_tx, errors) = mpsc::channel();
         std::thread::Builder::new().name("hc-stderr".into()).spawn(move || {
@@ -464,7 +464,7 @@ impl Core {
     /// Starts a program in a new core terminal and returns its address (`tN`).
     /// Starts a terminal, here or on another machine (`on`: its name in `hc machine ls`).
     pub fn run(&self, argv: Vec<String>, cwd: Option<String>, labels: Value, on: Option<&str>, size: Option<(u16, u16)>, display: Value) -> Result<String> {
-        let mut env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"});
+        let mut env = json!({"TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": crate::core_bin::kind().term_program});
         // A split's launch token, for its wrapper (`remote_shell::cannot_start`).
         if let Some(token) = labels.get("herdr.launch") {
             env["HERDR_LAUNCH"] = token.clone();
@@ -851,6 +851,122 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         core.call("terminal.kill", json!({"terminal": t})).unwrap();
+    }
+
+    /// The framing and the calls the window lives on, against a real ffc: `FFC_BIN` names it and
+    /// `FFC_GUARD` the core repository's `tools/guarded`, which refuses to run it anywhere but in
+    /// a scratch home. Without `FFC_BIN` this test does nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_real_ffc_serves_the_app() {
+        const CHILD: &str = "HERDR_TEST_REAL_FFC";
+        if let Some(root) = std::env::var_os(CHILD) {
+            return drive_real_ffc(std::path::Path::new(&root));
+        }
+        let Some(ffc) = std::env::var_os("FFC_BIN") else { return eprintln!("skipped: FFC_BIN is not set") };
+        let guard = std::env::var_os("FFC_GUARD").expect("FFC_GUARD: the core repository's tools/guarded");
+        // The guard wants /var/tmp, and a socket path has to be short.
+        let root = std::path::PathBuf::from(format!("/var/tmp/ffapp-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let script = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            path
+        };
+        let quoted = |s: &std::ffi::OsStr| format!("'{}'", s.to_str().unwrap().replace('\'', "'\\''"));
+        let core = script("ffc", &format!("#!/bin/sh\nexec {} {} \"$@\"\n", quoted(&guard), quoted(&ffc)));
+        script("program", "#!/bin/sh\necho \"ready as $TERM_PROGRAM in $FF_TERMINAL_ID\"\nexec /bin/cat\n");
+        let scratch = |mut cmd: std::process::Command| {
+            cmd.env_clear().envs([("PATH", "/usr/bin:/bin"), ("SHELL", "/bin/sh"), ("FF_SESSION", "app")]);
+            for (name, dir) in [("HOME", "h"), ("XDG_STATE_HOME", "s"), ("XDG_CONFIG_HOME", "c"), ("XDG_RUNTIME_DIR", "r")] {
+                std::fs::create_dir_all(root.join(dir)).unwrap();
+                cmd.env(name, root.join(dir));
+            }
+            std::fs::set_permissions(root.join("r"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+            cmd
+        };
+        let mut drive = std::process::Command::new(std::env::current_exe().unwrap());
+        drive.args(["--exact", "hc::tests::a_real_ffc_serves_the_app", "--nocapture"]);
+        let drove = scratch(drive).env(CHILD, &root).output().unwrap();
+        // Whatever happened, no core stays.
+        let mut stop = std::process::Command::new(&core);
+        stop.args(["server", "stop"]);
+        let stopped = scratch(stop).output().unwrap();
+        let said = |o: &std::process::Output| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        assert!(drove.status.success(), "{}\n{} is left to look at", said(&drove), root.display());
+        assert!(stopped.status.success(), "{}: {}", stopped.status, said(&stopped));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn drive_real_ffc(root: &std::path::Path) {
+        fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Some(found) = look() {
+                    return found;
+                }
+                assert!(std::time::Instant::now() < deadline, "never came: {what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let bin = root.join("ffc");
+        crate::core_bin::use_core(crate::core_bin::find(bin.to_str()).expect("--version names a core"));
+        assert_eq!(crate::core_bin::kind(), &crate::core_kind::FFC);
+
+        let core = Core::connect().unwrap();
+        assert_eq!(check(&core.hello), Ok(()));
+        assert_eq!(core.call("terminal.list", json!({})).unwrap()["terminals"], json!([]));
+        let (_, events, snapshot) = core.subscribe().unwrap();
+        let mut lines = EventLines::new(&snapshot);
+        let mut follow = |what: &str, done: &dyn Fn(&Value) -> bool| {
+            until(what, || {
+                while let Ok(Stream::Data(bytes)) = events.try_recv() {
+                    lines.push(&bytes);
+                }
+                done(&lines.live()["terminals"]).then_some(())
+            });
+        };
+
+        let program = root.join("program").to_string_lossy().into_owned();
+        let labels = json!({"herdr.space": "sp1", "herdr.seen": "0"});
+        let display = json!({"fg": "#25272c", "bg": "#ffffff", "cursor": "#25272c", "cell": [9, 18]});
+        let t = core.run(vec![program.clone()], Some(root.to_string_lossy().into_owned()), labels, None, Some((80, 24)), display.clone()).unwrap();
+        follow("the created event", &|all| all[0]["address"] == t.as_str() && all[0]["labels"]["herdr.space"] == "sp1" && all[0]["argv"][0] == program.as_str());
+
+        let attached = core.attach(&t, 80, 24, display).unwrap();
+        assert_eq!(attached.terminal["address"], t.as_str());
+        assert!(core.routes.lock().unwrap().automatic_input.contains(&attached.channel));
+        let mut screen = Vec::new();
+        let mut shows = |what: &str| {
+            until(what, || {
+                while let Ok(Stream::Data(bytes)) = attached.stream.try_recv() {
+                    core.credit(attached.channel, bytes.len());
+                    screen.extend(bytes);
+                }
+                screen.windows(what.len()).any(|w| w == what.as_bytes()).then_some(())
+            });
+        };
+        // The core took the app's word for its own, and named the terminal its way.
+        shows(&format!("ready as ghostty in {t}"));
+        core.input(attached.channel, b"%");
+        shows("%");
+
+        core.resize(attached.channel, 100, 30);
+        follow("the size event", &|all| all[0]["cols"] == 100 && all[0]["rows"] == 30);
+        core.call("terminal.label", json!({"terminal": t, "labels": {"herdr.seen": "3"}})).unwrap();
+        follow("the labels event", &|all| all[0]["labels"]["herdr.seen"] == "3");
+
+        let missing = core.call("terminal.get", json!({"terminal": "t9zz"})).unwrap_err();
+        assert_eq!(error_kind(&missing), Some("not_found"), "{missing:#}");
+        core.call("terminal.kill", json!({"terminal": t})).unwrap();
+        until("the end of the stream", || match attached.stream.try_recv() {
+            Ok(Stream::Closed(_)) => Some(()),
+            Ok(Stream::Lost) => panic!("lost the core"),
+            _ => None,
+        });
+        follow("the finished event", &|all| all == &json!([]));
     }
 
     fn hello(generation: u64, version: &str, methods: &[&str]) -> Value {

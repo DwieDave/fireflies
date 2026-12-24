@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$1" = --version ] && { echo 'ffc 0.1.23'; exit; }
+echo "unexpected: $*" >&2
+exit 64

@@ -1145,7 +1145,7 @@ impl AppWindow {
         std::thread::spawn(move || {
             if let Ok(s) = core.call("server.status", json!({})) {
                 let text = |k: &str| s.get(k).and_then(Value::as_str).map(str::to_owned);
-                crate::update::set_core(text("version").map(|v| v.trim_start_matches("hc ").to_owned()), text("installed_by"));
+                crate::update::set_core(text("version").map(|v| crate::core_kind::bare_version(&v).to_owned()), text("installed_by"));
             }
         });
     }
@@ -2579,8 +2579,8 @@ impl AppWindow {
                 let Some(name) = machine["name"].as_str() else { continue };
                 let state = machine["state"].as_str().unwrap_or("unavailable");
                 let reason = (state != "connected").then(|| machine["why"].as_str().map(str::to_owned).unwrap_or_else(|| match state {
-                    "needs_update" => format!("{name} needs a core update; run hc machine update {name}"),
-                    "needs_login" => format!("{name} needs login; run hc machine login {name}"),
+                    "needs_update" => format!("{name} needs a core update; run {} machine update {name}", crate::core_bin::kind().command),
+                    "needs_login" => format!("{name} needs login; run {} machine login {name}", crate::core_bin::kind().command),
                     _ => format!("{name} is {state}"),
                 }));
                 self.documents.entry(name.to_owned()).or_default().connection(state == "connected", machine["since_ms"].as_u64(), reason);
@@ -3167,7 +3167,7 @@ impl AppWindow {
             Some(slot) if slot.available => Ok(()),
             Some(slot) => Err(slot.error.clone().unwrap_or_else(|| "This machine's layout is unavailable. Try again when it reconnects.".into())),
             None => Err(match machine {
-                Some(m) => format!("Fireflies has no machine called {m}. See hc machine ls; machines added with --temp stay out of Fireflies."),
+                Some(m) => format!("Fireflies has no machine called {m}. See {} machine ls; machines added with --temp stay out of Fireflies.", crate::core_bin::kind().command),
                 None => "This machine's layout is unavailable. Try again when it reconnects.".into(),
             }),
         }
@@ -4965,7 +4965,11 @@ impl AppWindow {
             "app.check_updates" => crate::update::check_now(),
             "app.update_core" => {
                 if crate::update::core().ready.is_none() && crate::update::core().error.is_none() {
-                    return self.fail("herdr-core is up to date");
+                    let core = crate::core_bin::kind();
+                    return self.fail(match core.managed {
+                        Some(by) => format!("{} is managed by {by}: update it there", core.name),
+                        None => format!("{} is up to date", core.name),
+                    });
                 }
                 crate::update::update_core();
             }
@@ -6460,7 +6464,7 @@ impl AppWindow {
                 .occlude().flex().items_center().gap(settings::z(8.0))
                 .child(div().id("core-update-error").flex_1().min_w_0().cursor_pointer()
                     .on_click(cx.listener(|this, _, w, cx| this.run("app.settings", json!({ "section": "updates" }), w, cx)))
-                    .child(format!("herdr-core update failed: {error} · Open Updates")))
+                    .child(format!("{} update failed: {error} · Open Updates", crate::core_bin::kind().name)))
                 .child(div().id("core-update-error-dismiss").size(settings::z(24.0)).flex_none()
                     .flex().items_center().justify_center().rounded_full().cursor_pointer()
                     .text_color(c("dim")).hover(|s| s.bg(c("raised")).text_color(c("foreground"))).child("×")
@@ -6584,9 +6588,9 @@ impl AppWindow {
         let core = crate::update::core();
         let core = core.ready.filter(|_| !core.updating && core.managed.is_none());
         match (crate::update::ready(), core) {
-            (Some(a), Some(c)) => Some(format!("Fireflies {a} and herdr-core {c} are ready")),
+            (Some(a), Some(c)) => Some(format!("Fireflies {a} and {} {c} are ready", crate::core_bin::kind().name)),
             (Some(a), None) => Some(format!("Fireflies {a} is ready")),
-            (None, Some(c)) => Some(format!("herdr-core {c} is ready")),
+            (None, Some(c)) => Some(format!("{} {c} is ready", crate::core_bin::kind().name)),
             (None, None) => None,
         }
     }
