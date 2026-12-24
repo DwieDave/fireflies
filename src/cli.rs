@@ -18,7 +18,7 @@
 //! Called as `herdr-app` (or the bundle's own executable name), nothing
 //! changes: only window commands.
 
-use crate::core_kind::{CoreKind, SEARCH};
+use crate::core_kind::{CoreKind, OFFERED};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -108,7 +108,7 @@ pub fn core() -> Result<(PathBuf, &'static CoreKind), String> {
             name = k.name,
             command = k.command
         ),
-        None => format!("{} ({}) was not found: open Fireflies once to install it, or set `core` in settings.json", SEARCH[0].name, SEARCH[0].command),
+        None => format!("{} ({}) was not found: open Fireflies once to install it, or set `core` in settings.json", OFFERED.name, OFFERED.command),
     })
 }
 
@@ -146,7 +146,7 @@ pub fn exec_core(args: &[OsString]) -> i32 {
 /// `fireflies --help`: the window's commands, then the core's own help.
 pub fn help(app_help: &str) -> i32 {
     let found = core();
-    let kind = found.as_ref().map_or(crate::core_bin::terminal_kind().unwrap_or(SEARCH[0]), |(_, kind)| kind);
+    let kind = found.as_ref().map_or(crate::core_bin::terminal_kind().unwrap_or(OFFERED), |(_, kind)| kind);
     print!("{}", combined_head(kind));
     print!("{app_help}");
     println!();

@@ -63,6 +63,15 @@ mod tests {
         }
     }
 
+    /// A machine with neither core: herdr-core is the one Fireflies can install.
+    #[test]
+    fn without_any_core_it_offers_to_install_herdr_core() {
+        let setup = Setup { need: Need::Install, state: State::Ready, requests: None, icon: Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new())) };
+        let (title, _, hint) = setup.words();
+        assert_eq!(title, "Fireflies needs herdr-core");
+        assert!(hint.contains(super::CORE_INSTALL), "{hint}");
+    }
+
     #[test]
     fn unreadable_core_connections_offer_installation_instead_of_retry() {
         let error = anyhow::anyhow!("bad hello reply from core: EOF");
@@ -240,19 +249,22 @@ impl Render for Setup {
         let busy = matches!(self.state, State::Busy(_));
         let (title, body, foot) = self.words();
         let retry = |cx: &mut Context<Self>| button("retry", "Retry", true).on_click(cx.listener(|this, _, w, cx| this.start(w, cx)));
+        // A core Fireflies can't update must not keep people out of the one they had.
+        let other = kind().managed.map(|_| button("choose", "Use another core…", false).on_click(cx.listener(|this, _, w, cx| this.choose(w, cx))));
         let actions = match &self.need {
             Need::Install => div()
                 .flex()
                 .gap(px(10.0))
                 .child(button("install", "Install it for me", true).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.install(w, cx)))))
                 .child(button("choose", "I have it somewhere…", false).when(!busy, |d| d.on_click(cx.listener(|this, _, w, cx| this.choose(w, cx))))),
-            Need::Connect(_) => div().child(retry(cx)),
+            Need::Connect(_) => div().flex().gap(px(10.0)).child(retry(cx)).children(other),
             Need::Fix(Mismatch::Newer { .. }) => div()
                 .flex()
                 .gap(px(10.0))
-                .child(button("quit", "Quit", false).on_click(cx.listener(|_, _, _, cx| cx.quit()))),
+                .child(button("quit", "Quit", false).on_click(cx.listener(|_, _, _, cx| cx.quit())))
+                .children(other),
             // Not the app's to update: try again once it is newer.
-            Need::Fix(_) if kind().managed.is_some() => div().child(retry(cx)),
+            Need::Fix(_) if kind().managed.is_some() => div().flex().gap(px(10.0)).child(retry(cx)).children(other),
             Need::Fix(_) => div()
                 .flex()
                 .gap(px(10.0))

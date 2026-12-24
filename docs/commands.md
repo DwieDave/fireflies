@@ -181,7 +181,7 @@ Where right-clicks in a terminal (default: the focused one) go when its program 
 
 ## `terminal.pin`
 
-Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every herdr-core client shows them, and end with it.
+Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every client of the core shows them, and end with it.
 
 | Argument | Required |
 |---|---|
@@ -796,13 +796,13 @@ Open the settings (section: look, alerts, updates).
 
 ## `app.check_updates`
 
-Look for a newer Fireflies and herdr-core now.
+Look for a newer Fireflies and core now.
 
 No arguments.
 
 ## `app.update_core`
 
-Update herdr-core to its latest release of this generation; terminals keep running.
+Update the core to its latest release of this generation; terminals keep running. Only a herdr-core: Fireflies doesn't update fireflies-core.
 
 No arguments.
 

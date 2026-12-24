@@ -44,8 +44,10 @@ pub static FFC: CoreKind = CoreKind {
 pub static KNOWN: [&CoreKind; 2] = [&FFC, &HC];
 
 /// The cores looked for when settings.json names none, the preferred one first.
-/// The first is also the one assumed until a core is found.
-pub static SEARCH: &[&CoreKind] = &[&HC];
+pub static SEARCH: &[&CoreKind] = &[&FFC, &HC];
+
+/// The one Fireflies can install, so the one it speaks of while there is none.
+pub static OFFERED: &CoreKind = &HC;
 
 impl CoreKind {
     /// Its variable `name`: `HC_SESSION`, `FF_SESSION`.

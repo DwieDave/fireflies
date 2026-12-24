@@ -192,8 +192,6 @@ fn herdr_app_is_unchanged() {
 fn settings_choose_an_ffc_and_help_calls_it_by_its_name() {
     let s = Scratch::new("ffc");
     let (hc, ffc) = (s.dir.join("core"), s.ffc());
-    let other = ffc.parent().unwrap();
-    assert_eq!(s.reached(&[], &[other, &hc]), (Some(0), "hc 9.9.9\n".into()), "never by itself");
     s.choose(&ffc);
     assert_eq!(s.reached(&[], &[&hc]), (Some(0), "ffc 0.1.23\n".into()));
     let help = text(&s.run("fireflies", &["--help"]).stdout);
@@ -201,6 +199,31 @@ fn settings_choose_an_ffc_and_help_calls_it_by_its_name() {
         assert!(help.contains(part), "{part}: {help}");
     }
     assert!(!help.contains("herdr-core"), "{help}");
+}
+
+#[test]
+fn ffc_is_preferred_and_hc_still_found() {
+    let s = Scratch::new("prefer");
+    let (hc, ffc) = (s.dir.join("core"), s.ffc());
+    let (other, empty) = (ffc.parent().unwrap(), s.dir.join("empty"));
+    let (is_hc, is_ffc) = ((Some(0), "hc 9.9.9\n".to_owned()), (Some(0), "ffc 0.1.23\n".to_owned()));
+
+    // Both, whichever folder comes first.
+    assert_eq!(s.reached(&[], &[&hc, other]), is_ffc);
+    assert_eq!(s.reached(&[], &[other, &hc]), is_ffc);
+    assert_eq!(s.reached(&[], &[&empty, &hc]), is_hc);
+    assert_eq!(s.reached(&[], &[&empty, other]), is_ffc);
+    let (code, said) = s.reached(&[], &[&empty]);
+    assert_eq!(code, Some(127), "{said}");
+    assert!(said.contains("open Fireflies once to install it"), "{said}");
+
+    // The real search, both on PATH, and the way back: settings name the hc.
+    let path = std::env::join_paths([hc.as_path(), other, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let on_path = || text(&s.command("fireflies").args(["core", "--version"]).env_remove("HERDR_CORE_DIRS").env("PATH", &path).output().unwrap().stdout);
+    assert_eq!(on_path(), is_ffc.1);
+    s.choose(&hc.join("hc"));
+    assert_eq!(on_path(), is_hc.1);
+    assert_eq!(s.reached(&[], &[other, &hc]), is_hc);
 }
 
 /// Both cores have a t5: a command typed in a terminal goes to the core that runs it.

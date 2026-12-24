@@ -1,15 +1,15 @@
-//! Finding the core on this machine: herdr-core (`hc`), or fireflies-core
-//! (`ffc`) where settings.json's `core` names one (core_kind.rs). The app
-//! doesn't carry one: it uses the core people installed, or installs
-//! herdr-core's own release.
+//! Finding the core on this machine: fireflies-core (`ffc`), else herdr-core
+//! (`hc`; core_kind.rs). The app doesn't carry one: it uses the core people
+//! installed, or installs herdr-core's own release.
 //!
 //! Where it looks, in order: `core` in settings.json; this process's PATH;
 //! the person's login shell's PATH (an app opened from the Dock or a
-//! launcher doesn't get it); then the usual install places. A candidate
+//! launcher doesn't get it); then the usual install places. An ffc in any of
+//! them comes before an hc, wherever that is. A candidate
 //! counts only if `--version` says `hc …` (or `ffc …`): some window managers
 //! ship an unrelated `hc`.
 
-use crate::core_kind::{CoreKind, HC, KNOWN, SEARCH};
+use crate::core_kind::{CoreKind, HC, KNOWN, OFFERED, SEARCH};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -33,7 +33,7 @@ pub fn install_cli_link() {
 }
 
 fn current() -> (PathBuf, &'static CoreKind) {
-    BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_else(|| (PathBuf::from(SEARCH[0].command), SEARCH[0]))
+    BIN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_else(|| (PathBuf::from(OFFERED.command), OFFERED))
 }
 
 /// The core the app runs (`hc` until one is found).
@@ -48,7 +48,7 @@ pub fn kind() -> &'static CoreKind {
 
 /// `use_found` for a binary whose kind isn't known yet (one that doesn't say is taken for `hc`).
 pub fn use_core(bin: PathBuf) {
-    let kind = identify(&bin).map_or(SEARCH[0], |(kind, _)| kind);
+    let kind = identify(&bin).map_or(OFFERED, |(kind, _)| kind);
     use_found(bin, kind);
 }
 
@@ -168,16 +168,16 @@ pub fn locate(configured: Option<&str>, only: Option<&'static CoreKind>) -> Opti
     if let Some(found) = first(named, if only.is_some() { kinds } else { &KNOWN }) {
         return Some(found);
     }
-    let names = |dir: PathBuf| names(&dir, kinds);
-    let pick = |candidates| first(candidates, kinds);
+    let pick = |dirs: Vec<PathBuf>| kinds.iter().find_map(|k| first(dirs.iter().flat_map(|dir| names(dir, k)).collect(), &[k]));
     // Tests: HERDR_CORE_DIRS replaces every place Fireflies would look.
     if let Some(dirs) = std::env::var_os("HERDR_CORE_DIRS") {
-        return pick(std::env::split_paths(&dirs).flat_map(names).collect());
+        return pick(std::env::split_paths(&dirs).collect());
     }
     // The quick places first; the login shell (slow) only if they have none.
+    // ponytail: an ffc only the login shell knows loses to an hc in a quick place (Linux
+    // launchers; macOS has merged that PATH already). Asking it first would slow every start on hc.
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let quick: Vec<PathBuf> = dirs_on(&path).chain(usual_dirs(&home, kinds)).flat_map(names).collect();
-    pick(quick).or_else(|| pick(dirs_on(&login_shell_path()?).flat_map(names).collect()))
+    pick(dirs_on(&path).chain(usual_dirs(&home, kinds)).collect()).or_else(|| pick(dirs_on(&login_shell_path()?).collect()))
 }
 
 fn expand(p: &str, home: &Path) -> PathBuf {
@@ -187,9 +187,9 @@ fn expand(p: &str, home: &Path) -> PathBuf {
     }
 }
 
-fn names(dir: &Path, kinds: &[&CoreKind]) -> Vec<PathBuf> {
+fn names(dir: &Path, kind: &CoreKind) -> Vec<PathBuf> {
     let exe = std::env::consts::EXE_SUFFIX;
-    kinds.iter().flat_map(|k| [k.name, k.command]).map(|name| dir.join(format!("{name}{exe}"))).collect()
+    [kind.name, kind.command].into_iter().map(|name| dir.join(format!("{name}{exe}"))).collect()
 }
 
 fn dirs_on(path: &std::ffi::OsStr) -> impl Iterator<Item = PathBuf> + '_ {
@@ -393,8 +393,8 @@ mod tests {
     // The tests below are about `hc`.
     fn hc_names() -> Vec<String> { shell_names("hc") }
     fn pathext_names(pathext: &str) -> Vec<String> { super::pathext_names("hc", pathext) }
-    fn usual_dirs(home: &Path) -> Vec<PathBuf> { super::usual_dirs(home, SEARCH) }
-    fn names(dir: &Path) -> Vec<PathBuf> { super::names(dir, SEARCH) }
+    fn usual_dirs(home: &Path) -> Vec<PathBuf> { super::usual_dirs(home, &[&HC]) }
+    fn names(dir: &Path) -> Vec<PathBuf> { super::names(dir, &HC) }
 
     #[test]
     fn a_login_shell_answer_is_the_path_inside_the_frame() {
@@ -534,8 +534,8 @@ mod tests {
             return;
         }
         let ffc = dir.join("ffc");
-        // Never by itself, only when named; and never where another kind is asked for.
-        assert_eq!(locate(None, None), Some((dir.join("herdr-core"), &HC)));
+        // By itself or named, but never where another kind is asked for.
+        assert_eq!(locate(None, None), Some((ffc.clone(), &FFC)));
         assert_eq!(locate(ffc.to_str(), None), Some((ffc.clone(), &FFC)));
         assert_eq!(locate(ffc.to_str(), Some(&HC)), Some((dir.join("herdr-core"), &HC)));
         assert_eq!(locate(None, Some(&FFC)), Some((ffc.clone(), &FFC)));

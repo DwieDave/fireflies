@@ -410,8 +410,8 @@ pub struct Person {
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
     pub zoom: f32,
     pub sounds: Sounds,
-    /// The core to use: a herdr-core that isn't where Fireflies looks, or a
-    /// fireflies-core, which it never looks for (core_bin.rs).
+    /// The core to use: one that isn't where Fireflies looks, or a herdr-core
+    /// although a fireflies-core is there (core_bin.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub core: Option<String>,
     /// The phone's way in over iroh (crates/iroh-link, src/iroh_setting.rs):
