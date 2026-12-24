@@ -9,7 +9,7 @@ import type { Goal, StepState } from "./claude.ts";
 import { adapterOf } from "./model.ts";
 import type { Item } from "./model.ts";
 import { readScreen } from "./engine.ts";
-import { Hc } from "@fireflies/kit";
+import { Hc, hcName } from "@fireflies/kit";
 
 const STEPS = 60; // a block of questions takes ~20
 const SETTLE_MS = 1600; // how long one key may take to show
@@ -48,11 +48,11 @@ export type Outcome = { readonly ok: true } | { readonly ok: false; readonly rea
 const didntGo = (what: string, fallback: string, said: string): Outcome => ({ ok: false, reason: `${what} didn't go through: ${Str.isEmpty(Str.trim(said)) ? fallback : Str.trim(said)}` });
 
 /** Sends keys or text with `hc`: an exit or a run that failed is the outcome's reason; null when it went. */
-const send = (args: readonly string[], what: string, fallback: string): Effect.Effect<Outcome | null, never, Hc> =>
-  Hc.use((h) => h.run(args)).pipe(
-    Effect.map((r) => (r.code === 0 ? null : didntGo(what, fallback, r.stderr))),
-    Effect.catchTag("ExecError", (e) => Effect.succeed(didntGo(what, fallback, e.message))),
-  );
+const send = (args: readonly string[], what: string): Effect.Effect<Outcome | null, never, Hc> =>
+  Hc.use((h) => h.run(args).pipe(
+    Effect.map((r) => (r.code === 0 ? null : didntGo(what, `${hcName(h, args)} failed`, r.stderr))),
+    Effect.catchTag("ExecError", (e) => Effect.succeed(didntGo(what, `${hcName(h, args)} failed`, e.message))),
+  ));
 
 /**
  * Answers `item` with `goal` (see claude.ts step()). `progress(text)` hears
@@ -95,14 +95,14 @@ export const answer = Effect.fnUntraced(function* (item: Item, goal: Goal, progr
       if (a.keys.length > 0) {
         progress(Arr.join(a.keys, " "));
 
-        const failed = yield* send(["keys", item.address, ...a.keys], "The keys", "hc keys failed");
+        const failed = yield* send(["keys", item.address, ...a.keys], "The keys");
 
         if (failed !== null) return failed;
       }
     } else {
       progress("typing");
 
-      const failed = yield* send(["send", "--force", item.address, a.paste], "The text", "hc send failed");
+      const failed = yield* send(["send", "--force", item.address, a.paste], "The text");
 
       if (failed !== null) return failed;
     }

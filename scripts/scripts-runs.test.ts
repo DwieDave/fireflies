@@ -4,7 +4,8 @@
 // the deck's services are scripts-host.ts' stand-in (mock.module is
 // process-wide: this file runs alone).
 import { test, expect } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { hcTest } from "@fireflies/kit/testing";
 import type { ScriptsApp } from "../defaults/mods/scripts/fx.ts";
 import { newHost, scriptsServices, standIn, turns } from "./scripts-host.ts";
 
@@ -141,6 +142,16 @@ test("a start that fails says why in a toast", () => Effect.runPromise(Effect.ge
   start({ id: "x", name: "build", runner: "cargo", cmd: "cargo build" }, "/gone", null);
   yield* strip(jobs.runJobs);
   expect(host.notes).toEqual([{ title: "couldn't start build", body: "error: no such folder", level: "error" }]);
+})));
+
+test("a start that fails without a word names the core's command", () => Effect.runPromise(Effect.gen(function* () {
+  reset();
+  for (const command of ["hc", "ffc"] as const) {
+    host.notes.length = 0;
+    start({ id: "x", name: "build", runner: "cargo", cmd: "cargo build" }, "/gone", null);
+    yield* Effect.provide(jobs.runJobs, Layer.merge(scriptsServices(host).layer, hcTest(() => ({ code: 1, stdout: "", stderr: "" }), command).layer));
+    expect(host.notes).toEqual([{ title: "couldn't start build", body: `${command} run failed`, level: "error" }]);
+  }
 })));
 
 test("jobs run once, even asked twice at once; stale ones are dropped", () => Effect.runPromise(Effect.gen(function* () {

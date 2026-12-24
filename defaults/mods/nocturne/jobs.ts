@@ -16,7 +16,7 @@ import { String as Str, Schema, Option, Array as Arr, Effect, Semaphore } from "
 import { sharedKey, listOf, mapOf, decodeJsonOption } from "@fireflies/kit";
 import { readNow, writeNow } from "./draw.ts";
 import { nowMs } from "./fx.ts";
-import { Commands, Hc, Notify } from "@fireflies/kit";
+import { Commands, Hc, Notify, hcName } from "@fireflies/kit";
 
 export const JOBS = "scripts.jobs";
 
@@ -75,7 +75,7 @@ const runJob = Effect.fnUntraced(function* (job: Job) {
     if (step.start !== true) continue;
 
     if (r.code !== 0) {
-      const said = Str.trim(r.stderr !== "" ? r.stderr : r.stdout !== "" ? r.stdout : "hc run failed");
+      const said = Str.trim(r.stderr !== "" ? r.stderr : r.stdout !== "" ? r.stdout : yield* Hc.use((x) => Effect.succeed(`${hcName(x, step.hc)} failed`)));
 
       yield* Notify.use((n) => n.post({ title: `couldn't start ${job.name ?? "the script"}`, body: Option.getOrElse(Arr.last(Str.split(said, "\n")), () => ""), level: "error" }));
 

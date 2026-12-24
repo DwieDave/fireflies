@@ -1,9 +1,9 @@
 // Add a machine: the hosts in ~/.ssh/config to pick from (or type one),
-// each added with one click (`hc machine add`). When the machine needs
-// something first (herdr-core installed there, a password, a new host
+// each added with one click (the core's `machine add`). When the machine needs
+// something first (the core installed there, a password, a new host
 // key), the picker says so and offers the same add in a terminal tab here,
 // where the person answers it, or the command to copy. The command names
-// the hc the app runs by its full path: a shell's PATH may have no hc in it
+// the core the app runs (hc or ffc) by its full path: a shell's PATH may not have it
 // (Developer's had none: ~/.local/bin isn't on it). Machines that need no
 // answers are added quietly. Opened as a dialog
 // (`mod.open machine-add`); the sidebars' Add machine and the welcome
@@ -18,6 +18,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { hc, exec, run, spaces, home, readTextFile, theme, props, closeOverlay, window as appWindow } from "herdr";
+import * as fireflies from "fireflies";
 import { formKey, formHints, ring, bindTab, tabActions } from "@fireflies/form-keys";
 
 const I = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -82,7 +83,7 @@ export default class MachineAdd extends View {
     this.input.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
-    this.core = null; // the hc the app runs, by its full path (corePath())
+    this.core = null; // the core the app runs, by its full path (corePath())
     this.macs = {}; // target -> { name, core } for an added Mac
     this.opened = {};
     this.handle = cx.focus_handle();
@@ -157,36 +158,37 @@ export default class MachineAdd extends View {
         this.typed = "";
         await this.refresh();
         await this.checkMac(target);
-      } else if (["hc_missing", "incompatible", "login_needed", "auth_failed", "host_key"].includes(why.kind) || /password|passphrase|host key|permission denied|login/i.test(why.message ?? "")) {
+      } else if (["hc_missing", `${fireflies.core().command}_missing`, "incompatible", "login_needed", "auth_failed", "host_key"].includes(why.kind) || /password|passphrase|host key|permission denied|login/i.test(why.message ?? "")) {
         const core = shellArg(await this.corePath());
         this.pending.add(target);
-        this.state[target] = `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing herdr-core there). Run it in a tab and answer there, or run \`${this.command(target)}\` in a terminal. \`${core} machine --help\` shows the options.`;
+        this.state[target] = `Couldn't add ${target} here: it needs you to answer something (a password, a new host key, or installing ${fireflies.core().name} there). Run it in a tab and answer there, or run \`${this.command(target)}\` in a terminal. \`${core} machine --help\` shows the options.`;
       } else this.state[target] = why.message || "it didn't work";
       await this.refresh();
       cx.notify();
     });
   }
 
-  // The hc the app runs: mods' hc() and exec() get the app's PATH, with the
+  // The core the app runs: mods' hc() and exec() get the app's PATH, with the
   // core's folder first (src/core_bin.rs), which a terminal's shell may not
-  // have. Plain "hc" where sh can't say (Windows).
+  // have. Its plain command where sh can't say (Windows).
   async corePath() {
     if (this.core) return this.core;
-    const r = appWindow?.()?.platform === "windows" ? null : await exec("sh", ["-c", "command -v hc"]).catch(() => null);
+    const { command } = fireflies.core();
+    const r = appWindow?.()?.platform === "windows" ? null : await exec("sh", ["-c", `command -v ${command}`]).catch(() => null);
     const path = r?.code === 0 ? r.stdout.trim().split("\n")[0] ?? "" : "";
-    this.core = path.startsWith("/") ? path : "hc";
+    this.core = path.startsWith("/") ? path : command;
     return this.core;
   }
 
   command(target) {
-    return `${shellArg(this.core ?? "hc")} machine add ${shellArg(target)}`;
+    return `${shellArg(this.core ?? fireflies.core().command)} machine add ${shellArg(target)}`;
   }
 
   // The add in a terminal tab on this machine, where the person answers it
   // (an interactive shell runs it and stays open); the dialog closes so the
   // tab gets the keyboard. The sidebars show the machine once it's added.
   inTab(target) {
-    const argv = [this.core ?? "hc", "machine", "add", target];
+    const argv = [this.core ?? fireflies.core().command, "machine", "add", target];
     const all = spaces();
     const here = all.find((s) => !s.machine && s.active) ?? all.find((s) => !s.machine);
     const name = `add ${target}`;
@@ -201,9 +203,10 @@ export default class MachineAdd extends View {
   async checkMac(target) {
     const m = this.added.find((x) => x.target === target || x.name === target);
     if (!m) return;
-    const r = await exec("sh", ["-c", 'uname; command -v herdr-core || echo "$HOME/.local/bin/herdr-core"'], { on: m.name }).catch(() => null);
+    const { name } = fireflies.core(); // the machine runs the same core
+    const r = await exec("sh", ["-c", `uname; command -v ${name} || echo "$HOME/.local/bin/${name}"`], { on: m.name }).catch(() => null);
     const [os, core] = (r?.stdout ?? "").trim().split("\n");
-    if (os === "Darwin") this.macs[target] = { name: m.name, core: core ?? "~/.local/bin/herdr-core" };
+    if (os === "Darwin") this.macs[target] = { name: m.name, core: core ?? `~/.local/bin/${name}` };
   }
 
   logoutCard(t, m) {
@@ -239,7 +242,7 @@ export default class MachineAdd extends View {
           .text_size(12.5)
           .line_height("18px")
           .text_color(t.muted)
-          .child("macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give herdr-core Full Disk Access there and it never asks again: in the list, press + and pick this file:"),
+          .child(`macOS asks on the Mac's own screen before an agent reads Desktop, Documents or Downloads, and waits until someone answers. Give ${fireflies.core().name} Full Disk Access there and it never asks again: in the list, press + and pick this file:`),
       )
       .child(div().px(8).py(4).rounded(6).bg(t.background).border_1().border_color(t.border).text_size(12).text_color(t.foreground).child(mac.core))
       .child(

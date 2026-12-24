@@ -27,8 +27,8 @@ export default class Toast extends View {
   render(cx) {
     const t = theme();
     const p = props() ?? {};
-    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run hc machine login \1$/.exec(p.body ?? "");
-    const command = login ? `hc machine login ${login[1]}` : null;
+    const login = /^([a-z0-9][a-z0-9_.-]{0,31}) needs login; run (hc|ffc) machine login \1$/.exec(p.body ?? "");
+    const command = login ? `${login[2]} machine login ${login[1]}` : null;
     // On a phone: a line in the look's frame (phone.ts).
     if (phone()) return phoneToast(this, { title: login ? `${login[1]} needs a login: run` : p.title ?? "", body: login ? null : p.body ?? null,
       tone: t[DOT[p.level] ?? "accent"], icon: p.icon ?? null, login: command, copied: this.copied === true, fit: p.fitHeight === true });

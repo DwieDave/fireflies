@@ -76,6 +76,20 @@ test("a login line: the whole command (the desktop's tooltip), copy as a button 
   expect(words(byId(d.render(cx), "toast-login-copy"))).toEqual(["copied"]);
 });
 
+test("the login line of a window on fireflies-core: its own command, on the desktop and the phone", async () => {
+  for (const device of [undefined, DESKTOP]) {
+    const { d, cx, seen } = await open("main", "login", device);
+
+    host.props = { title: "box", body: "box needs login; run ffc machine login box", level: "warning", overlay: "t1" };
+
+    const drawn = d.render(cx);
+
+    expect(words(drawn).slice(0, 2)).toEqual(["box needs a login: run", "ffc machine login box"]);
+    handler(byId(drawn, "toast-login-copy"), "on_click")({}, cx);
+    expect(seen.clipboard).toBe("ffc machine login box");
+  }
+});
+
 test("sized to its text (fitHeight) every line shows whole; else one line each, cut", async () => {
   const fit = await open("nocturne", "fit");
   const fitted = fit.d.render(fit.cx);

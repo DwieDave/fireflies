@@ -6,7 +6,7 @@
 import { test, expect, mock } from "bun:test";
 import { Effect } from "effect";
 import { newHost, notificationsHerdr, notificationsServices, runOn, shellExec } from "./notifications-host.ts";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync } from "fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -40,6 +40,23 @@ test("the hook writes its record under fireflies/notify, and the reader finds it
   expect(existsSync(join(state, "fireflies/notify/t1.claude.json"))).toBe(true);
   expect(existsSync(join(state, "herdr-app"))).toBe(false);
   return withRecords(["t1"], (got) => expect(got.get("t1")?.payload.tool_name).toBe("Bash"));
+});
+
+test("on fireflies-core the record is named by FF_TERMINAL_ID, also when hc's is there too; outside a core nothing is written", async () => {
+  const bare = { ...env };
+  delete bare["HC_TERMINAL_ID"];
+  delete bare["FF_TERMINAL_ID"];
+  const run = (vars: Record<string, string | undefined>, tool: string) => Bun.spawnSync(["sh", hook], { env: { ...bare, ...vars }, stdin: new TextEncoder().encode(payload(tool)) });
+
+  for (const vars of [{ FF_TERMINAL_ID: "t7" }, { FF_TERMINAL_ID: "t8", HC_TERMINAL_ID: "t9" }, { FF_TERMINAL_ID: "", HC_TERMINAL_ID: "t10" }]) {
+    const r = run(vars, "Write");
+    expect([r.exitCode, r.stdout.toString()]).toEqual([0, ""]);
+  }
+  await withRecords(["t7", "t8", "t9", "t10"], (got) => expect([...got.keys()]).toEqual(["t7", "t8", "t10"]));
+
+  const before = readdirSync(join(state, "fireflies/notify"));
+  expect(run({}, "Write").exitCode).toBe(0);
+  expect(readdirSync(join(state, "fireflies/notify"))).toEqual(before);
 });
 
 test("a record from Herdr's copy of the hook (herdr-app/notify) is still read; the new place wins", () => {

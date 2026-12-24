@@ -262,6 +262,17 @@ test("a pod that's gone: kubectl's words, said plainly; Kubernetes offered (k) w
   expect(v.forwardAsk).toBeNull();
 });
 
+test("a forward the core refuses without a word says which command failed", async () => {
+  reset();
+  h.hcReply = () => ({ code: 3, stdout: "", stderr: "" });
+  const v = await win();
+  command(v, `databases.connect:${JSON.stringify(ARGS)}`, cx);
+  await until(() => v.forwardAsk !== null);
+  v.key(key("enter"), cx);
+  await until(() => v.forwardAsk?.note !== null);
+  expect(v.forwardAsk.note).toBe("couldn't start it: hc exited with 3");
+});
+
 test("a forward whose terminal is gone from herdr-core's list (it hides a finished one): ended, its words read", async () => {
   reset();
   h.hcReply = (args: string[]) => (args[0] === "read" ? ok('error: error upgrading connection: pods "glowworm-pg-1" is forbidden: User "ada" cannot create resource "pods/portforward"\n') : ok('{"address":"t9"}'));

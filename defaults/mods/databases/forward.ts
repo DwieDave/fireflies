@@ -13,7 +13,7 @@
 
 import { appHome, openOverlay } from "herdr";
 import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect";
-import { Commands, Exec, Files, Hc, Workspace, causeMessage, redraw } from "@fireflies/kit";
+import { Commands, Exec, Files, Hc, Workspace, causeMessage, hcName, redraw } from "@fireflies/kit";
 import type { Conn, ConnDraft } from "./kinds.ts";
 import type { KubeForward } from "./kube.ts";
 import { FORWARD_LABEL, forwardProblem, forwardStartArgs, labelOf } from "./kube.ts";
@@ -130,7 +130,7 @@ export const startForward = (v: DbView, ask: ForwardAsk, connectNow: (c: Conn) =
     const said = lastLine(Str.isNonEmpty(r.stderr) ? r.stderr : r.stdout);
 
     ask.starting = null;
-    ask.note = `couldn't start it: ${Str.isNonEmpty(said) ? said : `hc exited with ${r.code}`}`;
+    ask.note = `couldn't start it: ${Str.isNonEmpty(said) ? said : `${yield* Hc.use((h) => Effect.succeed(hcName(h, [])))} exited with ${r.code}`}`;
 
     return;
   }

@@ -20,7 +20,8 @@ import { lastLine } from "./errors.ts";
 
 export const ExecLive = Layer.succeed(Exec, execService((command, args, options) => herdr.exec(command, args, options)));
 
-export const HcLive = Layer.succeed(Hc, hcService((args) => herdr.hc(args)));
+// A host without `core()` (an app older than fireflies-core) runs hc.
+export const HcLive = Layer.succeed(Hc, hcService((args) => herdr.hc(args), () => ("core" in herdr ? herdr.core().command : "hc")));
 
 /**
  * A folder's listing asked of the machine through `exec` (`test -e`; `cd`

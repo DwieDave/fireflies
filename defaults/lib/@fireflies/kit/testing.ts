@@ -13,7 +13,7 @@ import { HttpClient } from "effect/http";
 import type { ExecResult, Settings, agents, focused, panes, spaces, window as appWindow } from "herdr";
 import { fetchClient } from "./http.ts";
 import type { Fetch } from "./http.ts";
-import { Commands, Exec, Files, Hc, Notify, Shared, Workspace, execError, fileError, writeError } from "./services.ts";
+import { Commands, Exec, Files, Hc, Notify, Shared, Workspace, execError, fileError, hcName, writeError } from "./services.ts";
 import type { CommandArgs, ExecOptions, Note } from "./services.ts";
 import { DESKTOP, Device } from "./device.ts";
 import type { DeviceInfo } from "./device.ts";
@@ -43,8 +43,8 @@ export function execTest(handler: (command: string, args: readonly string[], opt
   return { layer, calls };
 }
 
-/** Hc answering with `handler` (a thrown error or a rejection is an `ExecError`); `calls` records each run's args. */
-export function hcTest(handler: (args: readonly string[]) => ExecResult | Promise<ExecResult>) {
+/** Hc answering with `handler` (a thrown error or a rejection is an `ExecError`); `calls` records each run's args; `command`: the core it stands for. */
+export function hcTest(handler: (args: readonly string[]) => ExecResult | Promise<ExecResult>, command: "hc" | "ffc" = "hc") {
   const calls: (readonly string[])[] = [];
 
   const layer = Layer.succeed(Hc, Hc.of({
@@ -54,8 +54,9 @@ export function hcTest(handler: (args: readonly string[]) => ExecResult | Promis
 
         return Promise.resolve().then(() => handler(args));
       },
-      catch: execError(args.length === 0 ? "hc" : `hc ${args[0]}`),
+      catch: execError(hcName({ command: () => command }, args)),
     }),
+    command: () => command,
   }));
 
   return { layer, calls };

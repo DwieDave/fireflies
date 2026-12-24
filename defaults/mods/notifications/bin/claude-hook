@@ -5,11 +5,12 @@
 # where the Fireflies app reads it, so it can show and answer it exactly.
 #
 # It never answers: it prints nothing and exits 0, so Claude Code asks in its
-# terminal as always. Outside a herdr-core terminal it does nothing at all.
+# terminal as always. Outside a core's terminal (fireflies-core's
+# FF_TERMINAL_ID, herdr-core's HC_TERMINAL_ID) it does nothing at all.
 # The record is one file per terminal, replaced by the next request:
 #   ${XDG_STATE_HOME:-~/.local/state}/fireflies/notify/<terminal>.claude.json
 # (Herdr's copy wrote to .../herdr-app/notify, which the app still reads.)
-id="${HC_TERMINAL_ID:-}"
+id="${FF_TERMINAL_ID:-${HC_TERMINAL_ID:-}}"
 case "$id" in
   "" | *[!A-Za-z0-9_-]*) cat >/dev/null; exit 0 ;;
 esac

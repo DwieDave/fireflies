@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FFC, HC } from "./cores.ts";
+import type { Core } from "./cores.ts";
 
 const source = await readFile(new URL("../defaults/mods/machine-add/main.js", import.meta.url), "utf8");
 
@@ -9,7 +11,7 @@ const source = await readFile(new URL("../defaults/mods/machine-add/main.js", im
 // person's shell PATH, as on Developer's Mac (~/.local/bin/hc).
 const CORE = "/home/test/.local/bin/hc";
 
-function setup(result: any, opts: { core?: string | null; spaces?: any[] } = {}) {
+function setup(result: any, opts: { core?: string | null; which?: Core; spaces?: any[] } = {}) {
   const calls: string[][] = [];
   const overlays: unknown[] = [];
   const runs: [string, any][] = [];
@@ -28,13 +30,15 @@ function setup(result: any, opts: { core?: string | null; spaces?: any[] } = {})
     // form-keys.ts and herdr's window (imports are stripped here).
     bindTab() {}, tabActions: (el: unknown) => el, formKey: () => null, formHints: () => [], ring: (el: unknown) => el, appWindow: () => null,
     openOverlay: (...args: unknown[]) => overlays.push(args),
+    fireflies: { core: () => opts.which ?? HC },
     exec: async (cmd: string, args: string[], options: any) => {
-      if (cmd === "sh" && args[1] === "command -v hc") {
+      if (cmd === "sh" && args[1] === `command -v ${(opts.which ?? HC).command}`) {
         if (opts.core === null) throw new Error("cannot run sh");
         return { code: 0, stdout: `${opts.core ?? CORE}\n`, stderr: "" };
       }
       probes.push(options.on);
-      return { stdout: "Darwin\n/remote/herdr-core\n" };
+      const asked = /command -v (\S+)/.exec(args[1] ?? "")?.[1];
+      return { stdout: `Darwin\n/remote/${asked}\n` };
     },
     hc: async (args: string[]) => {
       calls.push(args);
@@ -161,6 +165,28 @@ test("without sh to ask, the command names plain hc", async () => {
   expect(s.view.state["my-host"]).toContain("`hc machine add my-host`");
   s.view.press("tab:my-host", s.cx);
   expect(s.runs[0]?.[1].argv).toEqual(["hc", "machine", "add", "my-host"]);
+});
+
+// On fireflies-core: its own command and names, and nothing of hc's.
+for (const kind of ["ffc_missing", "hc_missing", "host_key"]) {
+  test(`on ffc, ${kind} gives the command with ffc's path and names fireflies-core`, async () => {
+    const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind } }) }, { which: FFC, core: FFC.path });
+    await s.add();
+    expect(s.view.state["my-host"]).toContain(`\`${FFC.path} machine add my-host\``);
+    expect(s.view.state["my-host"]).toContain("installing fireflies-core there");
+    expect(s.view.state["my-host"]).not.toMatch(/\bhc\b|herdr/);
+    s.view.press("tab:my-host", s.cx);
+    expect(s.runs[0]?.[1].argv).toEqual([FFC.path, "machine", "add", "my-host"]);
+  });
+}
+
+test("on ffc without sh to ask, the command names plain ffc; a Mac's card names its fireflies-core", async () => {
+  const s = setup({ code: 1, stdout: JSON.stringify({ error: { kind: "host_key" } }) }, { which: FFC, core: null });
+  await s.add();
+  expect(s.view.state["my-host"]).toContain("`ffc machine add my-host`");
+  s.machines.push({ target: "my-host", name: "remote" });
+  await s.poll();
+  expect(s.view.macs["my-host"]).toEqual({ name: "remote", core: "/remote/fireflies-core" });
 });
 
 test("other failures keep their message and do not poll", async () => {

@@ -60,6 +60,11 @@ test("guardOf: the app, the core, its holders, launchd and other users' processe
   expect(guardOf(b.get(21416), "dev")).toBe("the app itself");
   expect(guardOf(b.get(1392), "dev")).toBe("runs every terminal");
   expect(guardOf(b.get(1455), "dev")).toBe("holds terminals");
+  // fireflies-core the same, also installed as ffc alone.
+  for (const name of ["fireflies-core", "ffc"]) {
+    expect(guardOf({ ...b.get(1392)!, name }, "dev")).toBe("runs every terminal");
+    expect(guardOf({ ...b.get(1455)!, name }, "dev")).toBe("holds terminals");
+  }
   expect(guardOf(b.get(1), "dev")).toBe("system");
   expect(guardOf(b.get(60000), "dev")).toBe("not yours");
   expect(guardOf(b.get(50118), "dev")).toBe(null);

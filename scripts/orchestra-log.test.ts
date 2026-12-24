@@ -69,6 +69,41 @@ test("refuses what it can't write: no log yet, a bad event or field, a bare word
   expect(run(["--help"]).stderr).toContain("orchestra start [<log>]");
 });
 
+// A machine added over ssh has the core, not Fireflies: the label goes to this terminal's own core, never to the other one.
+test("on fireflies-core FF_TERMINAL_ID is this terminal; without fireflies the label goes through its own core only", () => {
+  const cores = join(dir, "cores");
+
+  mkdirSync(cores);
+
+  for (const name of ["hc", "ffc"]) {
+    writeFileSync(join(cores, name), `#!/bin/sh\nprintf '${name} %s\\n' "$*" >> "${labels}"\n`);
+    chmodSync(join(cores, name), 0o755);
+  }
+
+  const last = () => readFileSync(labels, "utf8").trim().split("\n").at(-1);
+  const file = join(dir, "ff.jsonl");
+  const ffc = { HC_TERMINAL_ID: "", FF_TERMINAL_ID: "t31", XDG_STATE_HOME: join(dir, "ff") };
+
+  expect(run(["start", file], ffc).status).toBe(0);
+  expect(last()).toBe(`label t31 orchestra.log=${file}`);
+  expect(run(["done", "name=x"], { ...ffc, HC_TERMINAL_ID: "t2d4" }).status).toBe(0);
+  expect(parseLog(readFileSync(file, "utf8")).events[0]).toMatchObject({ ev: "done", from: "t31" });
+
+  const remote = { PATH: `${cores}:/usr/bin:/bin` };
+
+  expect(run(["start", file], { ...ffc, ...remote }).status).toBe(0);
+  expect(last()).toBe(`ffc label t31 orchestra.log=${file}`);
+  expect(run(["start", file], { ...remote, XDG_STATE_HOME: join(dir, "hc") }).status).toBe(0);
+  expect(last()).toBe(`hc label t2d4 orchestra.log=${file}`);
+
+  // Only the other core there: no label, and it says so.
+  rmSync(join(cores, "ffc"));
+  const alone = run(["start", file], { ...ffc, ...remote });
+
+  expect(alone.stderr).toContain("couldn't label t31 orchestra.log (no fireflies or ffc here)");
+  expect(last()).toBe(`hc label t2d4 orchestra.log=${file}`);
+});
+
 test("without fireflies or hc on the machine it still writes, and says the label is missing", () => {
   const bare = { PATH: "/usr/bin:/bin", XDG_STATE_HOME: join(dir, "bare"), HC_TERMINAL_ID: "t5" };
   const started = run(["start", join(dir, "bare.jsonl")], bare);

@@ -21,6 +21,19 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(result["window"], 1)
         self.assertEqual(result["render_to_paint_ms"], 0.02)
 
+    def test_the_core_is_private_whichever_one_the_app_finds(self):
+        outer = {"HC_TERMINAL_ID": "t1", "FF_TERMINAL_ID": "t2", "FF_SOCKET": "/x", "HC_SCOPE": "y"}
+        with patch.object(bench, "ROOT", "/r"), patch.object(bench, "SESSION", "hbtest"), patch.dict(os.environ, outer):
+            env = bench.env()
+        self.assertEqual((env["HC_SESSION"], env["FF_SESSION"]), ("hbtest", "hbtest"))
+        self.assertEqual([k for k in outer if k in env], [])
+
+    @unittest.skipIf(sys.platform == "win32", "a shell stands in for the app")
+    def test_core_commands_go_through_the_app_under_the_name_fireflies(self):
+        with patch.object(bench, "ROOT", "/r"), patch.object(bench, "SESSION", "s"), patch.object(bench, "BIN", "/bin/bash"):
+            said = bench.core("no-such-file").stderr
+        self.assertTrue(said.startswith("fireflies: core:"), said)
+
     @unittest.skipUnless(sys.platform == "win32", "native Windows process accounting")
     def test_native_cpu_and_memory_account_for_real_work(self):
         before, rss = bench.windows_process(os.getpid())

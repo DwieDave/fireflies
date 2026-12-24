@@ -4,8 +4,8 @@
     scripts/bench.py [--bin target/release/herdr-app] [--seconds 20] [--sample]
 
 Runs the app on its own temporary home and core session, so nothing of yours
-is touched; prints the artifact folder and keeps it after cleanup. Requires hc
-on PATH and the Python running this script. Every scenario set uses only Python
+is touched; prints the artifact folder and keeps it after cleanup. Requires a
+core the app finds (fireflies-core or herdr-core) and the Python running this script. Every scenario set uses only Python
 fixture programs. The window must stay
 visible while it runs (hidden windows aren't drawn, which flatters the
 numbers). Per scenario: CPU % of the app, the core and its holder
@@ -27,6 +27,7 @@ import tempfile
 
 ROOT = None
 SESSION = None
+BIN = None
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Like an agent: a spinner line redrawn in place, text streaming below it.
@@ -87,17 +88,25 @@ def env():
     e = dict(os.environ)
     e.update(
         HERDR_APP_HOME=f"{ROOT}/home",
-        HC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.
+        # The app takes whichever core it finds. Short name avoids macOS socket-path limits.
+        HC_SESSION=SESSION,
+        FF_SESSION=SESSION,
         XDG_STATE_HOME=f"{ROOT}/state",
         PYTHONIOENCODING="utf-8",
         HERDR_APP_NO_SOUND="1",
         HERDR_APP_BENCH=f"{ROOT}/frames.jsonl",
         WAYLAND_DISPLAY=e.get("WAYLAND_DISPLAY", ""),
     )
-    for key in ("HC_SOCKET", "HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"):
-        e.pop(key, None)
+    for prefix in ("HC_", "FF_"):
+        for key in ("SOCKET", "TERMINAL_ID", "TERMINAL_SOCKET", "SCOPE"):
+            e.pop(prefix + key, None)
     e["XDG_CONFIG_HOME"] = f"{ROOT}/config"
     return e
+
+
+def core(*args):
+    """A core command, as `fireflies core` runs it: on the core the app under test uses."""
+    return subprocess.run(["fireflies", "core", *args], executable=BIN, env=env(), capture_output=True, text=True)
 
 
 def do(bin, command, args=None):
@@ -234,7 +243,7 @@ def rss_mb(pid):
 
 
 def core_pids():
-    out = subprocess.run(["hc", "server", "status", "--json"], env=env(), capture_output=True, text=True).stdout
+    out = core("server", "status", "--json").stdout
     s = json.loads(out or "{}")
     holders = [h["pid"] for h in s.get("holders", [])]
     return s.get("pid"), holders
@@ -243,9 +252,9 @@ def core_pids():
 def end_terminals():
     """Every terminal of the bench's core: they outlive `server stop` (their
     holder keeps them), and runs piling up end in too many open files."""
-    out = subprocess.run(["hc", "ls", "--json"], env=env(), capture_output=True, text=True).stdout
+    out = core("ls", "--json").stdout
     for t in json.loads(out or "{}").get("terminals", []):
-        subprocess.run(["hc", "kill", t["address"]], env=env(), capture_output=True)
+        core("kill", t["address"])
 
 
 def frames_since(offset):
@@ -332,9 +341,9 @@ def main():
     a = ap.parse_args()
     if a.seconds <= 0:
         ap.error("--seconds must be positive")
-    global ONLY, ROOT, SESSION
+    global BIN, ONLY, ROOT, SESSION
     ONLY = a.only
-    bin = os.path.abspath(a.bin)
+    bin = BIN = os.path.abspath(a.bin)
 
     ROOT = tempfile.mkdtemp(prefix="herdr-app-bench-", dir=None if sys.platform == "win32" else "/var/tmp")
     SESSION = "hb" + os.path.basename(ROOT)[-6:]
@@ -360,9 +369,9 @@ def main():
     app = awake = None
     rows = []
     try:
-        core = subprocess.run(["hc", "server", "start"], env=env(), capture_output=True, text=True)
-        if core.returncode:
-            sys.exit(f"bench: core startup failed: {core.stdout}{core.stderr}")
+        started = core("server", "start")
+        if started.returncode:
+            sys.exit(f"bench: core startup failed: {started.stdout}{started.stderr}")
         app = subprocess.Popen([bin], env=env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         print(f"app pid: {app.pid}", flush=True)
         if shutil.which("caffeinate"):  # the display must stay on, or nothing is drawn
@@ -435,7 +444,7 @@ def main():
             awake.terminate()
             awake.wait()
         end_terminals()
-        subprocess.run(["hc", "server", "stop"], env=env(), capture_output=True)
+        core("server", "stop")
         print(f"results: {ROOT}/results.json", flush=True)
 
 

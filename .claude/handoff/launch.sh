@@ -9,7 +9,7 @@ set -eu
 name=$1
 here=$(cd "$(dirname "$0")" && pwd)
 W=${2:-/Volumes/data/coding/fireflies-wt/$name}
-me=${HC_TERMINAL_ID:?run this from a fireflies terminal}
+me=${FF_TERMINAL_ID:-${HC_TERMINAL_ID:?run this from a fireflies terminal}}
 [ -d "$W" ] || { echo "no worktree at $W (seed it: .claude/seed-worktree.sh $name)" >&2; exit 1; }
 SPACE=$(fireflies app ls | jq -r --arg t "$me" '.spaces[] | select(any(.tabs[].terminals[]; .terminal == $t)) | .id')
 B=$(mktemp)

@@ -6,7 +6,7 @@ import { test, expect, afterAll } from "bun:test";
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { DecodeError, Exec, Files, Hc, Workspace, curlClient, decodeJson, decodeJsonOption, execJson, execOk, filesService, hcJson, hcOk, here, hereOf, listOf, localStamp, localTime, mapOf, modRuntime, policy, readShared, retryAfter, sharedKey, Shared, writeShared } from "@fireflies/kit";
+import { DecodeError, Exec, Files, Hc, Workspace, curlClient, decodeJson, decodeJsonOption, execJson, execOk, filesService, hcJson, hcName, hcOk, here, hereOf, listOf, localStamp, localTime, mapOf, modRuntime, policy, readShared, retryAfter, sharedKey, Shared, writeShared } from "@fireflies/kit";
 import { execTest, filesTest, hcTest, httpTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
 
 const Answer = Schema.Struct({ used: Schema.Finite, plan: Schema.NullOr(Schema.String) });
@@ -114,6 +114,13 @@ test("hc: hcOk / hcJson ask exit 0 and decode; a failure names the hc subcommand
   const down = hcTest(() => Promise.reject(new Error("core not running")));
   const e = await Effect.runPromise(Effect.flip(Effect.provide(hcOk(["ls"]), down.layer)));
   expect([e._tag, e.message]).toEqual(["ExecError", "core not running"]);
+});
+
+test("hc on fireflies-core: a failure names ffc", async () => {
+  const core = hcTest(() => ({ code: 3, stdout: "", stderr: "" }), "ffc");
+  const failed = await Effect.runPromise(Effect.flip(Effect.provide(hcOk(["read", "t9"]), core.layer)));
+  expect([failed._tag, failed.message]).toEqual(["ExitError", "ffc read exited 3"]);
+  expect([hcName({}, ["send", "t1"]), hcName({ command: () => "ffc" }, [])]).toEqual(["hc send", "ffc"]);
 });
 
 test("Files.list: a folder's names sorted, none when it isn't there, a FileError for a file", async () => {

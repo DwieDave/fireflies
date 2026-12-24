@@ -20,7 +20,8 @@
 # The events and their fields: defaults/AGENTS.md, "The orchestra desk".
 #
 # The log a terminal writes to: --log, else $ORCHESTRA_LOG, else the one
-# `orchestra start` remembered for $HC_TERMINAL_ID under
+# `orchestra start` remembered for this terminal ($FF_TERMINAL_ID, or
+# $HC_TERMINAL_ID under herdr-core) under
 # ${XDG_STATE_HOME:-~/.local/state}/fireflies/orchestra/.
 
 set -u
@@ -35,7 +36,10 @@ die() {
 }
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/fireflies/orchestra"
-me="${HC_TERMINAL_ID:-}"
+me="${FF_TERMINAL_ID:-${HC_TERMINAL_ID:-}}"
+# This terminal's own core, for a machine without Fireflies (label).
+core=hc
+[ -z "${FF_TERMINAL_ID:-}" ] || core=ffc
 log="${ORCHESTRA_LOG:-}"
 
 case "$me" in
@@ -53,10 +57,12 @@ fi
 ev="$1"
 shift
 
-# A label on a terminal, through whichever command this machine has.
+# A label on a terminal: `fireflies` reaches this terminal's core. A machine
+# added over ssh has only the core itself; never the other core, whose t5 is
+# another terminal.
 label() {
   if command -v fireflies >/dev/null 2>&1 && fireflies label "$@" >/dev/null 2>&1; then return 0; fi
-  if command -v hc >/dev/null 2>&1 && hc label "$@" >/dev/null 2>&1; then return 0; fi
+  if command -v "$core" >/dev/null 2>&1 && "$core" label "$@" >/dev/null 2>&1; then return 0; fi
   return 1
 }
 
@@ -71,7 +77,7 @@ case "$ev" in
     mkdir -p "$(dirname "$log")" && touch "$log" || die "can't write $log"
     if [ -n "$me" ]; then
       mkdir -p "$state" && printf '%s\n' "$log" >"$state/$me" || die "can't remember the log under $state"
-      label "$me" "orchestra.log=$log" || echo "orchestra: couldn't label $me orchestra.log (no fireflies or hc here): the desk finds the log by that label" >&2
+      label "$me" "orchestra.log=$log" || echo "orchestra: couldn't label $me orchestra.log (no fireflies or $core here): the desk finds the log by that label" >&2
     fi
     printf '%s\n' "$log"
     exit 0
@@ -135,7 +141,7 @@ fi
 printf '%s}\n' "$line" >>"$log" || die "can't append to $log"
 
 if [ "$ev" = "spawn" ] && [ -n "$terminal" ] && [ -n "$me" ]; then
-  label "$terminal" "orchestra.by=$me" || echo "orchestra: couldn't label $terminal (no fireflies or hc here)" >&2
+  label "$terminal" "orchestra.by=$me" || echo "orchestra: couldn't label $terminal (no fireflies or $core here)" >&2
   if [ -n "$brief" ]; then
     label "$terminal" "orchestra.brief=$brief" || echo "orchestra: couldn't label $terminal's brief" >&2
   fi

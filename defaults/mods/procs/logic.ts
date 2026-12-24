@@ -184,7 +184,8 @@ export function guardOf(p: Proc | null | undefined, me: string | null | undefine
 
   if (filled(me) && p.user !== me) return "not yours";
 
-  if (p.name === "herdr-core") return /^hold\b/.test(p.args) ? "holds terminals" : "runs every terminal";
+  // Either core; an ffc installed alone runs under its command's name.
+  if (p.name === "herdr-core" || p.name === "fireflies-core" || p.name === "ffc") return /^hold\b/.test(p.args) ? "holds terminals" : "runs every terminal";
 
   if (p.name === "Fireflies" || p.name === "herdr-app" || /\/Fireflies\.app\/Contents\/MacOS\//.test(p.cmd)) return "the app itself";
 

@@ -64,6 +64,8 @@ export const execJson = <A, I>(schema: Codec<A, I>, what: string) => {
 export class Hc extends Context.Service<Hc, {
   /** Runs `hc args` ("--json" for machine output): its exit code and output, whatever the code; `ExecError` when it couldn't run. */
   readonly run: (args: readonly string[]) => Effect.Effect<ExecResult, ExecError>;
+  /** The core's command, `hc` or `ffc`: how what a person reads names a run (`hcName`). Left out: `hc`. */
+  readonly command?: () => string;
 }>()("@fireflies/kit/services/Hc") {}
 
 /** Runs `hc args` and asks for exit 0: its stdout, or an `ExitError` (command `hc <first arg>`) with its stderr. */
@@ -71,7 +73,7 @@ export const hcOk = Effect.fnUntraced(function* (args: readonly string[]) {
   const hc = yield* Hc;
   const r = yield* hc.run(args);
 
-  return yield* exitedOk(hcCommand(args), r);
+  return yield* exitedOk(hcName(hc, args), r);
 });
 
 /** Runs `hc args`, asks for exit 0 and decodes its stdout as JSON with `schema` (pass "--json" in `args`). */
@@ -81,8 +83,8 @@ export const hcJson = <A, I>(schema: Codec<A, I>, what: string) => {
   return (args: readonly string[]): Effect.Effect<A, ExecError | ExitError | DecodeError, Hc> => Effect.flatMap(hcOk(args), read);
 };
 
-/** How an error names an `hc` run: `hc read`, `hc label`. */
-const hcCommand = (args: readonly string[]): string => (args.length === 0 ? "hc" : `hc ${args[0]}`);
+/** How an error names a run of the core: `hc read`, on fireflies-core `ffc read`; the command alone without args. */
+export const hcName = (hc: Pick<Hc["Service"], "command">, args: readonly string[]): string => Arr.join([hc.command?.() ?? "hc", ...Arr.take(args, 1)], " ");
 
 // ---- files
 
@@ -236,9 +238,10 @@ export const execService = (run: typeof herdrExec): Exec["Service"] => Exec.of({
   run: (command, args, options) => Effect.tryPromise({ try: () => run(command, [...args], options), catch: execError(command) }),
 });
 
-/** `Hc` over a function shaped like herdr's `hc` (see execService): a rejection is an `ExecError`. */
-export const hcService = (run: typeof herdrHc): Hc["Service"] => Hc.of({
-  run: (args) => Effect.tryPromise({ try: () => run([...args]), catch: execError(hcCommand(args)) }),
+/** `Hc` over a function shaped like herdr's `hc` (see execService), and the core's command: a rejection is an `ExecError`. */
+export const hcService = (run: typeof herdrHc, command = () => "hc"): Hc["Service"] => Hc.of({
+  run: (args) => Effect.tryPromise({ try: () => run([...args]), catch: (cause) => execError(hcName({ command }, args))(cause) }),
+  command,
 });
 
 /**

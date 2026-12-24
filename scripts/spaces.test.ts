@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CORES, HC } from "./cores.ts";
 const source = (await readFile(new URL("../defaults/mods/spaces/main.js", import.meta.url), "utf8"))
   .replace(/^import .*;\n/gm, "").replace("export default class Spaces", "class Spaces").replace(/^export /gm, "");
 
@@ -13,7 +14,8 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
   const availability = [{ name: null as string | null, layout: "ready" }];
   const moves: { id: string; index: number }[] = [];
   const handlers: Record<string, (...args: any[]) => void> = {};
-  const env = { layout: null as unknown };
+  const env = { layout: null as unknown, core: HC as (typeof CORES)[number] };
+  const said: string[] = []; // every text and tooltip drawn
   // The list's scroll position: the requests the view makes are what the sidebar would scroll by.
   const ScrollHandle = { new: () => ({ calls: [] as number[], scroll_to_item(index: number) { this.calls.push(index); } }) };
   const theme = () => new Proxy({}, { get: () => "#000000" });
@@ -21,9 +23,10 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
   const element: any = new Proxy({}, { get: (_, method) => (...args: any[]) => {
     if (String(method).startsWith("on_")) handlers[String(method)] = args.at(-1);
     if (method === "track_scroll") tracked.push(args[0]);
+    if ((method === "child" || method === "tooltip") && typeof args[0] === "string") said.push(args[0]);
     return element;
   } });
-  const Spaces = new Function("View", "hc", "localStorage", "spaces", "panes", "run", "v_flex", "h_flex", "div", "svg", "shared", "machines", "exec", "window", "watchFolder", "ScrollHandle", "theme", "layout", "setShared", `${source}; return Spaces;`)(
+  const Spaces = new Function("View", "hc", "localStorage", "spaces", "panes", "run", "v_flex", "h_flex", "div", "svg", "shared", "machines", "exec", "window", "watchFolder", "ScrollHandle", "theme", "layout", "setShared", "fireflies", `${source}; return Spaces;`)(
     class {},
     async (args: string[]) => {
       calls.push(args);
@@ -38,14 +41,14 @@ function harness(replies: unknown[] = [], storage = new Map<string, string>(), s
       moves.push(args);
     },
     ...Array(4).fill(() => element), () => null, () => availability, execGit, () => ({ active: true }), watch,
-    ScrollHandle, theme, () => env.layout, () => {},
+    ScrollHandle, theme, () => env.layout, () => {}, { core: () => env.core },
   );
   const view = new Spaces();
   view.reconnecting = {};
   view.folded = new Set(["cloud"]);
   view.refreshMachines = () => {};
   const cx = { timer: { every() {} }, notify() {}, spawn(fn: (cx: unknown) => Promise<unknown>) { tasks.push(fn(cx)); } };
-  return { view, calls, tasks, cx, storage, moves, handlers, snapshot, availability, env, tracked };
+  return { view, calls, tasks, cx, storage, moves, handlers, snapshot, availability, env, tracked, said };
 }
 
 test("git grouping reads refs for normal, detached, unborn and bare worktrees", async () => {
@@ -492,6 +495,17 @@ test("the active space is brought into view once, and left alone while it stays 
   h.snapshot.forEach(s => { s.active = s.id === "a"; });
   h.view.render();
   expect(h.view.scroll.calls).toEqual([2, 0]);
+});
+
+test("a machine that needs a login says it with the command of the core the window runs on", () => {
+  for (const core of CORES) {
+    const h = withHandle(scrollHarness(spaceList(["a", "r1"], "a", ["r1"])));
+    h.env.core = core;
+    h.view.machines = [{ name: "cloud", state: "needs_login" }];
+    h.view.render();
+    expect(h.said.filter((s) => s.includes("machine login"))).toContain(`${core.command} machine login cloud`);
+    expect(h.said.some((s) => s.includes("machine login") && !s.startsWith(core.command))).toBe(false);
+  }
 });
 
 test("the active space's place counts a remote machine's header and rows", () => {

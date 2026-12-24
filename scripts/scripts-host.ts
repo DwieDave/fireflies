@@ -15,6 +15,7 @@ import { Effect, Layer, Queue } from "effect";
 import type { Schema } from "effect";
 import type { ExecResult } from "herdr";
 import { Commands, Notify } from "@fireflies/kit";
+import { HC } from "./cores.ts";
 import { execTest, hcTest, sharedTest, workspaceTest } from "@fireflies/kit/testing";
 import { layouts, make, theme } from "./draw-record.ts";
 
@@ -116,6 +117,7 @@ export function standIn(host: Host, extra: Record<string, unknown> = {}, options
     focused: () => host.focused,
     agents: () => [],
     keys: () => [],
+    core: () => HC,
     home: () => "/h",
     appHome: () => "/tmp/none",
     notify: (note: unknown) => { host.notes.push(note); return null; },
