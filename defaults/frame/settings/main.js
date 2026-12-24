@@ -10,6 +10,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input, Popup, ScrollHandle } from "gpui-base";
 import { hc, exec, run, theme, themes, fonts, updates, settings, layouts, shared, appHome, readTextFile, writeTextFile, playSound, props, closeOverlay, notify, window, nativeViewCapabilities } from "herdr";
+import * as fireflies from "fireflies";
 import { bindTab, tabActions } from "@fireflies/form-keys";
 
 const I = (name) => `frame/settings/${name}.svg`;
@@ -79,7 +80,7 @@ export default class Settings extends View {
     this.previews = {}; // layout name -> its "preview" picture
     this.previewsOf = "";
     this.machineList = null;
-    this.core = null; // the hc the app runs, by its full path (corePath())
+    this.core = null; // the core the app runs, by its full path (corePath())
     this.machineLoading = false;
     this.machineError = null;
     this.machineBusy = {};
@@ -877,15 +878,16 @@ export default class Settings extends View {
     }
   }
 
-  // The hc the app runs, named by its full path in what the person runs in
+  // The core the app runs, named by its full path in what the person runs in
   // a terminal: the app puts the core's folder first on its own PATH
   // (src/core_bin.rs), a shell may not have it (Developer's has no
-  // ~/.local/bin). Plain "hc" where sh can't say (Windows).
+  // ~/.local/bin). Its plain command where sh can't say (Windows).
   async corePath() {
     if (this.core) return this.core;
-    const r = window?.()?.platform === "windows" ? null : await exec("sh", ["-c", "command -v hc"]).catch(() => null);
+    const { command } = fireflies.core();
+    const r = window?.()?.platform === "windows" ? null : await exec("sh", ["-c", `command -v ${command}`]).catch(() => null);
     const path = r?.code === 0 ? r.stdout.trim().split("\n")[0] ?? "" : "";
-    this.core = path.startsWith("/") ? path : "hc";
+    this.core = path.startsWith("/") ? path : command;
     return this.core;
   }
 
@@ -906,7 +908,7 @@ export default class Settings extends View {
         try { payload = JSON.parse(r.stdout || r.stderr); } catch {}
         if (r.code !== 0) throw new Error(payload?.error?.message || (r.stderr || r.stdout || "It didn't work.").trim());
         const message = action === "update"
-          ? `Updated ${machine}${payload?.version ? ` to hc ${payload.version}` : ""}; its terminals kept running.`
+          ? `Updated ${machine}${payload?.version ? ` to ${fireflies.core().command} ${payload.version}` : ""}; its terminals kept running.`
           : action === "rename" ? `Renamed ${machine} to ${name.trim()}.` : `Removed ${machine}; its terminals keep running there.`;
         if (action === "update") this.machineResults[machine] = { message, ok: true };
         else this.machineNotice = message;
@@ -968,13 +970,13 @@ export default class Settings extends View {
         .child(div().w(7).h(7).flex_none().rounded(4).bg(color))
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(14).text_color(t.foreground).child(m.name))
-          .child(div().text_size(12.5).text_color(t.dim).child(`${m.target ?? ""} · ${state} · ${m.version ? `hc ${m.version}` : "hc version unknown"}`)))
+          .child(div().text_size(12.5).text_color(t.dim).child(`${m.target ?? ""} · ${state} · ${fireflies.core().command} ${m.version || "version unknown"}`)))
         .when(m.keeps_running_after_logout === false, el => el.child(div().id(`st-m-logout-${m.name}`)
           .text_color(t.blocked).cursor_pointer().tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click(() => run("mod.open", { name: "machine-add" })).child("⚠")))
         .child(controls.flex_none()));
     if (m.state === "needs_login") {
-      const core = this.core ?? "hc";
+      const core = this.core ?? fireflies.core().command;
       const command = `${/^[a-z0-9_@%+=:,./-]+$/i.test(core) ? core : "'" + core.replace(/'/g, "'\\''") + "'"} machine login ${m.name}`;
       row.child(v_flex().gap(5)
         .child(div().text_size(12.5).text_color(t.blocked).child("needs a login: run"))
@@ -986,7 +988,7 @@ export default class Settings extends View {
             cx.notify();
           }))));
     }
-    if (busy === "update") row.child(div().text_size(12.5).text_color(t.dim).child("Copying this computer's herdr-core. Its terminals keep running."));
+    if (busy === "update") row.child(div().text_size(12.5).text_color(t.dim).child(`Copying this computer's ${fireflies.core().name}. Its terminals keep running.`));
     if (edit && !busy) {
       // Built in keyboard order: the name field, then "Cancel", then the action.
       const cancel = () => this.button(t, `st-m-cancel-${m.name}`, "Cancel", (_e, cx) => {
@@ -1017,7 +1019,7 @@ export default class Settings extends View {
     return [
       this.b(this.heading(t, "Machines")),
       this.b(div().pb(8).text_size(12.5).line_height("18px").text_color(t.dim).child("Your computers, reached over ssh. Their terminals keep running when you disconnect.")),
-      this.b(this.row(t, "This computer", `Connected · ${version ? `hc ${version}` : "hc version unknown"}`, div().w(7).h(7).rounded(4).bg(t.ansi2))),
+      this.b(this.row(t, "This computer", `Connected · ${fireflies.core().command} ${version || "version unknown"}`, div().w(7).h(7).rounded(4).bg(t.ansi2))),
       ...(this.machineList ?? []).map((m) => this.b(this.machineRow(t, m, version))),
       ...(this.machineList === null && !this.machineError ? [this.b(h_flex().py(14).gap(8).items_center().child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)).child(div().text_size(12.5).text_color(t.dim).child("Reading machines…")))] : []),
       ...(this.machineList?.length === 0 ? [this.b(div().py(14).text_size(12.5).text_color(t.dim).child("No other machines yet."))] : []),
@@ -1096,6 +1098,7 @@ export default class Settings extends View {
         ? [`${u.app.ready} is ready. Restart to switch now; it also switches when you quit.`, () => primary("st-app-update", "Restart to update", () => run("app.update"))]
         : [result, () => check("st-check-app")];
     const c = u.core;
+    const coreName = fireflies.core().name;
     const core = c.managed
       ? [`Managed by ${c.managed}: update it there.${c.ready ? ` ${c.ready} is available.` : ""}`, u.checks ? () => check("st-check-core") : null]
       : c.updating
@@ -1103,7 +1106,7 @@ export default class Settings extends View {
         : c.error
           ? [`The update failed: ${c.error}`, () => primary("st-core-retry", "Try again", () => run("app.update_core"))]
           : c.ready
-            ? [`${c.ready} is ready. Your terminals keep running through it.`, () => primary("st-core-update", "Update herdr-core", () => run("app.update_core"))]
+            ? [`${c.ready} is ready. Your terminals keep running through it.`, () => primary("st-core-update", `Update ${coreName}`, () => run("app.update_core"))]
             : u.checks
               ? [result, () => check("st-check-core")]
               : ["Not checked: a build from source looks for no updates.", null];
@@ -1113,9 +1116,9 @@ export default class Settings extends View {
         .child(this.button(t, "st-whats-new", "What's new", () => { closeOverlay(props()?.overlay); run("app.whats_new"); }))
         .when(Boolean(app[1]), (el) => { const c = app[1](); return c ? el.child(c) : el; }))),
       this.b(div().h(18)),
-      this.b(this.heading(t, "herdr-core")),
-      this.b(this.row(t, `herdr-core ${c.version ?? ""}`, core[0], core[1]?.() ?? div())),
-      this.b(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Fireflies looks for both every hour and tells you in the corner. herdr-core runs your terminals, so they keep running through its updates.")),
+      this.b(this.heading(t, coreName)),
+      this.b(this.row(t, `${coreName} ${c.version ?? ""}`, core[0], core[1]?.() ?? div())),
+      this.b(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child(`Fireflies looks for both every hour and tells you in the corner. ${coreName} runs your terminals, so they keep running through its updates.`)),
     ];
   }
 

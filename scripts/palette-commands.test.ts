@@ -4,6 +4,8 @@
 // and mod sections belong to a layout's own palette: nocturne-palette.test.ts.)
 // Its own process: mock.module is process-wide.
 import { keysNow } from "./nocturne-mods.ts";
+import { CORES, HC } from "./cores.ts";
+import type { Core } from "./cores.ts";
 import { test, expect, mock } from "bun:test";
 import { readFileSync } from "node:fs";
 
@@ -24,6 +26,7 @@ function reset() {
     spaces: [{ id: "s1", active: true, machine: null, tabs: [] }],
     layout: { id: "root", children: [{ id: "sidebar" }] },
     updates: null as any,
+    core: HC as Core,
     ran: [] as any[],
   });
 }
@@ -35,7 +38,7 @@ mock.module("herdr", () => ({
   theme: () => new Proxy({}, { get: () => "#808080" }), props: () => ({ overlay: "o1" }), closeOverlay: () => {}, openOverlay: () => {},
   shared: () => null, window: () => ({ platform: state.platform }), focused: () => state.focused, panes: () => state.panes,
   terminals: () => state.terminals, agents: () => state.agents, updates: () => state.updates, layout: () => state.layout,
-  spaces: () => state.spaces, pickFolder: async () => "/picked",
+  core: () => state.core, spaces: () => state.spaces, pickFolder: async () => "/picked",
   themes: () => [{ name: "moonfly", light: false }, { name: "graphite", light: false }, { name: "paper", light: true }], settings: () => ({ dark: true }),
 }));
 mock.module("gpui-kit", () => ({ div: () => el, svg: () => el, View: class {} }));
@@ -58,6 +61,15 @@ const STATES: (() => void)[] = [
   () => { state.terminals = [{ address: "t1", state: "live", parent: "t0", labels: { "herdr.right-click": "program" } }, { address: "t0", state: "live", labels: {} }]; },
   () => { state.updates = { app: { ready: "9.9.9" }, core: { ready: "1.2.3", managed: null }, checks: true }; },
 ];
+
+test("the core's update names the core the window runs on", () => {
+  for (const core of CORES) {
+    reset();
+    state.core = core;
+    state.updates = { app: { ready: null }, core: { ready: "1.2.3", managed: null }, checks: true };
+    expect(rows().find(({ e }: any) => e.name === "app.update_core").e.title).toBe(`Update ${core.name} to 1.2.3`);
+  }
+});
 
 test("every app command and global or terminal key is in the shipped palette or stays out with a reason", () => {
   const covered = new Set<string>(), bare = new Set<string>();

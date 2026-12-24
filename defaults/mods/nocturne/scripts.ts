@@ -15,6 +15,7 @@ import { div, svg } from "gpui-kit";
 import type { Color, Element, MouseButtonEvent } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, notify } from "herdr";
+import * as fireflies from "fireflies";
 import type { Status, Theme } from "herdr";
 import { ART, dither, dropBelow, keyedSpec } from "./kit.ts";
 import type { DropAt, ToolButton } from "./kit.ts";
@@ -221,26 +222,36 @@ const lastFailedRun = (): ScriptRun | null => Arr.filter(scriptRuns(), (r) => fa
 
 export const lastFailed = (): string | null => lastFailedRun()?.address ?? null;
 
-// A nix-darwin switch fails when Herdr Core lacks App Management (a copy of
-// ../scripts/nix.ts APP_MANAGEMENT: a mod can't import another's).
-const APP_MANAGEMENT = {
-  match: "permission denied when trying to update apps",
-  hint: "Herdr Core needs App Management (System Settings > Privacy & Security). If it is already on, remove it and add it again",
-  open: `open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles'; open -R "$HOME/.local/share/herdr-core/active/Herdr Core.app"`,
-} as const;
+// A nix-darwin switch fails when the core lacks App Management (a copy of
+// ../scripts/nix.ts, both of these: a mod can't import another's).
+const APP_MANAGEMENT = "permission denied when trying to update apps";
+
+const appManagement = (core: { readonly name: string }) => {
+  // herdr-core is an app bundle; fireflies-core has none yet, so its binary is what macOS lists.
+  const bundled = core.name === "herdr-core";
+  const who = bundled ? "Herdr Core" : core.name;
+  const place = bundled ? '"$HOME/.local/share/herdr-core/active/Herdr Core.app"' : `"$(command -v ${core.name} || echo "$HOME/.local/bin/${core.name}")"`;
+
+  return {
+    who,
+    hint: `${who} needs App Management (System Settings > Privacy & Security). If it is already on, remove it and add it again`,
+    // Opens the setting and shows the core in Finder, to drag into its list.
+    open: `open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles'; open -R ${place}`,
+  } as const;
+};
 
 /** The toast's click for that failure (nocturne.scripts-grant): opens the
- *  setting and shows Herdr Core in Finder, on the machine the run was on. */
+ *  setting and shows the core in Finder, on the machine the run was on. */
 export function grantAppManagement(): void {
-  act(execOk("sh", ["-c", APP_MANAGEMENT.open], { on: lastFailedRun()?.on ?? null }));
+  act(execOk("sh", ["-c", appManagement(fireflies.core()).open], { on: lastFailedRun()?.on ?? null }));
 }
 
-/** A failed nix-darwin switch's output says Herdr Core lacks App Management (a screen hc couldn't read says nothing of it). */
+/** A failed nix-darwin switch's output says the core lacks App Management (a screen it couldn't read says nothing of it). */
 const needsAppManagement = (r: ScriptRun): Effect.Effect<boolean, never, Hc> => {
   if (!Str.startsWith("darwin-rebuild:")(r.plan ?? "")) return Effect.succeed(false);
 
   return Hc.use((x) => x.run(["read", r.address, "--lines", "300"])).pipe(
-    Effect.map((res) => res.code === 0 && Str.includes(APP_MANAGEMENT.match)(res.stdout)),
+    Effect.map((res) => res.code === 0 && Str.includes(APP_MANAGEMENT)(res.stdout)),
     Effect.catchTag("ExecError", () => Effect.succeed(false)),
   );
 };
@@ -269,7 +280,7 @@ export function tellFailures(list: readonly ScriptRun[]): void {
 
     if (!cancelled && r.plan != null && r.plan !== "") {
       act(Effect.map(needsAppManagement(r), (grant) => notify(grant
-        ? { title: "Herdr Core needs App Management", body: `${name} · click to open the setting`, level: "error", action: { name: "nocturne.scripts-grant" } }
+        ? { title: `${appManagement(fireflies.core()).who} needs App Management`, body: `${name} · click to open the setting`, level: "error", action: { name: "nocturne.scripts-grant" } }
         : { title: `${name} failed · exit ${r.code ?? ""}`, body: "click to see its output", level: "error", action: { name: "nocturne.scripts-failed" } })));
       continue;
     }

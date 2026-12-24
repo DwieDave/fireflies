@@ -4,6 +4,7 @@
 // layout; the commands that stay out (OUT) and why; the key bound to each.
 
 import { commands, layouts, run, window as win, panes, updates } from "herdr";
+import * as fireflies from "fireflies";
 import type { PaneInfo } from "herdr";
 import { here, chromiumReady } from "./panels.ts";
 import { gitOpen } from "./git.ts";
@@ -441,7 +442,7 @@ function stateEntries(): Entry[] {
 
   if (u.app.ready != null && u.app.ready !== "") out.push({ name: "app.update", args: {}, group: "App", title: `Restart into ${u.app.ready}`, words: "update upgrade new version restart" });
 
-  if (u.core.ready != null && u.core.ready !== "" && (u.core.managed == null || u.core.managed === "")) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update herdr-core to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
+  if (u.core.ready != null && u.core.ready !== "" && (u.core.managed == null || u.core.managed === "")) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update ${fireflies.core().name} to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
 
   if (u.checks !== false) out.push({ name: "app.check_updates", args: {}, group: "App", title: "Check for updates", words: "update upgrade new version release" });
 

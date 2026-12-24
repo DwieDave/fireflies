@@ -5,6 +5,7 @@
 // its list. gpui and herdr stand-ins (mock.module is process-wide: this file
 // runs alone).
 import { keysNow } from "./nocturne-mods.ts";
+import { HC } from "./cores.ts";
 import { test, expect, mock } from "bun:test";
 
 class El {
@@ -27,7 +28,7 @@ const texts = (e: any): string[] => typeof e === "string" ? [e] : e instanceof O
 const theme: any = new Proxy({}, { get: () => "#808080" });
 const opened: any[] = [];
 const herdr: Record<string, any> = {
-  settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), agents: () => [], appHome: () => "/tmp/app",
+  core: () => HC, settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), agents: () => [], appHome: () => "/tmp/app",
   closeOverlay: () => {}, commands: () => [], exec: async () => ({ code: 1, stdout: "", stderr: "" }), focused: () => null,
   hc: async () => ({ code: 1, stdout: "" }), home: () => "/home/a", keys: () => [], knownAgents: async () => [], layout: () => ({}),
   layouts: () => ["nocturne"], nextCommand: () => new Promise(() => {}), notify: () => {}, openOverlay: (o: any) => { opened.push(o); return "o1"; },

@@ -7,6 +7,8 @@
 // command, keys.json action and mod command is an entry in some state or in
 // the palette's OUT list with a reason.
 import { NOCTURNE_MODS, keysNow } from "./nocturne-mods.ts";
+import { CORES, HC } from "./cores.ts";
+import type { Core } from "./cores.ts";
 import { test, expect, mock } from "bun:test";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 
@@ -21,7 +23,7 @@ function reset() {
     terminals: [{ address: "t1", state: "live", labels: {} }],
     shared: {} as Record<string, unknown>,
     platform: "macos",
-    commands: null as any, keys: null as any, updates: null as any,
+    commands: null as any, keys: null as any, updates: null as any, core: HC as Core,
   });
 }
 reset();
@@ -42,7 +44,7 @@ const herdr = {
   window: () => ({ platform: state.platform }), settings: () => ({ zoom: 0.9 }),
   agents: () => state.agents, focused: () => state.focused, spaces: () => state.spaces, panes: () => state.panes,
   terminals: () => state.terminals, hc: async () => ({ code: 0, stdout: "", stderr: "" }), exec: async () => ({ code: 0, stdout: "", stderr: "" }),
-  home: () => "/home/me", appHome: () => "/home/me/.config/herdr-app", notify: () => {}, pickFolder: async () => null,
+  core: () => state.core, home: () => "/home/me", appHome: () => "/home/me/.config/herdr-app", notify: () => {}, pickFolder: async () => null,
   knownAgents: () => [], setAgentOrder: () => {}, nextCommand: () => null, presentUpdateNotes: () => {}, updates: () => state.updates ?? ({ app: { version: "1.0", ready: null, updates: false }, core: { version: null, managed: null, ready: null, updating: false, error: null }, checked: null, checks: true, checking: false, notes: [] }),
 };
 mock.module("herdr", () => herdr);
@@ -229,6 +231,15 @@ const COVER_STATES: (() => void)[] = [
     state.focused = { pane: "p1", cwd: "/src" };
   }),
 ];
+
+test("the core's update names the core the window runs on", () => {
+  for (const core of CORES) {
+    reset();
+    state.core = core;
+    state.updates = { app: { ready: null, updates: false }, core: { ready: "1.2.3", managed: null }, checks: true };
+    expect(open().rows().find(({ e }: any) => e.name === "app.update_core").e.title).toBe(`Update ${core.name} to 1.2.3`);
+  }
+});
 
 test("every command a person can trigger is in the palette or stays out with a reason", () => {
   const covered = new Set<string>();

@@ -4,6 +4,8 @@
 // before the dialog's module; mock.module is process-wide, so a test file
 // using this runs in its own `bun test` process.
 import { mock } from "bun:test";
+import { HC } from "./cores.ts";
+import type { Core } from "./cores.ts";
 
 export class Element {
   nodes: any[] = [];
@@ -61,6 +63,8 @@ export const state = {
   settings: { zoom: 1, font_family: "Mono", ui_font_family: "Geist", font_size: 13, theme_light: "a", theme_dark: "b" } as any,
   /** nativeViewCapabilities().chromium: Chromium's download (Settings → Web). */
   chromium: { available: true, built: true, installed: false, phase: "idle", done: 0, total: 134874408 } as any,
+  /** The core the window runs on. */
+  core: HC as Core,
   /** herdr's exec, when a test answers it (else every program fails). */
   exec: null as null | ((cmd: string, args: string[], options?: any) => Promise<any>),
 };
@@ -90,7 +94,7 @@ mock.module("herdr", () => ({
   closeOverlay: (id: unknown) => { state.closed.push(id); }, openOverlay: (spec: any) => { state.opened.push(spec); return `ov${state.opened.length}`; },
   nativeViewCapabilities: () => ({ interface: "native-view/0", platform: "macos", available: true, kinds: [], chromium: state.chromium }),
   keys: () => state.keys, window: () => ({ platform: "macos" }), spaces: () => [], panes: () => [], terminals: () => [], agents: () => [],
-  focused: () => null, commands: () => [], hc: async () => ({ code: 1, stdout: "", stderr: "" }),
+  core: () => state.core, focused: () => null, commands: () => [], hc: async () => ({ code: 1, stdout: "", stderr: "" }),
   updates: () => ({ app: { version: "1.0", updates: true }, core: { version: "1.0" }, checks: true, checked: 1, notes: [] }),
   appHome: () => "/tmp/none", home: () => "/tmp", readTextFile: async () => null, writeTextFile: async () => {}, playSound: () => {},
   presentUpdateNotes: () => {}, knownAgents: async () => [], nextCommand: () => new Promise(() => {}), exec: async (cmd: string, args: string[], options?: any) => state.exec ? state.exec(cmd, args, options) : { code: 1 },

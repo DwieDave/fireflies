@@ -3,12 +3,13 @@
 // (dialog-stubs.ts stands in for herdr and gpui). Its own bun process.
 import { test, expect, beforeEach } from "bun:test";
 import { state, find, ringed, cx, press, texts, act } from "./dialog-stubs.ts";
+import { CORES, FFC, HC } from "./cores.ts";
 
 const Settings = (await import("../defaults/frame/settings/main.js")).default;
 
 beforeEach(() => {
   state.props = { overlay: "ov" };
-  state.runs = []; state.closed = []; state.opened = []; state.shared = {}; state.keys = []; state.exec = null;
+  state.runs = []; state.closed = []; state.opened = []; state.shared = {}; state.keys = []; state.exec = null; state.core = HC;
 });
 
 function settings(section?: string) {
@@ -194,6 +195,27 @@ test("settings: without sh to ask, the login command names plain hc", async () =
   expect(texts(s.render(cx()))).toContain("hc machine login box");
 });
 
+// What a person reads on fireflies-core names it, and nothing of hc's; on herdr-core the words are the old ones.
+test("settings: machines and updates name the core the window runs on", async () => {
+  for (const core of CORES) {
+    state.core = core;
+    state.exec = async (cmd, args) => cmd === "sh" && args[1] === `command -v ${core.command}` ? { code: 0, stdout: `${core.path}\n`, stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    const s = settings("machines");
+    await s.corePath();
+    s.machineList = [{ name: "box", target: "me@box", state: "needs_login", version: "1.0" }, { name: "old", target: "me@old", state: "connected" }];
+    s.machineBusy.old = "update";
+    const machines = texts(s.render(cx())).join("\n");
+    expect(machines).toContain(`${core.path} machine login box`);
+    expect(machines).toContain(`${core.command} 1.0`);
+    expect(machines).toContain(`${core.command} version unknown`);
+    expect(machines).toContain(`Copying this computer's ${core.name}. Its terminals keep running.`);
+    const updates = texts(settings("updates").render(cx())).join("\n");
+    expect(updates).toContain(`${core.name} 1.0`);
+    expect(updates).toContain(`${core.name} runs your terminals, so they keep running through its updates.`);
+    if (core === FFC) expect(machines + updates).not.toMatch(/\bhc\b|herdr-core/);
+  }
+});
+
 test("settings: updates keeps what's new before the check button", () => {
   const s = settings("updates");
   s.render(cx());
@@ -206,6 +228,7 @@ test("settings: updates keeps what's new before the check button", () => {
 const { Prompt, Confirm } = await import("../defaults/mods/nocturne/dialog.ts");
 const { Popup } = await import("../defaults/mods/nocturne/popup.ts");
 const { Keys, WhatsNew, Welcome, UpdateNote, dismissUpdate, UPDATE_DISMISSED } = await import("../defaults/mods/nocturne/screens.ts");
+const ShippedWelcome = (await import("../defaults/frame/welcome/main.js")).default;
 const { default: Toast, toastKey, TOASTS } = await import("../defaults/mods/nocturne/toast.ts");
 const MachineAdd = (await import("../defaults/mods/machine-add/main.js")).default;
 
@@ -339,6 +362,21 @@ test("welcome: a adds a machine on page 2, c copies on page 3", () => {
   expect(c.clipboard).toContain("AGENTS.md");
   press(root, "h");
   expect(w.page).toBe(2);
+});
+
+test("both welcomes name the core the window runs on, on every page", () => {
+  for (const core of CORES) {
+    state.core = core;
+    const said = [Welcome, ShippedWelcome].map((W: any) => {
+      const w = new W();
+      w.init({}, cx());
+      return [1, 2, 3, 4].map((page) => { w.page = page; w.machines = [{ name: "box", state: "needs_login" }]; return texts(w.render(cx())).join("\n"); }).join("\n");
+    });
+    expect(said[0]).toContain(`In any terminal, ${core.command} ls lists everything running in ${core.name} and ${core.command} attach t3 jumps into one.`);
+    expect(said[1]).toContain(`${core.command} is ${core.name}'s command line.`);
+    expect(said[1]).toContain(`${core.command} machine login box`);
+    if (core === FFC) expect(said.join("\n")).not.toMatch(/\bhc\b|herdr-core/);
+  }
 });
 
 test("toasts: the newest one's action runs by key, or it's dismissed", () => {

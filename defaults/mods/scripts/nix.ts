@@ -273,17 +273,27 @@ export function shellLine(cmd: string, admin?: string | null, plan?: string | nu
 
 // nix-darwin's activation touches /Applications/Nix Apps/*.app to check it
 // may update them, which macOS allows only with App Management for whoever
-// owns the process: for a run, Herdr Core (the core holds terminals, not the
+// owns the process: for a run, the core (it holds terminals, not the
 // app). Activated through sudo in the run's terminal, that's credited; if it
 // still fails, the permission is off or stale (an updated core is a new
 // binary to macOS). ../nocturne/scripts.ts keeps a copy for the failure toast.
-export const APP_MANAGEMENT = {
-  match: "permission denied when trying to update apps",
-  hint: "Herdr Core needs App Management (System Settings > Privacy & Security). If it is already on, remove it and add it again",
-  // Opens the setting and shows the core's bundle in Finder, to drag into its list.
-  open: `open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles'; open -R "$HOME/.local/share/herdr-core/active/Herdr Core.app"`,
-} as const;
+export const APP_MANAGEMENT = "permission denied when trying to update apps";
 
-/** A nix-darwin switch that failed because Herdr Core lacks App Management. */
+/** What that failure says and opens, for the core in use (`fireflies.core()`). */
+export const appManagement = (core: { readonly name: string }) => {
+  // herdr-core is an app bundle; fireflies-core has none yet, so its binary is what macOS lists.
+  const bundled = core.name === "herdr-core";
+  const who = bundled ? "Herdr Core" : core.name;
+  const place = bundled ? '"$HOME/.local/share/herdr-core/active/Herdr Core.app"' : `"$(command -v ${core.name} || echo "$HOME/.local/bin/${core.name}")"`;
+
+  return {
+    who,
+    hint: `${who} needs App Management (System Settings > Privacy & Security). If it is already on, remove it and add it again`,
+    // Opens the setting and shows the core in Finder, to drag into its list.
+    open: `open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles'; open -R ${place}`,
+  } as const;
+};
+
+/** A nix-darwin switch that failed because the core lacks App Management. */
 export const needsAppManagement = (r: { readonly plan: string | null }, text: string | null) =>
-  Str.startsWith("darwin-rebuild:")(r.plan ?? "") && Str.includes(APP_MANAGEMENT.match)(text ?? "");
+  Str.startsWith("darwin-rebuild:")(r.plan ?? "") && Str.includes(APP_MANAGEMENT)(text ?? "");

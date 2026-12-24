@@ -15,6 +15,7 @@ import type { Context, Element } from "gpui-kit";
 import { div } from "gpui-kit";
 import { Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
+import * as fireflies from "fireflies";
 import type { Theme } from "herdr";
 import { Array as Arr, Option } from "effect";
 import { keysView } from "@fireflies/keyhelp";
@@ -34,7 +35,7 @@ import { goTo, recent } from "./found.ts";
 import { runEntries } from "./run-menu.ts";
 import { emptyView } from "./rows-view.ts";
 import { openGrant } from "./bars.ts";
-import { APP_MANAGEMENT } from "./nix.ts";
+import { appManagement } from "./nix.ts";
 import { toneColor } from "./paint.ts";
 import { unzoom } from "./place.ts";
 import { SCRIPT_ENTRIES } from "./phone-acts.ts";
@@ -215,7 +216,7 @@ function outputSheet(v: ScriptsDeck, t: Theme, d: Density, touch: Touch, o: Outp
     touch.output.scroll_to_item(lines.length - 1);
   }
 
-  const grant = o.grant ? [div().px(d.gutter).py(8).text_size(d.small).text_color(t.blocked).child(`Couldn't update Nix Apps. ${APP_MANAGEMENT.hint}.`)] : [];
+  const grant = o.grant ? [div().px(d.gutter).py(8).text_size(d.small).text_color(t.blocked).child(`Couldn't update Nix Apps. ${appManagement(fireflies.core()).hint}.`)] : [];
 
   const buttons = [
     ...(o.grant ? [barButton(t, d, { id: "sp-grant", label: "open settings", grow: 1, go: () => openGrant(v, o.r) })] : []),

@@ -7,8 +7,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { Array as Arr, Effect } from "effect";
 import { Exec, Hc, readShared, writeShared } from "@fireflies/kit";
 import { closeOverlay, shared, setShared, window as appWindow } from "herdr";
+import * as fireflies from "fireflies";
 import type { Theme } from "herdr";
-import { APP_MANAGEMENT } from "./nix.ts";
+import { appManagement } from "./nix.ts";
 import type { Run } from "./runs.ts";
 import { elapsed, tone } from "./runs.ts";
 import { keysHint, keysView } from "@fireflies/keyhelp";
@@ -23,9 +24,9 @@ import { deckKeys } from "./main.ts";
 import { inPane, move } from "./place.ts";
 
 
-/** Opens the App Management setting and shows Herdr Core in Finder, on the run's machine; one that can't open is said (a toast). */
+/** Opens the App Management setting and shows the core in Finder, on the run's machine; one that can't open is said (a toast). */
 export function openGrant(v: ScriptsDeck, r: Run) {
-  v.fx?.run(Effect.asVoid(Exec.use((x) => x.run("sh", ["-c", APP_MANAGEMENT.open], { on: r.on }))), { redraw: false });
+  v.fx?.run(Effect.asVoid(Exec.use((x) => x.run("sh", ["-c", appManagement(fireflies.core()).open], { on: r.on }))), { redraw: false });
 }
 
 /** The bar along the bottom: what the cursor is on, quietly, and the keys
@@ -158,7 +159,7 @@ export function outputView(v: ScriptsDeck, t: Theme, h: number, o: Output) {
 }
 
 /** Why a nix-darwin switch couldn't update its apps, and the way to fix it
- *  (nix.ts APP_MANAGEMENT): open the setting and show Herdr Core in Finder. */
+ *  (nix.ts appManagement): open the setting and show the core in Finder. */
 export function grantHint(v: ScriptsDeck, t: Theme, r: Run, h: number) {
   return boxed(t, v_flex().id("grant").h(h).flex_none().mx(12).mt(6).px(10).py(6).gap(4), t.blocked)
     .child(h_flex().h(22).flex_none().gap(8).items_center()
@@ -167,7 +168,7 @@ export function grantHint(v: ScriptsDeck, t: Theme, r: Run, h: number) {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); openGrant(v, r); })
         .child("Open settings")))
-    .child(div().text_size(11).line_height("15px").text_color(t.foreground).child(`${APP_MANAGEMENT.hint}.`));
+    .child(div().text_size(11).line_height("15px").text_color(t.foreground).child(`${appManagement(fireflies.core()).hint}.`));
 }
 
 /** The deck's head: its mark, "Scripts", the folder (and machine). */

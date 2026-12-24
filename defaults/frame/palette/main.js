@@ -11,6 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, window as win, focused, panes, terminals, agents, updates, layout, spaces, pickFolder } from "herdr";
+import * as fireflies from "fireflies";
 
 // The list keeps one height while you move: rows and group titles have fixed
 // heights, and the window shows as many as fit in LIST_H.
@@ -186,7 +187,7 @@ function stateEntries() {
   }
   const u = updates();
   if (u?.app?.ready) out.push({ name: "app.update", args: {}, group: "App", title: `Restart into ${u.app.ready}`, words: "update upgrade new version restart" });
-  if (u?.core?.ready && !u.core.managed) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update herdr-core to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
+  if (u?.core?.ready && !u.core.managed) out.push({ name: "app.update_core", args: {}, group: "App", title: `Update ${fireflies.core().name} to ${u.core.ready}`, words: "update upgrade core terminals keep running" });
   if (u?.checks !== false) out.push({ name: "app.check_updates", args: {}, group: "App", title: "Check for updates", words: "update upgrade new version release" });
   return out;
 }

@@ -1,7 +1,7 @@
 // Fireflies' own screens in Nocturne's look, drawn for the layout's dialog_mods
 // (nocturne.json): square, 1-bit, dithered horizons, a pip for every mark.
 // Fireflies opens this mod with the shipped screen's props plus `dialog`:
-//   welcome    the first-run welcome (a movable window): Fireflies, on herdr-core;
+//   welcome    the first-run welcome (a movable window): Fireflies, on its core;
 //              records frame.welcomed ("finished" / "skipped") like the shipped one.
 //              → / enter next, ← back, a adds a machine (page 2), c copies (page 3), esc or q skips
 //   whats_new  this release's notes ({ notes }, a movable window); ↑↓ / j k /
@@ -22,6 +22,7 @@ import type { Props } from "gpui-shell";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import type { ScrollHandle as Scroll } from "gpui-base";
 import { theme, props, closeOverlay, run, spaces, keys, commands, presentUpdateNotes, updates } from "herdr";
+import * as fireflies from "fireflies";
 import type { Status, Theme } from "herdr";
 import { rows } from "./keymap.ts";
 import type { KeyEntry, MapRow } from "./keymap.ts";
@@ -209,14 +210,14 @@ export class Welcome {
         .child(fly(72))
         .child(v_flex().gap(4).pb(4)
           .child(div().text_size(20).text_color(t.foreground).child("Welcome to Fireflies"))
-          .child(div().text_size(11).text_color(t.muted).child("a night meadow for your agents · runs on herdr-core"))))
+          .child(div().text_size(11).text_color(t.muted).child(`a night meadow for your agents · runs on ${fireflies.core().name}`))))
       .child(horizon(t));
   }
 
   pageOne(t: Theme): Element {
     return v_flex().gap(16)
       .child(eyebrow(t, "your agents glow in the dark"))
-      .child(para(t, "The terminals and agents you open here don't live in this window. They run in herdr-core, a small program in the background. Close Fireflies, update it, or let it crash: your agents keep working, and everything is where you left it when you come back."))
+      .child(para(t, `The terminals and agents you open here don't live in this window. They run in ${fireflies.core().name}, a small program in the background. Close Fireflies, update it, or let it crash: your agents keep working, and everything is where you left it when you come back.`))
       .child(bullet(t, "working", "A firefly breathes while its agent works", "Every agent is a firefly in the sidebar's meadow, glowing in its status."))
       .child(bullet(t, "blocked", "It blinks when it needs you", "An agent asking something is first in the list; a toast says so too."))
       .child(bullet(t, "done", "It shines steady when it's done", "Then it settles, and the moon waxes as more of them rest."))
@@ -234,7 +235,7 @@ export class Welcome {
   pageTwo(t: Theme): Element {
     return v_flex().gap(14)
       .child(eyebrow(t, "other meadows"))
-      .child(para(t, "A server or a Mac mini runs its own herdr-core, so its agents keep going while this laptop sleeps. Add one from your ssh config: it gets its own spaces in the sidebar."))
+      .child(para(t, `A server or a Mac mini runs its own ${fireflies.core().name}, so its agents keep going while this laptop sleeps. Add one from your ssh config: it gets its own spaces in the sidebar.`))
       .child(v_flex().border(1).border_color(edge(t))
         .child(this.machineRow(t, "this computer", "here", true))
         .children(Arr.map(this.machines, (m) => this.machineRow(t, m.name, m.state === "connected" ? "connected" : Str.replace(/_/g, " ")((m.state ?? "offline")), m.state === "connected")))
@@ -247,6 +248,7 @@ export class Welcome {
   }
 
   pageThree(t: Theme): Element {
+    const core = fireflies.core();
     const key = (action: string) => Option.getOrUndefined(Arr.findFirst(keys(), (b) => b.section === "global" && b.action === action))?.keys;
 
     const row = (k: string | undefined, what: string) => h_flex().h(24).gap(12).items_center()
@@ -267,7 +269,7 @@ export class Welcome {
         .child(h_flex().gap(8).items_center()
           .child(button(t, "w-copy", this.copied ? "copied" : "copy", this.copied ? t.done : t.accent, !this.copied, (cx) => this.copy(cx)))
           .child(div().text_size(11).text_color(t.dim).child("c"))))
-      .child(para(t, "In any terminal, hc ls lists everything running in herdr-core and hc attach t3 jumps into one."));
+      .child(para(t, `In any terminal, ${core.command} ls lists everything running in ${core.name} and ${core.command} attach t3 jumps into one.`));
   }
 
   /** The page shown now. */

@@ -2,7 +2,8 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { flakeOutputs, nixScripts, nixStatic, nixSystem, shellLine, switchPlan, attrName, sq, SUDO_PROMPT, CANCELLED, APP_MANAGEMENT, needsAppManagement } from "../defaults/mods/scripts/nix.ts";
+import { flakeOutputs, nixScripts, nixStatic, nixSystem, shellLine, switchPlan, attrName, sq, SUDO_PROMPT, CANCELLED, appManagement, needsAppManagement } from "../defaults/mods/scripts/nix.ts";
+import { FFC, HC } from "./cores.ts";
 import { detect, parseProbe } from "../defaults/mods/scripts/detect.ts";
 
 // `nix flake show --json`, classic shape.
@@ -331,23 +332,26 @@ test("a darwin switch denied App Management is recognized, nothing else is", () 
   expect(needsAppManagement({ plan: null }, null)).toBe(false);
 });
 
-test("the strip's copy of APP_MANAGEMENT matches the deck's", () => {
-  const src = readFileSync(join(import.meta.dir, "../defaults/mods/nocturne/scripts.ts"), "utf8");
-  for (const v of [APP_MANAGEMENT.match, APP_MANAGEMENT.hint, APP_MANAGEMENT.open]) expect(src).toContain(v);
+test("the strip's copy of APP_MANAGEMENT and appManagement matches the deck's", () => {
+  const [deck, strip] = ["scripts/nix.ts", "nocturne/scripts.ts"].map((f) =>
+    readFileSync(join(import.meta.dir, "../defaults/mods", f), "utf8").match(/const APP_MANAGEMENT = .*;|const appManagement = [\s\S]*?\n};/g));
+  expect(deck).toHaveLength(2);
+  expect(strip).toEqual(deck!);
 });
 
-test("opening the setting opens App Management and reveals Herdr Core in Finder", () => {
+for (const [core, shown] of [[HC, "/Users/me/.local/share/herdr-core/active/Herdr Core.app"], [FFC, "/Users/me/.local/bin/fireflies-core"]] as const) test(`opening the setting opens App Management and reveals ${core.name} in Finder`, () => {
   const dir = mkdtempSync(join(tmpdir(), "nocturne-open-"));
   try {
     const log = join(dir, "open.log");
     writeFileSync(join(dir, "open"), `#!/bin/sh\nfor a in "$@"; do printf '%s|' "$a"; done >> ${sq(log)}; echo >> ${sq(log)}\n`);
     chmodSync(join(dir, "open"), 0o755);
-    const r = Bun.spawnSync(["/bin/sh", "-c", APP_MANAGEMENT.open], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: "/Users/me" } });
+    const r = Bun.spawnSync(["/bin/sh", "-c", appManagement(core).open], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: "/Users/me" } });
     expect(r.exitCode).toBe(0);
     expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
       "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles|",
-      "-R|/Users/me/.local/share/herdr-core/active/Herdr Core.app|",
+      `-R|${shown}|`,
     ]);
+    expect(appManagement(core).hint).toStartWith(core === HC ? "Herdr Core needs App Management" : "fireflies-core needs App Management");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

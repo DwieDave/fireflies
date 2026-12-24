@@ -3,6 +3,7 @@
 // lists its keys ? opens the same overview and ? or esc closes it. herdr and
 // gpui stand-ins (mock.module is process-wide: this file runs alone).
 import { NOCTURNE_MODS } from "./nocturne-mods.ts";
+import { HC } from "./cores.ts";
 import { test, expect, mock } from "bun:test";
 import { readFileSync, readdirSync, existsSync } from "fs";
 
@@ -28,6 +29,7 @@ const opened: any[] = [];
 const closed: any[] = [];
 let propsNow: any = {};
 const herdr: Record<string, any> = {
+  core: () => HC,
   settings: () => ({ zoom: 1 }), window: () => ({ platform: "macos" }), agents: () => [], appHome: () => "/tmp/app",
   closeOverlay: (id: any) => { closed.push(id); }, commands: () => [], exec: async () => ({ code: 1, stdout: "", stderr: "" }), focused: () => null,
   hc: async () => ({ code: 1, stdout: "" }), home: () => "/home/a", keys: () => [], knownAgents: async () => [], layout: () => ({}),
